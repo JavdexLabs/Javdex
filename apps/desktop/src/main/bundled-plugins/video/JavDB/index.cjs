@@ -167,13 +167,17 @@ function parseDetail(ctx, detailHtml, detailUrl, requestedCode) {
   // The trailer shares the gallery group and links to #preview-video-box.
   const sampleImageUrls = new Set();
   $detail('.preview-images a[data-fancybox="gallery"]').each((i, link) => {
-    const href = ($detail(link).attr('href') || '').trim();
+    const anchor = $detail(link);
+    const href = (anchor.attr('href') || '').trim();
     if (!href || href.startsWith('#')) return;
-    const url = ctx.helpers.absoluteUrl(href, detailUrl);
-    if (!url || !/^https?:\/\//i.test(url)) return;
-    if (url.includes('/covers/') || url.includes('/login')) return;
-    if (!/\.(?:jpe?g|png|webp|gif)$/i.test(url.split(/[?#]/, 1)[0])) return;
-    sampleImageUrls.add(url);
+    const url = URL.parse(ctx.helpers.absoluteUrl(href, detailUrl));
+    if (!url || !['http:', 'https:'].includes(url.protocol)) return;
+    if (url.pathname.includes('/covers/') || url.pathname.includes('/login')) return;
+    const filename = url.pathname.split('/').pop();
+    const isImageFile = /\.(?:jpe?g|png|webp|gif|avif)$/i.test(filename);
+    if (!isImageFile && (filename.includes('.') || anchor.attr('data-type') !== 'image')) return;
+    url.hash = '';
+    sampleImageUrls.add(url.href);
   });
 
   return {

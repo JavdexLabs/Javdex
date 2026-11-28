@@ -128,6 +128,10 @@ describe('bundled video candidate plugins', () => {
           <a data-fancybox="gallery" href="//cdn.example/samples/one.JPG?size=full"></a>
           <a data-fancybox="gallery" href="https://cdn.example/samples/one.JPG?size=full"></a>
           <a data-fancybox="gallery" href="./stills/two.webp"></a>
+          <a data-fancybox="gallery" href="./stills/two.webp#preview"></a>
+          <a data-fancybox="gallery" href="./stills/three.avif"></a>
+          <a data-fancybox="gallery" data-type="image" href="./stills/four?format=avif"></a>
+          <a data-fancybox="gallery" data-type="image" href="./stills/five.mp4"></a>
         </div>
       `
     })
@@ -140,7 +144,9 @@ describe('bundled video candidate plugins', () => {
 
     assert.deepEqual(candidate?.sampleImageUrls, [
       'https://cdn.example/samples/one.JPG?size=full',
-      'https://javdb.com/v/stills/two.webp'
+      'https://javdb.com/v/stills/two.webp',
+      'https://javdb.com/v/stills/three.avif',
+      'https://javdb.com/v/stills/four?format=avif'
     ])
   })
 

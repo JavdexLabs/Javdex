@@ -8,3 +8,6 @@ build/patches/*.patch -whitespace
 
 # Checksum-pinned ANGLE ABI headers must survive Windows checkout byte-for-byte.
 apps/desktop/src/main/player/native/vendor/angle/** text eol=lf
+
+# The release replacement fixture is bound to the original body digest.
+scripts/fixtures/replacement-0.9.4-beta.1-original-body.md text eol=lf

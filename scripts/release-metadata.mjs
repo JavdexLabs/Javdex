@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { assertReleaseAvailable } from './release-publication.mjs'
+import { isReplacementRequested } from './release-replacement.mjs'
 
 export function releaseMetadata(version, requestedTag, prerelease = false) {
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$/.test(version)) {
@@ -20,10 +21,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!fs.existsSync(`.github/release-notes/${result.tag}.md`)) throw new Error('Missing release notes')
   const image = `ghcr.io/${process.env.GITHUB_REPOSITORY_OWNER.toLowerCase()}/javdex-server`
   let imageTag = version
-  if (process.env.RELEASE_REPLACE_090 === 'true') {
-    if (version !== '0.9.0' || result.prerelease) throw new Error('Replacement version mismatch')
+  if (isReplacementRequested()) {
     const { replacementApi } = await import('./release-replacement-api.mjs')
     const api = replacementApi()
+    if (version !== api.baseline.version || result.prerelease !== api.prerelease) throw new Error('Replacement version mismatch')
     await api.preflight()
     imageTag = api.imageTag
   } else if (process.env.RELEASE_VERIFY_ONLY !== 'true') await assertReleaseAvailable({ ...result, image })

@@ -6,7 +6,7 @@ const image = 'ghcr.io/javdexlabs/javdex-server'
 export function replacementApi(env = process.env, fetcher = fetch) {
   const context = replacementContext(env)
   const headers = { Accept: 'application/vnd.github+json', 'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28',
-    'User-Agent': 'Javdex-Controlled-090-Replacement', Authorization: `Bearer ${env.GITHUB_TOKEN}` }
+    'User-Agent': 'Javdex-Controlled-Replacement', Authorization: `Bearer ${env.GITHUB_TOKEN}` }
   assert.ok(env.GITHUB_TOKEN, 'Missing CI token')
   async function github(suffix, method = 'GET', body) {
     const response = await fetcher(`https://api.github.com/repos/${repository}/${suffix}`, {
@@ -37,7 +37,10 @@ export function replacementApi(env = process.env, fetcher = fetch) {
     return digest
   }
   async function observeOriginal() {
-    const [release, tag, digest] = await Promise.all([github('releases/tags/v0.9.0'), github('git/ref/tags/v0.9.0'), imageDigest('0.9.0')])
+    const { tag: releaseTag, version } = context.baseline
+    const [release, tag, digest] = await Promise.all([
+      github(`releases/tags/${releaseTag}`), github(`git/ref/tags/${releaseTag}`), imageDigest(version)
+    ])
     return { release, tag: tag?.object, imageDigest: digest }
   }
   async function findRelease(tag) {
@@ -51,7 +54,7 @@ export function replacementApi(env = process.env, fetcher = fetch) {
     return matches[0] ?? null
   }
   async function preflight() {
-    const result = assertOriginalPublication(await observeOriginal(), context.source)
+    const result = assertOriginalPublication(await observeOriginal(), context.source, context.baseline)
     assert.equal(await findRelease(context.stagingTag), null, 'This run has already staged a Release')
     assert.equal(await imageDigest(context.imageTag), null, 'This run has already staged its image')
     return result

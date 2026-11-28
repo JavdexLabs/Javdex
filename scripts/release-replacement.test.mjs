@@ -91,6 +91,17 @@ test('replacement authorization is bound to this exact manual source and cannot 
   }
 })
 
+test('beta replacement requires its dedicated ref, tag, prerelease flag and exact source', () => {
+  const env = { GITHUB_REPOSITORY: 'JavdexLabs/Javdex', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_SHA: candidate,
+    GITHUB_REF: 'refs/heads/codex/republish-v0.9.4-beta.1', RELEASE_TAG: 'v0.9.4-beta.1', RELEASE_REPLACEMENT_SOURCE: candidate,
+    RELEASE_PRERELEASE: 'true', GITHUB_RUN_ID: '1234', GITHUB_RUN_ATTEMPT: '1' }
+  assert.equal(replacementContext(env).baseline.releaseId, 461667597)
+  for (const change of [{ GITHUB_REF: 'refs/heads/dev' }, { RELEASE_TAG: 'v0.9.4' },
+    { RELEASE_PRERELEASE: 'false' }, { RELEASE_REPLACE_090: 'true' }, { RELEASE_REPLACEMENT_SOURCE: 'f'.repeat(40) }]) {
+    assert.throws(() => replacementContext({ ...env, ...change }))
+  }
+})
+
 test('controlled preflight reads captured metadata and registry HEAD only, and fails closed on unavailable state', async () => {
   const env = { GITHUB_REPOSITORY: 'JavdexLabs/Javdex', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_SHA: candidate,
     RELEASE_REPLACE_090: 'true', RELEASE_TAG: 'v0.9.0', RELEASE_REPLACEMENT_SOURCE: candidate,

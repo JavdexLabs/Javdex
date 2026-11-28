@@ -1,0 +1,76 @@
+{
+  "formatVersion": 1,
+  "version": "0.9.4-beta.1",
+  "tag": "v0.9.4-beta.1",
+  "releaseId": 461667597,
+  "sourceCommit": "e34ef0b60c323e149ef52e4112c8a5ebb8f633ae",
+  "targetCommitish": "main",
+  "tagObject": "befd02f83b263aebe8eacdc478905148294d6775",
+  "tagType": "tag",
+  "prerelease": true,
+  "imageDigest": "sha256:9f8b2eab186f5dc78adf3e40fdcc46cf4ebf47fc3f5aa42d33607b8677f25976",
+  "bodySha256": "8d93ef9b37e3a14719446feb58e8ce62a87dabf42e149423b15b43e4cd307d62",
+  "assets": [
+    {
+      "id": 805092726,
+      "name": "Javdex-0.9.4-beta.1-amd64.deb",
+      "size": 172264372,
+      "digest": "sha256:0cd17f78fa51cafd839041704adcb5cbc5e8bd125e71b24f2dcc191e47f0e9cc"
+    },
+    {
+      "id": 805092715,
+      "name": "Javdex-0.9.4-beta.1-arm64.dmg",
+      "size": 172888909,
+      "digest": "sha256:9d1539e72887b957bf5da46a49d541c0e414b5f466261888d7bec27b6e2b80ab"
+    },
+    {
+      "id": 805092720,
+      "name": "Javdex-0.9.4-beta.1-x64.dmg",
+      "size": 181101094,
+      "digest": "sha256:836ee0de4b98ca8d99aff78bdcba3cc94fd1052ac44f885755a2411a0616399b"
+    },
+    {
+      "id": 805092711,
+      "name": "Javdex-0.9.4-beta.1-x86_64.AppImage",
+      "size": 195799762,
+      "digest": "sha256:f23a14bb75b009e7dc66cef1e05f3238a59678b6182941d8cfaef6e471ce8aef"
+    },
+    {
+      "id": 805092722,
+      "name": "Javdex-Playback-Sources-0.9.4-beta.1.tar.gz",
+      "size": 672954075,
+      "digest": "sha256:f4adfd7725cce6218f4d2b6a2c6efe75130aa23a6b8dcfbb763aed72ebd1a6fd"
+    },
+    {
+      "id": 805092717,
+      "name": "Javdex-server-0.9.4-beta.1-linux-amd64.javdex-update",
+      "size": 24931188,
+      "digest": "sha256:c9e2e22af90619a04d058a8ee5c94cfc0b2d35223064b4bca063eb478f743ce2"
+    },
+    {
+      "id": 805092714,
+      "name": "Javdex-server-0.9.4-beta.1-linux-arm64.javdex-update",
+      "size": 25183828,
+      "digest": "sha256:2f47297f868c2415cab27b1d4c0e430e0be1d1abaceda15e9adb391f9b4381e8"
+    },
+    {
+      "id": 805092721,
+      "name": "Javdex-Setup-0.9.4-beta.1-x64.exe",
+      "size": 150455224,
+      "digest": "sha256:90b10a26ee7ef8781dc0ff1d722404bf14376dcd1de2f15806af516d55bebe0b"
+    },
+    {
+      "id": 805092723,
+      "name": "Javdex-Setup-0.9.4-beta.1-x64.zip",
+      "size": 202789982,
+      "digest": "sha256:6c05bbf46967707c61753aca7dda849bf2f6fb8b5bd88e064b1e5522fc5e912b"
+    },
+    {
+      "id": 805092713,
+      "name": "SHA256SUMS.txt",
+      "size": 936,
+      "digest": "sha256:ef53f340dd780134a36816e5fd2c31ad9df5a5f8b9acc054a3d9d8843a81f8cf"
+    }
+  ],
+  "authorization": "2026-11-29: 检视最新提交并重新发布 0.9.4-beta.1"
+}

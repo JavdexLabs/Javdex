@@ -22,7 +22,7 @@ on:
         type: boolean
         default: false
       replacement_source_sha:
-        description: "Exact checked source SHA required for the controlled 0.9.0 replacement."
+        description: "Exact checked source SHA for the authorized 0.9.4-beta.1 replacement (or the original 0.9.0 workflow)."
         type: string
         required: false
       resume_server_run_id:
@@ -60,7 +60,7 @@ env:
 
 jobs:
   resume-server:
-    if: ${{ inputs.resume_server_run_id != '' && !inputs.verify_only && !inputs.replace_published_090 }}
+    if: ${{ inputs.resume_server_run_id != '' && !inputs.verify_only && !inputs.replace_published_090 && inputs.replacement_source_sha == '' }}
     uses: ./.github/workflows/release-resume-server.yml
     permissions:
       actions: read
@@ -513,7 +513,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 
       - name: Publish release
-        if: ${{ !inputs.replace_published_090 }}
+        if: ${{ !inputs.replace_published_090 && inputs.replacement_source_sha == '' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.metadata.outputs.tag }}
@@ -532,16 +532,16 @@ jobs:
             release-artifacts/Javdex-server-*.javdex-update
 
       - uses: docker/setup-buildx-action@v3
-        if: inputs.replace_published_090
+        if: ${{ inputs.replace_published_090 || inputs.replacement_source_sha != '' }}
       - name: Stage complete replacement and perform conditional recoverable cutover
-        if: inputs.replace_published_090
+        if: ${{ inputs.replace_published_090 || inputs.replacement_source_sha != '' }}
         run: node scripts/release-replacement-publish.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Retain replacement receipt including any recovery result
-        if: ${{ always() && inputs.replace_published_090 }}
+        if: ${{ always() && (inputs.replace_published_090 || inputs.replacement_source_sha != '') }}
         uses: actions/upload-artifact@v4
         with:
-          name: Controlled-090-Replacement-Receipt
+          name: Controlled-Replacement-Receipt
           path: replacement-receipt.json
           if-no-files-found: warn

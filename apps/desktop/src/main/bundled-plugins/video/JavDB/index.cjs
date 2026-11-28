@@ -164,12 +164,16 @@ function parseDetail(ctx, detailHtml, detailUrl, requestedCode) {
   }
 
 
-  const sampleImageUrls = [];
-  $detail('a[data-fancybox="gallery"]').each((i, link) => {
-    const href = $detail(link).attr('href');
-    if (href && !href.includes('/covers/') && !href.includes('/login')) {
-      sampleImageUrls.push(href);
-    }
+  // The trailer shares the gallery group and links to #preview-video-box.
+  const sampleImageUrls = new Set();
+  $detail('.preview-images a[data-fancybox="gallery"]').each((i, link) => {
+    const href = ($detail(link).attr('href') || '').trim();
+    if (!href || href.startsWith('#')) return;
+    const url = ctx.helpers.absoluteUrl(href, detailUrl);
+    if (!url || !/^https?:\/\//i.test(url)) return;
+    if (url.includes('/covers/') || url.includes('/login')) return;
+    if (!/\.(?:jpe?g|png|webp|gif)$/i.test(url.split(/[?#]/, 1)[0])) return;
+    sampleImageUrls.add(url);
   });
 
   return {
@@ -188,7 +192,7 @@ function parseDetail(ctx, detailHtml, detailUrl, requestedCode) {
     sourceUrl: detailUrl,
     ratingAverage,
     ratingCount,
-    sampleImageUrls
+    sampleImageUrls: [...sampleImageUrls]
   };
 }
 

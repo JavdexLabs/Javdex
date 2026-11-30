@@ -30,6 +30,33 @@ export async function checkDetailOperations({ page, name, width, theme, output }
   await page.getByRole('heading', { name: /影片详情操作验收/ }).waitFor()
   assert.equal(await page.locator('[data-resource-row]').count(), last ? 1 : 3)
   await snapshot('page')
+  if (last) {
+    if (!strm) {
+      const toolbar = page.getByRole('toolbar', { name: '影片操作', exact: true })
+      const playButtons = [
+        toolbar.getByRole('button', { name: '播放', exact: true }),
+        page.getByRole('button', { name: '播放此文件', exact: true })
+      ]
+      for (const play of playButtons) {
+        await play.click()
+        const missing = page.getByRole('dialog', { name: '找不到视频文件，无法播放', exact: true })
+        await missing.getByText(/网络共享也可能暂时离线/).waitFor()
+        await missing.getByText(/ABC-123-完整影片资源\.mp4$/).waitFor()
+        await missing.getByText(/删除该路径下仍存在的视频文件/).waitFor()
+        if (play === playButtons[0]) await snapshot('play-missing')
+        await missing.getByRole('button', { name: '取消', exact: true }).click()
+      }
+      await resourceMenu(0, '内置播放')
+      const missing = page.getByRole('dialog', { name: '找不到视频文件，无法播放', exact: true })
+      await missing.getByText(/ABC-123-完整影片资源\.mp4$/).waitFor()
+      await missing.getByRole('button', { name: '取消', exact: true }).click()
+    }
+    await resourceMenu(0, '在文件夹中显示')
+    const missing = page.getByRole('dialog', { name: '找不到文件，无法定位', exact: true })
+    await missing.getByText(strm ? /ABC-123-完整影片资源\.strm$/ : /ABC-123-完整影片资源\.mp4$/).waitFor()
+    await missing.getByRole('button', { name: '取消', exact: true }).click()
+    assert.equal(await page.evaluate(() => window.lastDetailCommand), undefined)
+  }
   if (!last) {
     await toolbarMenu('修正番号')
     let dialog = page.getByRole('dialog', { name: '修正导入', exact: true })
@@ -94,12 +121,14 @@ export async function checkDetailOperations({ page, name, width, theme, output }
   }
   await resourceMenu(last ? 0 : 2, last ? strm ? '删除 STRM 源文件' : '删除本地文件' : '移除链接资源')
   const dialog = page.getByRole('dialog', { name: last ? strm ? '删除 STRM 源文件' : '删除本地文件' : '移除链接资源', exact: true })
+  const removeAction = last ? strm ? '删除源文件' : '删除文件' : '移除资源'
+  assert.equal(await dialog.getByText(/网络共享也可能暂时离线/).count(), 0)
   if (last) {
-    await dialog.getByText(/选择“永久删除影片”还会在确认后删除待确认刮削候选/).waitFor()
-    assert.equal(await dialog.getByRole('button', { name: '保留影片元数据', exact: true }).isEnabled(), true)
+    await dialog.getByText(/确认后也会删除待确认的刮削候选和暂存图片/).waitFor()
+    assert.equal(await dialog.getByRole('button', { name: '查看删除范围', exact: true }).isEnabled(), true)
   }
   await snapshot('remove')
-  await dialog.getByRole('button', { name: last ? '保留影片元数据' : '移除资源', exact: true }).click()
+  await dialog.getByRole('button', { name: removeAction, exact: true }).click()
   await page.waitForFunction(() => window.lastDetailCommand?.name === 'remove')
   const input = await page.evaluate(() => window.lastDetailCommand.input)
   assert.deepEqual(input.slice(0, 3), [3, 1, last ? 11 : 13])

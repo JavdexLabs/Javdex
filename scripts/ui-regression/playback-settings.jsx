@@ -29,6 +29,13 @@ let snapshot = {
   error: null, resumePosition: null, recordingProgress: false, progressError: null,
   info: { videoCodec: 'fixture', audioCodec: null, width: 640, height: 360, hardwareDecoder: null, audioOutput: null, droppedFrames: null }
 }
+const savedAiSubtitle = query.get('aiSubtitle') === 'saved'
+let aiSubtitle = query.has('aiSubtitle') ? {
+  sessionId: snapshot.sessionId, supported: !savedAiSubtitle, installed: !savedAiSubtitle, enabled: false, phase: 'idle',
+  activeStart: null, recognizedSeconds: 0, translatedSeconds: 0, recognizedUntil: null,
+  translatedUntil: null, duration: snapshot.duration, display: 'bilingual', fontSize: 32, error: null,
+  ...(savedAiSubtitle ? { savedSubtitle: { output: 'bilingual', active: false } } : {})
+} : null
 window.api = {
   desktop: { pointerTiming: async () => ({ doubleClickMs: Number(query.get('doubleClickMs') || 500), source: 'chromium' }) },
   settings: { onLocalModelsChanged: () => () => {}, getLocalModels: async () => { throw new Error('No synthetic model store') } },
@@ -37,7 +44,16 @@ window.api = {
     snapshot: async () => snapshot,
     observation: async () => ({ snapshot, revision }),
     onChanged: callback => { listeners.add(callback); return () => listeners.delete(callback) },
-    aiSubtitleSnapshot: async () => null, onAiSubtitleChanged: () => () => {},
+    aiSubtitleSnapshot: async () => aiSubtitle, onAiSubtitleChanged: () => () => {},
+    aiSubtitleCommand: async (id, command) => {
+      if (!aiSubtitle || id !== snapshot.sessionId || !['start', 'stop'].includes(command.action)) {
+        throw new Error('Unexpected fixture subtitle command')
+      }
+      const enabled = command.action === 'start'
+      aiSubtitle = { ...aiSubtitle, enabled, phase: enabled ? 'ready' : 'idle',
+        ...(savedAiSubtitle ? { savedSubtitle: { ...aiSubtitle.savedSubtitle, active: enabled } } : {}) }
+      return aiSubtitle
+    },
     viewport: async value => { window.fixtureViewports.push(value); if (window.fixtureViewports.length > 100) window.fixtureViewports.shift() },
     control: async (id, command) => {
       if (id !== snapshot.sessionId) throw new Error('Wrong fixture session')
@@ -46,7 +62,11 @@ window.api = {
         case 'track': snapshot = { ...snapshot, tracks: snapshot.tracks.map(track => track.type === command.type
           ? { ...track, selected: track.id === command.id } : track) }; break
         case 'speed': snapshot = { ...snapshot, speed: command.value }; break
-        case 'seek': snapshot = { ...snapshot, position: command.seconds }; break
+        case 'seek': {
+          const position = command.relative ? snapshot.position + command.seconds : command.seconds
+          snapshot = { ...snapshot, position: Math.max(0, Math.min(snapshot.duration, position)) }
+          break
+        }
         case 'pause': snapshot = { ...snapshot, paused: command.paused, phase: command.paused ? 'paused' : 'playing' }; break
         case 'volume': snapshot = { ...snapshot, volume: command.value }; break
         case 'mute': snapshot = { ...snapshot, muted: command.muted }; break

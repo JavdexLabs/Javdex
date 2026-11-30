@@ -219,6 +219,7 @@ export function hasPausedBatchScrapeJob(): boolean {
 export function jobToBatchProgress(job: PersistedBatchScrapeJob): BatchProgress {
   const nextTarget = job.targets[job.nextIndex]
   return {
+    jobId: job.jobId,
     total: job.total,
     current: job.nextIndex,
     success: job.success,

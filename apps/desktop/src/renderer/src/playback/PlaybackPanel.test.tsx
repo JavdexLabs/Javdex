@@ -896,6 +896,27 @@ test('the unconfigured toolbar switch opens a guide without enabling or starting
   assert.deepEqual(controls, [])
 })
 
+test('the toolbar and settings can show a saved AI subtitle without installed models', async () => {
+  aiState = { ...aiSnapshot(), savedSubtitle: { output: 'japanese', active: false } }
+  const commands: string[] = []
+  aiCommand = async (sessionId, command) => {
+    commands.push(command!.action)
+    const active = command!.action === 'start'
+    return { ...aiState, sessionId: sessionId!, enabled: active, savedSubtitle: { output: 'japanese', active } }
+  }
+  await mount()
+  await act(async () => aiSwitch().props.onChange())
+  assert.equal(aiSwitch().props.checked, true)
+  assert.equal(aiSwitch().props['aria-expanded'], false)
+  assert.equal(renderer!.root.findAllByProps({ 'aria-label': 'AI 字幕处理位置' }).length, 0)
+
+  await options()
+  assert.ok(renderer!.root.findAllByProps({ role: 'status' }).some(node => renderedText(node).includes('正在显示已保存的日语 AI 字幕')))
+  await act(async () => button('停止 AI 字幕').props.onClick())
+  assert.equal(aiSwitch().props.checked, false)
+  assert.deepEqual(commands, ['start', 'stop'])
+})
+
 test('toolbar guide uses stable model navigation after docking unmounts the toolbar', async () => {
   aiState = { ...aiSnapshot(), supported: true }
   await mount(undefined, '/libraries/1/video/2')

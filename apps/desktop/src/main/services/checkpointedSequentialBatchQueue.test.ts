@@ -191,8 +191,13 @@ describe('CheckpointedSequentialBatchQueue', () => {
     assert.equal(queue.isPaused(), false)
   })
 
-  it('cancels a running job and clears the checkpoint', async () => {
+  it('stops processing on discard, surfaces checkpoint cleanup failure and allows retry', async (t) => {
     const checkpoints = createMemoryCheckpoints()
+    const failedDiscard = t.mock.method(checkpoints, 'discard', () => {
+      throw new Error('无法删除检查点')
+    })
+    const processed: string[] = []
+    const events: BatchProgress[] = []
     let release!: () => void
     const gate = new Promise<void>((resolve) => {
       release = resolve
@@ -213,6 +218,7 @@ describe('CheckpointedSequentialBatchQueue', () => {
         doneMessage: () => 'done',
         getCode: (target) => target.code,
         runTarget: async (target) => {
+          processed.push(target.code)
           if (target.code === 'A') await gate
           return { status: 'success', level: 'success', message: 'ok' }
         },
@@ -220,16 +226,25 @@ describe('CheckpointedSequentialBatchQueue', () => {
       })
     })
     queue.setCheckpointPort(checkpoints)
+    queue.setListener((progress) => events.push(progress))
 
     const started = queue.start({ fields: ['title'], labels: ['A', 'B'] })
+    const rejected = assert.rejects(started, /无法删除检查点/)
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(queue.isRunning(), true)
     queue.discard()
+    assert.equal(queue.getProgress().requestedAction, 'discard')
     release()
-    await started
+    await rejected
 
+    assert.deepEqual(processed, ['A'])
+    assert.ok(events.every((progress) => progress.status !== 'cancelled'))
+    assert.equal(events.at(-1)?.status, 'paused')
+    assert.match(events.at(-1)?.discardError ?? '', /无法删除检查点/)
+    assert.equal(checkpoints.load()?.nextIndex, 1)
+    failedDiscard.mock.restore()
+    queue.discard()
     assert.equal(checkpoints.load(), null)
-    assert.equal(queue.getProgress().status, 'idle')
   })
 
   it('recycles the scrape browser after each configured target interval', async () => {

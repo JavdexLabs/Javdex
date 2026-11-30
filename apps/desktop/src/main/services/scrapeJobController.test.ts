@@ -16,6 +16,11 @@ import {
   saveBatchScrapeJob
 } from './batchScrapeJobStore'
 
+const runningProgress: BatchProgress = {
+  total: 2, current: 1, success: 0, pending: 0, failed: 0,
+  currentCode: 'TEST-001', status: 'running', logs: []
+}
+
 function dependencies(
   overrides: Partial<ScrapeJobControllerDependencies> = {}
 ): ScrapeJobControllerDependencies {
@@ -38,6 +43,7 @@ function dependencies(
     getBatchState: () => ({ kind: null, progress: null, recoverable: true }),
     videoQueue: {
       isRunning: () => false,
+      getProgress: () => runningProgress,
       setListener: () => undefined,
       start: async () => undefined,
       resume: async () => undefined,
@@ -47,6 +53,7 @@ function dependencies(
     },
     actressQueue: {
       isRunning: () => false,
+      getProgress: () => runningProgress,
       setListener: () => undefined,
       setAvatarAutoCropListener: () => undefined,
       start: async () => undefined,
@@ -108,6 +115,65 @@ function dependencies(
 }
 
 describe('ScrapeJobController', () => {
+  it('rejects stale task controls when a replacement batch is running or paused', async () => {
+    const base = dependencies()
+    let running = true
+    let discarded = 0
+    let paused = 0
+    const controller = createScrapeJobController(dependencies({
+      checkpoints: { ...base.checkpoints, load: () => ({ kind: 'video', jobId: 'new', status: 'paused' }) as never },
+      videoQueue: {
+        ...base.videoQueue,
+        isRunning: () => running,
+        getProgress: () => ({ ...runningProgress, jobId: 'new' }),
+        pause: () => { paused++ },
+        discard: () => { discarded++ }
+      }
+    }))
+    assert.equal(controller.pauseActiveBatch('old'), false)
+    assert.equal(controller.discardActiveBatch('old'), false)
+    assert.equal(controller.pauseActiveBatch('new'), true)
+    assert.equal(paused, 1)
+    running = false
+    assert.equal(await controller.resumeActiveBatch('old'), false)
+    assert.equal(controller.discardActiveBatch('old'), false)
+    assert.equal(discarded, 0)
+    assert.equal(controller.discardActiveBatch('new'), true)
+    assert.equal(discarded, 1)
+  })
+
+  it('reads the active batch from its live queue before falling back to the checkpoint', () => {
+    const base = dependencies()
+    let active: 'video' | 'actress' | null = 'video'
+    const progress: BatchProgress = { ...runningProgress, requestedAction: 'pause' }
+    const checkpoint = { kind: 'video', progress: { ...runningProgress, status: 'paused' }, recoverable: true } as const
+    const controller = createScrapeJobController(dependencies({
+      getBatchState: () => checkpoint,
+      videoQueue: { ...base.videoQueue, isRunning: () => active === 'video', getProgress: () => progress },
+      actressQueue: { ...base.actressQueue, isRunning: () => active === 'actress', getProgress: () => progress }
+    }))
+
+    assert.deepEqual(controller.getBatchState(), { kind: 'video', progress, recoverable: true })
+    active = 'actress'
+    assert.deepEqual(controller.getBatchState(), { kind: 'actress', progress, recoverable: true })
+    active = null
+    assert.deepEqual(controller.getBatchState(), checkpoint)
+  })
+
+  it('returns a preflight failure to the resume caller', async (t) => {
+    t.mock.method(console, 'error', () => undefined)
+    const base = dependencies()
+    const controller = createScrapeJobController(dependencies({
+      checkpoints: { ...base.checkpoints, load: () => ({ kind: 'video', status: 'paused' }) as never },
+      videoQueue: {
+        ...base.videoQueue,
+        resume: async () => { throw new Error('当前批量任务属于其他资料库') }
+      }
+    }))
+
+    await assert.rejects(controller.resumeActiveBatch(), /当前批量任务属于其他资料库/)
+  })
+
   it('flushes and detaches UI progress on rejection before accepting another batch', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] })
     t.mock.method(console, 'error', () => undefined)
@@ -186,7 +252,6 @@ describe('ScrapeJobController', () => {
                 : { status: 'success', level: 'success', message: 'ok' }
             }
           })
-          if (terminal === 'cancelled') queue.resetToIdle()
         }
         const base = dependencies()
         let starts = 0
@@ -205,7 +270,7 @@ describe('ScrapeJobController', () => {
           checkpoints: { ...base.checkpoints, load: () => terminal === 'done' ? null : { kind, status: 'paused' } as never },
           emit: (channel, progress) => events.push({ channel, progress: progress as BatchProgress })
         }))
-        if (terminal !== 'done') controller.resumeActiveBatch()
+        if (terminal !== 'done') await controller.resumeActiveBatch()
         else if (kind === 'video') controller.startVideoBatch('scrape:videoBatchProgress', { status: 'all', fields: ['title'], mode: 'replace' })
         else controller.startActressBatch({ scope: 'all', fields: ['avatar'], mode: 'replace' })
         await new Promise((resolve) => setImmediate(resolve))
@@ -217,7 +282,7 @@ describe('ScrapeJobController', () => {
         assert.equal(final?.progress.success, processed - 1)
         assert.equal(final?.progress.failed, 1)
         assert.equal(final?.progress.currentCode, null)
-        assert.equal(events.at(-1)?.progress.status, terminal === 'cancelled' ? 'idle' : terminal)
+        assert.equal(events.at(-1)?.progress.status, terminal)
         assert.ok(events.every((event) => event.channel === (kind === 'video' ? 'scrape:videoBatchProgress' : 'actressScrape:batchProgress')))
         const delivered = events.length
         t.mock.timers.tick(1000)
@@ -408,10 +473,14 @@ describe('ScrapeJobController', () => {
       })
       resetBatchScrapeJobCache()
 
-      createDefaultScrapeJobController({
+      const controller = createDefaultScrapeJobController({
         emit: () => undefined,
         rendererAvailable: () => false
-      }).initialize()
+      })
+      assert.equal(controller.getBatchState().progress?.status, 'paused')
+      resetBatchScrapeJobCache()
+      assert.equal(loadBatchScrapeJob()?.status, 'running', 'reading progress does not rewrite the checkpoint')
+      controller.initialize()
       resetBatchScrapeJobCache()
 
       assert.equal(loadBatchScrapeJob()?.status, 'paused')
@@ -429,7 +498,7 @@ describe('ScrapeJobController', () => {
   })
 
   it('publishes progress and supports pause, resume, and discard for persisted batches', async () => {
-    let listener: ((progress: never) => void) | undefined
+    let listener: ((progress: BatchProgress) => void) | null = null
     let finishRun: (() => void) | undefined
     let running = false
     let paused = 0
@@ -444,9 +513,10 @@ describe('ScrapeJobController', () => {
           load: () => job
         },
         videoQueue: {
+          ...dependencies().videoQueue,
           isRunning: () => running,
           setListener: (next) => {
-            listener = next as (progress: never) => void
+            listener = next
           },
           start: async () => {
             running = true
@@ -455,6 +525,7 @@ describe('ScrapeJobController', () => {
           resume: async () => {
             resumed += 1
             running = true
+            listener?.(runningProgress)
             await new Promise<void>((resolve) => { finishRun = resolve })
           },
           pause: () => {
@@ -483,25 +554,16 @@ describe('ScrapeJobController', () => {
     assert.equal(controller.pauseActiveBatch(), true)
     assert.equal(paused, 1)
     await new Promise((resolve) => setImmediate(resolve))
-    assert.equal(controller.resumeActiveBatch(), true)
-    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(await controller.resumeActiveBatch(), true)
+    assert.equal(running, true, 'resume returns while the queue is still running')
     assert.equal(resumed, 1)
-    listener?.({
-      total: 1,
-      current: 1,
-      success: 1,
-      pending: 0,
-      failed: 0,
-      currentCode: null,
-      status: 'done',
-      logs: []
-    } as never)
     assert.equal(events.at(-1)?.channel, 'scrape:videoBatchProgress')
     running = false
     finishRun?.()
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(controller.discardActiveBatch(), true)
     assert.equal(discarded, 1)
+    assert.equal((events.at(-1)?.payload as BatchProgress).status, 'cancelled')
   })
 
   it('prevents starting a scrape batch while automatic crop owns the batch lock', () => {

@@ -87,9 +87,9 @@ export interface ScrapeIpcContract {
   }
   [IPC.SCRAPE_REMATCH_BATCH_CANCEL]: { args: []; result: boolean }
   [IPC.BATCH_SCRAPE_STATE]: { args: []; result: BatchScrapeState }
-  [IPC.BATCH_SCRAPE_PAUSE]: { args: []; result: boolean }
-  [IPC.BATCH_SCRAPE_RESUME]: { args: []; result: boolean }
-  [IPC.BATCH_SCRAPE_DISCARD]: { args: []; result: boolean }
+  [IPC.BATCH_SCRAPE_PAUSE]: { args: [expectedJobId?: string]; result: boolean }
+  [IPC.BATCH_SCRAPE_RESUME]: { args: [expectedJobId?: string]; result: boolean }
+  [IPC.BATCH_SCRAPE_DISCARD]: { args: [expectedJobId?: string]; result: boolean }
   [IPC.AVATAR_AUTO_CROP_BATCH_BEGIN]: { args: []; result: string }
   [IPC.AVATAR_AUTO_CROP_BATCH_TARGETS]: { args: [token: string, afterId: number]; result: ActressAvatarCropTargetPage }
   [IPC.AVATAR_AUTO_CROP_BATCH_END]: { args: [token: string]; result: boolean }

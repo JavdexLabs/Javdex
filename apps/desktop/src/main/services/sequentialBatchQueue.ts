@@ -13,6 +13,7 @@ export interface QueueItemOutcome {
 
 export interface SequentialBatchRun<TTarget> {
   targets: TTarget[]
+  jobId?: string
   startIndex?: number
   initialProgress?: Pick<BatchProgress, 'success' | 'pending' | 'failed' | 'logs'>
   resumeMessage?: string
@@ -25,6 +26,7 @@ export interface SequentialBatchRun<TTarget> {
   exceptionMessage: (target: TTarget, err: Error) => string
   delayAfterTarget?: boolean
   onCheckpoint?: (progress: BatchProgress, nextIndex: number) => void
+  onDiscard?: () => void
 }
 
 export type SequentialBatchOutcome = 'done' | 'paused' | 'cancelled'
@@ -32,8 +34,6 @@ export type SequentialBatchOutcome = 'done' | 'paused' | 'cancelled'
 export class SequentialBatchQueue<TTarget> {
   private progress: BatchProgress = this.emptyProgress()
   private listener: ProgressListener | null = null
-  private pauseRequested = false
-  private cancelRequested = false
   private running = false
 
   setListener(fn: ProgressListener | null): void {
@@ -54,23 +54,17 @@ export class SequentialBatchQueue<TTarget> {
   }
 
   pause(): void {
-    if (this.running) {
-      this.pauseRequested = true
+    if (this.running && !this.progress.requestedAction) {
+      this.progress.requestedAction = 'pause'
       this.emit()
     }
   }
 
   cancel(): void {
-    if (this.running) {
-      this.cancelRequested = true
+    if (this.running && this.progress.requestedAction !== 'discard') {
+      this.progress.requestedAction = 'discard'
       this.emit()
     }
-  }
-
-  /** Clear progress counters and return to idle (e.g. after user terminates a batch). */
-  resetToIdle(): void {
-    this.progress = this.emptyProgress()
-    this.emit()
   }
 
   async start(run: SequentialBatchRun<TTarget>): Promise<SequentialBatchOutcome> {
@@ -80,6 +74,7 @@ export class SequentialBatchQueue<TTarget> {
     const initial = run.initialProgress
     this.progress = {
       ...this.emptyProgress(),
+      ...(run.jobId ? { jobId: run.jobId } : {}),
       total: run.targets.length,
       current: startIndex,
       success: initial?.success ?? 0,
@@ -88,8 +83,6 @@ export class SequentialBatchQueue<TTarget> {
       logs: initial?.logs ? [...initial.logs] : [],
       status: 'running'
     }
-    this.pauseRequested = false
-    this.cancelRequested = false
     this.running = true
 
     if (startIndex > 0) {
@@ -103,7 +96,9 @@ export class SequentialBatchQueue<TTarget> {
 
     try {
       for (let i = startIndex; i < run.targets.length; i++) {
-        if (this.pauseRequested) {
+        const requestedAction = this.progress.requestedAction
+        if (requestedAction === 'discard') break
+        if (requestedAction === 'pause') {
           this.progress.status = 'paused'
           this.progress.current = i
           this.progress.currentCode = null
@@ -112,14 +107,6 @@ export class SequentialBatchQueue<TTarget> {
           outcome = 'paused'
           break
         }
-        if (this.cancelRequested) {
-          this.progress.status = 'cancelled'
-          this.progress.currentCode = null
-          this.log('-', 'info', run.cancelledMessage)
-          outcome = 'cancelled'
-          break
-        }
-
         const target = run.targets[i]
         const code = run.getCode(target)
         this.progress.current = i + 1
@@ -141,7 +128,7 @@ export class SequentialBatchQueue<TTarget> {
         this.emit()
 
         const isLast = i === run.targets.length - 1
-        if (!isLast && !this.pauseRequested && !this.cancelRequested && run.delayAfterTarget !== false) {
+        if (!isLast && !this.progress.requestedAction && run.delayAfterTarget !== false) {
           const delay = this.randomDelay()
           this.log('-', 'info', `等待 ${(delay / 1000).toFixed(1)}s 后继续...`)
           this.emit()
@@ -149,16 +136,26 @@ export class SequentialBatchQueue<TTarget> {
         }
       }
 
-      if (outcome === 'done' && this.progress.status === 'running') {
+      if (this.progress.requestedAction === 'discard') {
+        run.onDiscard?.()
+        this.progress.status = 'cancelled'
+        this.log('-', 'info', run.cancelledMessage)
+        outcome = 'cancelled'
+      } else if (outcome === 'done') {
         this.progress.status = 'done'
         this.log('-', 'info', run.doneMessage(this.progress))
       }
     } catch (error) {
       this.progress.status = 'paused'
-      this.log('-', 'error', `批量任务异常，已停止后续处理：${String(error)}`)
+      const reason = error instanceof Error ? error.message : String(error)
+      if (this.progress.requestedAction === 'discard') {
+        this.progress.discardError = `终止任务失败，已停止后续刮削。${reason}`
+      }
+      this.log('-', 'error', this.progress.discardError ?? `批量任务异常，已停止后续处理：${reason}`)
       throw error
     } finally {
       this.progress.currentCode = null
+      delete this.progress.requestedAction
       this.running = false
       this.emit()
     }

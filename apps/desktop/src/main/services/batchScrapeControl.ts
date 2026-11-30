@@ -62,12 +62,8 @@ export function assertActressBatchJobRecoverable(job: PersistedBatchScrapeJob): 
 }
 
 export function getBatchScrapeState(): BatchScrapeState {
-  let job = loadBatchScrapeJob()
+  const job = loadBatchScrapeJob()
   if (!job) return { kind: null, progress: null, recoverable: true }
-  if (job.status === 'running') {
-    job = { ...job, status: 'paused' }
-    saveBatchScrapeJob(job)
-  }
   const prepared = prepareLoadedBatchScrapeJob(job)
   return {
     kind: prepared.job.kind,

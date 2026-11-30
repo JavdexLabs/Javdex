@@ -68,9 +68,29 @@ test('late discovery never adds old subtitles to a replacement playback', async 
   const waiting = new Promise<void>(done => { release = done })
   f.wait(() => waiting)
   try {
-    f.tick(); f.replace(); release(); await f.discovery.refresh()
+    f.tick()
+    const old = f.discovery.refresh()
+    f.replace(); release(); await old
     assert.equal(f.added.length, 0)
     assert.equal(f.selections.length, 0)
+  } finally { release(); await f.cleanup() }
+})
+
+test('a refresh requested by a new playback waits for the old scan and discovers its saved AI file', async () => {
+  const f = await fixture()
+  let release!: () => void
+  const waiting = new Promise<void>(done => { release = done })
+  f.wait(() => waiting)
+  try {
+    const file = path.join(f.root, 'ABC.zh-ja.ai.srt')
+    await fs.writeFile(file, 'saved AI subtitle')
+    const old = f.discovery.refresh()
+    f.replace()
+    const current = f.discovery.refresh()
+    release()
+    await Promise.all([old, current])
+    assert.equal(f.added.filter(item => item.file === file).length, 1)
+    assert.deepEqual(f.discovery.savedAiSubtitle('two'), { file, output: 'bilingual' })
   } finally { release(); await f.cleanup() }
 })
 

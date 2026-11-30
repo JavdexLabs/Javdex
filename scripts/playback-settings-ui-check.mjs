@@ -125,7 +125,13 @@ try {
   }
   for (const fullscreen of [false, true]) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
-    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/playback-settings.html${fullscreen ? '?fullscreen=1' : ''}`)
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/playback-settings.html?aiSubtitle=1${fullscreen ? '&fullscreen=1' : ''}`)
+    const assertSeek = async (key, seconds, message) => {
+      const previous = await page.evaluate(() => window.fixtureCommands.length)
+      await page.keyboard.press(key)
+      assert.deepEqual(await page.evaluate(start => window.fixtureCommands.slice(start), previous),
+        [{ kind: 'seek', relative: true, seconds }], message)
+    }
     if (fullscreen) {
       await page.getByRole('dialog', { name: '内置播放器', exact: true }).waitFor()
       await page.mouse.move(640, 400)
@@ -193,9 +199,50 @@ try {
     const beforeSelect = await page.evaluate(() => window.fixtureCommands.length)
     await page.keyboard.press('ArrowDown')
     await page.getByRole('listbox').waitFor({ state: 'visible' })
+    await page.keyboard.press('ArrowRight')
     assert.equal(await page.evaluate(() => window.fixtureCommands.length), beforeSelect,
-      'a focused dropdown owns ArrowDown and does not change playback volume')
-    await page.keyboard.press('Escape')
+      'an open speed menu does not change playback volume or position')
+    await page.getByRole('option', { name: '1.5×', exact: true }).click()
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '快捷倍速')
+    await assertSeek('ArrowRight', 5, 'right arrow seeks after a quick speed selection')
+    await assertSeek('Shift+ArrowLeft', -30, 'shift-left seeks after a quick speed selection')
+
+    await selectPlaybackSetting(page, '倍速', '2×')
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '倍速')
+    await assertSeek('ArrowLeft', -5, 'left arrow seeks after a speed selection in the settings pane')
+    await closePlaybackSettings(page)
+
+    const aiSubtitle = page.getByRole('switch', { name: 'AI 字幕', exact: true })
+    const video = page.getByRole('button', { name: '视频画面，单击播放或暂停，双击全屏', exact: true })
+    const videoHasFocus = () => video.evaluate(element => document.activeElement === element)
+    await aiSubtitle.click()
+    await page.waitForFunction(() => document.querySelector('input[aria-label="AI 字幕"]').checked)
+    assert.equal(await videoHasFocus(), true, 'the toolbar switch returns focus to the video')
+    await assertSeek('ArrowRight', 5, 'right arrow seeks after enabling AI subtitles')
+    const volumeWithSubtitles = Number(await volumeSlider.inputValue())
+    await page.keyboard.press('ArrowUp')
+    assert.deepEqual((await page.evaluate(() => window.fixtureCommands)).at(-1), { kind: 'volume', value: volumeWithSubtitles + 5 })
+    const wasPaused = await page.evaluate(async () => (await window.api.playback.snapshot()).paused)
+    await page.keyboard.press('Space')
+    assert.deepEqual((await page.evaluate(() => window.fixtureCommands)).at(-1), { kind: 'pause', paused: !wasPaused })
+    assert.equal(await aiSubtitle.isChecked(), true, 'Space controls playback without toggling subtitles')
+
+    await aiSubtitle.click()
+    await page.waitForFunction(() => !document.querySelector('input[aria-label="AI 字幕"]').checked)
+    assert.equal(await videoHasFocus(), true, 'disabling subtitles also restores playback focus')
+    await assertSeek('ArrowLeft', -5, 'left arrow seeks after disabling AI subtitles')
+    await volumeSlider.focus()
+    await page.keyboard.press('Tab')
+    assert.equal(await speed.evaluate(element => document.activeElement === element), true, 'Tab skips the toolbar subtitle switch')
+
+    await openPlaybackSettings(page, '字幕')
+    await page.getByRole('button', { name: '开启 AI 字幕', exact: true }).focus()
+    await page.keyboard.press('Space')
+    await page.getByRole('button', { name: '关闭 AI 字幕显示', exact: true }).waitFor()
+    await page.keyboard.press('Space')
+    await page.getByRole('button', { name: '开启 AI 字幕', exact: true }).waitFor()
+    await closePlaybackSettings(page)
+
     if (fullscreen) await page.mouse.move(640, 795)
     const settings = page.getByRole('button', { name: '播放设置', exact: true })
     await settings.focus()
@@ -225,6 +272,20 @@ try {
     console.log(`Playback focus restoration and page-level seek: ${fullscreen ? 'fullscreen' : 'expanded'} PASS`)
     await page.close()
   }
+  const savedPage = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  await savedPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/playback-settings.html?aiSubtitle=saved`)
+  const savedSwitch = savedPage.getByRole('switch', { name: 'AI 字幕', exact: true })
+  await savedSwitch.click()
+  await savedPage.waitForFunction(() => document.querySelector('input[aria-label="AI 字幕"]').checked)
+  assert.equal(await savedPage.getByRole('group', { name: 'AI 字幕处理位置' }).count(), 0)
+  await openPlaybackSettings(savedPage, '字幕')
+  await savedPage.getByText('正在显示已保存的日中双语 AI 字幕', { exact: true }).waitFor()
+  await savedPage.getByRole('button', { name: '关闭 AI 字幕显示', exact: true }).click()
+  await savedPage.getByText('可使用已保存的日中双语 AI 字幕', { exact: true }).waitFor()
+  assert.equal(await savedSwitch.isChecked(), false)
+  await savedPage.close()
+  console.log('Saved AI subtitles without models: PASS')
+
   const dockedPage = await browser.newPage({ viewport: { width: 1280, height: 800 } })
   await dockedPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/playback-settings.html`)
   await dockedPage.getByRole('button', { name: '收起到底栏', exact: true }).click()

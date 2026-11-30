@@ -182,9 +182,9 @@ export function registerScrapeHandlers(ctx: IpcContext, backend: CatalogBackend,
   registerScrapeHandler(IPC.ACTRESS_SCRAPE_BATCH_CANCEL, () => jobs.pauseActressBatch())
 
   registerScrapeHandler(IPC.BATCH_SCRAPE_STATE, () => jobs.getBatchState())
-  registerScrapeHandler(IPC.BATCH_SCRAPE_PAUSE, () => jobs.pauseActiveBatch())
-  registerScrapeHandler(IPC.BATCH_SCRAPE_RESUME, () => jobs.resumeActiveBatch())
-  registerScrapeHandler(IPC.BATCH_SCRAPE_DISCARD, () => jobs.discardActiveBatch())
+  registerScrapeHandler(IPC.BATCH_SCRAPE_PAUSE, (jobId) => jobs.pauseActiveBatch(jobId))
+  registerScrapeHandler(IPC.BATCH_SCRAPE_RESUME, (jobId) => jobs.resumeActiveBatch(jobId))
+  registerScrapeHandler(IPC.BATCH_SCRAPE_DISCARD, (jobId) => jobs.discardActiveBatch(jobId))
   registerScrapeHandler(IPC.AVATAR_AUTO_CROP_BATCH_BEGIN, () => jobs.beginAvatarAutoCropBatch())
   registerScrapeHandler(IPC.AVATAR_AUTO_CROP_BATCH_TARGETS, (token, afterId) => jobs.pageAvatarAutoCropTargets(token, afterId))
   registerScrapeHandler(IPC.AVATAR_AUTO_CROP_BATCH_END, (token) =>

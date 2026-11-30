@@ -860,9 +860,9 @@ const api = {
   },
   batchScrape: {
     getState: () => invokeScrape(IPC.BATCH_SCRAPE_STATE),
-    pause: () => invokeScrape(IPC.BATCH_SCRAPE_PAUSE),
-    resume: () => invokeScrape(IPC.BATCH_SCRAPE_RESUME),
-    discard: () => invokeScrape(IPC.BATCH_SCRAPE_DISCARD)
+    pause: (jobId?: string) => invokeScrape(IPC.BATCH_SCRAPE_PAUSE, jobId),
+    resume: (jobId?: string) => invokeScrape(IPC.BATCH_SCRAPE_RESUME, jobId),
+    discard: (jobId?: string) => invokeScrape(IPC.BATCH_SCRAPE_DISCARD, jobId)
   },
   avatarAutoCropBatch: {
     begin: () => invokeScrape(IPC.AVATAR_AUTO_CROP_BATCH_BEGIN),

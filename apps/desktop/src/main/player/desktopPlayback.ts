@@ -158,6 +158,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   })
   const aiSubtitles = createAiSubtitleController({
     background: subtitleTasks,
+    savedFiles: subtitleDiscovery,
     root: aiPaths.cache, workRoot: aiPaths.work, native,
     runtime: getLocalModels().subtitleRuntime(),
     acquireRuntime: () => getLocalModels().acquireSubtitleRuntime(),

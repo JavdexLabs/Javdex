@@ -14,7 +14,7 @@ window.failTasks = false
 let scanActive = true
 let onBatch = () => {}
 const libraries = [{ id: 1, name: '默认媒体库', pendingScanGroupCount: 2 }]
-let batch = { status: 'running', total: 200, current: 80, success: 78, pending: 2, failed: 0, currentCode: 'DEMO-081', logs: [{ time: '10:30', code: 'DEMO-080', level: 'success', message: '已写入资料' }] }
+let batch = { jobId: 'video-batch', status: 'running', total: 200, current: 80, success: 78, pending: 2, failed: 0, currentCode: 'DEMO-081', logs: [{ time: '10:30', code: 'DEMO-080', level: 'success', message: '已写入资料' }] }
 let tasks = [
   { id: 'running', title: 'DEMO-001 · 山间旅程', status: 'running', duration: 100, recognizedSeconds: 65, translatedSeconds: 42 },
   { id: 'queued', title: 'DEMO-002 · 海岸漫步', status: 'queued', duration: 100, recognizedSeconds: 0, translatedSeconds: 0 },
@@ -34,14 +34,29 @@ window.taskCommandDetails = []
 window.failCommand = null
 window.emptyTasks = () => { tasks = []; scanActive = false; batch = { ...batch, status: 'idle' }; onBatch(batch) }
 window.setBatchWithoutEvent = status => { batch = { ...batch, status } }
+let onRematchBatch = () => {}
+window.publishRematchProgress = () => { batch = { ...batch, jobId: crypto.randomUUID(), status: 'running' }; onRematchBatch(batch) }
+window.finishBatchCommand = discardError => {
+  batch = { ...batch, status: batch.requestedAction === 'pause' || discardError ? 'paused' : 'cancelled', requestedAction: undefined, discardError }
+  onBatch(batch)
+}
 window.api = {
   metadataTranslation: { list: async () => ({ total: 0, running: 0, attention: 0 }) },
   mediaLibraries: { list: async () => libraries },
-  scrape: { countPending: async () => 2, onVideoBatchProgress: fn => { onBatch = fn; return () => { onBatch = () => {} } }, pagePending: async () => ({ items: [], total: 2, offset: 0 }) },
+  scrape: { countPending: async () => 2, onVideoBatchProgress: fn => { onBatch = fn; return () => { onBatch = () => {} } },
+    onRematchBatchProgress: fn => { onRematchBatch = fn; return () => { onRematchBatch = () => {} } },
+    pagePending: async () => ({ items: [], total: 2, offset: 0 }) },
   actressScrape: { conflictSummary: async () => ({ groupCount: 1 }), onBatchProgress: () => () => {}, pageConflicts: async () => ({ items: [], total: 1, offset: 0 }) },
   batchScrape: { getState: async () => ({ kind: 'video', progress: batch, recoverable: true }),
-    ...Object.fromEntries(['pause', 'resume', 'discard'].map(action => [action, async () => {
-      window.taskCommands.push(action); batch = { ...batch, status: { pause: 'paused', resume: 'running', discard: 'cancelled' }[action] }; onBatch(batch)
+    ...Object.fromEntries(['pause', 'resume', 'discard'].map(action => [action, async jobId => {
+      window.taskCommands.push(action)
+      if (jobId !== batch.jobId || batch.status === 'idle') return false
+      if (action === 'resume' && window.failBatchResume) throw new Error('当前批量任务属于其他资料库')
+      if (action === 'resume') batch = { ...batch, status: 'running', discardError: undefined }
+      else if (action === 'discard' && batch.status === 'paused') batch = { ...batch, status: 'cancelled', discardError: undefined }
+      else batch = { ...batch, requestedAction: action }
+      onBatch(batch)
+      return true
     }])) },
   scan: { getActive: async () => scanActive ? [{ libraryId: 1, runId: 'scan', progress: { scanned: 128, imported: 20, currentFile: 'DEMO-004.mp4' } }] : [],
     cancel: async () => { window.taskCommands.push('scan-cancel'); scanActive = false; return true },

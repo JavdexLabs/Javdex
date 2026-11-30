@@ -268,7 +268,11 @@ describe('actress batch scrape persistence lifecycle', () => {
 
   it('clears a cancelled task file without deleting its completed pending result', async () => {
     let cancelRequested = false
+    let checkpointPresentAtCancellation: boolean | undefined
     actressScrapeQueue.setListener((progress) => {
+      if (progress.status === 'cancelled') {
+        checkpointPresentAtCancellation = fs.existsSync(jobFilePath())
+      }
       if (cancelRequested) return
       if (progress.current >= 1 && progress.status === 'running') {
         cancelRequested = true
@@ -286,8 +290,10 @@ describe('actress batch scrape persistence lifecycle', () => {
     })
 
     assert.equal(fs.existsSync(jobFilePath()), false)
+    assert.equal(checkpointPresentAtCancellation, false)
+    resetBatchScrapeJobCache()
     assert.equal(loadBatchScrapeJob(), null)
-    assert.equal(actressScrapeQueue.getProgress().status, 'idle')
+    assert.equal(actressScrapeQueue.getProgress().status, 'cancelled')
     assert.equal(actressIdentityConflictWorkflow.countPendingScrapes(), 1)
     assert.match(
       actressIdentityConflictWorkflow.listConflictGroups()[0].candidates[0].batchJobId ?? '',

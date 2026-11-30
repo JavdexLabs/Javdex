@@ -1742,7 +1742,7 @@ describe('mediaLibraryRepo', () => {
       expectedRevision: adopting.revision,
       root: { path: aliasPath }
     })
-    fs.symlinkSync(managedPath, aliasPath, 'dir')
+    fs.symlinkSync(managedPath, aliasPath, process.platform === 'win32' ? 'junction' : 'dir')
 
     assert.throws(
       () =>

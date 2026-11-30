@@ -1,4 +1,4 @@
-import type { ScanCompletionResult } from '@shared/libraryTypes'
+import type { LibraryScanEvent, ScanCompletionResult } from '@shared/libraryTypes'
 import type { CatalogTaskSnapshot } from '@shared/protocol/tasks'
 import type { CatalogBackend } from '../application/catalogBackend'
 import {
@@ -8,6 +8,7 @@ import {
 import { ipcMutation } from '../application/mutationContext'
 
 const remoteScanWaits = new Map<string, AbortController>()
+type ScanSettlement = Extract<LibraryScanEvent, { phase: 'completed' | 'failed' }>
 
 export function abortRemoteCatalogScanWait(taskId: string): boolean {
   const abort = remoteScanWaits.get(taskId)
@@ -16,15 +17,16 @@ export function abortRemoteCatalogScanWait(taskId: string): boolean {
   return true
 }
 
-export async function requestRemoteCatalogScanCancel(
+export async function requestCatalogScanCancel(
   backend: CatalogBackend,
   taskId: string
 ): Promise<boolean> {
-  await backend.tasks.cancel({ taskId }, ipcMutation())
-  return true
+  const task = await backend.tasks.cancel({ taskId }, ipcMutation())
+  return task.state === 'cancelRequested' || task.state === 'cancelled'
 }
 
 function completionFromTask(libraryId: number, task: CatalogTaskSnapshot): ScanCompletionResult {
+  if (task.scanResult) return task.scanResult
   return {
     libraryId,
     runId: task.taskId,
@@ -60,32 +62,42 @@ export async function scanRunMutation(backend: CatalogBackend, libraryId: number
   })
 }
 
-async function waitForRemoteScan(
+async function waitForScan(
   backend: CatalogBackend,
   libraryId: number,
   taskId: string,
   onProgress?: (task: CatalogTaskSnapshot) => void,
+  onSettled?: (event: ScanSettlement) => void,
   signal?: AbortSignal
 ): Promise<ScanCompletionResult> {
   const task = await waitForCatalogTask({
     backend,
     taskId,
     timeoutMs: null,
+    ...(backend.mode === 'local' ? { intervalMs: 250 } : {}),
     signal,
     onApplied: (snapshot) => {
       if (!isTerminalCatalogTaskState(snapshot.state)) onProgress?.(snapshot)
     }
   })
-  if (task.state === 'failed') {
-    throw new Error(task.label || '扫描失败')
+  const identity: Pick<ScanSettlement, 'libraryId' | 'runId' | 'trigger'> = {
+    libraryId, runId: taskId, trigger: task.scanTrigger ?? 'manual'
   }
-  return completionFromTask(libraryId, task)
+  if (task.state === 'failed' || task.state === 'needsInspection') {
+    const error = task.label || '扫描失败'
+    onSettled?.({ ...identity, phase: 'failed', error })
+    throw new Error(error)
+  }
+  const result = completionFromTask(libraryId, task)
+  onSettled?.({ ...identity, phase: 'completed', result })
+  return result
 }
 
-export async function runRemoteScanThroughBackend(
+export async function runCatalogScanThroughBackend(
   backend: CatalogBackend,
   libraryId: number,
-  onProgress?: (task: CatalogTaskSnapshot) => void
+  onProgress?: (task: CatalogTaskSnapshot) => void,
+  onSettled?: (event: ScanSettlement) => void
 ): Promise<ScanCompletionResult> {
   const accepted = (await backend.libraries.runScan(
     { libraryId },
@@ -94,7 +106,7 @@ export async function runRemoteScanThroughBackend(
   const abort = new AbortController()
   remoteScanWaits.set(accepted.taskId, abort)
   try {
-    return await waitForRemoteScan(backend, libraryId, accepted.taskId, onProgress, abort.signal)
+    return await waitForScan(backend, libraryId, accepted.taskId, onProgress, onSettled, abort.signal)
   } finally {
     remoteScanWaits.delete(accepted.taskId)
   }

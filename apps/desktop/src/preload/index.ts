@@ -524,6 +524,7 @@ const api = {
     onChanged: (cb: () => void) => onAppEvent(IPC.RECENT_PLAYBACK_CHANGED, cb)
   },
   playlists: {
+    onWatchLaterRemoved: (cb: (change: { playlistId: number; videoId: number }) => void) => onAppEvent(IPC.WATCH_LATER_REMOVED, cb),
     listPage: (query: import('@shared/playlistTypes').PlaylistListQuery) => invokeApp(IPC.PLAYLIST_LIST_PAGE, query),
     metadata: (id: number, sortBy?: PlaylistVideoSortBy, sortDir?: SortDir) =>
       invokeApp(IPC.PLAYLIST_METADATA, id, sortBy, sortDir),

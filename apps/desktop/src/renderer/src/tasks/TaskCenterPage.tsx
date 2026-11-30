@@ -11,6 +11,7 @@ import { pendingCenterPath } from '../listView/pendingRoutes'
 import SubtitleTasksDialog from '../playback/SubtitleTasksDialog'
 import { playbackTime } from '../playback/playbackTime'
 import { useTaskCenterData } from './useTaskCenterData'
+import { scanKeys } from '../query/queryKeys'
 import TaskCenterFrame from './TaskCenterFrame'
 import { parseTaskTab, taskCenterPath, type TaskTab } from './taskCenterRoutes'
 import { subtitleIsRunning, subtitleProgress, type SubtitleTaskFilter } from './taskCenterState'
@@ -39,7 +40,7 @@ export default function TaskCenterPage(): JSX.Element {
   const data = useTaskCenterData()
   const { catalogReadsEnabled, session } = useDesktopSession()
   const batches = useBatchScrapeActivity()
-  const scans = useQuery({ queryKey: ['task-center', 'active-scans'], queryFn: () => api.scan.getActive(),
+  const scans = useQuery({ queryKey: scanKeys.active, queryFn: () => api.scan.getActive(),
     refetchInterval: 2000, enabled: catalogReadsEnabled })
   const [refreshing, setRefreshing] = useState(false)
   const refresh = async (): Promise<void> => {

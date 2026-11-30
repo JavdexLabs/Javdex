@@ -23,12 +23,11 @@ import type { CatalogBackend } from '../application/catalogBackend'
 import { ipcMutation } from '../application/mutationContext'
 import {
   abortRemoteCatalogScanWait,
-  requestRemoteCatalogScanCancel,
-  runRemoteScanThroughBackend,
-  scanRunMutation
+  requestCatalogScanCancel,
+  runCatalogScanThroughBackend
 } from './scanRemoteRun'
 
-export { abortRemoteCatalogScanWait, requestRemoteCatalogScanCancel, runRemoteScanThroughBackend }
+export { abortRemoteCatalogScanWait, requestCatalogScanCancel }
 import { structuredError } from '@shared/protocol/errors'
 import { normalizeAbsoluteLocalPath } from '@library/localPathIdentity'
 import type { MediaLibraryRoot } from '@shared/mediaLibraryTypes'
@@ -320,55 +319,15 @@ export function registerScanLatestHandler(
   commandAdapter.register(IPC.SCAN_LATEST_GET, (libraryId) => readLatest(libraryId))
 }
 
-function waitForLocalScan(libraryId: number): {
-  promise: Promise<ScanCompletionResult>
-  cancel: () => void
-} {
-  let unsubscribe = (): void => {}
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const promise = new Promise<ScanCompletionResult>((resolve, reject) => {
-    timer = setTimeout(() => {
-      unsubscribe()
-      reject(new Error('扫描超时'))
-    }, 120_000)
-    unsubscribe = scanCoordinator.subscribe((event) => {
-      if (event.libraryId !== libraryId) return
-      if (event.phase === 'completed') {
-        if (timer) clearTimeout(timer)
-        unsubscribe()
-        resolve(event.result)
-      } else if (event.phase === 'failed') {
-        if (timer) clearTimeout(timer)
-        unsubscribe()
-        reject(new Error(event.error))
-      }
-    })
-  })
-  return {
-    promise,
-    cancel: () => {
-      if (timer) clearTimeout(timer)
-      unsubscribe()
-    }
-  }
-}
-
 export async function runScanThroughBackend(
   backend: CatalogBackend,
   libraryId: number,
-  onProgress?: Parameters<typeof runRemoteScanThroughBackend>[2]
+  onProgress?: Parameters<typeof runCatalogScanThroughBackend>[2],
+  onSettled?: Parameters<typeof runCatalogScanThroughBackend>[3]
 ): Promise<ScanCompletionResult> {
-  if (backend.mode === 'remote') {
-    return runRemoteScanThroughBackend(backend, libraryId, onProgress)
-  }
-  const waiting = waitForLocalScan(libraryId)
-  try {
-    await backend.libraries.runScan({ libraryId }, await scanRunMutation(backend, libraryId))
-    return await waiting.promise
-  } catch (error) {
-    waiting.cancel()
-    throw error
-  }
+  return backend.mode === 'remote'
+    ? runCatalogScanThroughBackend(backend, libraryId, onProgress, onSettled)
+    : runCatalogScanThroughBackend(backend, libraryId)
 }
 
 export function registerScanAuditReadHandlers(
@@ -411,44 +370,25 @@ export function registerScanAuditRevealHandler(
 }
 
 export async function readActiveScanProgress(
-  backend: CatalogBackend,
-  readLocal = () => scanCoordinator.getActiveProgress()
+  backend: CatalogBackend
 ): Promise<import('@shared/libraryTypes').LibraryScanProgressEvent[]> {
-    if (backend.mode === 'remote') {
-      const active = [] as import('@shared/libraryTypes').LibraryScanProgressEvent[]
-      // Page through recent tasks: a long-running scan need not be in the first page.
-      for (let offset = 0; ; offset += 100) {
-        const tasks = await backend.tasks.list({ limit: 100, offset })
-        for (const task of tasks) {
-          if (task.kind === 'scan' && task.libraryId != null && ['queued', 'running', 'cancelRequested'].includes(task.state)) {
-            active.push({ libraryId: task.libraryId, runId: task.taskId, progress: {
-              scanned: task.counts?.scanned ?? 0, imported: task.counts?.imported ?? 0, currentFile: task.label ?? ''
-            } })
-          }
-        }
-        if (tasks.length < 100) break
-      }
-      return active
-    }
-    const event = readLocal()
-    return event && (event.phase === 'started' || event.phase === 'progress')
-      ? [{ libraryId: event.libraryId, runId: event.runId,
-          progress: event.phase === 'progress' ? event.progress : { scanned: 0, imported: 0, currentFile: '' } }]
-      : []
+  const tasks = await backend.tasks.list({ kind: 'scan', activeOnly: true })
+  return tasks.flatMap(task => task.libraryId == null ? [] : [{ libraryId: task.libraryId, runId: task.taskId, progress: {
+    scanned: task.counts?.scanned ?? 0, imported: task.counts?.imported ?? 0, currentFile: task.label ?? ''
+  } }])
 }
 
 export function registerScanHandlers(ctx: IpcContext, backend: CatalogBackend): void {
   appCommandAdapter.register(IPC.SCAN_ACTIVE_GET, () => readActiveScanProgress(backend))
   scanCoordinator.subscribe((event) => {
     const webContents = ctx.getWindow()?.webContents
-    appEventAdapter.send(webContents, IPC.SCAN_STATE_CHANGED, event)
     if (event.phase === 'progress') {
       appEventAdapter.send(webContents, IPC.SCAN_PROGRESS, {
         libraryId: event.libraryId,
         runId: event.runId,
         progress: event.progress
       })
-    }
+    } else appEventAdapter.send(webContents, IPC.SCAN_STATE_CHANGED, event)
   })
 
   appCommandAdapter.register(IPC.SCAN_RUN, async (libraryId): Promise<ScanCompletionResult> =>
@@ -462,15 +402,10 @@ export function registerScanHandlers(ctx: IpcContext, backend: CatalogBackend): 
           currentFile: task.label ?? ''
         }
       })
-    })
+    }, (event) => appEventAdapter.send(ctx.getWindow()?.webContents, IPC.SCAN_STATE_CHANGED, event))
   )
 
-  appCommandAdapter.register(IPC.SCAN_CANCEL, async (runId): Promise<boolean> => {
-    if (backend.mode === 'remote') {
-      return requestRemoteCatalogScanCancel(backend, runId)
-    }
-    return scanCoordinator.cancel(runId)
-  })
+  appCommandAdapter.register(IPC.SCAN_CANCEL, (runId) => requestCatalogScanCancel(backend, runId))
   registerScanLatestHandler(appCommandAdapter, (libraryId) => backend.libraries.latestScan({ libraryId }))
   registerScanAuditReadHandlers(appCommandAdapter, {
     readAuditHeader: (libraryId) => backend.libraries.auditHeader({ libraryId }),

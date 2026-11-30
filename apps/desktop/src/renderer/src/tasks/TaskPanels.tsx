@@ -12,6 +12,7 @@ import { pendingCenterPath } from '../listView/pendingRoutes'
 import { settingsPath } from '../settings/settingsRoutes'
 import { batchStatusLabel } from '../settings/settingsDisplay'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
+import { scanKeys } from '../query/queryKeys'
 import styles from './TaskCenter.module.css'
 
 export function ScrapeTaskList(): JSX.Element {
@@ -63,7 +64,7 @@ export function ScanTaskList({ libraries, loading, error, active, refresh }: {
 
 function ScanTask({ library, active, refresh, statusUnavailable }: { library: MediaLibrarySummary; active?: LibraryScanProgressEvent; refresh(): Promise<void>; statusUnavailable: boolean }): JSX.Element {
   const { capabilities, catalogReadsEnabled } = useDesktopSession()
-  const latest = useQuery({ queryKey: ['task-center', 'scan-result', library.id], queryFn: () => api.scan.getAuditHeader(library.id), refetchInterval: active ? 2000 : 5000, enabled: catalogReadsEnabled })
+  const latest = useQuery({ queryKey: scanKeys.taskResult(library.id), queryFn: () => api.scan.getAuditHeader(library.id), enabled: catalogReadsEnabled })
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null)
   const summary = latest.data?.summary
   async function cancel(): Promise<void> {

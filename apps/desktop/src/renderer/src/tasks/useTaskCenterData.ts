@@ -13,7 +13,7 @@ export function useTaskCenterData() {
   const { session, catalogReadsEnabled } = useDesktopSession()
   const local = session.mode === 'local'
   const libraries = useQuery({ queryKey: mediaLibraryKeys.activeList(), queryFn: () => api.mediaLibraries.list(),
-    staleTime: 2000, refetchInterval: 3000, enabled: catalogReadsEnabled })
+    staleTime: 2000, refetchInterval: local ? 3000 : false, enabled: catalogReadsEnabled })
   const video = useQuery({ queryKey: ['pending-video-scrapes', 'count'], queryFn: () => api.scrape.countPending(),
     refetchInterval: 3000, enabled: catalogReadsEnabled })
   const actress = useQuery({ queryKey: actressKeys.conflictSummary(), queryFn: () => api.actressScrape.conflictSummary(),

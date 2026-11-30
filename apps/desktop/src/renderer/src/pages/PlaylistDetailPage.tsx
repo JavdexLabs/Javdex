@@ -139,6 +139,13 @@ export default function PlaylistDetailPage(): JSX.Element {
     if (completedPlaylistId === playlistId) void loadDetail()
   }), [loadDetail, playlistId])
   useEffect(() => recent ? api.recentPlayback.onChanged(() => { void loadDetail() }) : undefined, [recent, loadDetail])
+  useEffect(() => {
+    const changed = (event: Event): void => {
+      if ((event as CustomEvent<{ playlistId?: number }>).detail.playlistId === playlistId) void loadDetail()
+    }
+    window.addEventListener('builtin-playlist-changed', changed)
+    return () => window.removeEventListener('builtin-playlist-changed', changed)
+  }, [loadDetail, playlistId])
 
   useEffect(() => {
     const raw = searchParams.get(LIST_PARAM.resources)

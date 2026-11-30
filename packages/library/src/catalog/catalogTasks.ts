@@ -4,6 +4,7 @@ import { CATALOG_TASK_STATES } from '@shared/protocol/tasks'
 import { structuredError } from '@shared/protocol/errors'
 import { getDb } from '@library/db/database'
 import { readCatalogIdentity } from './catalogIdentity'
+import type { ScanCompletionResult, ScanProgress } from '@shared/libraryTypes'
 
 
 interface TaskRow {
@@ -95,44 +96,49 @@ export function readCatalogTask(
   return row ? parseSnapshot(row) : null
 }
 
-export function readCatalogTaskByRunId(
-  runId: string,
-  database: Database.Database = getDb()
-): CatalogTaskSnapshot | null {
-  const row = database
-    .prepare(
-      `SELECT task_id, catalog_id, snapshot_json, state, library_id, kind, run_id, updated_at
-         FROM catalog_tasks WHERE run_id = ? ORDER BY updated_at DESC LIMIT 1`
-    )
-    .get(runId) as TaskRow | undefined
-  return row ? parseSnapshot(row) : null
-}
-
 export function listCatalogTasks(
-  input: { libraryId?: number; limit?: number; offset?: number } = {},
+  input: { libraryId?: number; limit?: number; offset?: number; activeOnly?: boolean; kind?: string } = {},
   database: Database.Database = getDb()
 ): CatalogTaskSnapshot[] {
   const limit = Math.min(Math.max(input.limit ?? 50, 1), 200)
   const offset = Math.max(input.offset ?? 0, 0)
-  const rows = input.libraryId
-    ? (database
-        .prepare(
-          `SELECT task_id, catalog_id, snapshot_json, state, library_id, kind, run_id, updated_at
-             FROM catalog_tasks
-            WHERE library_id = ?
-            ORDER BY updated_at DESC
-            LIMIT ? OFFSET ?`
-        )
-        .all(input.libraryId, limit, offset) as TaskRow[])
-    : (database
-        .prepare(
-          `SELECT task_id, catalog_id, snapshot_json, state, library_id, kind, run_id, updated_at
-             FROM catalog_tasks
-            ORDER BY updated_at DESC
-            LIMIT ? OFFSET ?`
-        )
-        .all(limit, offset) as TaskRow[])
+  const filters: string[] = []
+  const values: (number | string)[] = []
+  if (input.libraryId != null) { filters.push('library_id = ?'); values.push(input.libraryId) }
+  if (input.kind != null) { filters.push('kind = ?'); values.push(input.kind) }
+  if (input.activeOnly) filters.push("state IN ('queued', 'running', 'cancelRequested')")
+  const rows = database.prepare(`SELECT task_id, catalog_id, snapshot_json, state, library_id, kind, run_id, updated_at
+    FROM catalog_tasks ${filters.length ? `WHERE ${filters.join(' AND ')}` : ''}
+    ORDER BY updated_at DESC, task_id LIMIT ? OFFSET ?`).all(...values, limit, offset) as TaskRow[]
   return rows.map(parseSnapshot)
+}
+
+export function beginCatalogScanTask(taskId: string): void {
+  const task = readCatalogTask(taskId)
+  if (!task || task.kind !== 'scan' || task.state !== 'queued') throw new Error('扫描任务不可开始')
+  putCatalogTask({ ...task, state: 'running', label: '扫描进行中', taskRevision: task.taskRevision + 1 }, { runId: taskId })
+}
+
+export function recordCatalogScanProgress(taskId: string, progress: ScanProgress): void {
+  const task = readCatalogTask(taskId)
+  if (task?.state !== 'running') return
+  putCatalogTask({ ...task, progressSeq: task.progressSeq + 1,
+    counts: { scanned: progress.scanned, imported: progress.imported }, label: progress.currentFile || task.label })
+}
+
+export function completeCatalogScanTask(taskId: string, outcome:
+  | { state: 'failed'; error: string; result?: ScanCompletionResult }
+  | { state: 'cancelled' | 'succeeded'; result?: ScanCompletionResult }): void {
+  const task = readCatalogTask(taskId)
+  if (!task || !['queued', 'running', 'cancelRequested'].includes(task.state)) return
+  const result = outcome.result
+  putCatalogTask({ ...task, state: outcome.state, taskRevision: task.taskRevision + 1, progressSeq: task.progressSeq + 1,
+    label: outcome.state === 'failed' ? outcome.error : outcome.state === 'cancelled' ? '扫描已取消' : '扫描完成',
+    ...(outcome.state === 'failed' ? { errorCode: 'SCAN_FAILED' } : {}),
+    ...(result ? { scanResult: result, counts: {
+      scanned: result.scannedFiles, imported: result.imported, failed: result.failed, pending: result.pendingGroups
+    } } : {})
+  })
 }
 
 export function catalogTaskRunId(

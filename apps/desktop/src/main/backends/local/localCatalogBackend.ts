@@ -956,7 +956,7 @@ export function createLocalCatalogBackend(
         () => enqueueLibraryScan({ libraryId: input.libraryId, operationId: ctx.operationId })
       )
       if (accepted.outcome === 'applied') {
-        queueMicrotask(() => startLibraryScan(accepted.data.taskId))
+        queueMicrotask(() => { void startLibraryScan(accepted.data.taskId) })
       }
       return { receipt: accepted.receipt, taskId: accepted.data.taskId }
     },

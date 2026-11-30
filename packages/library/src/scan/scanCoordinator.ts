@@ -1,6 +1,7 @@
 import fs from 'node:fs'
-import { createScanCleanupPages, type CleanupCandidates } from '@library/scan/scanCleanupPages'
+import { createScanCleanupPages, SCAN_CLEANUP_PAGE_SIZE, type CleanupCandidates } from '@library/scan/scanCleanupPages'
 import { createProgressPublisher } from '@library/scan/progressPublisher'
+import { beginCatalogScanTask, completeCatalogScanTask, recordCatalogScanProgress } from '@library/catalog/catalogTasks'
 import { randomUUID } from 'node:crypto'
 import type {
   LibraryScanAudit,
@@ -82,6 +83,7 @@ export type ScanTrigger = LibraryScanTrigger
 
 export interface ScanCoordinatorRequest {
   libraryId: number
+  taskId?: string
   rootIds?: number[]
   trigger?: ScanTrigger
   onProgress?: (progress: ScanProgress) => void
@@ -288,7 +290,7 @@ export class ScanCoordinator {
 
     const trigger = request.trigger ?? 'manual'
     const startedAt = this.dependencies.now()
-    const runId = this.dependencies.createRunId()
+    const runId = request.taskId ?? this.dependencies.createRunId()
     const controller = new AbortController()
     this.activeRun = { runId, controller }
     this.activeProgress = { phase: 'started', libraryId: request.libraryId, runId, trigger }
@@ -306,6 +308,10 @@ export class ScanCoordinator {
       try { return operation() } catch (error) { storageFailed = true; throw error }
     }
     const progressPublisher = createProgressPublisher<ScanProgress>((progress) => {
+      if (request.taskId) {
+        try { recordCatalogScanProgress(request.taskId, progress) }
+        catch (error) { console.error('Failed to save scan progress:', sanitizeLibraryScanError(error)) }
+      }
       this.emit({ phase: 'progress', libraryId: request.libraryId, runId, trigger, progress })
     })
     const auditState: Omit<
@@ -329,7 +335,17 @@ export class ScanCoordinator {
     const finish = (status: LibraryScanSummary['status'], error: string | null,
       safeRoots: readonly Readonly<MediaLibraryRoot>[]): void => {
       try {
-        this.recordSummary(snapshot!, runId, trigger, startedAt, status, result, error, auditState, safeRoots, writer)
+        const publish = (): void => {
+          this.recordSummary(snapshot!, runId, trigger, startedAt, status, result, error, auditState, safeRoots, writer)
+          if (request.taskId) {
+            const completed = toScanCompletionResult(result)
+            completeCatalogScanTask(request.taskId, status === 'failed'
+              ? { state: 'failed', error: error ?? '扫描失败', result: completed }
+              : { state: status === 'cancelled' ? 'cancelled' : 'succeeded', result: completed })
+          }
+        }
+        if (request.taskId) getDb().transaction(publish)()
+        else publish()
       } catch (failure) {
         finalizationFailed = true
         throw failure
@@ -374,8 +390,9 @@ export class ScanCoordinator {
             configRevision: snapshot!.configRevision, trigger, startedAt, finishedAt: startedAt, status: 'success'
           }))
         }
+        if (request.taskId) beginCatalogScanTask(request.taskId)
       }
-      if (useEntries) getDb().transaction(begin)()
+      if (useEntries || request.taskId) getDb().transaction(begin)()
       else begin()
       beganRun = true
       this.emit({ phase: 'started', libraryId: request.libraryId, runId, trigger })
@@ -498,6 +515,29 @@ export class ScanCoordinator {
           throw new Error('Cleanup audit callback must be synchronous')
         }
       }
+      const recordRemovedMembership = (video: RemovedResourceLessMembership): void => {
+        recordCleanupAudit({ section: 'deletedVideos', entry: { ...video, reason: 'resource_less' } })
+      }
+      const cleanupResources = <T,>(
+        apply: (record: (event: LibraryPathCleanupAuditEvent) => void) => T,
+        onRemoved = recordRemovedMembership
+      ): { value: T; removedMembershipCount: number } => {
+        const affectedVideos = new Set<number>()
+        const value = apply(event => {
+          recordCleanupAudit(event)
+          if (event.section === 'removedResources') affectedVideos.add(event.entry.videoId)
+        })
+        // Confirmed resource removals can prune their own extra memberships even
+        // if the scan cannot safely sweep the entire library.
+        const ids = [...affectedVideos]
+        let removedMembershipCount = 0
+        for (let i = 0; i < ids.length; i += SCAN_CLEANUP_PAGE_SIZE) {
+          removedMembershipCount += this.dependencies.removeResourceLessMembershipPage(
+            request.libraryId, ids.slice(i, i + SCAN_CLEANUP_PAGE_SIZE), onRemoved, undefined, false
+          )
+        }
+        return { value, removedMembershipCount }
+      }
       if (this.dependencies.cleanupMode === 'cooperative') {
         const pages = createScanCleanupPages(getDb(), request.libraryId)
         let cleanupFailure = false
@@ -517,6 +557,14 @@ export class ScanCoordinator {
           }
           const transaction = this.dependencies.runCleanupTransaction
           const noop = () => {}
+          const countResourceCleanup = ({ value, removedMembershipCount }: {
+            value: { removed: number; promoted: number }
+            removedMembershipCount: number
+          }): void => {
+            result.removed += value.removed
+            result.promoted += value.promoted
+            result.deletedVideos += removedMembershipCount
+          }
           await pages.each('pendingScan', controller.signal, transaction, ids => {
             authorize()
             this.dependencies.reconcilePendingScanResources(request.libraryId, [...safeRootIds], inspect, ids)
@@ -535,13 +583,14 @@ export class ScanCoordinator {
                 locator: resource.kind === 'local' ? resource.locator : resource.strm_source_path!
               })
             }
-            return this.removeMissingAccessibleResources(request.libraryId, safeRootsById, recordCleanupAudit, false, refs)
-          }, value => { result.removed += value.removed; result.promoted += value.promoted }, () => beforeCleanupPage('resources'))
+            return cleanupResources(record =>
+              this.removeMissingAccessibleResources(request.libraryId, safeRootsById, record, false, refs)
+            )
+          }, countResourceCleanup, () => beforeCleanupPage('resources'))
           if (!controller.signal.aborted && isFullScan && pendingPathCleanups.length) {
             const deferred = createPendingLibraryPathCleanupPages(pendingPathCleanups, pages.resourceHighWater)
             await pages.each('resources', controller.signal, transaction,
-              ids => deferred.resources(ids, recordCleanupAudit),
-              value => { result.removed += value.removed; result.promoted += value.promoted },
+              ids => cleanupResources(record => deferred.resources(ids, record)), countResourceCleanup,
               () => beforeCleanupPage('resources'))
             for (const kind of ['pendingScan', 'pendingIdentity', 'unrecognized'] as const) {
               await pages.each(kind, controller.signal, transaction, ids => deferred.pending(kind, ids), noop,
@@ -555,9 +604,8 @@ export class ScanCoordinator {
             await pages.each('memberships', controller.signal, transaction, ids => {
               if (offlineRoots.length > 0) return 0
               authorize()
-              return this.dependencies.removeResourceLessMembershipPage(request.libraryId, ids, video => recordCleanupAudit({
-                section: 'deletedVideos', entry: { ...video, reason: 'resource_less' }
-              }), undefined, Boolean(snapshot?.config.removeResourceLessMemberships))
+              return this.dependencies.removeResourceLessMembershipPage(request.libraryId, ids, recordRemovedMembership,
+                undefined, Boolean(snapshot?.config.removeResourceLessMemberships))
             }, count => { result.deletedVideos += count }, () => beforeCleanupPage('memberships'))
           }
         } catch (error) { cleanupFailure = true; cleanupError = error }
@@ -606,44 +654,39 @@ export class ScanCoordinator {
           [...safeRootIds],
           inspectAuthorizedPendingPath
         )
-        const missingResources = this.removeMissingAccessibleResources(
-          request.libraryId,
-          safeRootsById,
-          recordCleanupAudit,
-          !writer
-        )
         const deferredRemoved: LibraryScanResourceAuditEntry[] = []
         const deferredPromoted: LibraryScanResourceAuditEntry[] = []
-        const deferredCleanup =
-          isFullScan && pendingPathCleanups.length > 0
-            ? this.dependencies.applyPendingPathCleanups(pendingPathCleanups, (event) => {
-                recordCleanupAudit(event)
+        const removedMemberships: RemovedResourceLessMembership[] = []
+        const recordAtomicMembership = (video: RemovedResourceLessMembership): void => {
+          recordRemovedMembership(video)
+          if (!writer) removedMemberships.push(video)
+        }
+        const resourceCleanup = cleanupResources(record => {
+          const missingResources = this.removeMissingAccessibleResources(request.libraryId, safeRootsById, record, !writer)
+          const deferredCleanup = isFullScan && pendingPathCleanups.length > 0
+            ? this.dependencies.applyPendingPathCleanups(pendingPathCleanups, event => {
+                record(event)
                 if (!writer) {
                   if (event.section === 'removedResources') deferredRemoved.push(event.entry)
                   else deferredPromoted.push(event.entry)
                 }
               })
             : { removed: 0, promoted: 0, consumedRoots: [] }
-        const recordRemovedMembership = (video: RemovedResourceLessMembership): void => {
-          recordCleanupAudit({ section: 'deletedVideos', entry: {
-            videoId: video.videoId, videoCode: video.videoCode,
-            videoTitle: video.videoTitle, reason: 'resource_less'
-          } })
-        }
-        let removedMemberships: RemovedResourceLessMembership[] = []
-        let removedMembershipCount = 0
+          return { missingResources, deferredCleanup }
+        }, recordAtomicMembership)
+        let removedMembershipCount = resourceCleanup.removedMembershipCount
         if (isFullScan && offlineRoots.length === 0) {
           if (writer) {
-            removedMembershipCount = this.dependencies.removeResourceLessMembershipsWithAudit(
+            removedMembershipCount += this.dependencies.removeResourceLessMembershipsWithAudit(
               request.libraryId, recordRemovedMembership, Boolean(snapshot?.config.removeResourceLessMemberships)
             )
           } else {
-            removedMemberships = this.dependencies.removeResourceLessMemberships(request.libraryId, Boolean(snapshot?.config.removeResourceLessMemberships))
-            for (const video of removedMemberships) recordRemovedMembership(video)
-            removedMembershipCount = removedMemberships.length
+            const swept = this.dependencies.removeResourceLessMemberships(request.libraryId, Boolean(snapshot?.config.removeResourceLessMemberships))
+            for (const video of swept) recordAtomicMembership(video)
+            removedMembershipCount += swept.length
           }
         }
-        return { missingResources, deferredCleanup, removedMemberships, removedMembershipCount, deferredRemoved, deferredPromoted }
+        return { ...resourceCleanup.value, removedMemberships, removedMembershipCount, deferredRemoved, deferredPromoted }
       })
       result.removed += cleanup.missingResources.removed + cleanup.deferredCleanup.removed
       result.promoted += cleanup.missingResources.promoted + cleanup.deferredCleanup.promoted
@@ -684,7 +727,7 @@ export class ScanCoordinator {
         // Finalization wins when both flags are set; never repeat that attempt.
         const failurePhase = finalizationFailed ? 'finalization' : storageFailed ? 'storage' : 'scan'
         if (writer && failurePhase === 'finalization') {
-          try { this.failUnpublishedRun(request.libraryId, runId, errorSummary) } catch {
+          try { this.failUnpublishedRun(request.libraryId, runId, errorSummary, request.taskId) } catch {
             // Startup recovery handles unavailable storage; keep the original failure.
           }
         } else {
@@ -695,7 +738,7 @@ export class ScanCoordinator {
             finish('failed', errorSummary, [])
           } catch {
             if (writer) {
-              try { this.failUnpublishedRun(request.libraryId, runId, errorSummary) } catch {
+              try { this.failUnpublishedRun(request.libraryId, runId, errorSummary, request.taskId) } catch {
                 // Never replace the triggering error with a secondary finalization error.
               }
             }
@@ -730,7 +773,7 @@ export class ScanCoordinator {
   }
 
   /** Keep incomplete audit staging hidden; startup recovery will abandon it. */
-  private failUnpublishedRun(libraryId: number, runId: string, error: string): void {
+  private failUnpublishedRun(libraryId: number, runId: string, error: string, taskId?: string): void {
     const database = getDb(), finishedAt = this.dependencies.now()
     database.transaction(() => {
       const changed = database.prepare(`UPDATE library_scan_runs SET status='failed',finished_at=?,error_summary=?
@@ -741,6 +784,7 @@ export class ScanCoordinator {
       database.prepare(`UPDATE media_library_scan_state SET active_run_id=NULL,last_status='failed',
         last_finished_at=?,last_error=?,revision=revision+1 WHERE library_id=? AND active_run_id=?`)
         .run(finishedAt, error, libraryId, runId)
+      if (taskId) completeCatalogScanTask(taskId, { state: 'failed', error })
     })()
   }
 

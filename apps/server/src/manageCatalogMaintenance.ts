@@ -7,6 +7,7 @@ import type { NfoExportPlanRequest, NfoExportPreferences } from '@shared/nfoExpo
 import type { VideoResourceImportTarget } from '@shared/videoTypes'
 import type { ScanAuditViewQuery } from '@shared/scanAuditReadTypes'
 import type { LibraryScanAudit } from '@shared/libraryTypes'
+import type { CatalogTaskSnapshot } from '@shared/protocol/tasks'
 import {
   getMediaLibraryDetail,
   getMediaLibraryRoot,
@@ -100,6 +101,26 @@ function projectRemoteAuditPath(
   const root = rootId == null ? null : getMediaLibraryRoot(libraryId, rootId)
   const relative = relativeAuditPath(value, root ? [root] : roots)
   return relative ?? path.basename(value)
+}
+
+function projectRemoteTask(task: CatalogTaskSnapshot): CatalogTaskSnapshot {
+  if (task.kind !== 'scan' || task.libraryId == null) return task
+  const libraryId = task.libraryId
+  let roots: NonNullable<ReturnType<typeof getMediaLibraryDetail>>['roots'] | undefined
+  const projectPath = (value: string): string => {
+    if (!path.isAbsolute(value)) return value
+    roots ??= getMediaLibraryDetail(libraryId)?.roots ?? []
+    return relativeAuditPath(value, roots) ?? path.basename(value)
+  }
+  const result = task.scanResult
+  return {
+    ...task,
+    ...(task.label ? { label: projectPath(task.label) } : {}),
+    ...(result ? { scanResult: { ...result,
+      offlineFolders: result.offlineFolders.map(projectPath),
+      strmFailures: result.strmFailures.map(failure => ({ ...failure, sourcePath: projectPath(failure.sourcePath) }))
+    } } : {})
+  }
 }
 
 function projectRemoteAudit(libraryId: number, audit: LibraryScanAudit | null): LibraryScanAudit | null {
@@ -417,13 +438,13 @@ export const maintenanceHandlers: Partial<Record<ManageOperationId, CatalogHandl
       enqueueLibraryScan({ libraryId: input.libraryId, operationId: mutation.operationId })
     ) as { receipt: unknown; taskId: string; outcome?: string }
     if (accepted.outcome === 'applied') {
-      queueMicrotask(() => startLibraryScan(accepted.taskId))
+      queueMicrotask(() => { void startLibraryScan(accepted.taskId) })
     }
     return { receipt: accepted.receipt, taskId: accepted.taskId }
   },
   'scans.cancel'(args) {
     const input = args.envelope.input as { libraryId: number; taskId?: string }
-    return commit(args, () => requestLibraryScanCancel(input))
+    return commit(args, () => projectRemoteTask(requestLibraryScanCancel(input)))
   },
   'scans.getLatest'(args) {
     const input = args.envelope.input as { libraryId: number }
@@ -551,14 +572,14 @@ export const maintenanceHandlers: Partial<Record<ManageOperationId, CatalogHandl
     const read = () => {
       const task = readCatalogTask(input.taskId)
       if (!task) throw structuredError('INVALID_INPUT', '任务不存在')
-      return task
+      return projectRemoteTask(task)
     }
     const stalled = stallCatalogTaskGetForTests()
     return stalled ? stalled.then(read) : read()
   },
   'tasks.list'(args) {
-    const input = args.envelope.input as { libraryId?: number; limit?: number; offset?: number }
-    return listCatalogTasks(input)
+    const input = args.envelope.input as Parameters<typeof listCatalogTasks>[0]
+    return listCatalogTasks(input).map(projectRemoteTask)
   },
   'tasks.cancel'(args) {
     const input = args.envelope.input as { taskId: string }
@@ -567,7 +588,7 @@ export const maintenanceHandlers: Partial<Record<ManageOperationId, CatalogHandl
       if (!task) throw structuredError('INVALID_INPUT', '任务不存在')
       if (task.kind === 'scan') {
         if (task.libraryId == null) throw structuredError('INVALID_INPUT', '扫描任务缺少媒体库')
-        return requestLibraryScanCancel({ libraryId: task.libraryId, taskId: task.taskId })
+        return projectRemoteTask(requestLibraryScanCancel({ libraryId: task.libraryId, taskId: task.taskId }))
       }
       if (task.kind === 'nfo-export') return terminateCatalogNfoExport(task.taskId)
       throw structuredError('UNSUPPORTED_CAPABILITY', '该任务类型的取消仍待后续阶段接入')

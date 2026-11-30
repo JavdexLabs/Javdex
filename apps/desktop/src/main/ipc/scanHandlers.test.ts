@@ -5,7 +5,7 @@ import type { AppIpcContract } from '@shared/appIpcContract'
 import { IPC, type IpcChannel } from '@shared/ipc-channels'
 import type { LibraryScanLatestSnapshot } from '@shared/libraryTypes'
 import { appIpcSchemas } from './ipcCommandSchemas'
-import { registerScanLatestHandler, registerScanAuditReadHandlers, registerScanAuditRevealHandler, runScanThroughBackend, abortRemoteCatalogScanWait, requestRemoteCatalogScanCancel, importManualThroughBackend, renameThroughBackend, resolvePendingScanThroughBackend, resolveResourceIdentityThroughBackend, auditGetThroughBackend, auditPageThroughBackend, auditViewPageThroughBackend, getPendingScanThroughBackend, listPendingScansThroughBackend, pagePendingScanQueueThroughBackend, countPendingScanQueueThroughBackend, pendingAuditPresenceThroughBackend } from './scanHandlers'
+import { registerScanLatestHandler, registerScanAuditReadHandlers, registerScanAuditRevealHandler, runScanThroughBackend, abortRemoteCatalogScanWait, requestCatalogScanCancel, importManualThroughBackend, renameThroughBackend, resolvePendingScanThroughBackend, resolveResourceIdentityThroughBackend, auditGetThroughBackend, auditPageThroughBackend, auditViewPageThroughBackend, getPendingScanThroughBackend, listPendingScansThroughBackend, pagePendingScanQueueThroughBackend, countPendingScanQueueThroughBackend, pendingAuditPresenceThroughBackend } from './scanHandlers'
 import type { CatalogBackend } from '../application/catalogBackend'
 import { isStructuredError } from '@shared/protocol/errors'
 import { SCAN_AUDIT_READ_LIMITS } from '../services/scanAuditReadPolicy'
@@ -309,7 +309,8 @@ it('runs SCAN_RUN through the catalog backend instead of the local coordinator s
       }
     }
   } as unknown as CatalogBackend
-  const result = await runScanThroughBackend(backend, 3)
+  const settlements: Array<{ phase: string; runId: string }> = []
+  const result = await runScanThroughBackend(backend, 3, undefined, ({ phase, runId }) => settlements.push({ phase, runId }))
   assert.equal(result.libraryId, 3)
   assert.equal(result.scannedFiles, 4)
   assert.equal(result.imported, 1)
@@ -324,6 +325,28 @@ it('runs SCAN_RUN through the catalog backend instead of the local coordinator s
     }
   ])
   assert.equal((calls[2] as [string, { taskId: string }])[0], 'tasks.get')
+  assert.deepEqual(settlements, [{ phase: 'completed', runId: result.runId }])
+})
+
+it('local scan resolves the exact task result and reports a preflight failure without waiting for an event', async () => {
+  const taskId = '55555555-5555-5555-5555-555555555555'
+  const scanResult = { libraryId: 3, runId: taskId, removed: 4, promoted: 2, deletedVideos: 1, offlineFolders: ['unavailable'] }
+  let failed = false
+  const backend = {
+    mode: 'local', generation: 1, session: () => ({ catalogId: 'catalog' }),
+    libraries: {
+      get: async () => ({ revision: 1, config: { revision: 1 } }),
+      runScan: async () => ({ taskId })
+    },
+    tasks: { get: async ({ taskId: id }: { taskId: string }) => {
+      assert.equal(id, taskId)
+      return { taskId, catalogId: 'catalog', taskRevision: 2, progressSeq: 1,
+        ...(failed ? { state: 'failed', label: '尚未配置可扫描的媒体库根目录' } : { state: 'succeeded', scanResult }) }
+    } }
+  } as unknown as CatalogBackend
+  assert.deepEqual(await runScanThroughBackend(backend, 3), scanResult)
+  failed = true
+  await assert.rejects(runScanThroughBackend(backend, 3), /尚未配置/)
 })
 
 it('does not turn a stopped local remote-scan wait into a cancelled server result', async () => {
@@ -340,7 +363,7 @@ it('does not turn a stopped local remote-scan wait into a cancelled server resul
       get: async () => new Promise(() => undefined)
     }
   } as unknown as CatalogBackend
-  const pending = runScanThroughBackend(backend, 3)
+  const pending = runScanThroughBackend(backend, 3, undefined, () => assert.fail('an aborted observation cannot publish a terminal task state'))
   await new Promise((resolve) => setTimeout(resolve, 20))
   assert.equal(abortRemoteCatalogScanWait(taskId), true)
   await assert.rejects(pending, /任务已取消/)
@@ -366,7 +389,7 @@ it('keeps polling after the server accepts a scan cancellation until it reports 
     return result
   })
   await new Promise(resolve => setTimeout(resolve, 20))
-  assert.equal(await requestRemoteCatalogScanCancel(backend, taskId), true)
+  assert.equal(await requestCatalogScanCancel(backend, taskId), true)
   assert.equal(finished, false)
   resolvePoll({ owner: 'catalog', taskId, catalogId: 'catalog', kind: 'scan',
     state: 'cancelled', taskRevision: 2, progressSeq: 1 })
@@ -394,7 +417,7 @@ it('keeps the remote scan running when the cancellation request fails', async ()
     return result
   })
   await new Promise(resolve => setTimeout(resolve, 20))
-  await assert.rejects(requestRemoteCatalogScanCancel(backend, taskId), /network unavailable/)
+  await assert.rejects(requestCatalogScanCancel(backend, taskId), /network unavailable/)
   assert.equal(finished, false)
   resolvePoll({ owner: 'catalog', taskId, catalogId: 'catalog', kind: 'scan',
     state: 'succeeded', taskRevision: 2, progressSeq: 1, counts: { scanned: 5 } })

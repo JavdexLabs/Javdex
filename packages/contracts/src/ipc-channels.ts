@@ -348,6 +348,7 @@ export const IPC = {
   RECENT_PLAYBACK_REMOVE: 'recentPlayback:remove',
   RECENT_PLAYBACK_CLEAR: 'recentPlayback:clear',
   RECENT_PLAYBACK_CHANGED: 'recentPlayback:changed',
+  WATCH_LATER_REMOVED: 'playlist:watchLaterRemoved',
   PLAYBACK_AI_SUBTITLE_SNAPSHOT: 'playback:ai-subtitle-snapshot',
   SUBTITLE_TASKS_SNAPSHOT: 'subtitles:tasks',
   SUBTITLE_BATCH_CONTEXT: 'subtitles:batch-context',

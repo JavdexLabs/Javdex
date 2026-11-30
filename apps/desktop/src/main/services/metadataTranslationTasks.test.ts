@@ -95,6 +95,45 @@ test('queues only committed scrape text, carries the review decision across cand
   }
 })
 
+test('recovers a committed scrape confirmation after restart and queues exactly one translation', async () => {
+  const { db, backend } = fixture()
+  const operationId = 'confirmed-scrape'
+  const input = { pendingScrapeId: 31, selections: [] }
+  const expectedVersions = { Q: { generation: 1, revision: 4 } }
+  const replayed: string[] = []
+  backend.tasks = { getOperation: async ({ operationId: id }) => id === operationId
+    ? { operationId: id, status: 'applied', digest: 'fixture', createdAt: 'now' } : null }
+  backend.pendingVideoScrapes = { confirm: async (submitted, context) => {
+    assert.deepEqual(submitted, input)
+    assert.deepEqual(context.expectedVersions, expectedVersions)
+    replayed.push(context.operationId)
+    return { status: 'applied', applied: true, warnings: [], writtenText: { title: '原文' } }
+  } }
+  const models = { current: async () => model, translate: async () => '译文' }
+  let tasks = createMetadataTranslationTasks(db, backend, () => {}, models)
+  try {
+    const scope = tasks.scrape.scope()!
+    await tasks.scrape.afterWrite(scope, 7, 3, { modelToken: (await tasks.modelView()).token, directApply: false },
+      { pending: true, pendingScrapeId: input.pendingScrapeId })
+    assert.equal(tasks.scrape.beforeConfirm(scope, { operationId, input, expectedVersions, originalId: 7 }), true)
+    assert.equal(tasks.scrape.beforeConfirm(scope, { operationId: 'receipt-unknown', input, expectedVersions, originalId: 7 }), true)
+    tasks.close()
+    tasks = createMetadataTranslationTasks(db, backend, () => {}, models)
+    await waitFor(() => tasks.selection().length === 1)
+    assert.deepEqual(replayed, [operationId])
+    assert.equal(tasks.list().total, 1)
+    assert.equal(db.prepare('SELECT 1 FROM scrape_translation_confirmations').get(), undefined)
+    tasks.close()
+    tasks = createMetadataTranslationTasks(db, backend, () => {}, models)
+    await new Promise<void>(resolve => setImmediate(resolve))
+    assert.equal(tasks.list().total, 1)
+    assert.deepEqual(replayed, [operationId])
+  } finally {
+    tasks.close()
+    db.close()
+  }
+})
+
 test('approves only selected draft revisions during generation, deduplicates, and resumes remaining fields after restart', async () => {
   const { db, video, backend, writes } = fixture()
   let release!: (value: string) => void

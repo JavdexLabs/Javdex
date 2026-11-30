@@ -915,7 +915,7 @@ export default function SettingsPage(): JSX.Element {
         setCreateLibraryOpen(false)
         void queryClient.invalidateQueries({ queryKey: ['media-libraries'] })
         navigate(mediaLibrarySettingsPath(library.id, 'sources'))
-        if (scanAfterCreate) void api.scan.run(library.id).then(() => queryClient.invalidateQueries({ queryKey: ['media-libraries'] })).catch((error) => toast.show((error as Error).message, 'error'))
+        if (scanAfterCreate) void api.scan.run(library.id).catch((error) => toast.show((error as Error).message, 'error'))
       }} /> : null}
 
       {storageAction ? <ConfirmModal

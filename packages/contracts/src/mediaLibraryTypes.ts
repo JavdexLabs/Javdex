@@ -118,6 +118,7 @@ export interface MediaLibrarySummary extends MediaLibrary {
   pendingCleanupJobCount: number
   /** Lightweight inbox projection used by global navigation; never requires per-library polling. */
   pendingScanGroupCount: number
+  completedScanRevision?: number
   disabledRootCount: number
   archivedRootCount: number
 }

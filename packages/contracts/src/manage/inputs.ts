@@ -510,6 +510,8 @@ export const MANAGE_OPERATION_INPUTS = {
   'tasks.list': z
     .object({
       libraryId: idSchema.optional(),
+      kind: z.string().min(1).max(128).optional(),
+      activeOnly: z.boolean().optional(),
       ...pageQuerySchema.shape
     })
     .strict(),

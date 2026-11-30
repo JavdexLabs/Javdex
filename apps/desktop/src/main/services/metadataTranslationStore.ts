@@ -1,4 +1,6 @@
 import type { VideoScrapeTranslation } from '@shared/videoScrapeTypes'
+import type { ManageOperationInput } from '@shared/manage/inputs'
+import type { ExpectedVersions } from '@shared/protocol/versions'
 import type Database from 'better-sqlite3'
 import type { ApplyMetadataTranslation } from '@shared/metadataTranslation'
 import { TRANSLATION_PAGE_SIZE, discardableTranslationStatuses, type TranslationBulkOperation, type TranslationFilmRef, type TranslationDraftRef, type TranslationFieldSelection, type TranslationFieldView, type TranslationOverview, type TranslationReviewFilter, type TranslationVideoView } from '@shared/desktop/metadataTranslationTasks'
@@ -29,6 +31,14 @@ export interface TranslationIntent {
   items: TranslationDraftRef[]
 }
 
+export interface ScrapeTranslationConfirmation {
+  operationId: string
+  scope: string
+  originalId: number
+  input: ManageOperationInput<'pendingVideoScrapes.confirm'>
+  expectedVersions: ExpectedVersions
+}
+
 const activeItem = "status IN ('queued','running','review','failed','conflict','blocked','applying')"
 const discardableItem = `i.status IN (${discardableTranslationStatuses.map(status => `'${status}'`).join(',')})`
 const filmFields = 'i.taskId=f.taskId AND i.videoId=f.videoId'
@@ -40,6 +50,10 @@ export function openMetadataTranslationStore(db: Database.Database) {
       scope TEXT NOT NULL, pendingId INTEGER NOT NULL, videoId INTEGER NOT NULL, libraryId INTEGER,
       modelToken TEXT NOT NULL, directApply INTEGER NOT NULL, PRIMARY KEY(scope,pendingId), UNIQUE(scope,videoId)
     );
+    CREATE TABLE IF NOT EXISTS scrape_translation_confirmations (
+      operationId TEXT PRIMARY KEY, scope TEXT NOT NULL, pendingId INTEGER NOT NULL, payload TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS scrape_translation_confirmation_scope ON scrape_translation_confirmations(scope,pendingId);
     CREATE TABLE IF NOT EXISTS metadata_translation_batches (
       id TEXT PRIMARY KEY, scope TEXT NOT NULL, libraryId INTEGER NOT NULL, libraryName TEXT NOT NULL,
       model TEXT NOT NULL, directApply INTEGER NOT NULL, paused INTEGER NOT NULL,
@@ -155,7 +169,17 @@ export function openMetadataTranslationStore(db: Database.Database) {
     },
     forgetScrape(scope: string, pendingId: number) {
       db.prepare('DELETE FROM scrape_translation_requests WHERE scope=? AND pendingId=?').run(scope, pendingId)
+      db.prepare('DELETE FROM scrape_translation_confirmations WHERE scope=? AND pendingId=?').run(scope, pendingId)
     },
+    saveScrapeConfirmation(confirmation: ScrapeTranslationConfirmation) {
+      db.prepare('INSERT INTO scrape_translation_confirmations VALUES (?,?,?,?)')
+        .run(confirmation.operationId, confirmation.scope, confirmation.input.pendingScrapeId, JSON.stringify(confirmation))
+    },
+    scrapeConfirmations(scope: string): ScrapeTranslationConfirmation[] {
+      const rows = db.prepare('SELECT payload FROM scrape_translation_confirmations WHERE scope=? ORDER BY rowid').all(scope) as { payload: string }[]
+      return rows.map(row => JSON.parse(row.payload) as ScrapeTranslationConfirmation)
+    },
+    removeScrapeConfirmation: (id: string) => db.prepare('DELETE FROM scrape_translation_confirmations WHERE operationId=?').run(id),
     transaction: <T>(work: () => T): T => db.transaction(work)(),
     batch: (scope: string, id: string) => getBatch.get(id, scope) as TranslationBatch | undefined,
     item: (taskId: string, id: string) => getItem.get(taskId, id) as TranslationItem | undefined,

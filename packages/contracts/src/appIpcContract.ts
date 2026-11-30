@@ -508,6 +508,7 @@ export interface AppIpcContract {
 export interface AppIpcEventContract {
   [IPC.PLAYBACK_CHANGED]: import('./desktop/playback').PlaybackObservation
   [IPC.RECENT_PLAYBACK_CHANGED]: null
+  [IPC.WATCH_LATER_REMOVED]: { playlistId: number; videoId: number }
   [IPC.METADATA_TRANSLATION_APPLIED]: null
   [IPC.PLAYBACK_AI_SUBTITLE_CHANGED]: import('./desktop/aiSubtitles').AiSubtitleSnapshot
   [IPC.LOCAL_MODELS_CHANGED]: import('./desktop/localModels').LocalModelSnapshot

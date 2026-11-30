@@ -165,17 +165,18 @@ function seedMissingAndPending() {
 it('publishes earlier pending and missing-resource commits when the later membership stage fails',async()=>{
   seedMissingAndPending()
   db.exec(`CREATE TEMP TRIGGER fail_last_stage AFTER INSERT ON library_scan_audit_entries
-    WHEN NEW.section='deletedVideos' BEGIN SELECT RAISE(ABORT,'membership stage failed');END;`)
+    WHEN NEW.section='deletedVideos' AND json_extract(NEW.entry_json,'$.videoId')=2
+    BEGIN SELECT RAISE(ABORT,'membership stage failed');END;`)
   const coordinator=createScanCoordinator({createRunId:()=> 'stage-partial',scanFolders:async scope=>empty(scope)})
   await assert.rejects(coordinator.run({libraryId}),/membership stage failed/)
   for(const table of ['pending_scan_resources','pending_resource_identities','video_resources']) {
     assert.equal((db.prepare('SELECT COUNT(*) AS n FROM '+table+' WHERE library_id=?').get(libraryId) as {n:number}).n,0)
   }
-  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM library_video_memberships WHERE library_id=?').get(libraryId) as {n:number}).n,count+1)
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM library_video_memberships WHERE library_id=?').get(libraryId) as {n:number}).n,count)
   const history=audit('stage-partial')
-  assert.equal(history.removedResources.length,1);assert.equal(history.deletedVideos.length,0)
+  assert.equal(history.removedResources.length,1);assert.deepEqual(history.deletedVideos,expected().slice(0,1))
   const summary=JSON.parse((db.prepare("SELECT summary_json FROM library_scan_runs WHERE id='stage-partial'").get() as {summary_json:string}).summary_json)
-  assert.equal(summary.status,'failed');assert.equal(summary.resourcesRemoved,1);assert.equal(summary.videosDeleted,0)
+  assert.equal(summary.status,'failed');assert.equal(summary.resourcesRemoved,1);assert.equal(summary.videosDeleted,1)
 })
 
 it('runs deferred roots between missing and membership stages, retaining truthful history on later failure',async()=>{
@@ -186,15 +187,17 @@ it('runs deferred roots between missing and membership stages, retaining truthfu
   const preview=previewLibraryPathRemoval({libraryId,rootId:root.id})
   const job=confirmLibraryPathRemoval({libraryId,rootId:root.id,expectedRevision:preview.libraryRevision,expectedImpactRevision:preview.impactRevision})
   db.exec(`CREATE TEMP TRIGGER fail_after_deferred AFTER INSERT ON library_scan_audit_entries
-    WHEN NEW.section='deletedVideos' BEGIN SELECT RAISE(ABORT,'later stage failure');END;`)
+    WHEN NEW.section='deletedVideos' AND json_extract(NEW.entry_json,'$.videoId')=3
+    BEGIN SELECT RAISE(ABORT,'later stage failure');END;`)
   const coordinator=createScanCoordinator({createRunId:()=> 'all-stages',scanFolders:async scope=>empty(scope)})
   await assert.rejects(coordinator.run({libraryId}),/later stage failure/)
   assert.deepEqual(db.prepare('SELECT state FROM library_root_cleanup_jobs WHERE id=?').get(job.jobId),{state:'completed'})
   assert.deepEqual(db.prepare('SELECT state FROM media_library_roots WHERE id=?').get(root.id),{state:'disabled'})
   const history=audit('all-stages')
   assert.deepEqual(history.removedResources.map((row:{reason:string})=>row.reason),['missing','removed_library_path'])
+  assert.deepEqual(history.deletedVideos,expected().slice(0,2))
   const summary=JSON.parse((db.prepare("SELECT summary_json FROM library_scan_runs WHERE id='all-stages'").get() as {summary_json:string}).summary_json)
-  assert.equal(summary.resourcesRemoved,2);assert.equal(summary.videosDeleted,0);assert.equal(summary.status,'failed')
+  assert.equal(summary.resourcesRemoved,2);assert.equal(summary.videosDeleted,2);assert.equal(summary.status,'failed')
 })
 
 it('stopAndDrain remains pending through the current transaction, rejects new admission, and permits DB close only after terminal cleanup',async()=>{
@@ -276,5 +279,8 @@ it('keeps the next resource cleanup page when a root goes offline between commit
     (db.prepare('SELECT COUNT(*) AS n FROM video_resources WHERE library_id=?').get(libraryId) as { n: number }).n,
     1
   )
-  assert.equal(result.deletedVideos, 0)
+  assert.equal(result.deletedVideos, SCAN_CLEANUP_PAGE_SIZE)
+  assert.deepEqual(audit('umount-between-pages').deletedVideos, expected().slice(0, SCAN_CLEANUP_PAGE_SIZE))
+  assert.ok(db.prepare('SELECT 1 FROM library_video_memberships WHERE library_id=? AND video_id=?')
+    .get(libraryId, SCAN_CLEANUP_PAGE_SIZE + 1))
 })

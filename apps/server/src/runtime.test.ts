@@ -16,6 +16,7 @@ import { ensureVideoMembership } from '@library/db/libraryMembershipRepo'
 import { resolveMediaLibraryRootIdentity } from '@library/mediaLibraryRootPath'
 import { resetLibraryHostForTests } from '@library/runtime/host'
 import { digestToken, generateSecret } from '@library/catalog/catalogSecrets'
+import { putCatalogTask } from '@library/catalog/catalogTasks'
 import { isStructuredError } from '@shared/protocol/errors'
 import { issueDeployToken } from './identity'
 import { dispatchManageOperation } from './manageDispatch'
@@ -2208,6 +2209,27 @@ describe('server runtime lifecycle', () => {
         await new Promise(resolve => setTimeout(resolve, 20))
       }
       assert.equal(state, 'succeeded')
+      const finished = await remote.tasks.get({ taskId })
+      assert.equal(finished.scanResult?.runId, taskId)
+      assert.equal(finished.scanResult?.libraryId, 1)
+      assert.deepEqual(await remote.tasks.list({ kind: 'scan', activeOnly: true }), [])
+      if (!pending) {
+        assert.ok(finished.scanResult)
+        putCatalogTask({ ...finished, scanResult: { ...finished.scanResult,
+          offlineFolders: [path.join(mount, 'offline')],
+          strmFailures: [{ sourcePath: path.join(mount, 'gone.strm'), code: 'read_failed', message: 'fixture' }]
+        } })
+        const ctx = () => ({ operationId: randomUUID(), expectedVersions: {} })
+        const snapshots = await Promise.all([
+          remote.tasks.get({ taskId }),
+          remote.tasks.cancel({ taskId }, ctx()),
+          remote.libraries.cancelScan({ libraryId: 1, taskId }, ctx())
+        ])
+        for (const snapshot of snapshots) {
+          assert.deepEqual(snapshot.scanResult?.offlineFolders, ['offline'])
+          assert.equal(snapshot.scanResult?.strmFailures[0].sourcePath, 'gone.strm')
+        }
+      }
       if (pending) {
         const row = getDb().prepare('SELECT id FROM pending_video_scrapes WHERE video_id=?').get(id) as { id: number }
         const candidate = getPendingVideoScrapeById(row.id)!

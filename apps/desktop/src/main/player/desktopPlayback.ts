@@ -40,7 +40,9 @@ export function disposeBuiltinPlayback(): Promise<void> {
   finally { disposeWindowsPlaybackInterop(); dispose = null; active = null }
 }
 
-export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () => BrowserWindow | null, settings: DesktopSettingsStore, recentStarted?: (videoId: number) => Promise<void>): (target: PlaybackTarget) => Promise<PlayResult> {
+export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () => BrowserWindow | null, settings: DesktopSettingsStore,
+  recentStarted?: (videoId: number) => Promise<void>, watchLaterRemoved?: (playlistId: number, videoId: number) => void
+): (target: PlaybackTarget) => Promise<PlayResult> {
   const forceCpu = softwareStartupRequested(process.argv)
     || process.argv.slice(1, process.argv.indexOf('--') < 0 ? undefined : process.argv.indexOf('--')).includes('--javdex-cpu')
   const runtimePreload = schedulePlaybackRuntimePreload(getWindow, settings, forceCpu, preloadBuiltinPlaybackRuntime)
@@ -122,7 +124,8 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
       const current = (): boolean => source.identityKey === playbackCatalogKey(backend)
       if (!current()) return
       await recentStarted?.(source.target.videoId)
-      if (current()) await removePlayedWatchLater(backend, source.target.videoId, current)
+      const playlistId = await removePlayedWatchLater(backend, source.target.videoId, current)
+      if (playlistId != null) watchLaterRemoved?.(playlistId, source.target.videoId)
     },
     awake: playing => {
       if (playing && blocker == null) blocker = powerSaveBlocker.start('prevent-display-sleep')

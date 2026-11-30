@@ -15,7 +15,7 @@ import { registerDesktopSessionHandlers } from './desktopSessionHandlers'
 import { registerVideoHandlers, type VideoHandlerDesktopPorts } from './videoHandlers'
 import { registerUpdateHandlers } from './updateHandlers'
 import { createServerUpdateService } from '../desktop/serverUpdateService'
-import { appCommandAdapter } from './appContractAdapter'
+import { appCommandAdapter, appEventAdapter } from './appContractAdapter'
 import { IPC } from '@shared/ipc-channels'
 import type { IpcContext } from './shared'
 import { configureIpcSecurity } from './ipcSecurity'
@@ -81,7 +81,10 @@ export function registerIpcHandlers(
     workStore: options.workStore
   })
   const recentStarted = registerRecentPlaybackHandlers(ctx, options.backend)
-  const openBuiltin = registerBuiltinPlayback(options.backend, getWindow, options.settings, recentStarted)
-  registerPlayerHandlers(options.backend, options.settings, openBuiltin, recentStarted)
+  const watchLaterRemoved = (playlistId: number, videoId: number): void => {
+    appEventAdapter.send(getWindow()?.webContents, IPC.WATCH_LATER_REMOVED, { playlistId, videoId })
+  }
+  const openBuiltin = registerBuiltinPlayback(options.backend, getWindow, options.settings, recentStarted, watchLaterRemoved)
+  registerPlayerHandlers(options.backend, options.settings, openBuiltin, recentStarted, watchLaterRemoved)
   bindMainWindow(getWindow())
 }

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import type { CatalogTaskSnapshot } from '@shared/protocol/tasks'
+import { structuredError } from '@shared/protocol/errors'
 import type { CatalogBackend } from './catalogBackend'
 import {
   decideCatalogTaskProgressApply,
@@ -141,6 +142,16 @@ describe('catalogTaskProgress', () => {
       now: () => elapsed, intervalMs: 1, sleep: async () => undefined })
     assert.equal(result.state, 'cancelled')
     assert.equal(elapsed, 363_000)
+  })
+
+  it('stops an unbounded wait when the catalog confirms the task is absent', async () => {
+    const absent = structuredError('INVALID_INPUT', '任务不存在')
+    const backend = {
+      generation: 1, session: () => ({ catalogId: 'catalog-a' }),
+      tasks: { get: async () => { throw absent } }
+    } as unknown as Pick<CatalogBackend, 'tasks' | 'generation' | 'session'>
+    await assert.rejects(waitForCatalogTask({ backend, taskId: 'task-1', timeoutMs: null,
+      sleep: async () => assert.fail('a permanent error must not start a retry') }), error => error === absent)
   })
 
   it('discards a completed snapshot that arrived after reconnect generation advanced', async () => {

@@ -125,17 +125,21 @@ export function registerScrapeHandlers(ctx: IpcContext, backend: CatalogBackend,
       scope: { kind: 'all' },
       videoId: pending.videoId
     })) as { generation?: number; revision?: number } | null
-    const result = await backend.pendingVideoScrapes.confirm(input, {
-      operationId: randomUUID(),
-      expectedVersions: {
-        Q: { generation: 1, revision: pending.revision },
-        ...(video?.revision != null
-          ? { V: { generation: video.generation ?? 1, revision: video.revision } }
-          : {})
-      }
-    })
-    await translations.afterConfirm(scope, input.pendingScrapeId, pending.videoId, input.mergeRetainedVideoId ?? pending.videoId, result)
-    return result
+    const operationId = randomUUID()
+    const expectedVersions = {
+      Q: { generation: 1, revision: pending.revision },
+      ...(video?.revision != null ? { V: { generation: video.generation ?? 1, revision: video.revision } } : {})
+    }
+    translations.beforeConfirm(scope, { operationId, input, expectedVersions, originalId: pending.videoId })
+    let responseReceived = false
+    try {
+      const result = await backend.pendingVideoScrapes.confirm(input, { operationId, expectedVersions })
+      responseReceived = true
+      await translations.afterConfirm(scope, input.pendingScrapeId, pending.videoId, input.mergeRetainedVideoId ?? pending.videoId, result, operationId)
+      return result
+    } finally {
+      translations.confirmEnded(operationId, responseReceived)
+    }
   })
   registerScrapeHandler(IPC.PENDING_VIDEO_SCRAPE_DISCARD, async (pendingScrapeId) => {
     const scope = translations.scope()

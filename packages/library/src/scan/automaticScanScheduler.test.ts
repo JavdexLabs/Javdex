@@ -124,6 +124,23 @@ function createHarness(
 }
 
 describe('AutomaticScanScheduler', () => {
+  it('keeps polling if a settings read during the startup check fails', async context => {
+    context.mock.method(console, 'error', () => {})
+    const timers = new FakeTimers()
+    let reads = 0
+    const triggers: LibraryScanTrigger[] = []
+    const scheduler = new AutomaticScanScheduler({
+      listLibraries: () => { if (++reads === 2) throw new Error('temporary read error'); return [library(1)] },
+      now: () => Date.parse('2026-08-10T02:00:00.000Z'),
+      setTimer: timers.set, clearTimer: timers.clear, isMaintenanceBusy: () => false,
+      runScan: async (_id, trigger) => { triggers.push(trigger) }
+    })
+    scheduler.start()
+    await timers.runNext(AUTOMATIC_SCAN_STARTUP_DELAY_MS)
+    await timers.runNext()
+    assert.deepEqual(triggers, ['interval'])
+    scheduler.stop()
+  })
   it('runs every due library in stable order from independent persisted state', async () => {
     const harness = createHarness([
       library(2, { position: 2 }),

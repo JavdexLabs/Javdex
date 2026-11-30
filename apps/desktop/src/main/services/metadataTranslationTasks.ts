@@ -10,14 +10,17 @@ import { discardableTranslationStatuses } from '@shared/desktop/metadataTranslat
 import type { MediaLibrarySummary } from '@shared/mediaLibraryTypes'
 import type { CatalogBackend } from '../application/catalogBackend'
 import { currentTranslationModel, translateWithModel, translationModelToken, TranslationModelUnavailable, type TranslationModel } from './llmTextTranslate'
-import { openMetadataTranslationStore, type TranslationBatch, type TranslationIntent, type TranslationItem } from './metadataTranslationStore'
+import { openMetadataTranslationStore, type ScrapeTranslationConfirmation, type TranslationBatch, type TranslationIntent, type TranslationItem } from './metadataTranslationStore'
 
 type TargetCatalog = Pick<ApplyMetadataTranslation, 'catalogId' | 'serverId'>
 type TranslationCatalog = Pick<CatalogBackend, 'session' | 'capabilities' | 'onSessionChanged'> & {
   libraries: { get(input: { libraryId: number }): Promise<Pick<MediaLibrarySummary, 'id' | 'name' | 'status'> | null> }
   queries: Pick<CatalogBackend['queries'], 'getVideo'>
   videos: Pick<CatalogBackend['videos'], 'translationTargets' | 'applyTranslation'>
+  pendingVideoScrapes?: Pick<CatalogBackend['pendingVideoScrapes'], 'confirm'>
+  tasks?: Pick<CatalogBackend['tasks'], 'getOperation'>
 }
+type ConfirmedScrapeSource = { pendingId: number; originalId: number }
 const scopeKey = (catalog: TargetCatalog): string => JSON.stringify([catalog.catalogId, catalog.serverId])
 const messageOf = (error: unknown): string => error instanceof Error || isStructuredError(error) ? error.message : String(error)
 const outcomes: Record<MetadataTranslationOutcome, { status: TranslationFieldStatus; message: string | null }> = {
@@ -38,6 +41,9 @@ export function createMetadataTranslationTasks(
   let closed = false
   let generationWorker: Promise<void> | null = null
   let applicationWorker: Promise<void> | null = null
+  let scrapeRecovery: Promise<void> | null = null
+  let wakeScrapeRecovery = false
+  const liveConfirmations = new Set<string>()
   let wakeGeneration = false, wakeApplication = false
 
   function catalog(): TargetCatalog | null {
@@ -81,7 +87,7 @@ export function createMetadataTranslationTasks(
     return found
   }
 
-  async function start(input: TranslationStart, writtenText?: VideoScrapeTextReceipt['writtenText']): Promise<TranslationStartResult> {
+  async function start(input: TranslationStart, writtenText?: VideoScrapeTextReceipt['writtenText'], source?: ConfirmedScrapeSource): Promise<TranslationStartResult> {
     const scope = scopeKey(requireCatalog())
     requireWritable(scope)
     const model = await confirmedModel(input.modelToken)
@@ -104,6 +110,9 @@ export function createMetadataTranslationTasks(
     for (const [libraryId, videos] of otherLibraries) memberships.set(libraryId, await targets(libraryId, [...videos]))
     requireWritable(scope)
     const result = store.transaction(() => {
+      if (source && !store.deferredScrape(scope, source.pendingId, source.originalId)) {
+        return { taskId: null, duplicates: 0, unavailable: 0 }
+      }
       const existing = new Set<string>()
       const fieldKey = (id: number, field: string): string => `${id}:${field}`
       for (const item of store.existing(scope, [...found.keys()])) {
@@ -134,22 +143,27 @@ export function createMetadataTranslationTasks(
           })
         }
       }
-      return { taskId: position ? taskId : null, duplicates, unavailable: ids.length - found.size }
+      const unavailable = ids.length - found.size
+      if (source && !unavailable) store.forgetScrape(scope, source.pendingId)
+      return { taskId: position ? taskId : null, duplicates, unavailable }
     })
     kick()
     return result
   }
 
   async function enqueueScrapedText(scope: string, videoId: number, libraryId: number | undefined,
-    settings: VideoScrapeTranslation, writtenText: VideoScrapeTextReceipt['writtenText']): Promise<void> {
+    settings: VideoScrapeTranslation, writtenText: VideoScrapeTextReceipt['writtenText'], source?: ConfirmedScrapeSource): Promise<void> {
     requireWritable(scope)
     if (!writtenText) throw new Error('资料库未返回已写入的文本字段，可在媒体库手动发起翻译')
     const fields = METADATA_TRANSLATION_FIELDS.filter(field => typeof writtenText[field] === 'string' && writtenText[field]?.trim())
-    if (!fields.length) return
+    if (!fields.length) {
+      if (source) store.transaction(() => store.forgetScrape(scope, source.pendingId))
+      return
+    }
     const sourceLibrary = libraryId ?? (await backend.queries.getVideo({ scope: { kind: 'all' }, videoId }))?.activeLibraryId
     if (!sourceLibrary) throw new Error('找不到影片所在的活动媒体库')
     requireWritable(scope)
-    const result = await start({ ...settings, videoIds: [videoId], libraryId: sourceLibrary, fields }, writtenText)
+    const result = await start({ ...settings, videoIds: [videoId], libraryId: sourceLibrary, fields }, writtenText, source)
     if (result.unavailable) throw new Error('影片已不在来源媒体库中')
   }
 
@@ -166,15 +180,66 @@ export function createMetadataTranslationTasks(
         outcome.warnings = [...outcome.warnings ?? [], `自动翻译未启动：${messageOf(error)}`]
       }
     },
-    async afterConfirm(scope: string | null, pendingId: number, originalId: number, retainedId: number, result: PendingVideoScrapeResolutionResult) {
-      if (!scope || result.status === 'merge-required' || result.directorChoice) return
-      const saved = store.deferredScrape(scope, pendingId, originalId)
-      if (!saved) return
-      store.forgetScrape(scope, pendingId)
-      if (result.applied) await scrape.afterWrite(scope, retainedId, saved.libraryId ?? undefined,
-        { modelToken: saved.modelToken, directApply: Boolean(saved.directApply) }, result)
+    beforeConfirm(scope: string | null, confirmation: Omit<ScrapeTranslationConfirmation, 'scope'>): boolean {
+      if (scope && currentScope() !== scope) throw new Error('当前资料库已切换，请重新确认刮削结果')
+      if (!scope || !store.deferredScrape(scope, confirmation.input.pendingScrapeId, confirmation.originalId)) return false
+      store.saveScrapeConfirmation({ scope, ...confirmation })
+      liveConfirmations.add(confirmation.operationId)
+      return true
     },
-    discard(scope: string | null, pendingId: number) { if (scope) store.forgetScrape(scope, pendingId) }
+    confirmEnded(operationId: string, responseReceived: boolean): void {
+      if (liveConfirmations.delete(operationId) && !responseReceived) recoverScrapeConfirmations()
+    },
+    async afterConfirm(scope: string | null, pendingId: number, originalId: number, retainedId: number,
+      result: PendingVideoScrapeResolutionResult, operationId?: string) {
+      if (!scope || closed || currentScope() !== scope) return
+      if (result.status === 'merge-required' || result.directorChoice) {
+        if (operationId) store.removeScrapeConfirmation(operationId)
+        return
+      }
+      const saved = store.deferredScrape(scope, pendingId, originalId)
+      if (!saved) {
+        if (operationId) store.removeScrapeConfirmation(operationId)
+        return
+      }
+      if (!result.applied) {
+        store.transaction(() => store.forgetScrape(scope, pendingId))
+        return
+      }
+      try {
+        await enqueueScrapedText(scope, retainedId, saved.libraryId ?? undefined,
+          { modelToken: saved.modelToken, directApply: Boolean(saved.directApply) }, result.writtenText, { pendingId, originalId })
+      } catch (error) {
+        result.warnings = [...result.warnings ?? [], `自动翻译未启动：${messageOf(error)}`]
+      }
+    },
+    discard(scope: string | null, pendingId: number) { if (scope) store.transaction(() => store.forgetScrape(scope, pendingId)) }
+  }
+
+  function recoverScrapeConfirmations(): void {
+    if (closed || !backend.tasks || !backend.pendingVideoScrapes) return
+    if (scrapeRecovery) { wakeScrapeRecovery = true; return }
+    const scope = currentScope()
+    if (!scope || !backend.capabilities().editCatalog.allowed) return
+    const { tasks, pendingVideoScrapes } = backend
+    scrapeRecovery = Promise.resolve().then(async () => {
+      if (closed) return
+      for (const { operationId, originalId, input, expectedVersions } of store.scrapeConfirmations(scope)) {
+        if (closed || currentScope() !== scope) return
+        if (liveConfirmations.has(operationId)) continue
+        const receipt = await tasks.getOperation({ operationId })
+        if (closed || currentScope() !== scope) return
+        if (receipt?.status === 'rejected') { store.removeScrapeConfirmation(operationId); continue }
+        // Replaying a confirmed ID retrieves its original result, including exact written text.
+        if (receipt?.status !== 'applied' && receipt?.status !== 'duplicate') continue
+        const result = await pendingVideoScrapes.confirm(input, { operationId, expectedVersions })
+        await scrape.afterConfirm(scope, input.pendingScrapeId, originalId, input.mergeRetainedVideoId ?? originalId, result, operationId)
+      }
+    }).catch(error => console.error('[metadata-translation] scrape confirmation recovery', messageOf(error)))
+      .finally(() => {
+        scrapeRecovery = null
+        if (wakeScrapeRecovery) { wakeScrapeRecovery = false; recoverScrapeConfirmations() }
+      })
   }
 
   function requireItem(taskId: string, ref: TranslationDraftRef): TranslationItem {
@@ -328,7 +393,8 @@ export function createMetadataTranslationTasks(
         if (wakeGeneration) { wakeGeneration = false; kick() }
       })
   }
-  const unsubscribe = backend.onSessionChanged?.(kick)
+  const unsubscribe = backend.onSessionChanged?.(() => { kick(); recoverScrapeConfirmations() })
+  recoverScrapeConfirmations()
 
   function discard(item: TranslationItem): void {
     if (!discardableTranslationStatuses.includes(item.status)) throw new Error('该字段当前无法丢弃，请重新选择')

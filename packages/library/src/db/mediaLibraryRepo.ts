@@ -113,6 +113,7 @@ interface MediaLibrarySummaryRow {
   pending_removal_root_count: number
   pending_cleanup_job_count: number
   pending_scan_group_count: number
+  completed_scan_revision: number
   disabled_root_count: number
   archived_root_count: number
 }
@@ -187,6 +188,9 @@ const SUMMARY_SELECT_SQL = `
        FROM pending_resource_identities pending_identity
       WHERE pending_identity.library_id = library.id)
       AS pending_scan_group_count,
+    COALESCE((SELECT CASE WHEN scan.last_finished_at IS NULL THEN 0
+      ELSE scan.revision - (scan.active_run_id IS NOT NULL) END
+      FROM media_library_scan_state scan WHERE scan.library_id = library.id), 0) AS completed_scan_revision,
     COALESCE(SUM(CASE WHEN root.state = 'disabled' THEN 1 ELSE 0 END), 0)
       AS disabled_root_count,
     COALESCE(SUM(CASE WHEN root.state = 'archived' THEN 1 ELSE 0 END), 0)
@@ -441,6 +445,7 @@ function hydrateSummary(row: MediaLibrarySummaryRow): MediaLibrarySummary {
     pendingRemovalRootCount: row.pending_removal_root_count,
     pendingCleanupJobCount: row.pending_cleanup_job_count,
     pendingScanGroupCount: row.pending_scan_group_count,
+    completedScanRevision: row.completed_scan_revision,
     disabledRootCount: row.disabled_root_count,
     archivedRootCount: row.archived_root_count
   }

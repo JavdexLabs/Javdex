@@ -407,6 +407,7 @@ export const IPC_DISPOSITION = {
   RECENT_PLAYBACK_REMOVE: desktop('Remove one device history record without catalog mutations'),
   RECENT_PLAYBACK_CLEAR: desktop('Confirmed clearing of current-catalog device history only'),
   RECENT_PLAYBACK_CHANGED: event('Device history changed; no video IDs or locators in the event'),
+  WATCH_LATER_REMOVED: event('Confirmed playback removed a video from the watch-later playlist'),
   PLAYBACK_AI_SUBTITLE_SNAPSHOT: desktop('Offline subtitle setup and session progress without transcript or paths'),
   SUBTITLE_TASKS_SNAPSHOT: desktop('Device-local subtitle queue without media locators or transcript'),
   SUBTITLE_BATCH_CONTEXT: desktop('Check local subtitle models and bind a batch to this catalog'),

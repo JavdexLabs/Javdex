@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://javdexlabs.github.io/Javdex/">
-    <img src="resources/icon.png" width="112" height="112" alt="Javdex">
+    <img src="resources/icon.svg" width="112" height="112" alt="Javdex">
   </a>
 </p>
 

@@ -26,7 +26,7 @@
     "pages:test": "node --test website/scripts/*.test.mjs",
     "pages:check": "node website/scripts/check.mjs",
     "build": "npm run desktop:build && npm run web:build",
-    "generate:icons": "python scripts/generate-app-icons.py",
+    "generate:icons": "node scripts/generate-app-icons.mjs",
     "packaging:list": "node scripts/dist.mjs --list",
     "packaging:configure": "node scripts/configure-packaging.mjs",
     "packaging:verify-agent-runtime": "node scripts/check-packaged-agent-runtime.mjs",

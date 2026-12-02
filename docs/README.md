@@ -21,6 +21,7 @@
 
 - [ADR](adr) 保存架构选择及其理由；现行实现以相应合同和代码为准。
 - [三平台播放统一方案](adr/0033-unify-desktop-playback-capabilities.md)已落地；各平台实测和未覆盖范围见[播放评审记录](reviews/README.md#三平台播放统一)，历史通过不自动覆盖后续改动。
+- [Jellyfin API 兼容方案](JELLYFIN_WEB_COMPATIBILITY_DESIGN.md)记录首版范围、服务端接口和发布验收条件，待实现。
 - [批量元数据翻译](BATCH_METADATA_TRANSLATION_DESIGN.md)记录后台任务、预览和应用的行为与验收场景。
 - [发布与评审记录](reviews/README.md) 保存原始发布、0.9.0 整套替换、回归及来源证据，不将历史通过次数当作新版本结论。
 - [性能工作索引](performance/README.md) 区分已实施批次、原始基准与仍未完成的工作；不能因文档清理关闭未验证项。

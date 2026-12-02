@@ -419,6 +419,7 @@ export interface CatalogOperationResults {
     remember: boolean
   }
   'browser.pairDecide': CatalogBrowserStatus
+  'browser.playerRemove': CatalogBrowserStatus
   'browser.deviceRemove': CatalogBrowserStatus
   'browser.deviceRename': CatalogBrowserStatus
   'browser.deviceReset': CatalogBrowserStatus
@@ -478,6 +479,7 @@ export interface CatalogBrowserStatus {
   hasPassword: boolean
   urls: string[]
   devices: WebDevice[]
+  players?: WebDevice[]
   pairingUntil: number
   pairingActivity: {
     code: string

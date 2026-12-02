@@ -879,6 +879,7 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
       pairClose: m('browser.pairClose'),
       pairInspect: q('browser.pairInspect'),
       pairDecide: m('browser.pairDecide'),
+      playerRemove: m('browser.playerRemove'),
       deviceRemove: m('browser.deviceRemove'),
       deviceRename: m('browser.deviceRename'),
       deviceReset: m('browser.deviceReset'),

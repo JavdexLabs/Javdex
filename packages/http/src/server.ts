@@ -22,6 +22,8 @@ import { handleManageHttpRequest, type ManageHttpSurface } from './manage'
 import { handlePlayHttpRequest, closePlayStreams, type PlayHttpSurface } from './play'
 import { gatewayContext, isLocalPeer, type GatewayConfig } from './gatewayPeer'
 import { browserVideoRoute, isBrowserRequest } from './browserRoutes'
+import { jellyfinRoute } from './jellyfin/routes'
+import { JellyfinServer, type JellyfinCatalogAccess } from './jellyfin/server'
 export { isLocalPeer } from './gatewayPeer'
 
 const COOKIE = 'javdex_web_session'
@@ -110,6 +112,7 @@ export class WebServer {
   private pairLimiter = new LoginLimiter()
   private limiter = new LoginLimiter()
   private browserSurfaceEnabled = true
+  private readonly players?: JellyfinServer
   constructor(
     private readonly options: {
       username: string
@@ -118,6 +121,7 @@ export class WebServer {
       catalog: WebCatalogReader
       onError?: (message: string) => void
       sessions?: WebSessions
+      jellyfin?: JellyfinCatalogAccess
       /** Bind address. Public Host names are `accessHosts`, not this value. */
       listenHost?: string
       /** Host header names allowed for this process. Never taken from forwarded headers. */
@@ -138,6 +142,8 @@ export class WebServer {
       createManageHttpServer()
     }
     this.sessions = options.sessions ?? new WebSessions()
+    if (options.jellyfin) this.players = new JellyfinServer(options.jellyfin, options.catalog,
+      options.username, options.passwordHash, this.limiter)
   }
 
   private allowedAuthorities(port: number): Set<string> {
@@ -153,9 +159,21 @@ export class WebServer {
   get browserEnabled(): boolean {
     return this.browserSurfaceEnabled
   }
+  get playerDevices() {
+    return this.players?.players() ?? []
+  }
+  removePlayer(id: string): void {
+    this.players?.remove(id)
+  }
+  revokePlayersForRestore(): void {
+    this.players?.revokeAll('restore')
+  }
   setBrowserEnabled(enabled: boolean): void {
+    if (!enabled) {
+      this.players?.revokeAll('disable')
+      this.pairing.clear()
+    }
     this.browserSurfaceEnabled = enabled
-    if (!enabled) this.pairing.clear()
   }
   removeDevice(id: string): void {
     this.sessions.remove(id)
@@ -169,7 +187,7 @@ export class WebServer {
     this.epoch++
     this.deliveries.clear()
     this.pairing.clear()
-    this.server?.closeAllConnections()
+    for (const id of this.responses.keys()) this.closeDevice(id)
   }
   async start(port: number, host = this.options.listenHost ?? '0.0.0.0'): Promise<number> {
     if (this.server) throw new Error('Web 服务已启动')
@@ -216,6 +234,7 @@ export class WebServer {
     this.epoch++
     this.deliveries.clear()
     this.pairing.clear()
+    this.players?.suspend()
     closePlayStreams('all')
     const server = this.server
     this.server = null
@@ -306,6 +325,16 @@ export class WebServer {
     }
     if (!this.browserSurfaceEnabled) {
       throw new WebError(404, '浏览入口已关闭')
+    }
+    const playerRoute = jellyfinRoute(method, url.pathname)
+    if (playerRoute) {
+      if (!this.players) throw new WebError(404, '页面不存在')
+      await this.players.handle(playerRoute, request, response, url, origin, remoteAddress, () => {
+        if (!this.server || !this.browserSurfaceEnabled || this.options.maintenance?.()) {
+          throw new WebError(503, '浏览入口暂不可用')
+        }
+      })
+      return
     }
     if (method === 'POST') {
       if (

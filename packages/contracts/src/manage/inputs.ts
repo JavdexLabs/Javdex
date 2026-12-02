@@ -1281,6 +1281,7 @@ export const MANAGE_OPERATION_INPUTS = {
       decision: z.enum(['approve', 'deny'])
     })
     .strict(),
+  'browser.playerRemove': z.object({ deviceId: z.string().regex(/^[a-f0-9]{32}$/) }).strict(),
   'browser.deviceRemove': z.object({ deviceId: z.string().min(1).max(80) }).strict(),
   'browser.deviceRename': z
     .object({

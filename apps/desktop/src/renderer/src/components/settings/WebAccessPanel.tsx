@@ -1,7 +1,7 @@
 import TextInput from '../TextInput'
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, Globe, KeyRound, QrCode, RefreshCw, Server, ShieldCheck } from "lucide-react";
-import type { WebAccessStatus } from "@shared/webTypes";
+import type { WebAccessStatus, WebDevice } from "@shared/webTypes";
 import { api } from "../../api";
 import { useSettingsDraft } from "../../settings/useSettingsDraft";
 import { useSettingsFormGuard } from "../../settings/SettingsLeaveGuard";
@@ -10,7 +10,7 @@ import SettingsToggleList from "../SettingsToggleList";
 import Button from "../Button";
 import IconButton from "../IconButton";
 import { UI_ICON_SM } from "../iconDefaults";
-import { SettingsCard, SettingsStatusPill } from "./SettingsPrimitives";
+import { SettingsCard, SettingsStatusPill, SettingsValueRow } from "./SettingsPrimitives";
 import SettingsFormActions from "./SettingsFormActions";
 import { WEB_ACCESS_LABEL } from "../../settings/settingsRoutes";
 import styles from "./WebAccessPanel.module.css";
@@ -65,6 +65,15 @@ function WebAccessForm({
   });
   const [saving, setSaving] = useState(false);
   const [devicesBusy, setDevicesBusy] = useState(false);
+  const [player, setPlayer] = useState<WebDevice | null>(null);
+  const playerHeading = useRef<HTMLSpanElement>(null);
+  const playerRevokeButton = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (player || devicesBusy || !playerRevokeButton.current) return;
+    const button = playerRevokeButton.current;
+    playerRevokeButton.current = null;
+    (button.isConnected && !button.disabled ? button : playerHeading.current)?.focus({ preventScroll: true });
+  }, [player, devicesBusy]);
   const [error, setError] = useState<string | null>(null);
   const [selectedUrl, setSelectedUrl] = useState("");
   const [helpOpen, setHelpOpen] = useState(false);
@@ -325,6 +334,41 @@ function WebAccessForm({
       </SettingsCard>
       <WebDevices status={status} onChange={onChange} coordination={{ lock, revision: operationRevision,
         busy: saving, onBusyChange: setDevicesBusy }} />
+      {status.players && (
+        <SettingsCard as="section" aria-label="Jellyfin 播放器"
+          title={<span ref={playerHeading} tabIndex={-1}>Jellyfin 播放器</span>}
+          hint="使用上方的服务地址和网页访问账号登录。">
+          {status.players.length === 0 ? <SettingsValueRow label="授权设备" value="暂无授权" />
+            : status.players.map(device => (
+              <SettingsValueRow key={device.id} label="播放器" value={device.name}
+                actions={<Button size="sm" aria-label={`撤销“${device.name}”的授权`}
+                  disabled={saving || devicesBusy} onClick={event => {
+                    event.currentTarget.focus();
+                    playerRevokeButton.current = event.currentTarget;
+                    setPlayer(device);
+                  }}>撤销授权</Button>} />
+            ))}
+        </SettingsCard>
+      )}
+      {player && (
+        <Modal title="撤销播放器授权" confirmText="撤销授权" danger
+          onCancel={() => setPlayer(null)}
+          onConfirm={async () => {
+            if (lock.current) throw new Error("网页服务正在处理操作，请稍后重试。");
+            lock.current = true;
+            operationRevision.current++;
+            setDevicesBusy(true);
+            try {
+              onChange(await api.webAccess.playerRemove(player.id));
+              setPlayer(null);
+            } finally {
+              lock.current = false;
+              setDevicesBusy(false);
+            }
+          }}>
+          <p>{player.name} 的播放将停止，再次使用时需要登录。</p>
+        </Modal>
+      )}
       {qrOpen && status.running && url && (
         <Modal
           title="扫码访问"

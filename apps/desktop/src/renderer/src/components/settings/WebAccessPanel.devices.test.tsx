@@ -4,6 +4,7 @@ import React from 'react'
 import TestRenderer, { act } from 'react-test-renderer'
 import type { WebAccessInput, WebAccessStatus } from '@shared/webTypes'
 import ConfirmModal from '../ConfirmModal'
+import Modal from '../Modal'
 import { renderedText } from '../../test/renderedText'
 
 Object.defineProperty(globalThis, 'React', { configurable: true, value: React })
@@ -15,8 +16,12 @@ it('keeps address actions tied to the saved service and device table actions tie
     urls: [], sessions: 0, pairingUntil: 0, pairingActivity: [], error: null, devices: [
       { id: 'phone', name: '我的手机', remember: true, created: now, touched: now, expires: null },
       { id: 'tv', name: '客厅电视', remember: false, created: now, touched: now, expires: now + 3600000 }
+    ], players: [
+      { id: 'infuse', name: 'Infuse 客厅', remember: true, created: now, touched: now, expires: null },
+      { id: 'jellyfin', name: 'Jellyfin 卧室', remember: true, created: now, touched: now, expires: null }
     ] }
   const commands: unknown[] = []
+  const focused: string[] = []
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { api: { webAccess: {
     status: async () => status,
     apply: async (input: WebAccessInput) => {
@@ -30,12 +35,22 @@ it('keeps address actions tied to the saved service and device table actions tie
     deviceRemove: async (id: string) => {
       commands.push(['remove', id]); status = { ...status, devices: status.devices.filter(device => device.id !== id) }; return status
     },
+    playerRemove: async (id: string) => {
+      commands.push(['player-remove', id])
+      status = { ...status, players: status.players?.filter(device => device.id !== id) }
+      return status
+    },
     revoke: async () => { commands.push(['revoke-all']); status = { ...status, devices: [] }; return status }
   } } } })
   let renderer: TestRenderer.ReactTestRenderer | undefined
   try {
     const { default: Panel } = await import('./WebAccessPanel')
-    await act(async () => { renderer = TestRenderer.create(<Panel />) })
+    await act(async () => {
+      renderer = TestRenderer.create(<Panel />, {
+        createNodeMock: element => element.type === 'span' && element.props.children === 'Jellyfin 播放器'
+          ? { focus: () => focused.push('player-heading') } : null
+      })
+    })
     const button = (label: string) => {
       const result = renderer!.root.findAllByType('button').find(node => node.props['aria-label'] === label || renderedText(node) === label)
       assert.ok(result, label); return result
@@ -69,6 +84,23 @@ it('keeps address actions tied to the saved service and device table actions tie
     act(() => button('撤销“卧室电视”的授权').props.onClick())
     await act(async () => renderer!.root.findByType(ConfirmModal).props.onConfirm())
     assert.deepEqual(commands.at(-1), ['remove', 'tv'])
+    assert.deepEqual(status.devices.map(device => device.id), ['phone'])
+
+    const opener = { isConnected: true, disabled: false, focus: () => focused.push('revoke-button') }
+    const openPlayerConfirmation = () => button('撤销“Infuse 客厅”的授权').props.onClick({ currentTarget: opener })
+    act(openPlayerConfirmation)
+    const playerModal = () => renderer!.root.findAllByType(Modal).find(modal => modal.props.title === '撤销播放器授权')!
+    assert.match(renderedText(playerModal()), /Infuse 客厅/)
+    act(() => playerModal().props.onCancel())
+    assert.deepEqual(focused, ['revoke-button', 'revoke-button'])
+    assert.equal(status.players?.length, 2)
+
+    act(openPlayerConfirmation)
+    opener.isConnected = false
+    await act(async () => playerModal().props.onConfirm())
+    assert.equal(focused.at(-1), 'player-heading')
+    assert.deepEqual(commands.at(-1), ['player-remove', 'infuse'])
+    assert.deepEqual(status.players?.map(device => device.id), ['jellyfin'])
     assert.deepEqual(status.devices.map(device => device.id), ['phone'])
 
     act(() => button('退出所有设备').props.onClick())

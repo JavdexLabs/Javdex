@@ -19,7 +19,7 @@ Javdex 独立服务端采用了**两层生命周期分离**的设计：容器基
 | **生效范围** | 更新 `/program/releases/<version>` 中的业务代码并切换激活指针 | 同时更新 `/opt/javdex-manager` 守护网关、运行环境与镜像内置种子 `/app` |
 | **触发条件** | 桌面客户端版本高于服务端当前业务版本，且 `environmentVersion` 兼容 | 新镜像内置 `/app` 的业务版本严格高于 `/program` 当前版本（同版本或更旧镜像不会降级） |
 | **操作终端** | 桌面端 **“设置 -> 存储 -> 资料库模式 -> 服务端更新”** | NAS 命令行、Docker Compose 或容器管理面板 |
-| **适用场景** | 运行环境版本（`SERVER_ENVIRONMENT_VERSION = 1`）不变时的常规版本迭代 | 首次从 0.8.0 升级至 0.9.0、Node.js 运行时升级或管理器网关升级 |
+| **适用场景** | 运行环境版本不变时的常规版本迭代 | 首次从 0.8.0 升级至 0.9.0、Node.js 运行时升级或管理器网关升级 |
 
 :::caution[更新前必须手动备份]
 **无论是应用内托管更新还是更换 Docker 镜像，服务端更新均不会自动创建资料库备份！**
@@ -54,7 +54,7 @@ Javdex 独立服务端采用了**两层生命周期分离**的设计：容器基
 应用内 `.javdex-update` 升级包仅更新 `/program` 卷内的业务进程，**不会更新容器内的 `/opt/javdex-manager` 守护管理器或底层系统环境**。在以下情形下，你必须通过更新 Docker 镜像来升级：
 
 1. **首次从 `0.8.0` 升级至 `0.9.0+`**：`0.8.0` 容器不包含托管更新管理器，必须停服备份、挂载 `/program` 卷并拉取 `0.9.0+` 镜像。
-2. **运行环境版本提升**：当新版本要求的 `environmentVersion` 高于当前容器管理器的 `SERVER_ENVIRONMENT_VERSION`（当前为 `1`）或 `runtimeId`（`node22-bookworm-v1`）发生变更时，桌面端会明确提示“需要升级 Docker 镜像”。
+2. **运行环境版本提升**：当新版本要求的 `environmentVersion` 高于当前容器管理器的 `SERVER_ENVIRONMENT_VERSION`（当前为 `2`）或 `runtimeId`（`node22-bookworm-v1`）发生变更时，桌面端会明确提示“需要升级 Docker 镜像”。
 3. **自动镜像种子升级**：当容器使用更高业务版本的镜像重启时，`/opt/javdex-manager` 会自动检测镜像内置 `/app` 的版本高于 `/program` 当前版本，并在启动时自动执行 `installImage` 升级与迁移验证（每个镜像 SHA-256 仅自动尝试一次，记录在 `/program/state/image-attempts.json`）。
 
 ---

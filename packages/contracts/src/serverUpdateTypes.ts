@@ -4,7 +4,7 @@ export const SERVER_UPDATE_PROTOCOL = 1
 export const trustedDevicesSchema = z.array(z.object({ id: z.uuid(), name: z.string().min(1).max(80), createdAt: z.string(), current: z.boolean() }).strict())
 export const SERVER_RUNTIME_ID = 'node22-bookworm-v1'
 /** Compatibility contract, independent of the application or image build tag. */
-export const SERVER_ENVIRONMENT_VERSION = 1
+export const SERVER_ENVIRONMENT_VERSION = 2
 export const SERVER_RELEASE_REQUIRED_FILES = ['index.js', 'webCatalogWorker.js', 'web/index.html', 'package.json', 'LICENSE', 'NOTICE', 'node_modules/better-sqlite3/package.json', 'node_modules/sharp/package.json'] as const
 export function isServerReleasePath(value: string): boolean {
   return value.length > 0 && value.length <= 1024 && !value.includes('\\') && !/[:\x00-\x1f]/.test(value) &&

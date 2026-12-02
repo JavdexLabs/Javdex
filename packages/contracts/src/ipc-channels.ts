@@ -28,6 +28,7 @@ export const IPC = {
   WEB_ACCESS_PAIR_CLOSE: 'webAccess:pairClose',
   WEB_ACCESS_PAIR_INSPECT: 'webAccess:pairInspect',
   WEB_ACCESS_PAIR_DECIDE: 'webAccess:pairDecide',
+  WEB_ACCESS_PLAYER_REMOVE: 'webAccess:playerRemove',
   WEB_ACCESS_DEVICE_REMOVE: 'webAccess:deviceRemove',
   WEB_ACCESS_DEVICE_RENAME: 'webAccess:deviceRename',
   WEB_ACCESS_DEVICE_RESET: 'webAccess:deviceReset',

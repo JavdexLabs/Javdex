@@ -17,8 +17,11 @@ export function persistRestoredLocalIdentity(id: string, userDataPath = resolveL
 
 export function createLocalBackup(appVersion: string, onRestored: (id: string) => void): CatalogBackupCommands {
   const host: BackupHost = { mode: 'local', appVersion, onRestored(id) {
-    persistRestoredLocalIdentity(id)
-    onRestored(id)
+    try {
+      persistRestoredLocalIdentity(id)
+    } finally {
+      onRestored(id)
+    }
   } }
   recoverBackupOperations(host, getDb())
   return {

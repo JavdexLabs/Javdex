@@ -1,6 +1,6 @@
 # Javdex 网页服务的 Jellyfin API 兼容方案
 
-设计已确认，待实现和验收。桌面本地模式与独立服务端共用 Jellyfin API 适配层。播放器使用 Javdex 网页访问账密登录，可以浏览电影库和海报、播放本地原片并拖动进度条。首版以 Jellyfin 12.4.0 为接口对照，以 Infuse Direct Mode 实机验证为发布条件。 [固定版本 OpenAPI](https://ams1.mirror.jellyfin.org/main/files/releases/openapi/stable/jellyfin-openapi-12.4.json) · [架构决策](adr/0035-provide-jellyfin-access-on-web-endpoint.md)
+桌面本地模式与独立服务端共用 Jellyfin API 适配层。播放器使用 Javdex 网页访问账密登录，可以浏览电影库和海报、播放本地原片并拖动进度条。首版以 Jellyfin 12.4.0 为接口对照，以 Infuse Direct Mode 实机验证为发布条件。 [固定版本 OpenAPI](https://ams1.mirror.jellyfin.org/main/files/releases/openapi/stable/jellyfin-openapi-12.4.json) · [架构决策](adr/0035-provide-jellyfin-access-on-web-endpoint.md) · [Infuse 实机验收](reviews/jellyfin-infuse-direct-mode.md)
 
 跨设备续播、收藏、播放历史、多版本选片、外挂字幕交付、转码和 HLS 属于后续范围。首版兼容承诺覆盖本方案的电影库浏览和原片播放流程。
 
@@ -13,7 +13,7 @@
 
 Jellyfin API 是网页服务的固有能力，在桌面本地模式和独立服务端均随网页服务一起启停。网页服务开启后，播放器可在现有入口手动填写主机和端口接入。Jellyfin 方法挂载在现有入口的根路径。
 
-管理器和业务进程分别匹配明确的 HTTP 方法与路径，沿用局域网来源、Host、维护状态及转发校验。HTTP 允许网页和 Jellyfin 只读访问，桌面管理、桌面播放凭据和更新接口继续使用现行 HTTPS 与凭据规则。托管版首发包含新网关的容器镜像及匹配的业务构建。HTTPS 的证书须获播放器信任，默认自签名部署可通过局域网 HTTP 接入。 [服务端入口合同](SERVER_MODE_CONTRACT_INVENTORY.md) · [托管网关 ADR](adr/0031-manage-server-releases-inside-one-container.md) · [Firecore 证书校验说明](https://community.firecore.com/t/jellyfin-share-address-http-301-302-307-308-redirect-like-the-official-app-correctly-does/49956/5)
+管理器和业务进程分别匹配明确的 HTTP 方法与路径，沿用局域网来源、Host、维护状态及转发校验。HTTP 允许网页和 Jellyfin 只读访问，桌面管理、桌面播放凭据和更新接口继续使用现行 HTTPS 与凭据规则。托管版首发包含新网关的容器镜像及匹配的业务构建，运行环境版本为 2。HTTPS 的证书须获播放器信任，默认自签名部署可通过局域网 HTTP 接入。 [服务端入口合同](SERVER_MODE_CONTRACT_INVENTORY.md) · [托管网关 ADR](adr/0031-manage-server-releases-inside-one-container.md) · [Firecore 证书校验说明](https://community.firecore.com/t/jellyfin-share-address-http-301-302-307-308-redirect-like-the-official-app-correctly-does/49956/5)
 
 ## 影片与媒体库映射
 
@@ -69,3 +69,18 @@ Jellyfin API 是网页服务的固有能力，在桌面本地模式和独立服�
 | 工程验证 | 从根目录运行 `npm run typecheck`、`npm run check:http-boundaries`、`npm run check:http-node-load`、相关桌面 HTTP 测试、`npm run server:test` 和 `npm run server:updater:test`。用同一源码构建实际容器做发布验收，并记录镜像及安装产物版本 |
 
 在发布记录中分别标明协议验证、测试覆盖和实机结果。Infuse 任一首版主链路受阻时，先记录实际请求与缺口，处理后再声明支持该部署。 [Javdex 发布规范](VERSIONING_AND_RELEASE.md) · [Firecore 发布记录](https://firecore.com/releases)
+
+### 容器回归
+
+从仓库根目录构建 Linux 镜像，再用 Docker 和 FFmpeg 运行 Jellyfin API 回归。脚本会生成 MP4、MKV 和海报，启动独立的临时容器，通过管理接口入库，并用实际公开网关检查 HTTP、HTTPS、原片读取、授权撤销与统一停用。
+
+```sh
+npm run server:build
+docker build -t javdex-jellyfin-validation .
+node --import tsx scripts/jellyfin-container-smoke.mjs javdex-jellyfin-validation
+```
+
+### 2026-12-02 协议核对记录
+
+- 固定 Jellyfin 12.4.0 参考镜像摘要为 `sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771`。使用两个电影库、JPEG 海报和 H.264/AAC 的 MP4、MKV 样本核对登录、当前用户、媒体库、列表分页、详情、主图、播放信息、串流与退出。公开发现响应使用 camelCase，授权接口返回 PascalCase。两种影片都返回 `206`，超出范围都返回 `416`，HEAD 无响应体。参考服务对 `Limit=-1` 返回 `200`，Javdex 对越界分页返回 `400`。
+- 基于 `b25c32ec` 的 Javdex 开发构建已通过 Linux arm64 容器回归。本地镜像 ID 为 `sha256:9a35d6049825264a82885be9fe15d3ea3dd3d2b203271b9f24f6e0be43d91c60`。回归通过实际 HTTP 网关和证书固定的 HTTPS 连接运行，覆盖媒体读取、授权重启保留、逐台撤销、统一停用和环境变量密码变更。

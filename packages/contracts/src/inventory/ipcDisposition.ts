@@ -112,6 +112,7 @@ export const IPC_DISPOSITION = {
   WEB_ACCESS_PAIR_CLOSE: mutate('browser.pairClose', ['C']),
   WEB_ACCESS_PAIR_INSPECT: query('browser.pairInspect', ['C']),
   WEB_ACCESS_PAIR_DECIDE: mutate('browser.pairDecide', ['C']),
+  WEB_ACCESS_PLAYER_REMOVE: mutate('browser.playerRemove', ['C']),
   WEB_ACCESS_DEVICE_REMOVE: mutate('browser.deviceRemove', ['C']),
   WEB_ACCESS_DEVICE_RENAME: mutate('browser.deviceRename', ['C']),
   WEB_ACCESS_DEVICE_RESET: mutate('browser.deviceReset', ['C']),

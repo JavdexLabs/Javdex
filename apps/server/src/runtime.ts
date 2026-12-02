@@ -11,11 +11,12 @@ import { inspectPlayStream, pruneExpiredPlayGrants, setPlayGrantListener } from 
 import { closePlayStreams } from '@http/play'
 import { scanCoordinator } from '@library/scan/scanCoordinator'
 import { automaticScanScheduler } from '@library/scan/automaticScanScheduler'
-import { isWriterBound } from '@library/catalog/catalogIdentity'
+import { isWriterBound, readCatalogIdentity } from '@library/catalog/catalogIdentity'
 import { ensureMediaAssetDirsAt } from '@library/assetStoragePaths'
 import { createWorkerWebCatalog } from '@http/catalogWorkerAdapter'
 import { WebServer } from '@http/server'
 import { WebSessions } from '@http/auth'
+import { JELLYFIN_DEVICES_FILE, reconcileJellyfinCredentials } from '@http/jellyfin/credentials'
 import { httpBrowserOrigin } from '@http/gatewayPeer'
 import { constrainMediaToMounts, gateCatalogUntilBound } from './catalogGate'
 import type { ServerConfig } from './config'
@@ -76,6 +77,7 @@ function createBrowserSurface(
       (host) => `http://${host}:${port}`
     ),
     devices: http.devices,
+    players: http.playerDevices,
     pairingUntil: http.pairing.enabledUntil,
     pairingActivity: http.pairing.activity(),
     sessions: http.sessionCount,
@@ -105,6 +107,10 @@ function createBrowserSurface(
     },
     deviceRemove(id) {
       http.removeDevice(id)
+      return status()
+    },
+    playerRemove(id) {
+      http.removePlayer(id)
       return status()
     },
     deviceRename(id, name) {
@@ -164,8 +170,20 @@ export async function startJavdexServer(
     configureServerLibraryHost(config)
     ensureMediaAssetDirsAt(config.imagesDir)
     const database = initDatabaseAtPath(path.join(config.dataDir, 'library.db'))
+    const sessions = new WebSessions(Date.now, path.join(config.dataDir, 'web-devices.json'))
+    const players = new WebSessions(Date.now, path.join(config.dataDir, JELLYFIN_DEVICES_FILE))
+    await reconcileJellyfinCredentials(config.dataDir, players, config.web.username, config.web.passwordHash, config.web.verifyPreviousPassword)
+    const revokeRestoredAccess = (): void => {
+      try {
+        if (http) http.revokePlayersForRestore()
+        else players.clear()
+      } finally {
+        if (http) http.revokeSessions()
+        else sessions.clear()
+      }
+    }
     const recover = (): void => {
-      recoverBackupOperations({ mode: 'remote', appVersion: SERVER_APP_VERSION, onRestored: () => { new WebSessions(Date.now, path.join(config.dataDir, 'web-devices.json')).clear() } }, database)
+      recoverBackupOperations({ mode: 'remote', appVersion: SERVER_APP_VERSION, onRestored: revokeRestoredAccess }, database)
       recoverInterruptedLibraryScanRuns(database)
       recoverCatalogImages(database)
       recoverCatalogMaintenance(database)
@@ -183,13 +201,22 @@ export async function startJavdexServer(
       constrainMediaToMounts(createWorkerWebCatalog(database, worker), mountRoots),
       () => isWriterBound(database)
     )
-    const sessions = new WebSessions(Date.now, path.join(config.dataDir, 'web-devices.json'))
     http = new WebServer({
       username: config.web.username,
       passwordHash: config.web.passwordHash,
       staticRoot: config.staticRoot,
       catalog,
       sessions,
+      jellyfin: {
+        database: () => database,
+        namespace: () => readCatalogIdentity(database)!.catalogId,
+        canRead: () => {
+          const identity = readCatalogIdentity(database)
+          return Boolean(identity && identity.writerEpoch > 0 && !identity.frozen)
+        },
+        read: (query, signal) => worker!.readJellyfin(query, signal),
+        sessions: players
+      },
       listenHost: config.listenHost,
       accessHosts: config.accessHosts,
       gateway: process.env.JAVDEX_GATEWAY_TOKEN && process.env.JAVDEX_PUBLIC_URL ? { token: process.env.JAVDEX_GATEWAY_TOKEN, origin: new URL(process.env.JAVDEX_PUBLIC_URL).origin } : undefined,
@@ -211,7 +238,7 @@ export async function startJavdexServer(
         inspect: (input) => inspectPlayStream(input, database)
       }
     })
-    setBackupRestoredHandler(() => { http!.revokeSessions() })
+    setBackupRestoredHandler(revokeRestoredAccess)
     http.setBrowserEnabled(loadBrowserEnabled(config.dataDir))
     setPlayGrantListener({
       onRevoke(grantIds) {

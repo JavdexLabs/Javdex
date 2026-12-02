@@ -2,6 +2,10 @@
 
 本目录保留特定源码、日期、平台及检查范围的证据，不是当前开发待办。用户操作见文档站，发布流程见[发布规范](../VERSIONING_AND_RELEASE.md)。
 
+## Jellyfin API
+
+[Infuse Direct Mode 实机验收](jellyfin-infuse-direct-mode.md)记录桌面本地模式、独立服务端和 Jellyfin 对照实例的真机状态。
+
 ## 0.9.4 Beta
 
 0.9.4-beta.1 于 2026-11-28 发布。记录涵盖以 0.9.3 为基线的检视、schema 21 升级与备份回退验收、发布 CI 及公开附件核对。[发布审计](v0.9.4-beta.1-release-audit.md)

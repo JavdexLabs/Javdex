@@ -12,11 +12,13 @@ it('keeps the running service on staging failure and restores it after publish f
   const access = new WebAccess()
   const sessions = new WebSessions()
   const remembered = sessions.create(true)
+  const players = new WebSessions()
+  const player = players.create(true)
   const original = { enabled: true, port: 8088, username: 'viewer', passwordHash: 'existing' }
   const server = { stop: async () => {}, pairing: { activity: () => [], enabledUntil: 0 } }
   let starts = 0
   Object.assign(access, { config: original, server, sessions,
-    file: () => file, store: () => sessions,
+    file: () => file, store: () => sessions, players, playerStore: () => players,
     listen: async () => { starts++; Object.assign(access, { server }) }
   })
   fs.writeFileSync(file, JSON.stringify(original))
@@ -33,6 +35,7 @@ it('keeps the running service on staging failure and restores it after publish f
     assert.equal(access.status().port, 8088)
     assert.equal(access.status().running, true)
     assert.equal(sessions.check(remembered), true)
+    assert.equal(players.check(player), true)
     assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), original)
     assert.equal(fs.existsSync(file + '.tmp'), false)
     // A credential change must never restore revoked tokens on rollback.
@@ -41,16 +44,24 @@ it('keeps the running service on staging failure and restores it after publish f
     renameAgain.mock.restore()
     assert.equal(access.status().running, true)
     assert.equal(sessions.check(remembered), false)
+    assert.equal(players.check(player), false)
     await access.stop()
     await access.apply({ enabled: true, port: 8088, username: 'viewer' })
     assert.equal(access.status().running, true)
     const persistent = sessions.create(true, 'remembered')
+    const activePlayer = players.create(true)
     await access.apply({ enabled: false, port: 8088, username: 'viewer' })
     assert.equal(sessions.check(persistent), true)
+    assert.equal(players.check(activePlayer), false)
     await access.apply({ enabled: true, port: 8088, username: 'viewer' })
     assert.equal(sessions.check(persistent), true)
     await access.apply({ enabled: true, port: 8088, username: 'viewer', password: 'new-password-123' })
     assert.equal(sessions.check(persistent), false)
+    await access.stop()
+    const beforeRestore = [sessions.create(true), players.create(true)]
+    access.revokeForRestore()
+    assert.equal(sessions.check(beforeRestore[0]), false)
+    assert.equal(players.check(beforeRestore[1]), false)
   } finally { mock.restoreAll(); fs.rmSync(dir, { recursive: true, force: true }) }
 })
 

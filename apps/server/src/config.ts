@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { z } from 'zod'
-import { hashPassword } from '@http/auth'
+import { hashPassword, verifyPassword } from '@http/auth'
 
 const USERNAME = /^[\w.-]{1,64}$/
 const PASSWORD_HASH = /^[a-f0-9]{32}:[a-f0-9]{128}$/
@@ -35,6 +35,7 @@ export interface ServerConfig {
   web: {
     username: string
     passwordHash: string
+    verifyPreviousPassword?: (verifier: string) => Promise<boolean>
   }
 }
 
@@ -160,7 +161,9 @@ export async function loadServerConfig(
       imagesDir,
       staticRoot,
       mediaMounts,
-      web: { username, passwordHash }
+      web: { username, passwordHash, ...(passwordFromEnv ? {
+        verifyPreviousPassword: (verifier: string) => verifyPassword(passwordFromEnv, verifier)
+      } : {}) }
     }
   }
 }

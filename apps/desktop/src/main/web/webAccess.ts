@@ -7,6 +7,8 @@ import { hashPassword, WebSessions } from './auth'
 import { createWorkerWebCatalog } from './catalogWorkerAdapter'
 import { catalogReadService } from '../services/catalogReadService'
 import { localAddresses, WebServer } from './server'
+import { JELLYFIN_DEVICES_FILE } from '@http/jellyfin/credentials'
+import { readCatalogIdentity } from '@library/catalog/catalogIdentity'
 
 interface StoredAccess {
   enabled: boolean
@@ -26,6 +28,10 @@ export class WebAccess {
   private error: string | null = null
   private busy = false
   private sessions: WebSessions | null = null
+  private players: WebSessions | null = null
+  private playerStore(): WebSessions {
+    return (this.players ??= new WebSessions(Date.now, path.join(app.getPath('userData'), JELLYFIN_DEVICES_FILE)))
+  }
   private store(): WebSessions {
     return (this.sessions ??= new WebSessions(
       Date.now,
@@ -47,6 +53,7 @@ export class WebAccess {
         : [],
       sessions: this.sessions?.count() ?? 0,
       devices: this.sessions?.list() ?? [],
+      players: this.players?.list() ?? [],
       pairingActivity: this.server?.pairing.activity() ?? [],
       pairingUntil: this.server?.pairing.enabledUntil ?? 0,
       error: this.error
@@ -61,6 +68,13 @@ export class WebAccess {
       sessions: this.store(),
       staticRoot,
       catalog: createWorkerWebCatalog(getDb(), catalogReadService),
+      jellyfin: {
+        database: getDb,
+        namespace: () => readCatalogIdentity(getDb())!.catalogId,
+        canRead: () => readCatalogIdentity(getDb())?.frozen === false,
+        read: (query, signal) => catalogReadService.readJellyfin(query, signal),
+        sessions: this.playerStore()
+      },
       listenHost: '0.0.0.0',
       accessHosts: localAddresses(),
       surface: 'browser',
@@ -103,6 +117,7 @@ export class WebAccess {
       this.config = saved
       this.store()
       if (this.config.enabled) await this.listen()
+      else this.playerStore().clear()
     } catch (error) {
       this.error = (error as Error).message
     }
@@ -136,7 +151,9 @@ export class WebAccess {
         fs.writeFileSync(temporary, JSON.stringify(config, null, 2), { mode: 0o600 })
         await this.stop()
         // Revoke before publishing new credentials. Never restore revoked tokens.
-        if (input.password || config.username !== this.config.username) this.store().clear()
+        const credentialsChanged = Boolean(input.password) || config.username !== this.config.username
+        if (credentialsChanged) this.store().clear()
+        if (!config.enabled || credentialsChanged) this.playerStore().clear()
         fs.renameSync(temporary, this.file())
       } catch (reason) {
         const message = (reason as Error).message
@@ -165,6 +182,19 @@ export class WebAccess {
       return this.status()
     } finally {
       this.busy = false
+    }
+  }
+  removePlayer(id: string): WebAccessStatus {
+    if (this.server) this.server.removePlayer(id)
+    else this.playerStore().remove(id)
+    return this.status()
+  }
+  revokeForRestore(): void {
+    try {
+      if (this.server) this.server.revokePlayersForRestore()
+      else this.playerStore().clear()
+    } finally {
+      this.revoke()
     }
   }
   revoke(): WebAccessStatus {

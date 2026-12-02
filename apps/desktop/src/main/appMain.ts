@@ -178,7 +178,7 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
     configureDesktopLibraryRuntime()
     const runtime = await createDesktopRuntime(app.getPath('userData'), app.getVersion(), {
       local: {
-        onRestored: () => { stopBuiltinPlayback(); webAccess.revoke() },
+        onRestored: () => { stopBuiltinPlayback(); webAccess.revokeForRestore() },
         queries: videoQueryService,
         videos: videoMaintenanceService,
         lifecycle: videoLifecycleService,

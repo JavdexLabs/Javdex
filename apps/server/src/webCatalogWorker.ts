@@ -1,6 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { openReadOnlyDatabaseAtPath } from '@library/db/database'
 import { WebCatalogQueryReader } from '@http/catalogQueryReader'
+import { JellyfinCatalogQueryReader, type JellyfinCatalogQuery } from '@http/jellyfin/catalogQuery'
 import type { WebBrowseQuery } from '@http/catalogQueryRequest'
 
 const port = parentPort
@@ -10,6 +11,7 @@ if (!port || typeof workerData?.databasePath !== 'string') {
 
 const connection = openReadOnlyDatabaseAtPath(workerData.databasePath)
 const reader = new WebCatalogQueryReader(connection)
+const jellyfin = new JellyfinCatalogQueryReader(connection)
 
 port.on('close', () => {
   if (connection.open) connection.close()
@@ -23,8 +25,8 @@ port.on(
       | {
           type: 'read'
           id: number
-          operation: 'web-browse' | 'web-home' | 'web-collections'
-          query?: WebBrowseQuery | { seed: string }
+          operation: 'web-browse' | 'web-home' | 'web-collections' | 'jellyfin'
+          query?: WebBrowseQuery | { seed: string } | JellyfinCatalogQuery
         }
   ) => {
     if (message.type === 'close') {
@@ -37,7 +39,8 @@ port.on(
     }
     try {
       const result =
-        message.operation === 'web-home'
+        message.operation === 'jellyfin' ? jellyfin.read(message.query as JellyfinCatalogQuery)
+          : message.operation === 'web-home'
           ? reader.home((message.query as { seed: string }).seed)
           : message.operation === 'web-browse'
             ? reader.browse(message.query as WebBrowseQuery)

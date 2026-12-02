@@ -298,6 +298,7 @@ const api = {
     control: (command: import('@shared/serverUpdateTypes').ServerUpdateCommand) => invokeApp(IPC.SERVER_UPDATE_CONTROL, command)
   },
   webAccess: {
+    playerRemove: (id: string) => invokeApp(IPC.WEB_ACCESS_PLAYER_REMOVE, id),
     deviceReset: () => invokeApp(IPC.WEB_ACCESS_DEVICE_RESET),
     deviceRename: (id: string, name: string) => invokeApp(IPC.WEB_ACCESS_DEVICE_RENAME, id, name),
     deviceRemove: (id: string) => invokeApp(IPC.WEB_ACCESS_DEVICE_REMOVE, id),

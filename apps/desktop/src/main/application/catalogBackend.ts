@@ -232,6 +232,7 @@ export interface CatalogBrowserCommands {
   pairClose: Command<'browser.pairClose'>
   pairInspect: Query<'browser.pairInspect'>
   pairDecide: Command<'browser.pairDecide'>
+  playerRemove: Command<'browser.playerRemove'>
   deviceRemove: Command<'browser.deviceRemove'>
   deviceRename: Command<'browser.deviceRename'>
   deviceReset: Command<'browser.deviceReset'>

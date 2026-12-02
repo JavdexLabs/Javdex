@@ -13,6 +13,7 @@ export interface WebAccessStatus {
   hasPassword: boolean
   urls: string[]
   devices: WebDevice[]
+  players?: WebDevice[]
   pairingUntil: number
   pairingActivity: { code: string; name: string; state: 'approved' | 'connected' }[]
   sessions: number

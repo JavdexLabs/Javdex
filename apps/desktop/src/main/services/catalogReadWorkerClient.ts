@@ -2,6 +2,7 @@ import type { CatalogScope } from '@shared/mediaLibraryTypes'
 import type { VideoQuery } from '@shared/videoTypes'
 import type { ScopedVideoListResult, HomeDiscoveryInput, HomeSnapshot, GlobalSearchInput, GlobalSearchResult } from '@shared/catalogTypes'
 import type { WebBrowse } from '@shared/webTypes'
+import type { JellyfinCatalogQuery, JellyfinCatalogResult } from '@http/jellyfin/catalogQuery'
 import { IPC } from '@shared/ipc-channels'
 import { videoIpcSchemas } from '../ipc/ipcCommandSchemas'
 import { mediaLibraryIpcSchemas } from '../ipc/mediaLibraryIpcSchemas'
@@ -13,12 +14,13 @@ import { normalizeScanAuditReadRequest, normalizeScanAuditViewRequest } from './
 import type { ClassificationEntityRef, ClassificationImageCandidate, ClassificationListPage, ClassificationPageQuery } from '@shared/classificationTypes'
 import type { TagFilterOptionsPage, TagOptionsQuery } from '@shared/commonTypes'
 
-export type CatalogReadPage = ScopedVideoListResult | HomeSnapshot | number[] | WebBrowse | WebHome | WebCollections | boolean | ScanAuditViewPage | ScanAuditReadHeader | ScanAuditIndexPage | TagFilterOptionsPage | ClassificationListPage<ClassificationImageCandidate>
+export type CatalogReadPage = JellyfinCatalogResult | ScopedVideoListResult | HomeSnapshot | number[] | WebBrowse | WebHome | WebCollections | boolean | ScanAuditViewPage | ScanAuditReadHeader | ScanAuditIndexPage | TagFilterOptionsPage | ClassificationListPage<ClassificationImageCandidate>
 type CatalogReadRequest =
   | { operation: 'scoped-video-list'; scope: CatalogScope; query: VideoQuery }
   | { operation: 'scoped-video-years'; query: CatalogScope }
   | { operation: 'home-load'; query: HomeDiscoveryInput }
   | { operation: 'home-search'; query: GlobalSearchInput }
+  | { operation: 'jellyfin'; query: JellyfinCatalogQuery }
   | { operation: 'web-browse'; query: WebBrowseQuery }
   | { operation: 'web-home'; query: { seed: string } }
   | { operation: 'web-collections'; query: Record<string, never> }
@@ -147,6 +149,10 @@ export class CatalogReadWorkerClient {
       return this.enqueue({operation:'home-search',query},['home-search',query],signal) as Promise<GlobalSearchResult>
     } catch(error) { return Promise.reject(error) }
   }
+  readJellyfin(query: JellyfinCatalogQuery, signal?: AbortSignal): Promise<JellyfinCatalogResult> {
+    return this.enqueue({ operation: 'jellyfin', query }, ['jellyfin', query], signal) as Promise<JellyfinCatalogResult>
+  }
+
   readWebBrowse(input: WebBrowseQuery, signal?: AbortSignal): Promise<WebBrowse> {
     try {
       const query=normalizeWebBrowseQuery(input)

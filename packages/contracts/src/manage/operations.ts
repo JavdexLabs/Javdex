@@ -213,6 +213,7 @@ export const MANAGE_OPERATIONS = {
   'browser.pairClose': { auth: 'manageWrite', versions: ['C'], completion: 'sync', summary: 'Close pairing and invalidate unfinished requests; existing browser sessions remain authorized' },
   'browser.pairInspect': { auth: 'manageRead', versions: ['C'], completion: 'sync', summary: 'Inspect a pairing request' },
   'browser.pairDecide': { auth: 'manageWrite', versions: ['C'], completion: 'sync', summary: 'Approve or deny pairing' },
+  'browser.playerRemove': { auth: 'manageWrite', versions: ['C'], completion: 'sync', summary: 'Revoke one Jellyfin player authorization' },
   'browser.deviceRemove': { auth: 'manageWrite', versions: ['C'], completion: 'sync', summary: 'Remove a paired device' },
   'browser.deviceRename': { auth: 'manageWrite', versions: ['C'], completion: 'sync', summary: 'Rename a paired device' },
   'browser.deviceReset': { auth: 'manageWrite', versions: ['C'], completion: 'sync', summary: 'Reset a paired device' },

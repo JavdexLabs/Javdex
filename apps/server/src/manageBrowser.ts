@@ -9,6 +9,7 @@ export interface ManageBrowserStatus {
   hasPassword: boolean
   urls: string[]
   devices: WebDevice[]
+  players?: WebDevice[]
   pairingUntil: number
   pairingActivity: { code: string; name: string; state: 'approved' | 'connected' }[]
   sessions: number
@@ -22,6 +23,7 @@ export interface ManageBrowserSurface {
   pairClose(): ManageBrowserStatus
   pairInspect(code: string): { name: string; expires: number; remember: boolean }
   pairDecide(code: string, approve: boolean): ManageBrowserStatus
+  playerRemove(id: string): ManageBrowserStatus
   deviceRemove(id: string): ManageBrowserStatus
   deviceRename(id: string, name: string): ManageBrowserStatus
   deviceReset(id: string): ManageBrowserStatus

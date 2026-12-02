@@ -189,6 +189,7 @@ export const CATALOG_METHODS = {
     pairClose: true,
     pairInspect: true,
     pairDecide: true,
+    playerRemove: true,
     deviceRemove: true,
     deviceRename: true,
     deviceReset: true,

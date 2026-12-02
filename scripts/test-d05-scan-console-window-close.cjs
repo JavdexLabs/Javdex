@@ -19,7 +19,7 @@ const { waitForCatalogTask } = require('../apps/desktop/src/main/application/cat
 const { ipcMutation } = require('../apps/desktop/src/main/application/mutationContext.ts')
 const { appCommandAdapter, appEventAdapter } = require('../apps/desktop/src/main/ipc/appContractAdapter.ts')
 const {
-  runRemoteScanThroughBackend,
+  runCatalogScanThroughBackend,
   abortRemoteCatalogScanWait
 } = require('../apps/desktop/src/main/ipc/scanRemoteRun.ts')
 const { configureIpcSecurity } = require('../apps/desktop/src/main/ipc/ipcSecurity.ts')
@@ -181,7 +181,7 @@ async function run() {
   ipcMain.handle('javdex-d05-scan-console-window', () => 'ok')
 
   appCommandAdapter.register(IPC.SCAN_RUN, async (libraryId) =>
-    runRemoteScanThroughBackend(backend, libraryId, (task) => {
+    runCatalogScanThroughBackend(backend, libraryId, (task) => {
       appEventAdapter.send(getWindow()?.webContents, IPC.SCAN_PROGRESS, {
         libraryId: task.libraryId ?? libraryId,
         runId: task.taskId,

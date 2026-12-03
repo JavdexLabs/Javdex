@@ -1,3 +1,5 @@
+import type { ImageThumbnailSize } from '@shared/imageVariants'
+
 /** A function that downloads a URL into a Buffer (session-aware). */
 export type AssetFetcher = (url: string) => Promise<Buffer>
 
@@ -6,6 +8,8 @@ export interface ImageDimensions {
   width: number
   height: number
 }
+
+export type AssetThumbnailRequest = ImageThumbnailSize | { size: ImageThumbnailSize; crop: 'right-poster' }
 
 export interface DownloadedImageAsset {
   localPath: string

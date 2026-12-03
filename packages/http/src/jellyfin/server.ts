@@ -1,15 +1,20 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import type Database from 'better-sqlite3'
 import type { ImageThumbnailSize } from '@shared/imageVariants'
+import { MediaLibraryRepoError } from '@library/db/mediaLibraryRepo'
+import {
+  MediaLibraryRootFileAccessError, MediaLibraryRootFileMissingError, MediaLibraryRootFileUnavailableError
+} from '@library/scan/mediaLibraryRootFileGuard'
 import type { WebCatalogReader } from '../catalog'
 import { LoginLimiter, verifyPassword, WebSessions } from '../auth'
-import { json, readJson, sendFile, VIDEO_MIMES, WebError } from '../http'
+import { isWebError, json, readJson, sendFile, VIDEO_MIMES, WebError } from '../http'
 import {
   makeJellyfinId, readJellyfinMovie, readJellyfinSource, type JellyfinCatalogRead,
   type JellyfinMembership, type JellyfinMovie, type JellyfinPage, type JellyfinSort, type JellyfinView
 } from './catalogQuery'
+import { JellyfinPosterTags, posterRevision } from './posterTag'
 import { probeJellyfinMedia } from './probe'
 import { jellyfinId, type JellyfinRoute } from './routes'
 
@@ -92,19 +97,40 @@ function imageSize(params: URLSearchParams): ImageThumbnailSize | undefined {
   const extent = Math.max(...sizes)
   return extent === 0 ? undefined : extent <= 320 ? 320 : extent <= 640 ? 640 : 1280
 }
+
+function mediaFailure(error: unknown): unknown {
+  if (error instanceof MediaLibraryRootFileMissingError) return new WebError(404, '原片文件不存在')
+  if (error instanceof MediaLibraryRootFileAccessError) return new WebError(404, '原片文件无法读取')
+  if (error instanceof MediaLibraryRootFileUnavailableError ||
+      (error instanceof MediaLibraryRepoError && error.code === 'ROOT_NOT_FOUND')) {
+    return new WebError(404, '原片所在媒体库目录暂不可用')
+  }
+  return error
+}
 // Jellyfin exposes camelCase public discovery and PascalCase for the authenticated API.
 function viewDto(view: JellyfinView, serverId: string) {
   return { Id: view.id, ServerId: serverId, Name: view.name, Type: 'CollectionFolder',
     CollectionType: 'movies', IsFolder: true }
 }
-function movieDto(item: JellyfinMovie, namespace: string, serverId: string, fields: Set<string> | null) {
+function movieName(movie: JellyfinMovie): string {
+  const code = movie.code.trim()
+  const title = movie.title.trim()
+  const rest = title.slice(code.length)
+  if (title.slice(0, code.length).toUpperCase() === code.toUpperCase() && !/^[a-z0-9]/i.test(rest)) {
+    return code + rest
+  }
+  return [code, title].filter(Boolean).join(' ')
+}
+function movieDto(item: JellyfinMovie, namespace: string, serverId: string, fields: Set<string> | null,
+  issuePosterTag: (itemId: string, cover: string) => string) {
   const release = normalizedDate(item.released)
-  const primary = item.cover ? createHash('sha256').update(item.cover).digest('hex').slice(0, 32) : undefined
+  const itemId = makeJellyfinId(namespace, 'movie', item.libraryId, item.videoId)
+  const primary = item.cover ? issuePosterTag(itemId, item.cover) : undefined
   const wants = (name: string): boolean => fields === null || fields.has(name)
   return {
-    Id: makeJellyfinId(namespace, 'movie', item.libraryId, item.videoId), ServerId: serverId,
+    Id: itemId, ServerId: serverId,
     ParentId: makeJellyfinId(namespace, 'library', item.libraryId),
-    Name: item.title, Type: 'Movie', MediaType: 'Video', VideoType: 'VideoFile', IsFolder: false, CanDelete: false,
+    Name: movieName(item), Type: 'Movie', MediaType: 'Video', VideoType: 'VideoFile', IsFolder: false, CanDelete: false,
     OriginalTitle: wants('originaltitle') ? item.originalTitle ?? undefined : undefined,
     Overview: wants('overview') ? item.summary ?? undefined : undefined,
     SortName: wants('sortname') ? item.title : undefined,
@@ -118,6 +144,7 @@ function movieDto(item: JellyfinMovie, namespace: string, serverId: string, fiel
 
 export class JellyfinServer {
   private readonly active = new Map<string, Set<ServerResponse>>()
+  private readonly posterTags = new JellyfinPosterTags()
   private generation = 0
   private restoreRevocationPending = false
   constructor(private readonly catalog: JellyfinCatalogAccess, private readonly media: WebCatalogReader,
@@ -202,9 +229,20 @@ export class JellyfinServer {
     }
     const token = credentials.get('token') ?? ''
     const sessions = this.catalog.sessions
-    if (!/^[a-zA-Z0-9_-]{43}$/.test(token) || !sessions.check(token)) throw new WebError(401, '请先登录播放器')
-    const id = sessions.idFor(token)!
-    if (params.has('userid') && checkedId(params.get('userid')!) !== user.Id) throw new WebError(403, '用户不匹配')
+    const posterGrant = !token && route.kind === 'image' ? this.posterTags.verify(route.id, params.get('tag')) : null
+    const currentSessionId = (): string | undefined => {
+      if (posterGrant) {
+        return posterGrant.expiresAt > Date.now() &&
+          sessions.list().some(device => device.id === posterGrant.sessionId) ? posterGrant.sessionId : undefined
+      }
+      return token ? sessions.idFor(token) : undefined
+    }
+    if (token && (!/^[a-zA-Z0-9_-]{43}$/.test(token) || !sessions.check(token))) throw new WebError(401, '请先登录播放器')
+    const id = currentSessionId()
+    if (!id) throw new WebError(401, '请先登录播放器')
+    const queryUserId = params.get('userid')
+    if (('userId' in route && route.userId && route.userId !== user.Id) ||
+        (queryUserId !== null && checkedId(queryUserId) !== user.Id)) throw new WebError(403, '用户不匹配')
     if (route.kind === 'logout') {
       this.remove(id)
       response.writeHead(204)
@@ -217,7 +255,7 @@ export class JellyfinServer {
     }
     const authorize = (): void => {
       stillCurrent()
-      if (!sessions.idFor(token)) throw new WebError(401, '播放器授权已撤销')
+      if (currentSessionId() !== id) throw new WebError(401, '播放器授权已撤销')
       if (this.catalog.canRead?.() === false) throw new WebError(503, '资料库暂不可浏览')
     }
     authorize()
@@ -229,6 +267,13 @@ export class JellyfinServer {
     response.once('close', abort)
     try {
       const signal = controller.signal
+      if (route.kind === 'playstate') {
+        await readJson(request, 64 * 1024)
+        authorize()
+        // Playback can be tracked by the client while this surface stays read-only.
+        response.writeHead(204).end()
+        return
+      }
       const read = async (query: Parameters<JellyfinCatalogRead>[0]) => {
         const result = await this.catalog.read(query, signal)
         authorize()
@@ -239,11 +284,18 @@ export class JellyfinServer {
         json(response, 200, { Items: views.map(view => viewDto(view, serverId)), TotalRecordCount: views.length, StartIndex: 0 })
         return
       }
+      if (route.kind === 'resume') {
+        // The read-only surface has no server-side playback history.
+        const startIndex = int(params.get('startindex'), 0, 2_147_483_647)
+        json(response, 200, { Items: [], TotalRecordCount: 0, StartIndex: startIndex })
+        return
+      }
       const fields = new Set(csv(params.get('fields')))
+      const issuePosterTag = (itemId: string, cover: string) => this.posterTags.issue(itemId, cover, id)
       if (route.kind === 'items') {
         const page = pageQuery(params)
         const result = await read({ action: 'page', namespace, page }) as JellyfinPage
-        json(response, 200, { Items: result.items.map(item => movieDto(item, namespace, serverId, fields)),
+        json(response, 200, { Items: result.items.map(item => movieDto(item, namespace, serverId, fields, issuePosterTag)),
           TotalRecordCount: result.total, StartIndex: page.offset })
         return
       }
@@ -263,13 +315,12 @@ export class JellyfinServer {
         return movie
       }
       const movie = currentMovie()
-      if (route.kind === 'item') {
-        json(response, 200, movieDto(movie, namespace, serverId, params.has('fields') ? fields : null))
-        return
-      }
       if (route.kind === 'image') {
         if (int(params.get('imageindex'), 0, 1) !== 0) throw new WebError(404, '图片不存在')
-        const image = await this.media.image(item.videoId, 'cover', signal, imageSize(params))
+        if (posterGrant && (!movie.cover || posterRevision(movie.cover) !== posterGrant.revision)) {
+          throw new WebError(404, '图片已更新，请重试')
+        }
+        const image = await this.media.image(item.videoId, 'cover-poster', signal, imageSize(params))
         if (currentMovie().cover !== movie.cover) throw new WebError(404, '图片已更新，请重试')
         response.setHeader('Content-Type', image.mime)
         response.setHeader('Content-Length', image.body.length)
@@ -277,33 +328,54 @@ export class JellyfinServer {
         return
       }
 
+      // The single-item Jellyfin API always returns detail fields, even if clients send list query parameters.
+      const detail = route.kind === 'item' ? {
+        ...movieDto(movie, namespace, serverId, null, issuePosterTag),
+        UserData: { Key: route.id, ItemId: route.id, PlaybackPositionTicks: 0, PlayCount: 0,
+          IsFavorite: false, Played: false }
+      } : undefined
       const hasBody = Number(request.headers['content-length']) > 0 || request.headers['transfer-encoding'] !== undefined
       const body = route.kind === 'playback' && request.method === 'POST' && hasBody
         ? new Map(Object.entries(await readJson(request, 64 * 1024)).map(([key, value]) => [key.toLowerCase(), value]))
         : new Map<string, unknown>()
-      const source = this.mediaSource(namespace, item, params.get('mediasourceid') ?? body.get('mediasourceid'), currentMovie)
-      const recheckSource = (): void => {
-        const activeSource = this.mediaSource(namespace, item, source.id, currentMovie)
-        if (activeSource.file !== source.file || activeSource.stat.dev !== source.stat.dev ||
-            activeSource.stat.ino !== source.stat.ino || activeSource.stat.mtimeMs !== source.stat.mtimeMs ||
-            activeSource.stat.size !== source.stat.size) throw new WebError(404, '资源已变化或不可用')
+      try {
+        const requestedSource = detail ? undefined : params.get('mediasourceid') ?? body.get('mediasourceid')
+        const source = this.mediaSource(namespace, item, requestedSource, currentMovie)
+        const recheckSource = (): void => {
+          const activeSource = this.mediaSource(namespace, item, source.id, currentMovie)
+          if (activeSource.file !== source.file || activeSource.stat.dev !== source.stat.dev ||
+              activeSource.stat.ino !== source.stat.ino || activeSource.stat.mtimeMs !== source.stat.mtimeMs ||
+              activeSource.stat.size !== source.stat.size) throw new WebError(404, '资源已变化或不可用')
+        }
+        if (route.kind === 'stream') {
+          if (params.has('static') && params.get('static')?.toLowerCase() !== 'true') throw new WebError(400, '仅支持原片播放')
+          const extension = route.extension ?? params.get('container')?.toLowerCase()
+          if (extension && extension !== source.extension) throw new WebError(404, '播放格式与原片不匹配')
+          await sendFile(request, response, source.file, source.mime, source.stat, recheckSource)
+          return
+        }
+        // A detail request can describe the source immediately. Only playback info needs to read container metadata.
+        const probed = detail ? undefined : await probeJellyfinMedia(source.file, source.stat, signal)
+        if (!detail) recheckSource()
+        const mediaSource = {
+          Id: source.id, Name: movieName(movie), Type: 'Default', Protocol: 'File', VideoType: 'VideoFile',
+          Container: source.extension, Size: source.stat.size, IsRemote: false,
+          Path: `/Videos/${route.id}/stream.${source.extension}?Static=true&MediaSourceId=${source.id}`,
+          RunTimeTicks: ticks(probed?.duration ?? source.duration), MediaStreams: probed?.streams ?? [],
+          SupportsProbing: true, SupportsDirectPlay: true, SupportsDirectStream: false, SupportsTranscoding: false
+        }
+        if (detail) {
+          json(response, 200, { ...detail, MediaSources: [mediaSource], MediaStreams: mediaSource.MediaStreams,
+            Container: mediaSource.Container, Path: mediaSource.Path, RunTimeTicks: mediaSource.RunTimeTicks ?? detail.RunTimeTicks })
+        } else {
+          json(response, 200, { PlaySessionId: randomUUID().replaceAll('-', ''), MediaSources: [mediaSource] })
+        }
+      } catch (error) {
+        const failure = mediaFailure(error)
+        if (!detail || !isWebError(failure) || (failure.status !== 404 && failure.status !== 415)) throw failure
+        currentMovie()
+        json(response, 200, { ...detail, MediaSourceCount: 0, MediaSources: [], MediaStreams: [] })
       }
-      if (route.kind === 'stream') {
-        if (params.has('static') && params.get('static')?.toLowerCase() !== 'true') throw new WebError(400, '仅支持原片播放')
-        const extension = route.extension ?? params.get('container')?.toLowerCase()
-        if (extension && extension !== source.extension) throw new WebError(404, '播放格式与原片不匹配')
-        await sendFile(request, response, source.file, source.mime, source.stat, recheckSource)
-        return
-      }
-      const probed = await probeJellyfinMedia(source.file, source.stat, signal)
-      recheckSource()
-      json(response, 200, { PlaySessionId: randomUUID().replaceAll('-', ''), MediaSources: [{
-        Id: source.id, Name: movie.title, Type: 'Default', Protocol: 'File', VideoType: 'VideoFile',
-        Container: source.extension, Size: source.stat.size, IsRemote: false,
-        Path: `/Videos/${route.id}/stream.${source.extension}?Static=true&MediaSourceId=${source.id}`,
-        RunTimeTicks: ticks(probed.duration ?? source.duration), MediaStreams: probed.streams,
-        SupportsProbing: true, SupportsDirectPlay: true, SupportsDirectStream: false, SupportsTranscoding: false
-      }] })
     } finally {
       response.off('close', abort)
       pending.delete(response)

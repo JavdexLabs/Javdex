@@ -19,13 +19,13 @@ import {
   detectImageExtensionFromBuffer,
   isUsableImageBuffer
 } from './imageBytes'
-import type { ImageAssetSubdir } from './types'
+import type { AssetThumbnailRequest, ImageAssetSubdir } from './types'
 import { AssetReadQueue } from './readQueue'
 import { AssetReadFlights } from './readFlights'
 import { AssetReadTooLargeError, MAX_ASSET_READ_BYTES, readBoundedAssetFile } from './boundedRead'
-import { inspectServedImage } from './pixelBudget'
+import { inspectServedImageHeader } from './pixelBudget'
 import { createAssetThumbnail } from './thumbnail'
-import { parseImageThumbnailSize, type ImageThumbnailSize } from '@shared/imageVariants'
+import { parseImageThumbnailSize } from '@shared/imageVariants'
 
 const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif']
 const serveReads = new AssetReadQueue()
@@ -94,11 +94,13 @@ export function readAssetForServe(relPath: string): { body: Buffer; mime: string
 export async function readAssetForServeAsync(
   relPath: string,
   signal?: AbortSignal,
-  size?: ImageThumbnailSize
+  thumbnail?: AssetThumbnailRequest
 ): Promise<{ body: Buffer; mime: string }> {
   signal?.throwIfAborted()
+  const size = typeof thumbnail === 'object' ? thumbnail.size : thumbnail
+  const crop = typeof thumbnail === 'object' ? thumbnail.crop : undefined
   parseImageThumbnailSize(size === undefined ? null : String(size))
-  const variant = size === undefined ? 'original' : `thumbnail-v1-${size}`
+  const variant = size === undefined ? 'original' : `${crop ?? 'thumbnail'}-v1-${size}`
   const abs = resolveAssetPath(relPath)
   return serveReads.run(() => serveFlights.run(JSON.stringify([abs, variant, getAssetCacheRevision()]), async (signal) => {
     const revision = getAssetCacheRevision()
@@ -118,8 +120,12 @@ export async function readAssetForServeAsync(
       const { data, ext } = await decryptBlobAsync(raw, signal)
       image = { body: data, mime: mimeFromExt(ext) }
     } else image = decodeAssetForServe(relPath, raw)
-    image.mime = await inspectServedImage(image.body, signal)
-    if (size !== undefined) image = { body: await createAssetThumbnail(image.body, size, signal), mime: 'image/webp' }
+    const { mime, dimensions } = await inspectServedImageHeader(image.body, signal)
+    image.mime = mime
+    if (size !== undefined) {
+      const posterSource = crop === 'right-poster' ? dimensions : undefined
+      image = { body: await createAssetThumbnail(image.body, size, signal, posterSource), mime: 'image/webp' }
+    }
     const after = await readAssetSignature(abs)
     signal?.throwIfAborted()
     if (!sameAssetByteSignature(before, after)) throw new Error('Asset changed while reading')

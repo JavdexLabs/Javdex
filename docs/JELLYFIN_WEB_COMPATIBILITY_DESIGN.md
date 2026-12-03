@@ -40,12 +40,14 @@ Jellyfin API 是网页服务的固有能力，在桌面本地模式和独立服�
 | 链路 | 方法与路径 | Javdex 行为 |
 | --- | --- | --- |
 | 识别实例 | `GET /System/Info/Public` | 仅在网页服务启用时返回兼容所需的公开实例信息。实例 ID 按当前资料库命名空间生成，地址基于经校验的请求入口 |
-| 登录、识别当前用户、退出 | `POST /Users/AuthenticateByName`、`GET /Users/Me`、`POST /Sessions/Logout` | 返回协议所需的只读用户与会话，使用独立播放器令牌 |
-| 浏览媒体库 | `GET /UserViews` | 返回当前可见的电影库视图 |
-| 列表和详情 | `GET /Items`、`GET /Items/{itemId}` | 投影电影库成员及元数据，支持首版链路使用的 `parentId`、`startIndex`、`limit`、`fields`、类型过滤、搜索和排序，保持总数与分页一致 |
-| 海报 | `GET /Items/{itemId}/Images/{imageType}` | 首版提供影片主图，复用本地图片读取和缩略图生成 |
-| 播放信息 | `GET` 和 `POST /Items/{itemId}/PlaybackInfo` | 返回选定本地影片资源的真实媒体信息与原片访问方式。使用公开 DTO 字段投影，文件定位由服务端按资源身份完成 |
+| 登录、识别当前用户、退出 | `POST /Users/AuthenticateByName`、`GET /Users/Me`、`GET /Users/{userId}`、`POST /Sessions/Logout` | 返回协议所需的只读用户与会话，使用独立播放器令牌。路径中的用户 ID 须与当前用户一致 |
+| 浏览媒体库 | `GET /UserViews` 或 `GET /Users/{userId}/Views` | 返回当前可见的电影库视图 |
+| 列表和详情 | `GET /Items`、`GET /Items/{itemId}` 及带 `/Users/{userId}` 前缀的对应路径 | 列表支持筛选、搜索、排序与分页，显示标题包含番号。单项详情返回影片资料、用户状态和可用原片的基本信息。原片缺失或媒体库目录不可用时仍返回影片资料 |
+| 继续观看 | `GET /Items/Resume` 或 `GET /Users/{userId}/Items/Resume` | 校验当前用户后返回空列表。首版观看历史留在客户端 |
+| 海报 | `GET /Items/{itemId}/Images/{imageType}` | 横版封面从右侧裁成 2:3 的影片主图，已有竖版封面沿用原构图。已登录的目录响应签发短时 `tag`，此值只授权读取对应条目的当前主图，并随播放器授权撤销而失效 |
+| 播放信息 | `GET` 和 `POST /Items/{itemId}/PlaybackInfo` | 返回选定本地影片资源的媒体信息与原片访问方式。轨道探测达到读取或时间限制时仍返回已知的直播放信息。文件定位由服务端按资源身份完成 |
 | 原片串流 | `GET` 和 `HEAD /Videos/{itemId}/stream` 及 `/Videos/{itemId}/stream.{container}` | 按 `static=true` 的原片语义传输，使用无扩展名路径或原文件扩展名。支持 `206`、`416` 和 HEAD 无响应体。校验播放的资源属于该影片条目 |
+| 播放事件回执 | `POST /Sessions/Playing`、`POST /Sessions/Playing/Progress`、`POST /Sessions/Playing/Stopped` | 校验播放器令牌后返回 `204`。观看进度由客户端维护 |
 
 首版将 Jellyfin 的偏移量和页大小落实到共享查询层，保留稳定的排序次键和正确的总记录数。浏览器继续用现有固定分页。按支持清单实现查询参数和字段，使用上游对照确认边界和错误响应。当前查询及 DTO 可作为改动入口。 [浏览查询](../packages/http/src/catalogQueryReader.ts) · [浏览数据合同](../packages/contracts/src/webTypes.ts)
 

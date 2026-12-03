@@ -230,7 +230,7 @@ export class WebCatalog {
     let column: string
     let join = ''
     const params: number[] = [id]
-    if (key === 'cover') column = 'v.cover_path'
+    if (key === 'cover' || key === 'cover-poster') column = 'v.cover_path'
     else if (/^actress-[1-9]\d*$/.test(key)) {
       column = 'a.avatar_path'
       join = 'JOIN video_actress va ON va.video_id = v.id JOIN actresses a ON a.id = va.actress_id AND a.id = ?'
@@ -248,7 +248,8 @@ export class WebCatalog {
   async image(id: number, key: string, signal?: AbortSignal, size?: ImageThumbnailSize): Promise<{ body: Buffer; mime: string }> {
     signal?.throwIfAborted()
     const rel = this.imagePath(id, key)
-    const image = await mediaAssetStore.readForServeAsync(rel, signal, size)
+    const thumbnail = key === 'cover-poster' ? { size: size ?? 640, crop: 'right-poster' as const } : size
+    const image = await mediaAssetStore.readForServeAsync(rel, signal, thumbnail)
     signal?.throwIfAborted()
     // Visibility, cast/sample membership or the stored image may change during disk/crypto work.
     if (this.imagePath(id, key) !== rel) throw new WebError(404, '图片已更新，请重试')

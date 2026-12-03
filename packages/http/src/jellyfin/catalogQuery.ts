@@ -27,6 +27,7 @@ export interface JellyfinMembership {
   videoId: number
 }
 export interface JellyfinMovie extends JellyfinMembership {
+  code: string
   title: string
   summary: string | null
   originalTitle: string | null
@@ -54,7 +55,7 @@ const visibleLocal = `FROM library_video_memberships m JOIN media_libraries l ON
     SELECT 1 FROM video_resources r
     WHERE r.library_id = m.library_id AND r.video_id = m.video_id AND r.kind = 'local'
   )`
-const movieColumns = `m.library_id AS libraryId, m.video_id AS videoId,
+const movieColumns = `m.library_id AS libraryId, m.video_id AS videoId, v.code,
   coalesce(nullif(v.title, ''), v.code) AS title, v.summary, v.original_title AS originalTitle,
   v.cover_path AS cover, v.release_date AS released, m.added_at AS added, v.duration_seconds AS duration, v.rating`
 const sortColumn: Record<JellyfinSort, string> = {

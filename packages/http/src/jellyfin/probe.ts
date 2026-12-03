@@ -3,6 +3,7 @@ import type { IGetToken, IReadChunkOptions } from 'strtok3/core'
 import { openVerifiedFile, type FileIdentity } from '../http'
 
 const probeLimit = 8 * 1024 * 1024
+const probeTimeoutMs = 3_000
 const codecs: Record<string, string> = {
   avc1: 'h264', avc3: 'h264', 'mpeg4/iso/avc': 'h264',
   hev1: 'hevc', hvc1: 'hevc', 'mpegh/iso/hevc': 'hevc',
@@ -56,7 +57,7 @@ async function readMetadata(handle: FileHandle, file: string, identity: FileIden
     }
   }
 
-  const { format } = await parseFromTokenizer(new DescriptorTokenizer(), { skipCovers: true })
+  const { format } = await parseFromTokenizer(new DescriptorTokenizer(), { skipCovers: true, mkvUseIndex: true })
   const streams = format.trackInfo.flatMap((track, index) => {
     const name = track.codecName?.toLowerCase().replace(/^<|>$/g, '')
     const codec = name && (codecs[name] ?? (/^[a-z0-9]{1,12}$/.test(name) ? name : undefined))
@@ -74,12 +75,15 @@ async function readMetadata(handle: FileHandle, file: string, identity: FileIden
 }
 
 export async function probeJellyfinMedia(file: string, identity: FileIdentity, signal: AbortSignal) {
+  signal.throwIfAborted()
+  const probeSignal = AbortSignal.any([signal, AbortSignal.timeout(probeTimeoutMs)])
   const handle = await openVerifiedFile(file, identity)
   try {
-    return await readMetadata(handle, file, identity, signal)
+    probeSignal.throwIfAborted()
+    return await readMetadata(handle, file, identity, probeSignal)
   } catch {
     signal.throwIfAborted()
-    // Unsupported containers can still be direct-played. Only known metadata is advertised.
+    // Direct play is still possible when the track metadata can't be read within the probe budget.
     return { duration: undefined, streams: [] }
   } finally {
     await handle.close()

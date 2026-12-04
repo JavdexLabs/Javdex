@@ -464,15 +464,8 @@ export const maintenanceHandlers: Partial<Record<ManageOperationId, CatalogHandl
     return commit(args, () => projectRemoteTask(requestLibraryScanCancel(input)))
   },
   'scans.getLatest'(args) {
-    const { libraryId } = args.envelope.input as { libraryId: number }
-    const latest = catalogScanLatest(libraryId)
-    return {
-      summary: latest.summary && projectRemoteScanSummary(libraryId, latest.summary),
-      audit: projectRemoteAudit(libraryId, latest.audit),
-      unrecognized: latest.unrecognized.map(entry => ({ ...entry,
-        filePath: projectRemoteAuditPath(libraryId, entry.filePath, entry.rootId) ?? entry.filePath
-      }))
-    }
+    const input = args.envelope.input as { libraryId: number }
+    return catalogScanLatest(input.libraryId)
   },
   'scans.auditGet'(args) {
     const input = args.envelope.input as { libraryId: number }

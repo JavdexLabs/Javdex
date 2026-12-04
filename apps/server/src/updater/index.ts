@@ -6,14 +6,13 @@ import { X509Certificate } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
-import semver from 'semver'
 import { loadUpdaterConfig } from './config'
 import { ProcessUpdateDeployment } from './processDeployment'
 import { ReleaseStore } from './releaseStore'
 import { BusinessSupervisor, clearStaleManagedMarker } from './supervisor'
 import { MANAGED_LOCK } from './storage'
 import { ServerUpdateManager, readLimitedJson } from './updateManager'
-import { sha256 } from './manifest'
+import { isImageUpgrade, sha256 } from './manifest'
 import { signedUpdateSchema } from '@shared/serverUpdateTypes'
 import { discoverUpgrade } from './upgradeDiscovery'
 import { serverUpgradeVersionSchema } from '@shared/serverUpdateTypes'
@@ -114,13 +113,16 @@ async function main(): Promise<void> {
       response.end(JSON.stringify(value))
     }
     const url = new URL(request.url ?? '/', 'https://updater.invalid')
-    if (!gatewayRequestAllowed(request, config.gateway.origin)) { reply(403, { error: '访问地址或来源无效' }); return }
-    if (!gatewayRouteAllowed(request)) { reply(403, { error: '此接口仅支持 HTTPS' }); return }
+    const browserPolicy = supervisor.browserPolicy
+    if (!gatewayRequestAllowed(request, config.gateway.origin, browserPolicy)) { reply(403, { error: '访问地址或来源无效' }); return }
+    if (!gatewayRouteAllowed(request, browserPolicy)) { reply(403, { error: '此接口仅支持 HTTPS 或当前发行未开放该浏览路由' }); return }
     if (serveServerEnvironment(request, response)) return
     if (url.pathname.startsWith('/runtime/')) { reply(404, { error: '运行环境接口不存在' }); return }
-    if (!manager || startupFailed) { reply(503, { code: 'BUSINESS_NOT_READY', error: '服务端正在启动或需要人工核对，请查看容器日志' }); return }
+    if (!manager || startupFailed || (url.pathname === '/ready' && !browserPolicy)) {
+      reply(503, { code: 'BUSINESS_NOT_READY', error: '服务端正在启动或需要人工核对，请查看容器日志' }); return
+    }
     if (!url.pathname.startsWith('/update/') && !url.pathname.startsWith('/connect/')) {
-      proxyBusiness(request, response, config.serverUrl, config.healthHost, config.gateway)
+      proxyBusiness(request, response, config.serverUrl, config.healthHost, config.gateway, browserPolicy)
       return
     }
     if (url.pathname === '/connect/v1/claim' && request.method === 'POST') {
@@ -196,7 +198,7 @@ async function main(): Promise<void> {
       const image = releases.imageRelease()
       const current = releases.descriptor(releases.directory(releases.current()!))
       // A fresh volume has no database yet; bootstrap already selected this image.
-      if (semver.gt(image.release.version, current.version)) {
+      if (isImageUpgrade(image.release, current)) {
         await manager.installImage(image.release, image.bytes, () => releases.prepareImage(image.release))
         const status = await manager.status(false)
         process.stdout.write(`镜像业务升级状态：${status.job?.phase ?? '未执行'}${status.job?.message ? `（${status.job.message}）` : ''}\n`)

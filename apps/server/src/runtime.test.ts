@@ -572,6 +572,18 @@ describe('server runtime lifecycle', () => {
     await assert.rejects(fetch(`http://127.0.0.1:${port}/ready`))
   })
 
+  it('starts management and recovers Jellyfin after a corrupt player authorization file', async () => {
+    const dataDir = path.join(root, 'corrupt-player-authorizations')
+    fs.mkdirSync(dataDir)
+    const playerFile = path.join(dataDir, 'jellyfin-devices.json')
+    fs.writeFileSync(playerFile, '[')
+    const { base } = await boot(dataDir)
+    assert.equal((await fetch(base + '/ready')).status, 200)
+    assert.equal((await postManage(base, 'handshake.get', { input: {} }, { appVersion: '' })).status, 200)
+    assert.deepEqual(JSON.parse(fs.readFileSync(playerFile, 'utf8')), [])
+    assert.equal((await fetch(base + '/System/Info/Public')).status, 200)
+  })
+
   it('refuses catalog browse until bind, then serves worker/HTTP/Range/session/images', async () => {
     assert.equal(process.versions.electron, undefined)
     const dataDir = path.join(root, 'catalog')

@@ -7,7 +7,8 @@ import type { SubtitleFilesSnapshot, SubtitleFileView, SubtitleOutput } from '@s
 import type { NativePlayback } from './nativePlayback'
 import type { PlaybackSource } from './playbackSource'
 import { atomicWrite } from '../utils/atomicWrite'
-import { discoverSubtitleFiles, subtitleOutputPath } from './aiSubtitles/subtitleFiles'
+import { discoverSubtitleFiles } from '@library/sidecarSubtitles'
+import { subtitleOutputPath } from './aiSubtitles/subtitleFiles'
 
 type SavedAiSubtitle = { file: string; output: SubtitleOutput }
 type SavedAiSubtitleSelection = SavedAiSubtitle & { track: number; previous: number | null }

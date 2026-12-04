@@ -70,6 +70,7 @@ for (const platform of ['linux/amd64', 'linux/arm64']) test(`beta ${platform} ar
       'package.json': JSON.stringify({ version }),
       'build-info.json': JSON.stringify({ format: 1, build: 'a'.repeat(40), targetSchema: 20 }),
       'index.js': '// synthetic publisher fixture', 'webCatalogWorker.js': '// synthetic worker',
+      'browser-routes.json': JSON.stringify({ format: 1, routes: [{ path: '/', methods: ['GET'], surface: 'web' }] }),
       'web/index.html': '<title>fixture</title>', LICENSE: 'fixture', NOTICE: 'fixture',
       'node_modules/better-sqlite3/package.json': '{}', 'node_modules/sharp/package.json': '{}'
     }
@@ -85,6 +86,7 @@ for (const platform of ['linux/amd64', 'linux/arm64']) test(`beta ${platform} ar
     const signed = signedReleaseManifest(packaged, signer, 0)
     assert.ok(verify(null, Buffer.from(signed.payload), keys.publicKey, Buffer.from(signed.signature, 'base64')))
     assert.equal(packaged.descriptor.environmentVersion, SERVER_ENVIRONMENT_VERSION)
+    assert.equal(packaged.descriptor.files['browser-routes.json'].sha256, createHash('sha256').update(files['browser-routes.json']).digest('hex'))
     assert.equal(JSON.parse(signed.payload).environmentVersion, SERVER_ENVIRONMENT_VERSION)
     const manifest = verifyUpdateManifest(signed, { test: signer.publicKey }, 0)
     assert.equal(manifest.version, version)

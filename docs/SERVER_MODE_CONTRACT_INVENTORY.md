@@ -21,7 +21,7 @@
 | 模型配置 | [modelManagementTypes.ts](../packages/contracts/src/modelManagementTypes.ts) 的 `MODEL_MANAGEMENT_SCHEMA_VERSION = 4`；属于桌面配置，不是服务端 schema，也不包含在资料库备份中 |
 | 普通业务会话 | 桌面与当前服务端业务/网页包同源码版本；不匹配时不打开本机权威库、不自动回退连接 |
 | 独立更新协议 | 协议 1，`node22-bookworm-v1`，Linux amd64/arm64；可跨业务版本使用；与业务共用统一 HTTPS 入口，按可信设备授权 |
-| 镜像环境门禁 | 镜像管理器通过 HTTPS 公开只读 `GET /runtime/v1/info`；当前源码 `environmentVersion = 2`，须与客户端及签名升级清单严格相等；不以业务版本或镜像标签推断环境兼容 |
+| 镜像环境门禁 | 镜像管理器通过 HTTPS 公开只读 `GET /runtime/v1/info`。当前源码 `environmentVersion = 2`，须与客户端及签名升级清单严格相等。业务版本或镜像标签无法代替环境查询 |
 | 业务更新附件 | 每架构一个 `Javdex-server-<version>-linux-<arch>.javdex-update`；签名约束迁移来源/目标、构建、平台、运行环境、大小、摘要及期限，信任根来自管理器而非上传包 |
 | 版本选择 | 在线读取当前客户端版本的 Release tag（含预发布）；离线、准备和安装须匹配同一版本。SemVer 只接受更高版本，同版本重装与降级拒绝，正式 0.8.0 的来源 schema 必须为 19 |
 
@@ -49,7 +49,9 @@
 
 ## 合同分层
 
-托管管理器的单一公共端口按首包识别 HTTP 与 TLS。HTTPS 提供所有既有能力；HTTP 仅转发 [browserRoutes.ts](../packages/http/src/browserRoutes.ts) 的 Web 白名单（静态资源、网页登录及六位码配对、只读资料、图片、浏览器媒体与下载、精确匹配的 Jellyfin API）。管理、客户端播放、令牌领取、运行环境及更新接口均只接受 HTTPS。管理器清理外部转发头，按真实 socket 协议注入带内部令牌的协议元数据；业务层验证后再次限制 HTTP 路由，不能借 Cookie、设备凭据或伪造头扩权。内部业务监听仍为回环端口。Web 两种协议共用会话及不带 `Secure` 的 Cookie，保留 `HttpOnly`、`SameSite=Strict`、有效期与撤销语义，不处理已有 Cookie 迁移。桌面配置的公共地址仍强制 HTTPS。
+托管管理器的单一公共端口按首包识别 HTTP 与 TLS。环境 2 的 HTTP 网关按当前已激活业务发行的 `browser-routes.json` 放行网页和 Jellyfin 请求。清单由 [Web 与 Jellyfin 路由定义](../packages/http/src/browserRoutes.ts) 生成，签名业务包的发行描述记录其摘要，网关只接受指定方法和有限的路径模板。业务进程完成验证和激活后，管理器才启用该发行的清单。跨站只转发清单中声明的 Jellyfin 图片读取，业务服务仍验证播放器会话和图片凭证。
+
+管理、客户端播放、令牌领取、运行环境及更新接口均由网关固定为 HTTPS。管理器清理外部转发头，按真实 socket 协议注入带内部令牌的协议元数据。业务层验证后再次限制 HTTP 路由，不能借 Cookie、设备凭据或伪造头扩权。内部业务监听为回环端口。Web 两种协议共用会话及不带 `Secure` 的 Cookie，保留 `HttpOnly`、`SameSite=Strict`、有效期与撤销语义。桌面配置的公共地址继续使用 HTTPS。
 
 | 层 | 位置 | 调用方 |
 |---|---|---|
@@ -158,7 +160,7 @@ IPC 去向以 inventory 及其覆盖检查为准。兼容入口不要求一对�
 
 [updater/index.ts](../apps/server/src/updater/index.ts) 是官方单容器管理入口，以非 root 子进程运行当前发行目录的业务入口。内部通过 [UpdateDeployment](../apps/server/src/updater/deployment.ts) 隔离持久任务编排与进程、发行目录及失败保留现场的细节；不安装宿主机助手、不控制 Docker daemon，也不让业务包自更新管理器。固定运行环境和签名完整发行包合同见 [serverUpdateTypes.ts](../packages/contracts/src/serverUpdateTypes.ts)。
 
-管理入口的 `start`、`token` 均经 `/opt/javdex-manager/index.js`；`token` 是唯一获取授权令牌的命令，输出有效期十分钟的一次性令牌，首次授权与新增设备共用；授权命令运行 `/program` 当前选中的业务 CLI，不使用 `/app` 初始化种子。管理器需容器内 root，业务 UID 禁止为 0。业务网页固定从当前发行目录加载，不能沿用旧镜像的 Web。发行选择与校验由 [releaseStore.ts](../apps/server/src/updater/releaseStore.ts) 管理，容器重建不直接覆盖发行目录；仅较新镜像业务通过停服、升级、验证和提交事务切换，同版或更旧则保留当前业务。数据与程序卷不得互相包含。
+管理入口的 `start`、`token` 均经 `/opt/javdex-manager/index.js`。`token` 输出有效期十分钟的一次性令牌，首次授权与新增设备共用，并运行 `/program` 当前选中的业务 CLI。管理器需容器内 root，业务 UID 禁止为 0。业务网页从当前发行目录加载。容器重建后，镜像内较新发行进入停服、升级、验证和提交事务。镜像内的业务版本相同且运行环境版本高于当前发行时，也执行该事务。其他同版或较旧的镜像保留当前业务。数据与程序卷不得互相包含。 [发行选择与校验](../apps/server/src/updater/releaseStore.ts)
 
 [updateBundle.ts](../packages/http/src/updateBundle.ts) 定义 `JVDXUPD1` 单文件运输格式：8 字节魔数、4 字节大端 JSON 长度、签名 JSON、原始程序 tar.gz，清单最多 65536 字节。清单绑定内层归档，`SHA256SUMS.txt` 绑定整个文件；归档最大 4 GiB、展开最大 8 GiB。离线上传偏移只计算归档内容；在线检查读取有界前缀，准备时重新验证文件内签名与目标一致。旧 JSON/裸归档不受支持，包内不得提供任意公钥建立信任。
 
@@ -168,7 +170,7 @@ IPC 去向以 inventory 及其覆盖检查为准。兼容入口不要求一对�
 
 ### 运行环境兼容门禁
 
-环境门禁从 Beta.6 开始提供；同端口双协议与可信协议转发最初使用环境版本 1。加入 Jellyfin 只读路由白名单后，部署须更新到环境版本 2 的基础镜像。镜像内管理器拥有 HTTPS `GET /runtime/v1/info`，实现见 [environmentHttp.ts](../apps/server/src/updater/environmentHttp.ts)；它不经可变业务进程转发、不读取程序卷发行描述来推断环境。常量 `SERVER_ENVIRONMENT_VERSION = 2` 与 `SERVER_RUNTIME_ID = node22-bookworm-v1` 定义在 [serverUpdateTypes.ts](../packages/contracts/src/serverUpdateTypes.ts)，兼容状态及相等断言见 [serverEnvironment.ts](../packages/contracts/src/serverEnvironment.ts)。业务更新不能提升镜像实际环境版本。
+环境门禁从 Beta.6 开始提供。同端口双协议与可信协议转发使用环境版本 1，随业务包更新的 Web 和 Jellyfin 路由清单使用环境版本 2。镜像内的管理器直接响应 HTTPS `GET /runtime/v1/info`，报告镜像运行环境。环境 1 的管理器会拒绝要求环境 2 的业务升级包。替换镜像并保留原卷后，环境 2 的管理器可从镜像安装同一业务版本的新发行。已有旧环境签名包在准备或上传阶段会被标记为失败，已安装或已提交的事务继续按原恢复规则处理。 [环境入口](../apps/server/src/updater/environmentHttp.ts) · [环境常量](../packages/contracts/src/serverUpdateTypes.ts) · [兼容状态](../packages/contracts/src/serverEnvironment.ts)
 
 查询无需配对、设备凭据或业务 AppVersion；客户端不发送这些信息，仍执行既有 HTTPS 信任、来源与重定向限制。返回 `Cache-Control: no-store`，成功响应仅包含公开的粗粒度镜像元数据，不包含业务版本、目录、资料库身份、设备信息或凭据：
 

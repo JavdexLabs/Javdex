@@ -5,8 +5,9 @@ import type { IncomingMessage } from 'node:http'
 import { z } from 'zod'
 import semver from 'semver'
 import { UPDATE_PHASES, signedUpdateSchema, updateManifestSchema, type SignedServerUpdate, type ServerUpdateManifest, type ServerUpdateSnapshot, type ServerUpdateJob, type ServerUpdatePhase } from '@shared/serverUpdateTypes'
+import { ServerEnvironmentMismatchError } from '@shared/serverEnvironment'
 import type { DeploymentRelease, DeploymentSnapshot, UpdateDeployment } from './deployment'
-import { checkUpdateTarget, verifyUpdateManifest } from './manifest'
+import { checkUpdateTarget, isImageUpgrade, verifyUpdateManifest } from './manifest'
 import { readJsonIfExists, syncDirectory, writeJsonAtomic } from './files'
 
 const imageReleaseSchema = updateManifestSchema.pick({ version: true, build: true, platform: true, runtime: true, targetSchema: true, sourceSchemas: true })
@@ -97,7 +98,7 @@ export class ServerUpdateManager {
       const image = imageReleaseSchema.parse(release)
       const current = await this.deployment.inspect()
       if (!semver.valid(current.identity.version)) throw new Error('当前业务版本无效')
-      if (!semver.gt(image.version, current.identity.version)) return
+      if (!isImageUpgrade(image, current.identity)) return
       const attemptsFile = path.join(this.directory, 'image-attempts.json')
       const attempts = z.array(z.string().regex(/^[a-f0-9]{64}$/)).parse(readJsonIfExists(attemptsFile) ?? [])
       if (attempts.includes(image.archive.sha256)) return
@@ -113,7 +114,7 @@ export class ServerUpdateManager {
       this.busy = true
       this.work = (async () => {
         try {
-          checkUpdateTarget(image, current.identity)
+          checkUpdateTarget(image, current.identity, 'image')
           if (current.identity.busy) throw new Error('服务端有未完成的扫描或维护任务')
           const space = fs.statfsSync(this.directory)
           if (Number(space.bavail) * Number(space.bsize) < bytes + 256 * 1024 ** 2) throw new Error('镜像升级空间不足')
@@ -321,6 +322,14 @@ export class ServerUpdateManager {
     return success
   }
   async recover(): Promise<void> {
+    if (this.job?.signed && (this.job.phase === 'preparing' || this.job.phase === 'prepared')) {
+      try { verifyUpdateManifest(this.job.signed, this.keys) }
+      catch (error) {
+        if (error instanceof ServerEnvironmentMismatchError) {
+          this.save('failed', '镜像运行环境已变化，旧更新包未安装，请使用匹配环境的更新包')
+        }
+      }
+    }
     if (this.job?.phase === 'preparing' && !this.job.offline) this.save('failed', '发行包准备被中断，请重新准备；原服务未切换')
     if (this.job?.phase === 'preparing' && this.job.offline && this.job.receivedBytes === this.job.totalBytes) {
       this.busy = true

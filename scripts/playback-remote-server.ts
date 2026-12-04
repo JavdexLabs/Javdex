@@ -13,6 +13,7 @@ import { gatewayRequestAllowed, gatewayRouteAllowed, proxyBusiness } from '../ap
 import { requestBusiness } from '../apps/server/src/updater/businessHttp'
 import { readLimitedJson } from '../apps/server/src/updater/updateManager'
 import { connectionClaimSchema } from '../packages/contracts/src/serverUpdateTypes'
+import { BROWSER_ROUTES_FILE, compileBrowserRoutePolicy } from '../packages/http/src/browserRoutePolicy'
 import { listenFetchServer } from './test-http'
 import { testTls } from './test-tls'
 
@@ -21,6 +22,7 @@ export async function startPlaybackRemoteServer(directory: string, serverEntry: 
   assert.ok(path.basename(directory).startsWith('javdex-playback-acceptance-server-'))
   for (const file of [configFile, statsFile]) assert.equal(path.dirname(file), directory)
   const version = JSON.parse(fs.readFileSync(path.join(path.dirname(serverEntry), 'package.json'), 'utf8')).version as string
+  const browserPolicy = compileBrowserRoutePolicy(JSON.parse(fs.readFileSync(path.join(path.dirname(serverEntry), BROWSER_ROUTES_FILE), 'utf8')))
   assert.equal(version, JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8')).version, 'build the server from the current source version')
   const state = path.join(directory, 'gateway-fixture'); fs.mkdirSync(state)
   const pairing = new ConnectionPairing(state)
@@ -42,7 +44,7 @@ export async function startPlaybackRemoteServer(directory: string, serverEntry: 
         response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
         response.end(JSON.stringify(value))
       }
-      if (!gatewayRequestAllowed(request, gatewayConfig.origin) || !gatewayRouteAllowed(request)) {
+      if (!gatewayRequestAllowed(request, gatewayConfig.origin, browserPolicy) || !gatewayRouteAllowed(request, browserPolicy)) {
         reply(403, { error: 'Invalid isolated gateway origin or HTTPS route' }); return
       }
       if (!upstream) { reply(503, { error: 'Isolated business is starting' }); return }
@@ -70,7 +72,7 @@ export async function startPlaybackRemoteServer(directory: string, serverEntry: 
       if (pathname.startsWith('/connect/') || pathname.startsWith('/update/') || pathname.startsWith('/runtime/')) {
         reply(404, { error: 'This development host does not implement the managed Linux environment or upgrades' }); return
       }
-      proxyBusiness(request, response, upstream, authority, gatewayConfig)
+      proxyBusiness(request, response, upstream, authority, gatewayConfig, browserPolicy)
     })().catch(() => {
       if (response.headersSent) response.destroy()
       else { response.writeHead(500); response.end() }

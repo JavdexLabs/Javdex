@@ -16,7 +16,7 @@ import { ensureMediaAssetDirsAt } from '@library/assetStoragePaths'
 import { createWorkerWebCatalog } from '@http/catalogWorkerAdapter'
 import { WebServer } from '@http/server'
 import { WebSessions } from '@http/auth'
-import { JELLYFIN_DEVICES_FILE, reconcileJellyfinCredentials } from '@http/jellyfin/credentials'
+import { JELLYFIN_DEVICES_FILE, loadJellyfinSessions, reconcileJellyfinCredentials } from '@http/jellyfin/credentials'
 import { httpBrowserOrigin } from '@http/gatewayPeer'
 import { constrainMediaToMounts, gateCatalogUntilBound } from './catalogGate'
 import type { ServerConfig } from './config'
@@ -171,12 +171,19 @@ export async function startJavdexServer(
     ensureMediaAssetDirsAt(config.imagesDir)
     const database = initDatabaseAtPath(path.join(config.dataDir, 'library.db'))
     const sessions = new WebSessions(Date.now, path.join(config.dataDir, 'web-devices.json'))
-    const players = new WebSessions(Date.now, path.join(config.dataDir, JELLYFIN_DEVICES_FILE))
-    await reconcileJellyfinCredentials(config.dataDir, players, config.web.username, config.web.passwordHash, config.web.verifyPreviousPassword)
+    let players: WebSessions | undefined
+    try {
+      const loaded = loadJellyfinSessions(config.dataDir)
+      await reconcileJellyfinCredentials(config.dataDir, loaded, config.web.username, config.web.passwordHash, config.web.verifyPreviousPassword)
+      players = loaded
+    } catch {
+      console.warn('[Jellyfin] 无法确认播放器授权记录，播放器入口暂不可用。')
+    }
     const revokeRestoredAccess = (): void => {
       try {
-        if (http) http.revokePlayersForRestore()
-        else players.clear()
+        if (http && players) http.revokePlayersForRestore()
+        else if (players) players.clear()
+        else WebSessions.reset(path.join(config.dataDir, JELLYFIN_DEVICES_FILE))
       } finally {
         if (http) http.revokeSessions()
         else sessions.clear()
@@ -207,7 +214,7 @@ export async function startJavdexServer(
       staticRoot: config.staticRoot,
       catalog,
       sessions,
-      jellyfin: {
+      jellyfin: players ? {
         database: () => database,
         namespace: () => readCatalogIdentity(database)!.catalogId,
         canRead: () => {
@@ -216,7 +223,7 @@ export async function startJavdexServer(
         },
         read: (query, signal) => worker!.readJellyfin(query, signal),
         sessions: players
-      },
+      } : undefined,
       listenHost: config.listenHost,
       accessHosts: config.accessHosts,
       gateway: process.env.JAVDEX_GATEWAY_TOKEN && process.env.JAVDEX_PUBLIC_URL ? { token: process.env.JAVDEX_GATEWAY_TOKEN, origin: new URL(process.env.JAVDEX_PUBLIC_URL).origin } : undefined,

@@ -4,6 +4,7 @@ import os from 'node:os'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { isServerReleasePath, releaseDescriptorSchema, SERVER_RELEASE_REQUIRED_FILES, SERVER_RUNTIME_ID, SERVER_ENVIRONMENT_VERSION } from '../packages/contracts/src/serverUpdateTypes.ts'
+import { BROWSER_ROUTES_FILE, BROWSER_ROUTES_MAX_BYTES, compileBrowserRoutePolicy } from '../packages/http/src/browserRoutePolicy.ts'
 
 const inside = (file, root) => { const relative = path.relative(root, file); return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative) }
 async function hash(file) {
@@ -36,6 +37,8 @@ export async function describeRelease(directory, platform) {
   }
   await walk(directory)
   for (const name of SERVER_RELEASE_REQUIRED_FILES) if (!files[name]) throw new Error(`Incomplete production closure: ${name}`)
+  if (!files[BROWSER_ROUTES_FILE] || files[BROWSER_ROUTES_FILE].bytes > BROWSER_ROUTES_MAX_BYTES) throw new Error(`Incomplete production closure: ${BROWSER_ROUTES_FILE}`)
+  compileBrowserRoutePolicy(JSON.parse(fs.readFileSync(path.join(directory, BROWSER_ROUTES_FILE), 'utf8')))
   return releaseDescriptorSchema.parse({ format: 1, version: product.version, build: build.build, platform, runtime: SERVER_RUNTIME_ID, environmentVersion: SERVER_ENVIRONMENT_VERSION, targetSchema: build.targetSchema, files })
 }
 export async function packageRelease(directory, archive, platform) {

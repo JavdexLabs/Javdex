@@ -1,9 +1,21 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { WebSessions } from '../auth'
+import { InvalidWebSessionStoreError, WebSessions } from '../auth'
 
 export const JELLYFIN_DEVICES_FILE = 'jellyfin-devices.json'
+
+export function loadJellyfinSessions(directory: string): WebSessions {
+  const file = path.join(directory, JELLYFIN_DEVICES_FILE)
+  try {
+    return new WebSessions(Date.now, file)
+  } catch (error) {
+    if (!(error instanceof InvalidWebSessionStoreError)) throw error
+    const sessions = WebSessions.reset(file)
+    console.warn('[Jellyfin] 播放器授权记录已损坏并重置，播放器需要重新登录。')
+    return sessions
+  }
+}
 
 interface CredentialRecord {
   username: string

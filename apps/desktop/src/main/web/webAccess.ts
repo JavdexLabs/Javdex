@@ -7,7 +7,7 @@ import { hashPassword, WebSessions } from './auth'
 import { createWorkerWebCatalog } from './catalogWorkerAdapter'
 import { catalogReadService } from '../services/catalogReadService'
 import { localAddresses, WebServer } from './server'
-import { JELLYFIN_DEVICES_FILE } from '@http/jellyfin/credentials'
+import { loadJellyfinSessions } from '@http/jellyfin/credentials'
 import { readCatalogIdentity } from '@library/catalog/catalogIdentity'
 
 interface StoredAccess {
@@ -30,7 +30,7 @@ export class WebAccess {
   private sessions: WebSessions | null = null
   private players: WebSessions | null = null
   private playerStore(): WebSessions {
-    return (this.players ??= new WebSessions(Date.now, path.join(app.getPath('userData'), JELLYFIN_DEVICES_FILE)))
+    return (this.players ??= loadJellyfinSessions(app.getPath('userData')))
   }
   private store(): WebSessions {
     return (this.sessions ??= new WebSessions(
@@ -63,18 +63,21 @@ export class WebAccess {
     const staticRoot = path.join(app.getAppPath(), 'out/web')
     if (!fs.existsSync(path.join(staticRoot, 'index.html')))
       throw new Error('Web 页面未构建，请先运行 npm run web:build')
+    let players: WebSessions | undefined
+    try { players = this.playerStore() }
+    catch { console.warn('[Jellyfin] 无法读取或修复播放器授权记录，播放器入口暂不可用。') }
     const server = new WebServer({
       ...this.config,
       sessions: this.store(),
       staticRoot,
       catalog: createWorkerWebCatalog(getDb(), catalogReadService),
-      jellyfin: {
+      jellyfin: players ? {
         database: getDb,
         namespace: () => readCatalogIdentity(getDb())!.catalogId,
         canRead: () => readCatalogIdentity(getDb())?.frozen === false,
         read: (query, signal) => catalogReadService.readJellyfin(query, signal),
-        sessions: this.playerStore()
-      },
+        sessions: players
+      } : undefined,
       listenHost: '0.0.0.0',
       accessHosts: localAddresses(),
       surface: 'browser',
@@ -191,7 +194,7 @@ export class WebAccess {
   }
   revokeForRestore(): void {
     try {
-      if (this.server) this.server.revokePlayersForRestore()
+      if (this.server && this.players) this.server.revokePlayersForRestore()
       else this.playerStore().clear()
     } finally {
       this.revoke()

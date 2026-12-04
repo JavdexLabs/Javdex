@@ -50,6 +50,7 @@ export class ProcessUpdateDeployment implements UpdateDeployment {
     const roots = await this.roots()
     const database = await this.probe(directory)
     const identity: DeploymentIdentity = { ...database, version: descriptor.version, platform: descriptor.platform, runtime: SERVER_RUNTIME_ID,
+      environmentVersion: descriptor.environmentVersion,
       dataDir: this.config.dataDir, imagesDir: this.config.imagesDir, busy: database.busy, port: Number(new URL(this.config.serverUrl).port) }
     return { identity, release, roots, configHash: await this.configHash }
   }
@@ -78,6 +79,10 @@ export class ProcessUpdateDeployment implements UpdateDeployment {
     fs.unlinkSync(file)
   }
   async stop(): Promise<void> { await this.supervisor.stop() }
+  private async startRelease(release: string, jobId?: string): Promise<void> {
+    const directory = this.releases.directory(release)
+    await this.supervisor.start(directory, jobId, this.releases.browserPolicy(directory))
+  }
   async cleanup(original: DeploymentSnapshot): Promise<void> {
     const current = this.releases.current()
     if (!current) throw new Error('当前发行记录缺失，停止清理')
@@ -97,7 +102,7 @@ export class ProcessUpdateDeployment implements UpdateDeployment {
     writeJsonAtomic(path.join(this.config.dataDir, 'server-update-guard.json'), { id: jobId, phase: 'verifying' })
     fs.chmodSync(path.join(this.config.dataDir, 'server-update-guard.json'), 0o644)
     this.releases.select(releaseId(manifest))
-    await this.supervisor.start(this.releases.directory(releaseId(manifest)), jobId)
+    await this.startRelease(releaseId(manifest), jobId)
   }
   private async waitReady(): Promise<void> {
     const end = Date.now() + (this.options.readyTimeoutMs ?? 90000)
@@ -115,7 +120,7 @@ export class ProcessUpdateDeployment implements UpdateDeployment {
     const release = this.releases.current()
     if (!release) throw new Error('当前发行记录缺失')
     await this.releases.verifyInstalled(release)
-    if (!this.supervisor.running) await this.supervisor.start(this.releases.directory(release))
+    if (!this.supervisor.running) await this.startRelease(release)
     await this.waitReady()
     this.supervisor.allowRestart()
   }
@@ -130,7 +135,10 @@ export class ProcessUpdateDeployment implements UpdateDeployment {
     await this.validateOriginal(original)
     const before = await this.inspect()
     if (before.identity.schema !== manifest.targetSchema || before.identity.serverId !== original.identity.serverId || before.identity.catalogId !== original.identity.catalogId) throw new Error('已提交资料库身份或 schema 已变化，拒绝开放业务')
-    if (!this.supervisor.running) await this.supervisor.start(this.releases.directory(release), jobId)
+    if (!this.supervisor.running) {
+      await this.releases.verifyInstalled(release)
+      await this.startRelease(release, jobId)
+    }
     await this.verify(manifest, original)
     writeJsonAtomic(path.join(this.config.dataDir, 'server-update-guard.json'), { id: jobId, phase: 'active' })
     fs.chmodSync(path.join(this.config.dataDir, 'server-update-guard.json'), 0o644)

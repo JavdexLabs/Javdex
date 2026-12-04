@@ -5,6 +5,7 @@ import { contained, type UpdaterConfig } from './config'
 import { readJsonIfExists, writeJsonAtomic } from './files'
 import { MANAGED_LOCK } from './storage'
 import { businessProcessCommand } from './businessProcess'
+import type { BrowserRoutePolicy } from '@http/browserRoutePolicy'
 
 function kernelLockFd(config: UpdaterConfig): number | null {
   if (process.platform !== 'linux' || process.env.JAVDEX_MANAGER_LOCK_HELD !== '1') return null
@@ -30,16 +31,17 @@ export class BusinessSupervisor {
   private restarts = 0
   private restartAllowed = false
   private retiring: Promise<void> = Promise.resolve()
-  private launch: { directory: string; jobId?: string } | null = null
+  private launch: { directory: string; jobId?: string; browserPolicy?: BrowserRoutePolicy } | null = null
   constructor(private readonly config: UpdaterConfig) {}
   get running(): boolean { return this.child !== null }
   get pid(): number | null { return this.child?.pid ?? null }
-  async start(directory: string, jobId?: string, restart = false): Promise<void> {
+  get browserPolicy(): BrowserRoutePolicy | undefined { return this.child && this.restartAllowed ? this.launch?.browserPolicy : undefined }
+  async start(directory: string, jobId?: string, browserPolicy?: BrowserRoutePolicy, restart = false): Promise<void> {
     await this.retiring
     if (this.closing) throw new Error('容器正在停止')
     if (this.child) throw new Error('业务进程尚未退出')
     clearTimeout(this.restartTimer)
-    this.launch = { directory, jobId }; this.restartAllowed = restart
+    this.launch = { directory, jobId, browserPolicy }; this.restartAllowed = restart
     const lockFd = kernelLockFd(this.config)
     const command = businessProcessCommand(this.config, [path.join(directory, 'index.js'), 'start', '--config', this.config.serverConfigPath])
     const child = spawn(command.file, command.args, {
@@ -55,7 +57,7 @@ export class BusinessSupervisor {
       void this.retiring.then(() => {
         if (!this.closing && this.restartAllowed && this.launch && this.restarts < 5) {
           const launch = this.launch
-          this.restartTimer = setTimeout(() => { void this.start(launch.directory, launch.jobId, true).catch(() => { this.restartAllowed = false }) }, Math.min(30000, 1000 * 2 ** this.restarts++))
+          this.restartTimer = setTimeout(() => { void this.start(launch.directory, launch.jobId, launch.browserPolicy, true).catch(() => { this.restartAllowed = false }) }, Math.min(30000, 1000 * 2 ** this.restarts++))
         }
       }, () => { this.restartAllowed = false })
     })

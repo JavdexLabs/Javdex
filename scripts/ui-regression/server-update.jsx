@@ -20,8 +20,7 @@ const sameVersion = query.get('sameVersion') === '1' || query.get('same') === '1
 let state = { protocolVersion: 1, paired: query.get('unpaired') !== '1', serverId: '11111111-1111-4111-8111-111111111111', catalogId: '22222222-2222-4222-8222-222222222222', currentVersion: sameVersion ? desktopVersion : '0.9.0-beta.4', platform: 'linux/amd64', runtime: 'node22-bookworm-v1', targetVersion: null, job: null }
 const makeEnvironment = scenario => {
   const base = { state: 'compatible', currentVersion: SERVER_ENVIRONMENT_VERSION, requiredVersion: SERVER_ENVIRONMENT_VERSION, runtimeId: state.runtime, platform: state.platform, message: null }
-  // Preview a future requirement without inventing environment revision 0.
-  if (scenario === 'mismatch' || scenario === 'older') return { ...base, state: 'imageRequired', requiredVersion: SERVER_ENVIRONMENT_VERSION + 1, message: '需要升级服务端Docker镜像' }
+  if (scenario === 'mismatch' || scenario === 'older') return { ...base, state: 'imageRequired', currentVersion: SERVER_ENVIRONMENT_VERSION - 1, message: '需要升级服务端Docker镜像' }
   if (scenario === 'missing') return { ...base, state: 'imageRequired', currentVersion: null, runtimeId: null, platform: null, message: '需要升级服务端Docker镜像' }
   if (scenario === 'higher') return { ...base, state: 'clientRequired', currentVersion: SERVER_ENVIRONMENT_VERSION + 1, message: '服务端运行环境较新，请升级此客户端' }
   if (scenario === 'unavailable') return { ...base, state: 'unavailable', currentVersion: null, message: '运行环境响应格式无法识别，请检查连接配置后重新检测。' }
@@ -29,11 +28,10 @@ const makeEnvironment = scenario => {
 }
 let environment = makeEnvironment(query.get('environment'))
 window.failUpdateEnvironment = query.get('environment') === 'network'
-window.environmentFixture = { actualRequiredVersion: SERVER_ENVIRONMENT_VERSION, lowerRevisionIsMock: query.get('environment') === 'mismatch' || query.get('environment') === 'older' }
+window.environmentFixture = { actualRequiredVersion: SERVER_ENVIRONMENT_VERSION }
 window.setUpdateEnvironment = scenario => {
   environment = makeEnvironment(scenario)
   window.failUpdateEnvironment = scenario === 'network'
-  window.environmentFixture.lowerRevisionIsMock = scenario === 'mismatch' || scenario === 'older'
 }
 window.environmentDelay = query.get('environment') === 'checking' ? 5000 : Math.min(10000, Math.max(0, Number(query.get('environmentDelay')) || 0))
 const makeJob = (phase = 'prepared') => ({ id: '33333333-3333-4333-8333-333333333333', version: desktopVersion, phase, receivedBytes: 100 * 1024 ** 2, totalBytes: 100 * 1024 ** 2, updatedAt: new Date().toISOString(), message: null })

@@ -199,6 +199,7 @@ function fixture(root) {
     'package.json': JSON.stringify({ version: '0.8.1' }),
     'build-info.json': JSON.stringify({ format: 1, build: 'a'.repeat(40), targetSchema: 20 }),
     'index.js': '// test', 'webCatalogWorker.js': '// test', 'web/index.html': '<title>test</title>',
+    'browser-routes.json': JSON.stringify({ format: 1, routes: [{ path: '/', methods: ['GET'], surface: 'web' }] }),
     LICENSE: 'synthetic fixture', NOTICE: 'synthetic fixture',
     'node_modules/better-sqlite3/package.json': '{}', 'node_modules/sharp/package.json': '{}',
     'node_modules/lib/test-data': 'actual bytes'

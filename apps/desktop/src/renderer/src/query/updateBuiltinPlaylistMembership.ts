@@ -31,3 +31,10 @@ export async function updateBuiltinPlaylistMembership(
   void client.invalidateQueries({ queryKey: videoKeys.all, refetchType: 'none' })
   void client.invalidateQueries({ queryKey: homeKeys.all, refetchType: 'none' })
 }
+
+export async function publishBuiltinPlaylistMembership(
+  client: QueryClient, videoId: number, kind: 'favorites' | 'watch_later', selected: boolean, playlistId?: number
+): Promise<void> {
+  await updateBuiltinPlaylistMembership(client, videoId, kind, selected)
+  window.dispatchEvent(new CustomEvent('builtin-playlist-changed', { detail: { playlistId, videoId, kind, selected } }))
+}

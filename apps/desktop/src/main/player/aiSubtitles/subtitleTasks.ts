@@ -282,7 +282,7 @@ export function createSubtitleTasks(deps: Dependencies) {
     await persist(); notify(); kick()
   }
   async function enqueue(source: PlaybackSource, audioIndex: number, duration: number, output: SubtitleOutput,
-    batch?: { title: string; resumeId?: string; replaceRevision?: string }): Promise<{ id: string | null; outcome: BatchSubtitleResult['outcome']; message: string }> {
+    batch?: { title: string; resumeId?: string; replaceRevision?: string }, reuseOnly = false): Promise<{ id: string | null; outcome: BatchSubtitleResult['outcome']; message: string }> {
     return exclusive(async () => {
       if (source.mode !== 'local' || !source.fileIdentity) throw new Error('后台字幕任务目前仅支持本机资源')
       await deps.validate(source)
@@ -293,6 +293,7 @@ export function createSubtitleTasks(deps: Dependencies) {
       const destination = subtitleOutputPath(source.locator, output)
       const replaceRevision = batch?.replaceRevision
       const skip = (message: string) => ({ id: old?.id ?? null, outcome: 'skipped' as const, message })
+      if (reuseOnly && !old) return skip('没有可复用的字幕任务')
       if (batch) {
         const file = await inspectSubtitleOutput(destination)
         if (replaceRevision) {
@@ -346,6 +347,9 @@ export function createSubtitleTasks(deps: Dependencies) {
       const result = await enqueue(source, audioIndex, duration, output, replaceRevision ? { title: source.title, replaceRevision } : undefined)
       if (result.outcome === 'skipped') throw new Error(result.message)
       return result.id!
+    },
+    async reuseForPlayback(source: PlaybackSource, audioIndex: number, duration: number): Promise<string | null> {
+      return (await enqueue(source, audioIndex, duration, 'bilingual', undefined, true)).id
     },
     async matchingJobs(source: PlaybackSource) {
       await ready

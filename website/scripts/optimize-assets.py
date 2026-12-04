@@ -43,11 +43,5 @@ for folder, lossless in folders:
         before += old
         after += new
 
-# The website displays the app icon at 36 CSS pixels; 256px retains ample HiDPI detail.
-with Image.open(WEBSITE.parent / 'build' / 'icon-1024.png') as icon:
-    icon.resize((256, 256), Image.Resampling.LANCZOS).save(
-        WEBSITE / 'assets' / 'icon.png', optimize=True
-    )
-
 if before:
     print(f'Total: {before:,} -> {after:,} bytes ({(1-after/before)*100:.1f}% smaller)')

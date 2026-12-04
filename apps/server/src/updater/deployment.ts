@@ -13,6 +13,7 @@ export interface DeploymentIdentity {
   schema: number
   platform: string
   runtime: string
+  environmentVersion?: number
   serverId: string
   catalogId: string
   dataDir: string

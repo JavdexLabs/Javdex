@@ -96,6 +96,7 @@ import type {
   VideoRematchBatchRequest,
   VideoRematchScope,
   VideoScrapeField,
+  VideoScrapeTranslation,
   VideoScrapeUpdateMode
 } from '../../../../packages/contracts/src/scrapeTypes'
 import type { PendingVideoScrapeConfirmInput, PendingVideoScrapePageQuery } from '../../../../packages/contracts/src/videoScrapeTypes'
@@ -297,6 +298,7 @@ const api = {
     control: (command: import('@shared/serverUpdateTypes').ServerUpdateCommand) => invokeApp(IPC.SERVER_UPDATE_CONTROL, command)
   },
   webAccess: {
+    playerRemove: (id: string) => invokeApp(IPC.WEB_ACCESS_PLAYER_REMOVE, id),
     deviceReset: () => invokeApp(IPC.WEB_ACCESS_DEVICE_RESET),
     deviceRename: (id: string, name: string) => invokeApp(IPC.WEB_ACCESS_DEVICE_RENAME, id, name),
     deviceRemove: (id: string) => invokeApp(IPC.WEB_ACCESS_DEVICE_REMOVE, id),
@@ -331,6 +333,8 @@ const api = {
   settings: {
     get: () => invokeApp(IPC.SETTINGS_GET),
     update: (patch: RendererSettingsPatch) => invokeApp(IPC.SETTINGS_UPDATE, patch),
+    startupPassword: (...args: AppIpcArgs<typeof IPC.SETTINGS_STARTUP_PASSWORD>) =>
+      invokeApp(IPC.SETTINGS_STARTUP_PASSWORD, ...args),
     pickFolder: () => invokeApp(IPC.SETTINGS_PICK_FOLDER),
     previewLibraryPathRemoval: (libraryId: number, rootId: number) =>
       invokeApp(IPC.SETTINGS_LIBRARY_PATH_REMOVE_PREVIEW, libraryId, rootId),
@@ -523,6 +527,7 @@ const api = {
     onChanged: (cb: () => void) => onAppEvent(IPC.RECENT_PLAYBACK_CHANGED, cb)
   },
   playlists: {
+    onWatchLaterRemoved: (cb: (change: { playlistId: number; videoId: number }) => void) => onAppEvent(IPC.WATCH_LATER_REMOVED, cb),
     listPage: (query: import('@shared/playlistTypes').PlaylistListQuery) => invokeApp(IPC.PLAYLIST_LIST_PAGE, query),
     metadata: (id: number, sortBy?: PlaylistVideoSortBy, sortDir?: SortDir) =>
       invokeApp(IPC.PLAYLIST_METADATA, id, sortBy, sortDir),
@@ -647,7 +652,8 @@ const api = {
       fields?: VideoScrapeField[],
       mode?: VideoScrapeUpdateMode,
       directorSelectionId?: number,
-      libraryId?: number
+      libraryId?: number,
+      translation?: VideoScrapeTranslation
     ) =>
       invokeScrape(
         IPC.SCRAPE_ONE,
@@ -656,7 +662,8 @@ const api = {
         fields,
         mode,
         directorSelectionId,
-        libraryId
+        libraryId,
+        translation
       ),
     countPending: () => invokeScrape(IPC.PENDING_VIDEO_SCRAPE_COUNT),
     existingPendingIds: (ids: number[]) => invokeScrape(IPC.PENDING_VIDEO_SCRAPE_EXISTING_IDS, ids),
@@ -856,9 +863,9 @@ const api = {
   },
   batchScrape: {
     getState: () => invokeScrape(IPC.BATCH_SCRAPE_STATE),
-    pause: () => invokeScrape(IPC.BATCH_SCRAPE_PAUSE),
-    resume: () => invokeScrape(IPC.BATCH_SCRAPE_RESUME),
-    discard: () => invokeScrape(IPC.BATCH_SCRAPE_DISCARD)
+    pause: (jobId?: string) => invokeScrape(IPC.BATCH_SCRAPE_PAUSE, jobId),
+    resume: (jobId?: string) => invokeScrape(IPC.BATCH_SCRAPE_RESUME, jobId),
+    discard: (jobId?: string) => invokeScrape(IPC.BATCH_SCRAPE_DISCARD, jobId)
   },
   avatarAutoCropBatch: {
     begin: () => invokeScrape(IPC.AVATAR_AUTO_CROP_BATCH_BEGIN),
@@ -911,6 +918,17 @@ const api = {
   assetStorage: {
     relocate: (targetPath?: string | null) =>
       invokeApp(IPC.ASSET_STORAGE_RELOCATE, targetPath)
+  },
+  metadataTranslation: {
+    model: () => invokeApp(IPC.METADATA_TRANSLATION_MODEL),
+    start: (input: import('@shared/desktop/metadataTranslationTasks').TranslationStart) => invokeApp(IPC.METADATA_TRANSLATION_START, input),
+    list: () => invokeApp(IPC.METADATA_TRANSLATION_LIST),
+    page: (offset: number, filter: import('@shared/desktop/metadataTranslationTasks').TranslationReviewFilter) =>
+      invokeApp(IPC.METADATA_TRANSLATION_PAGE, offset, filter),
+    bulkTargets: (operation: import('@shared/desktop/metadataTranslationTasks').TranslationBulkOperation) => invokeApp(IPC.METADATA_TRANSLATION_BULK_TARGETS, operation),
+    selection: () => invokeApp(IPC.METADATA_TRANSLATION_SELECTION),
+    command: (input: import('@shared/desktop/metadataTranslationTasks').TranslationTaskCommand) => invokeApp(IPC.METADATA_TRANSLATION_COMMAND, input),
+    onApplied: (callback: () => void) => onAppEvent(IPC.METADATA_TRANSLATION_APPLIED, callback)
   },
   llm: {
     translateToChinese: (text: string) => invokeApp(IPC.LLM_TRANSLATE_TO_CHINESE, text)

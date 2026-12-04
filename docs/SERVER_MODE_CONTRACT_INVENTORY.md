@@ -21,7 +21,7 @@
 | 模型配置 | [modelManagementTypes.ts](../packages/contracts/src/modelManagementTypes.ts) 的 `MODEL_MANAGEMENT_SCHEMA_VERSION = 4`；属于桌面配置，不是服务端 schema，也不包含在资料库备份中 |
 | 普通业务会话 | 桌面与当前服务端业务/网页包同源码版本；不匹配时不打开本机权威库、不自动回退连接 |
 | 独立更新协议 | 协议 1，`node22-bookworm-v1`，Linux amd64/arm64；可跨业务版本使用；与业务共用统一 HTTPS 入口，按可信设备授权 |
-| 镜像环境门禁 | 镜像管理器通过 HTTPS 公开只读 `GET /runtime/v1/info`；当前源码 `environmentVersion = 1`，须与客户端及签名升级清单严格相等；不以业务版本或镜像标签推断环境兼容 |
+| 镜像环境门禁 | 镜像管理器通过 HTTPS 公开只读 `GET /runtime/v1/info`。当前源码 `environmentVersion = 2`，须与客户端及签名升级清单严格相等。业务版本或镜像标签无法代替环境查询 |
 | 业务更新附件 | 每架构一个 `Javdex-server-<version>-linux-<arch>.javdex-update`；签名约束迁移来源/目标、构建、平台、运行环境、大小、摘要及期限，信任根来自管理器而非上传包 |
 | 版本选择 | 在线读取当前客户端版本的 Release tag（含预发布）；离线、准备和安装须匹配同一版本。SemVer 只接受更高版本，同版本重装与降级拒绝，正式 0.8.0 的来源 schema 必须为 19 |
 
@@ -49,7 +49,9 @@
 
 ## 合同分层
 
-托管管理器的单一公共端口按首包识别 HTTP 与 TLS。HTTPS 提供所有既有能力；HTTP 仅转发 [browserRoutes.ts](../packages/http/src/browserRoutes.ts) 的 Web 白名单（静态资源、网页登录及六位码配对、只读资料、图片、浏览器媒体与下载）。管理、客户端播放、令牌领取、运行环境及更新接口均只接受 HTTPS。管理器清理外部转发头，按真实 socket 协议注入带内部令牌的协议元数据；业务层验证后再次限制 HTTP 路由，不能借 Cookie、设备凭据或伪造头扩权。内部业务监听仍为回环端口。Web 两种协议共用会话及不带 `Secure` 的 Cookie，保留 `HttpOnly`、`SameSite=Strict`、有效期与撤销语义，不处理已有 Cookie 迁移。桌面配置的公共地址仍强制 HTTPS。
+托管管理器的单一公共端口按首包识别 HTTP 与 TLS。环境 2 的 HTTP 网关按当前已激活业务发行的 `browser-routes.json` 放行网页和 Jellyfin 请求。清单由 [Web 与 Jellyfin 路由定义](../packages/http/src/browserRoutes.ts) 生成，签名业务包的发行描述记录其摘要，网关只接受指定方法和有限的路径模板。业务进程完成验证和激活后，管理器才启用该发行的清单。网关对清单中的 Jellyfin 路由转发跨站请求，业务服务继续验证播放器凭据和资源权限。部署了旧环境 2 网关时，需要更换镜像并切换到支持此规则的业务发行。
+
+管理、客户端播放、令牌领取、运行环境及更新接口均由网关固定为 HTTPS。管理器清理外部转发头，按真实 socket 协议注入带内部令牌的协议元数据。业务层验证后再次限制 HTTP 路由，不能借 Cookie、设备凭据或伪造头扩权。内部业务监听为回环端口。Web 两种协议共用会话及不带 `Secure` 的 Cookie，保留 `HttpOnly`、`SameSite=Strict`、有效期与撤销语义。桌面配置的公共地址继续使用 HTTPS。
 
 | 层 | 位置 | 调用方 |
 |---|---|---|
@@ -125,7 +127,7 @@
 
 `SETTINGS_GET/UPDATE` 拆成此电脑（模式、地址、播放器、代理、模型、窗口）与当前资料库（overview、网页配对）。`SETTINGS_LIBRARY_PATH_*` 是旧全局路径清理，远程禁用；目录管理走 `libraries.*`。加密与资产目录搬迁远程禁用。
 
-正式 0.8.0 的已保存 HTTP 地址由 [legacyServerConnection.ts](../apps/desktop/src/main/desktop/legacyServerConnection.ts) 在启动及手动重连时迁移：优先探测同主机同端口 HTTPS，业务版本匹配后以原 writer 秘密调用 HTTPS `writer.status`，验证通过才补齐加密设备连接记录并保存 HTTPS 地址，不领取新令牌、不新增设备或轮换秘密。HTTP 仅在旧连接的 HTTPS 不可用时请求无凭据的公开 `handshake.get`，严格识别正式 0.8.0/schema 19；不发送 Cookie、bearer 或业务读写。已识别的旧实例/资料库身份加密保存在此电脑，跨重启及同地址手动改为 HTTPS 时继续核对，成功写入设备连接后清理；目标变化、取消、授权失败或保存中断不覆盖原配置及 writer 凭据，部分保存可重试完成。HTTP 识别结果进入现有镜像升级卡片，“重新检测”显式触发重连；新输入的客户端地址仍只接受 HTTPS，服务端不恢复 HTTP 管理接口，环境版本保持 1。
+正式 0.8.0 的已保存 HTTP 地址由 [legacyServerConnection.ts](../apps/desktop/src/main/desktop/legacyServerConnection.ts) 在启动及手动重连时迁移：优先探测同主机同端口 HTTPS，业务版本匹配后以原 writer 秘密调用 HTTPS `writer.status`，验证通过才补齐加密设备连接记录并保存 HTTPS 地址，不领取新令牌、不新增设备或轮换秘密。HTTP 仅在旧连接的 HTTPS 不可用时请求无凭据的公开 `handshake.get`，严格识别正式 0.8.0/schema 19；不发送 Cookie、bearer 或业务读写。已识别的旧实例/资料库身份加密保存在此电脑，跨重启及同地址手动改为 HTTPS 时继续核对，成功写入设备连接后清理；目标变化、取消、授权失败或保存中断不覆盖原配置及 writer 凭据，部分保存可重试完成。HTTP 识别结果进入现有镜像升级卡片，“重新检测”显式触发重连；新输入的客户端地址仍只接受 HTTPS，服务端不恢复 HTTP 管理接口，该迁移沿用当时的环境版本 1。
 
 ## IPC 去向摘要
 
@@ -158,7 +160,7 @@ IPC 去向以 inventory 及其覆盖检查为准。兼容入口不要求一对�
 
 [updater/index.ts](../apps/server/src/updater/index.ts) 是官方单容器管理入口，以非 root 子进程运行当前发行目录的业务入口。内部通过 [UpdateDeployment](../apps/server/src/updater/deployment.ts) 隔离持久任务编排与进程、发行目录及失败保留现场的细节；不安装宿主机助手、不控制 Docker daemon，也不让业务包自更新管理器。固定运行环境和签名完整发行包合同见 [serverUpdateTypes.ts](../packages/contracts/src/serverUpdateTypes.ts)。
 
-管理入口的 `start`、`token` 均经 `/opt/javdex-manager/index.js`；`token` 是唯一获取授权令牌的命令，输出有效期十分钟的一次性令牌，首次授权与新增设备共用；授权命令运行 `/program` 当前选中的业务 CLI，不使用 `/app` 初始化种子。管理器需容器内 root，业务 UID 禁止为 0。业务网页固定从当前发行目录加载，不能沿用旧镜像的 Web。发行选择与校验由 [releaseStore.ts](../apps/server/src/updater/releaseStore.ts) 管理，容器重建不直接覆盖发行目录；仅较新镜像业务通过停服、升级、验证和提交事务切换，同版或更旧则保留当前业务。数据与程序卷不得互相包含。
+管理入口的 `start`、`token` 均经 `/opt/javdex-manager/index.js`。`token` 输出有效期十分钟的一次性令牌，首次授权与新增设备共用，并运行 `/program` 当前选中的业务 CLI。管理器需容器内 root，业务 UID 禁止为 0。业务网页从当前发行目录加载。容器重建后，镜像内较新发行进入停服、升级、验证和提交事务。镜像内的业务版本相同且运行环境版本高于当前发行时，也执行该事务。其他同版或较旧的镜像保留当前业务。数据与程序卷不得互相包含。 [发行选择与校验](../apps/server/src/updater/releaseStore.ts)
 
 [updateBundle.ts](../packages/http/src/updateBundle.ts) 定义 `JVDXUPD1` 单文件运输格式：8 字节魔数、4 字节大端 JSON 长度、签名 JSON、原始程序 tar.gz，清单最多 65536 字节。清单绑定内层归档，`SHA256SUMS.txt` 绑定整个文件；归档最大 4 GiB、展开最大 8 GiB。离线上传偏移只计算归档内容；在线检查读取有界前缀，准备时重新验证文件内签名与目标一致。旧 JSON/裸归档不受支持，包内不得提供任意公钥建立信任。
 
@@ -168,14 +170,14 @@ IPC 去向以 inventory 及其覆盖检查为准。兼容入口不要求一对�
 
 ### 运行环境兼容门禁
 
-环境门禁从 Beta.6 开始提供；本次同端口双协议管理器及可信协议转发标记仍沿用环境版本 1，不提供旧 Beta 管理器兼容，部署须同步更换包含本次实现的基础镜像。镜像内管理器拥有 HTTPS `GET /runtime/v1/info`，实现见 [environmentHttp.ts](../apps/server/src/updater/environmentHttp.ts)；它不经可变业务进程转发、不读取程序卷发行描述来推断环境。常量 `SERVER_ENVIRONMENT_VERSION = 1` 与 `SERVER_RUNTIME_ID = node22-bookworm-v1` 定义在 [serverUpdateTypes.ts](../packages/contracts/src/serverUpdateTypes.ts)，兼容状态及相等断言见 [serverEnvironment.ts](../packages/contracts/src/serverEnvironment.ts)。业务更新不能提升镜像实际环境版本。
+环境门禁从 Beta.6 开始提供。同端口双协议与可信协议转发使用环境版本 1，随业务包更新的 Web 和 Jellyfin 路由清单使用环境版本 2。镜像内的管理器直接响应 HTTPS `GET /runtime/v1/info`，报告镜像运行环境。环境 1 的管理器会拒绝要求环境 2 的业务升级包。替换镜像并保留原卷后，环境 2 的管理器可从镜像安装同一业务版本的新发行。已有旧环境签名包在准备或上传阶段会被标记为失败，已安装或已提交的事务继续按原恢复规则处理。 [环境入口](../apps/server/src/updater/environmentHttp.ts) · [环境常量](../packages/contracts/src/serverUpdateTypes.ts) · [兼容状态](../packages/contracts/src/serverEnvironment.ts)
 
 查询无需配对、设备凭据或业务 AppVersion；客户端不发送这些信息，仍执行既有 HTTPS 信任、来源与重定向限制。返回 `Cache-Control: no-store`，成功响应仅包含公开的粗粒度镜像元数据，不包含业务版本、目录、资料库身份、设备信息或凭据：
 
 ```json
 {
   "format": 1,
-  "environmentVersion": 1,
+  "environmentVersion": 2,
   "runtimeId": "node22-bookworm-v1",
   "platform": "linux/amd64"
 }
@@ -230,6 +232,8 @@ C6 的最终语义集中如下，不再采用旧实施记录中的中间状态�
 
 ## 扫描与 NFO 的版本边界
 
+手动、启动、定时和唤醒扫描共用同一任务生命周期。新扫描的任务 ID 即扫描运行 ID，扫描记录与任务终态在同一事务更新。远程桌面用 `tasks.list` 的 `kind` 和 `activeOnly` 查询活跃扫描，用 `tasks.get` 读取指定任务及完成计数。服务端在结果中将文件位置投影为相对路径或文件名。媒体库列表的 `completedScanRevision` 供桌面识别后台扫描完成并刷新资料。
+
 影片 V 保护正式元数据，文件维护 R 由资源定位、指纹等状态生成摘要。扫描刷新 STRM 目标会使旧文件维护版本失效；仅新增/刷新资源、不改影片元数据时，不额外递增 V。
 
 桌面与服务端共用 [libraryLocalNfoScanService.ts](../packages/library/src/nfo/libraryLocalNfoScanService.ts)、NFO 来源解析与图片交割。正式应用 NFO 时，在元数据和审计同一事务中递增 V；待确认候选和跳过不递增。候选确认同时交割封面、样张和演员头像；NFO 导出写文件而不修改影片资料，因此不递增 V。
@@ -255,7 +259,7 @@ C6 的最终语义集中如下，不再采用旧实施记录中的中间状态�
 
 外部播放使用独立的 64 条本机代理池，满额时淘汰最久未打开／读取的地址并中止其请求，不占内置会话额度，也不随内置影片切换回收。相同连接、资料库、资源和定位修订的重复打开先以带超时的上游 HEAD 检查验证缓存，确认可读且有效期充足后复用；401／403／404 时移除失效本机地址并重新签发，网络错误或其他服务错误保留缓存并报错，不盲目新增授权。并发验证和重建合并执行，取消单个调用不影响其他调用，断开连接后的迟到结果不能重建旧地址。不足一分钟时新建地址，旧地址保留至原定期限或被淘汰。启动失败或启动前取消时回收未交付的新本机地址；并发启动以及已成功交付的共享地址不被其他失败启动误回收。代理 URL 以编码后的原始文件名结尾，响应携带 `Content-Disposition` 文件名，不携带服务端目录或管理凭据。外部地址沿用 12 小时固定有效期，不自动续期；被淘汰或过期后须从桌面重新打开，客户端退出或连接变化也会使本机地址失效。
 
-64＋64 的数量限制仅在客户端执行。服务端不区分内外播放，不设数量上限、不按容量淘汰，只在启动、每分钟及签发时清理过期凭据和对应令牌索引、关闭过期流。客户端释放或淘汰本机地址不会立即撤销服务端凭据，服务端允许保留超过客户端额度的有效授权，直到原定的 12 小时有效期结束；本机代理每分钟清理过期外部地址，内置会话保留按需续期能力。现有设备撤销与资源身份校验规则不变，不新增释放接口、会话租约或内外分类协议字段；存储使用现有设置表，无数据库迁移，协议版本和运行环境版本 1 均保持不变。
+64＋64 的数量限制仅在客户端执行。服务端不区分内外播放，不设数量上限、不按容量淘汰，只在启动、每分钟及签发时清理过期凭据和对应令牌索引、关闭过期流。客户端释放或淘汰本机地址不会立即撤销服务端凭据，服务端允许保留超过客户端额度的有效授权，直到原定的 12 小时有效期结束；本机代理每分钟清理过期外部地址，内置会话保留按需续期能力。现有设备撤销与资源身份校验规则不变，不新增释放接口、会话租约或内外分类协议字段；存储使用现有设置表，无数据库迁移，该次变更沿用当时的协议与运行环境版本 1。
 
 满额行为保留：内置播放先准备新来源再释放旧来源，达到 64 条时新开或替换可能被拒绝，既有会话不被自动淘汰；外部播放先分配地址并执行容量淘汰，再交付播放器，启动失败不恢复已淘汰的旧地址。两池各满 64 条时，新外部地址仍可分配，只淘汰一条本机外部地址，内置地址不受影响，服务端有效授权也不因本机淘汰而失效。
 

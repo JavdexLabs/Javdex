@@ -2,8 +2,10 @@ import { backupRequestSchema, desktopBackupFileSchema } from '@shared/protocol/b
 import { serverUpdateCommandSchema } from '@shared/serverUpdateTypes'
 import { SCAN_AUDIT_SECTIONS, SCAN_AUDIT_OUTCOMES } from '@shared/scanAuditReadTypes'
 import { z } from 'zod'
+import { translationBulkOperationSchema, translationReviewFilterSchema, translationStartSchema, translationTaskCommandSchema } from '@shared/desktop/metadataTranslationTasks'
 import { LLM_PROVIDER_PROTOCOLS } from '@shared/llmProviders'
 import { IPC } from '@shared/ipc-channels'
+import { STARTUP_PASSWORD_MAX_LENGTH } from '@shared/desktop/startupPassword'
 import type { ActressIpcContract } from '@shared/actressIpcContract'
 import { ALL_ACTRESS_SCRAPE_FIELDS } from '@shared/actressScrapeTypes'
 import type { AppIpcContract } from '@shared/appIpcContract'
@@ -105,9 +107,11 @@ const videoBatchScrapeFilter = z
     scraperName: text.optional()
   })
   .strict()
+const scrapeTranslation = translationStartSchema.pick({ modelToken: true, directApply: true }).optional()
 const videoBatchScrapeRequest = videoBatchScrapeFilter
   .extend({
     fields: videoScrapeFields.min(1),
+    translation: scrapeTranslation,
     mode: z.enum(['replace', 'fillEmpty', 'replaceIfPresent']).optional()
   })
   .strict()
@@ -630,7 +634,8 @@ export const scrapeIpcSchemas = {
     videoScrapeFields.optional(),
     z.enum(['replace', 'fillEmpty', 'replaceIfPresent']).optional(),
     id.optional(),
-    id.optional()
+    id.optional(),
+    scrapeTranslation
   ]),
   [IPC.PENDING_VIDEO_SCRAPE_COUNT]: noArgs,
   [IPC.PENDING_VIDEO_SCRAPE_EXISTING_IDS]: z.tuple([z.array(id.max(Number.MAX_SAFE_INTEGER)).max(100)]),
@@ -659,9 +664,9 @@ export const scrapeIpcSchemas = {
   [IPC.SCRAPE_REMATCH_BATCH_START]: z.tuple([object]),
   [IPC.SCRAPE_REMATCH_BATCH_CANCEL]: noArgs,
   [IPC.BATCH_SCRAPE_STATE]: noArgs,
-  [IPC.BATCH_SCRAPE_PAUSE]: noArgs,
-  [IPC.BATCH_SCRAPE_RESUME]: noArgs,
-  [IPC.BATCH_SCRAPE_DISCARD]: noArgs,
+  [IPC.BATCH_SCRAPE_PAUSE]: z.tuple([nonEmptyText.optional()]),
+  [IPC.BATCH_SCRAPE_RESUME]: z.tuple([nonEmptyText.optional()]),
+  [IPC.BATCH_SCRAPE_DISCARD]: z.tuple([nonEmptyText.optional()]),
   [IPC.AVATAR_AUTO_CROP_BATCH_BEGIN]: noArgs,
   [IPC.AVATAR_AUTO_CROP_BATCH_TARGETS]: z.tuple([nonEmptyText, z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)]),
   [IPC.AVATAR_AUTO_CROP_BATCH_END]: z.tuple([nonEmptyText]),
@@ -704,6 +709,13 @@ export const scrapeIpcSchemas = {
 } satisfies IpcArgsSchemaMap<ScrapeIpcContract>
 
 const profileInput = object
+const startupPasswordText = z.string().max(STARTUP_PASSWORD_MAX_LENGTH)
+const startupPasswordCommand = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('status') }),
+  z.strictObject({ action: z.literal('enable'), password: startupPasswordText, confirmation: startupPasswordText }),
+  z.strictObject({ action: z.literal('change'), currentPassword: startupPasswordText, password: startupPasswordText, confirmation: startupPasswordText }),
+  z.strictObject({ action: z.literal('disable'), currentPassword: startupPasswordText })
+])
 const listQuery = object
 const mergeInput = z.object({ sourceId: id, targetId: id }).passthrough()
 
@@ -712,6 +724,7 @@ export const appIpcSchemas = {
   [IPC.WEB_ACCESS_PAIR_CLOSE]: noArgs,
   [IPC.WEB_ACCESS_PAIR_INSPECT]: z.tuple([z.string().regex(/^\d{6}$/)]),
   [IPC.WEB_ACCESS_PAIR_DECIDE]: z.tuple([z.string().regex(/^\d{6}$/), z.boolean()]),
+  [IPC.WEB_ACCESS_PLAYER_REMOVE]: z.tuple([z.string().regex(/^[a-f0-9]{32}$/)]),
   [IPC.WEB_ACCESS_DEVICE_REMOVE]: z.tuple([z.string().regex(/^[a-f0-9]{32}$/)]),
   [IPC.WEB_ACCESS_DEVICE_RENAME]: z.tuple([z.string().regex(/^[a-f0-9]{32}$/), z.string().trim().min(1).max(80)]),
   [IPC.WEB_ACCESS_DEVICE_RESET]: noArgs,
@@ -723,6 +736,7 @@ export const appIpcSchemas = {
   }).strict()]),
   [IPC.SETTINGS_GET]: noArgs,
   [IPC.SETTINGS_UPDATE]: z.tuple([settingsPatch]),
+  [IPC.SETTINGS_STARTUP_PASSWORD]: z.tuple([startupPasswordCommand]),
   [IPC.BACKUP_CONTROL]: z.tuple([backupRequestSchema]),
   [IPC.BACKUP_FILE]: z.tuple([desktopBackupFileSchema]),
   [IPC.DESKTOP_SESSION_GET]: noArgs,
@@ -1056,5 +1070,12 @@ export const appIpcSchemas = {
   [IPC.ASSET_CRYPTO_SET]: z.tuple([z.boolean()]),
   [IPC.ASSET_STORAGE_RELOCATE]: z.tuple([nullableText.optional()]),
   [IPC.ASSET_FETCH_REMOTE_IMAGE]: z.tuple([nonEmptyText]),
-  [IPC.LLM_TRANSLATE_TO_CHINESE]: z.tuple([nonEmptyText])
+  [IPC.LLM_TRANSLATE_TO_CHINESE]: z.tuple([nonEmptyText]),
+  [IPC.METADATA_TRANSLATION_MODEL]: z.tuple([]),
+  [IPC.METADATA_TRANSLATION_START]: z.tuple([translationStartSchema]),
+  [IPC.METADATA_TRANSLATION_LIST]: z.tuple([]),
+  [IPC.METADATA_TRANSLATION_PAGE]: z.tuple([z.number().int().nonnegative(), translationReviewFilterSchema.optional()]),
+  [IPC.METADATA_TRANSLATION_BULK_TARGETS]: z.tuple([translationBulkOperationSchema]),
+  [IPC.METADATA_TRANSLATION_SELECTION]: noArgs,
+  [IPC.METADATA_TRANSLATION_COMMAND]: z.tuple([translationTaskCommandSchema])
 } satisfies IpcArgsSchemaMap<AppIpcContract>

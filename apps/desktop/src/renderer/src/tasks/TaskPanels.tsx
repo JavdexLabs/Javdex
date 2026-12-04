@@ -12,6 +12,7 @@ import { pendingCenterPath } from '../listView/pendingRoutes'
 import { settingsPath } from '../settings/settingsRoutes'
 import { batchStatusLabel } from '../settings/settingsDisplay'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
+import { scanKeys } from '../query/queryKeys'
 import styles from './TaskCenter.module.css'
 
 export function ScrapeTaskList(): JSX.Element {
@@ -19,34 +20,56 @@ export function ScrapeTaskList(): JSX.Element {
   const { capabilities } = useDesktopSession()
   const canControl = capabilities.runPlugins.allowed
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null)
-  const [confirm, setConfirm] = useState(false)
-  const items = [{ kind: 'video', title: '影片批量刮削', batch: batches.videoBatch }, { kind: 'actress', title: '演员批量刮削', batch: batches.actressBatch }].filter(item => item.batch && item.batch.status !== 'idle')
-  async function command(action: 'pause' | 'resume' | 'discard'): Promise<void> {
-    if (busy) return
-    setBusy(true); setError(null)
-    try { await api.batchScrape[action](); setConfirm(false) }
-    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
-    finally { setBusy(false) }
+  const [confirm, setConfirm] = useState<string | null>(null)
+  const items = [
+    { kind: 'video', title: '影片批量刮削', batch: batches.videoBatch },
+    { kind: 'actress', title: '演员批量刮削', batch: batches.actressBatch }
+  ] as const
+  const visibleItems = items.filter(item => item.batch && item.batch.status !== 'idle')
+  const confirmedBatch = items.find(item => item.batch?.jobId === confirm)?.batch
+  const canConfirm = confirmedBatch?.status === 'paused' || confirmedBatch?.status === 'running' && confirmedBatch.requestedAction !== 'discard'
+
+  async function command(action: 'pause' | 'resume' | 'discard', jobId: string | undefined): Promise<void> {
+    if (busy || !canControl || !jobId) return
+    setBusy(true)
+    setError(null)
+    try {
+      const accepted = await api.batchScrape[action](jobId)
+      setConfirm(null)
+      if (!accepted) {
+        setError('任务状态已变化，操作未执行。')
+        await batches.refresh?.()
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+      await batches.refresh?.()
+    } finally {
+      setBusy(false)
+    }
   }
   return <div>
     <div className={styles.filterBar}><p className={styles.notice}>批量任务离开页面后继续执行；退出应用后保留断点。最近结果不作为永久历史保存。</p><Link draggable={false} className={styles.link} to={settingsPath('overview', 'status')}>发起批量刮削</Link></div>
     {(error || batches.error) && <p className={styles.error} role="alert">{error || batches.error}</p>}
-    {!items.length && <EmptyState title={batches.loading ? '正在读取刮削任务…' : batches.error ? '刮削任务读取失败' : '暂无批量刮削任务'} />}
-    {items.map(({ kind, title, batch }) => batch && <section className={styles.task} aria-label={title} key={kind}>
-      <div className={styles.taskHead}><h2>{title}</h2><span className={styles.muted}>{batchStatusLabel(batch.status)}</span></div>
+    {!visibleItems.length && <EmptyState title={batches.loading ? '正在读取刮削任务…' : batches.error ? '刮削任务读取失败' : '暂无批量刮削任务'} />}
+    {visibleItems.map(({ kind, title, batch }) => batch && <section className={styles.task} aria-label={title} key={kind}>
+      <div className={styles.taskHead}><h2>{title}</h2><span className={styles.muted} aria-live="polite">{batchStatusLabel(batch.status)}</span></div>
       <p>{batch.current} / {batch.total} · 成功 {batch.success} · 待确认 {batch.pending} · 失败 {batch.failed}</p>
       {batch.total > 0 && <progress className={styles.progress} value={batch.current} max={batch.total} aria-label={`${title}进度`} />}
       {batch.currentCode && <p className={styles.muted}>当前 {batch.currentCode}</p>}
+      {batch.requestedAction && <p className={styles.notice} role="status">{batch.requestedAction === 'pause'
+        ? '正在暂停，当前项目处理完后生效。'
+        : '正在终止，当前项目处理完后生效。'}</p>}
+      {batch.discardError && <p className={styles.error} role="alert">{batch.discardError}</p>}
       <div className={styles.actions}>
-        {batch.status === 'running' && <Button size="sm" disabled={busy || !canControl} onClick={() => void command('pause')}>暂停</Button>}
-        {batch.status === 'paused' && <Button size="sm" disabled={busy || !canControl || kind === 'actress' && !batches.actressBatchRecoverable} onClick={() => void command('resume')}>继续</Button>}
-        {['running', 'paused'].includes(batch.status) && <Button size="sm" disabled={busy || !canControl} onClick={() => setConfirm(true)}>终止任务</Button>}
+        {batch.status === 'running' && <Button size="sm" disabled={busy || !canControl || !batch.jobId || !!batch.requestedAction} onClick={() => void command('pause', batch.jobId)}>暂停</Button>}
+        {batch.status === 'paused' && <Button size="sm" disabled={busy || !canControl || !batch.jobId || kind === 'actress' && !batches.actressBatchRecoverable} onClick={() => void command('resume', batch.jobId)}>继续</Button>}
+        {['running', 'paused'].includes(batch.status) && <Button size="sm" disabled={busy || !canControl || !batch.jobId || batch.requestedAction === 'discard'} onClick={() => setConfirm(batch.jobId ?? null)}>终止任务</Button>}
         <Link draggable={false} className={styles.link} to={pendingCenterPath({ type: kind === 'video' ? 'scrape' : 'actress' })}>查看待确认</Link>
       </div>
       {kind === 'actress' && !batches.actressBatchRecoverable && <p className={styles.error}>{batches.actressBatchUnrecoverableReason}</p>}
       <details className={styles.logs}><summary>运行记录（{batch.logs.length}）</summary><div className={styles.logList}>{batch.logs.map((log, index) => <p key={index} className={log.level === 'error' ? styles.error : styles.muted}>{log.time} · {log.code} · {log.message}</p>)}</div></details>
     </section>)}
-    {confirm && <section className={styles.task} aria-label="确认终止刮削"><p>终止当前批量任务？已经写入的资料保留，未完成部分不再继续。</p><div className={styles.actions}><Button size="sm" variant="danger" disabled={busy} onClick={() => void command('discard')}>确认终止</Button><Button size="sm" disabled={busy} onClick={() => setConfirm(false)}>返回</Button></div></section>}
+    {canConfirm && <section className={styles.task} aria-label="确认终止刮削"><p>终止当前批量任务？已经写入的资料保留，未完成部分不再继续。</p><div className={styles.actions}><Button size="sm" variant="danger" disabled={busy || !canControl} onClick={() => void command('discard', confirmedBatch.jobId)}>确认终止</Button><Button size="sm" disabled={busy} onClick={() => setConfirm(null)}>返回</Button></div></section>}
   </div>
 }
 
@@ -63,7 +86,7 @@ export function ScanTaskList({ libraries, loading, error, active, refresh }: {
 
 function ScanTask({ library, active, refresh, statusUnavailable }: { library: MediaLibrarySummary; active?: LibraryScanProgressEvent; refresh(): Promise<void>; statusUnavailable: boolean }): JSX.Element {
   const { capabilities, catalogReadsEnabled } = useDesktopSession()
-  const latest = useQuery({ queryKey: ['task-center', 'scan-result', library.id], queryFn: () => api.scan.getAuditHeader(library.id), refetchInterval: active ? 2000 : 5000, enabled: catalogReadsEnabled })
+  const latest = useQuery({ queryKey: scanKeys.taskResult(library.id), queryFn: () => api.scan.getAuditHeader(library.id), enabled: catalogReadsEnabled })
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null)
   const summary = latest.data?.summary
   async function cancel(): Promise<void> {

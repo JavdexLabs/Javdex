@@ -47,12 +47,52 @@ test('published program descriptors remain readable without inventing an environ
     const file = path.join(config.seedDir, 'release.json')
     const legacy = JSON.parse(fs.readFileSync(file, 'utf8'))
     delete legacy.environmentVersion
+    delete legacy.files['browser-routes.json']
+    fs.unlinkSync(path.join(config.seedDir, 'browser-routes.json'))
     fs.writeFileSync(file, JSON.stringify(legacy))
     const store = new ReleaseStore(config)
     await store.bootstrap()
     assert.equal(store.descriptor(store.directory(store.current()!)).environmentVersion, undefined)
+    assert.equal(store.browserPolicy(store.directory(store.current()!))('GET', '/api/collections'), 'web')
     await store.verifyInstalled(store.current()!)
     assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), legacy)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+test('a program volume from a newer environment cannot boot under an older image', async () => {
+  const { root, config } = await fixture()
+  try {
+    const store = new ReleaseStore(config)
+    await store.bootstrap()
+    const id = store.current()!
+    const release = path.join(store.directory(id), 'release.json')
+    const descriptor = store.descriptor(store.directory(id))
+    const bytes = JSON.stringify({ ...descriptor, environmentVersion: descriptor.environmentVersion! + 1 })
+    fs.writeFileSync(release, bytes)
+    const registryFile = path.join(config.stateDir, 'installed-releases.json')
+    fs.writeFileSync(registryFile, JSON.stringify({ [id]: createHash('sha256').update(bytes).digest('hex') }))
+    await assert.rejects(store.bootstrap(), { code: 'ENVIRONMENT_VERSION_MISMATCH' })
+    assert.equal(store.current(), id)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+test('a route manifest is authenticated and validated before a new release can be staged', async () => {
+  const { root, config } = await fixture()
+  try {
+    const store = new ReleaseStore(config)
+    await store.bootstrap()
+    const original = store.current()
+    const source = path.join(root, 'next')
+    const routes = path.join(source, 'browser-routes.json')
+    const archive = path.join(root, 'next.tar.gz')
+    const descriptor = makeRelease(source, '0.8.1', false, '/manage/v1/handshake.get')
+    await assert.rejects(store.prepare(await archiveRelease(source, archive), archive), /属于保留接口/)
+    fs.unlinkSync(routes)
+    delete descriptor.files['browser-routes.json']
+    fs.writeFileSync(path.join(source, 'release.json'), JSON.stringify(descriptor))
+    await assert.rejects(store.prepare(await archiveRelease(source, archive), archive), /缺少有效的浏览路由清单/)
+    makeRelease(source, '0.8.1')
+    fs.writeFileSync(routes, fs.readFileSync(routes, 'utf8').replace('"/"', '"X"'))
+    await assert.rejects(store.prepare(await archiveRelease(source, archive), archive), /损坏/)
+    assert.equal(store.current(), original)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
 test('complete release archive is verified and staged without switching the running version', async () => {

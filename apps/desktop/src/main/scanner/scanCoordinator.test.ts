@@ -210,6 +210,7 @@ function createTestScanCoordinator(
       }
       return { ...result, consumedRoots: cleanups }
     },
+    removeResourceLessMembershipPage: () => 0,
     removeResourceLessMemberships: () => {
       if (!dependencies.shouldAutoDeleteResourceLessVideos?.()) return []
       const candidates = dependencies.listResourceLessVideos?.() ?? []

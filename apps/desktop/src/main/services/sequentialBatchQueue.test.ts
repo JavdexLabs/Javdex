@@ -94,4 +94,33 @@ describe('SequentialBatchQueue', () => {
     assert.equal(queue.getProgress().status, 'done')
     assert.ok(checkpoints.includes(1))
   })
+
+  for (const targets of [['A'], ['A', 'B']]) {
+    it(`honors discard after pause while processing the current target (${targets.length} targets)`, async () => {
+      const queue = new SequentialBatchQueue<string>()
+      const events: Array<BatchProgress['requestedAction']> = []
+      queue.setListener((progress) => events.push(progress.requestedAction))
+
+      const outcome = await queue.start({
+        targets,
+        startMessage: () => 'start',
+        pausedMessage: 'paused',
+        cancelledMessage: 'cancelled',
+        doneMessage: () => 'done',
+        getCode: String,
+        runTarget: async () => {
+          queue.pause()
+          queue.cancel()
+          return { status: 'success', level: 'success', message: 'ok' }
+        },
+        exceptionMessage: () => 'error',
+        delayAfterTarget: false
+      })
+
+      assert.ok(events.includes('pause') && events.includes('discard'))
+      assert.equal(events.at(-1), undefined)
+      assert.equal(outcome, 'cancelled')
+      assert.equal(queue.getProgress().success, 1)
+    })
+  }
 })

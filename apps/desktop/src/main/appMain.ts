@@ -4,14 +4,19 @@ import { webAccess } from './web/webAccess'
 import { app, BrowserWindow, powerMonitor, protocol } from 'electron'
 import { pathToFileURL } from 'node:url'
 import { APP_DISPLAY_NAME } from '@shared/appIdentity'
+import { IPC } from '@shared/ipc-channels'
 import { applyAppIcons, resolveWindowIcon } from './appIcon'
 import { startupGraphics } from './bootstrap/startupGraphics'
 import { bindMainWindowPresentation } from './bootstrap/mainWindowPresentation'
+import { StartupPassword } from './bootstrap/startupPassword'
+import { createStartupUnlockWindow } from './bootstrap/startupUnlockWindow'
 import { getDb } from '@library/db/database'
 import { configureDesktopLibraryRuntime } from './libraryRuntime'
 import { catalogReadService } from './services/catalogReadService'
 import { mediaAssetStore } from '@library/mediaAssetStore'
 import { registerIpcHandlers } from './ipc'
+import { appCommandAdapter, appEventAdapter } from './ipc/appContractAdapter'
+import { createMetadataTranslationTasks } from './services/metadataTranslationTasks'
 import { scrapeBrowser } from './scrapers/scrapeBrowser'
 import { migrateUserPluginsAwayFromBuiltInNames } from './scrapers/scraperPluginService'
 import { serveMediaAssetRequest, createRemoteAssetReader } from './services/mediaProtocol'
@@ -49,8 +54,12 @@ let mainWindow: BrowserWindow | null = null
 let shutdownInProgress = false
 let shutdownReady = false
 let desktopRuntime: DesktopRuntime | null = null
+let stopMetadataTranslation: (() => void) | undefined
 let startupTask: Promise<void> | undefined
 let bootstrapStarted = false
+let desktopReady = false
+let startupPassword: StartupPassword | undefined
+let startupUnlock: ReturnType<typeof createStartupUnlockWindow> | undefined
 
 // Register the custom asset scheme as privileged BEFORE app is ready so the
 // renderer can load downloaded covers/avatars via media://covers/xxx.jpg
@@ -67,12 +76,21 @@ protocol.registerSchemesAsPrivileged([
   }
 ])
 
-function focusMainWindow(): void {
+function showAppWindow(): void {
+  if (!startupPassword || shutdownInProgress || !startupGraphics.canContinue()) return
+  if (startupPassword.isLocked || !desktopReady) {
+    startupUnlock?.show()
+    return
+  }
   const win = mainWindow
-  if (!win || win.isDestroyed()) return
-  if (win.isMinimized()) win.restore()
-  if (!win.isVisible()) win.show()
-  win.focus()
+  if (!win || win.isDestroyed()) {
+    createWindow()
+  } else {
+    if (win.isMinimized()) win.restore()
+    if (!win.isVisible()) win.show()
+    win.focus()
+  }
+  startupUnlock?.dismiss()
 }
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock()
@@ -80,9 +98,8 @@ startupGraphics.claimPrimary(gotSingleInstanceLock)
 if (!gotSingleInstanceLock) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
-    focusMainWindow()
-  })
+  app.on('second-instance', showAppWindow)
+  app.on('activate', showAppWindow)
 }
 
 function resolveRendererEntryUrl(): string {
@@ -113,11 +130,18 @@ function createWindow(rendererEntryUrl = resolveRendererEntryUrl()): void {
       sandbox: true
     }
   })
+  const window = mainWindow
+  let closing = false
 
-  bindMainWindowPresentation(mainWindow, startupGraphics, !app.isHardwareAccelerationEnabled())
-  mainWindow.webContents.once('render-process-gone', () => {
+  bindMainWindowPresentation(window, {
+    canContinue: () => !closing && !shutdownInProgress && !startupPassword?.isLocked && startupGraphics.canContinue(),
+    windowReady: startupGraphics.windowReady
+  }, !app.isHardwareAccelerationEnabled())
+  window.webContents.once('render-process-gone', (_event, details) => {
     // A renderer failure alone is not evidence of a GPU startup failure.
-    if (startupGraphics.isStarting()) startupGraphics.startupFailed(new Error('Main renderer exited before first display'))
+    if (details.reason !== 'clean-exit' && !closing && mainWindow === window && !window.isDestroyed() && startupGraphics.isStarting()) {
+      startupGraphics.startupFailed(new Error('Main renderer exited before first display'))
+    }
   })
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
@@ -128,22 +152,40 @@ function createWindow(rendererEntryUrl = resolveRendererEntryUrl()): void {
   bindNfoExportWindowGuard(mainWindow, nfoExportTaskController, () => shutdownInProgress)
   bindMainWindow(mainWindow)
   bindWindowNavigation(mainWindow, process.platform, () => !nfoExportTaskController.isForegroundBlocking)
-  const window = mainWindow
+  window.on('show', () => {
+    if (startupPassword?.isLocked) window.hide()
+  })
   window.on('close', (event) => {
-    if (event.defaultPrevented || shutdownInProgress || !getSettings().closeToTray || !hasAppTray()) return
+    if (event.defaultPrevented || shutdownInProgress) return
+    if (!getSettings().closeToTray || !hasAppTray()) {
+      closing = true
+      return
+    }
     event.preventDefault()
+    startupPassword?.lock()
+    if (startupPassword?.isLocked) {
+      stopBuiltinPlayback()
+      scrapeBrowser.setWindowPresentationAllowed(false)
+    }
     window.hide()
+  })
+  window.webContents.on('will-prevent-unload', event => {
+    if (!event.defaultPrevented) closing = false
   })
 
   // electron-vite injects this env var in dev for HMR.
   const devUrl = process.env['ELECTRON_RENDERER_URL']
-  if (devUrl) {
-    void mainWindow.loadURL(devUrl).catch(error => startupGraphics.startupFailed(error))
-  } else {
-    void mainWindow.loadFile(assets.renderer).catch(error => startupGraphics.startupFailed(error))
-  }
+  const loading = devUrl ? window.loadURL(devUrl) : window.loadFile(assets.renderer)
+  void loading.catch(error => {
+    // Closing a window during navigation aborts its load.
+    if (!closing && mainWindow === window && !window.isDestroyed() && !shutdownInProgress) startupGraphics.startupFailed(error)
+  })
 
-  mainWindow.on('closed', () => {
+  window.on('closed', () => {
+    if (!shutdownInProgress) {
+      startupPassword?.lock()
+      if (startupPassword?.isLocked) scrapeBrowser.setWindowPresentationAllowed(false)
+    }
     // macOS keeps the application resident, but the scraper helper must not outlive its main window.
     void scrapeBrowser.closeSession().catch((error) => {
       console.error(`[scraper-helper] 主窗口关闭时清理失败：${(error as Error).message}`)
@@ -155,6 +197,7 @@ function createWindow(rendererEntryUrl = resolveRendererEntryUrl()): void {
 /** Serve catalog images through the media:// scheme. Remote mode proxies with manage credentials. */
 function registerAssetProtocol(): void {
   protocol.handle('media', (request) => {
+    if (startupPassword?.isLocked) return new Response(null, { status: 403 })
     const runtime = desktopRuntime
     if (!runtime || runtime.mode !== 'remote') {
       return serveMediaAssetRequest(request, mediaAssetStore)
@@ -166,6 +209,30 @@ function registerAssetProtocol(): void {
 if (gotSingleInstanceLock && startupGraphics.canContinue()) {
   startupTask = app.whenReady().then(async () => {
     if (!startupGraphics.canContinue()) return
+    const password = new StartupPassword(app.getPath('userData'))
+    startupPassword = password
+    let continueStartup: (() => void) | undefined
+    startupUnlock = createStartupUnlockWindow(password, {
+      canShow: () => !shutdownInProgress && startupGraphics.canContinue(),
+      unlocked: () => {
+        if (continueStartup) {
+          const resume = continueStartup
+          continueStartup = undefined
+          resume()
+        } else {
+          showAppWindow()
+          scrapeBrowser.setWindowPresentationAllowed(true)
+        }
+      },
+      loadFailed: error => startupGraphics.startupFailed(error)
+    })
+    if (password.isLocked) {
+      await new Promise<void>(resolve => {
+        continueStartup = resolve
+        showAppWindow()
+      })
+    }
+    if (shutdownInProgress || !startupGraphics.canContinue()) return
     bootstrapStarted = true
     await prepareLinuxPlaybackDevice()
     if (!startupGraphics.canContinue()) return
@@ -174,7 +241,7 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
     configureDesktopLibraryRuntime()
     const runtime = await createDesktopRuntime(app.getPath('userData'), app.getVersion(), {
       local: {
-        onRestored: () => { stopBuiltinPlayback(); webAccess.revoke() },
+        onRestored: () => { stopBuiltinPlayback(); webAccess.revokeForRestore() },
         queries: videoQueryService,
         videos: videoMaintenanceService,
         lifecycle: videoLifecycleService,
@@ -234,24 +301,26 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
     migrateUserPluginsAwayFromBuiltInNames()
     registerAssetProtocol()
     const rendererEntryUrl = resolveRendererEntryUrl()
-    createWindow(rendererEntryUrl)
-    initializeAppTray(() => {
-      if (!mainWindow || mainWindow.isDestroyed()) createWindow(rendererEntryUrl)
-      else focusMainWindow()
-    })
+    initializeAppTray(showAppWindow)
     try {
       setCloseToTrayEnabled(getSettings().closeToTray)
     } catch (error) {
       // Leave normal close behavior available when the platform cannot create a tray.
       console.error(`[tray] ${(error as Error).message}`)
     }
+    const translation = createMetadataTranslationTasks(runtime.workStore.database(), runtime.backend, () => {
+      appEventAdapter.send(mainWindow?.webContents, IPC.METADATA_TRANSLATION_APPLIED, null)
+    })
+    stopMetadataTranslation = translation.close
     registerIpcHandlers(
       () => mainWindow,
       (url) => isSameRendererLocation(url, rendererEntryUrl),
       {
         backend: runtime.backend,
+        isDesktopLocked: () => password.isLocked,
         settings: runtime.settings,
         workStore: runtime.workStore,
+        translation,
         videoDesktop:
           runtime.mode === 'local'
             ? { checkLinkResource: (url) => videoMaintenanceService.checkLinkResource(url) }
@@ -274,6 +343,9 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
             : undefined
       }
     )
+    appCommandAdapter.register(IPC.SETTINGS_STARTUP_PASSWORD, command => password.settings(command))
+    desktopReady = true
+    showAppWindow()
     if (runtime.mode === 'local') {
       await webAccess.initialize()
       if (!startupGraphics.canContinue()) return
@@ -283,11 +355,6 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
     setTimeout(() => {
       if (shouldRunAutomaticCheck()) void checkForLatestRelease()
     }, 15_000)
-
-    app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow()
-      else focusMainWindow()
-    })
   }).catch(error => startupGraphics.startupFailed(error))
 
   app.on('window-all-closed', () => {
@@ -297,13 +364,22 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
   })
 
   app.on('before-quit', (event) => {
-    if (shutdownReady) return
+    if (shutdownReady || !bootstrapStarted) {
+      shutdownInProgress = true
+      return
+    }
     event.preventDefault()
     if (shutdownInProgress) return
     shutdownInProgress = true
+    startupPassword?.lock()
+    if (startupPassword?.isLocked) {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide()
+      scrapeBrowser.setWindowPresentationAllowed(false)
+    }
     // A graphics restart can arrive while the database/runtime is opening.
     // Let that operation settle before disposing its resources or relaunching.
-    void Promise.resolve(bootstrapStarted ? startupTask : undefined).then(() => {
+    void Promise.resolve(startupTask).then(() => {
+      stopMetadataTranslation?.()
       const playbackDisposal = disposeBuiltinPlayback()
       if (desktopRuntime?.mode === 'local') {
         automaticScanScheduler.stop()

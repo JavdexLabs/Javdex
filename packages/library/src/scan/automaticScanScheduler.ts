@@ -1,9 +1,11 @@
 import { readCatalogIdentity } from '@library/catalog/catalogIdentity'
 import { isDatabaseOpen } from '@library/db/database'
-import type { LibraryScanTrigger, ScanCompletionResult } from '@shared/libraryTypes'
+import type { LibraryScanTrigger } from '@shared/libraryTypes'
+import { sanitizeLibraryScanError } from '@shared/libraryScanSummary'
 import type { MediaLibraryAutomaticScanState } from '@shared/mediaLibraryTypes'
 import { listMediaLibraryAutomaticScanStates } from '@library/db/mediaLibraryRepo'
-import { scanCoordinator } from './scanCoordinator'
+import { enqueueLibraryScan, startLibraryScan } from '@library/catalog/catalogScanRuntime'
+import { hasOpenCatalogMaintenance } from '@library/catalog/catalogTasks'
 import { maintenanceTaskGate } from '@library/scan/maintenanceTaskGate'
 
 export const AUTOMATIC_SCAN_STARTUP_DELAY_MS = 30_000
@@ -18,7 +20,7 @@ export interface AutomaticScanSchedulerDependencies {
   setTimer: (callback: () => void | Promise<void>, delay: number) => TimerToken
   clearTimer: (timer: TimerToken) => void
   isMaintenanceBusy: () => boolean
-  runScan: (libraryId: number, trigger: LibraryScanTrigger) => Promise<ScanCompletionResult>
+  runScan: (libraryId: number, trigger: LibraryScanTrigger) => Promise<unknown>
 }
 
 function parsedTimestamp(value: string | null): number | null {
@@ -38,6 +40,7 @@ export class AutomaticScanScheduler {
   private pollTimer: TimerToken | null = null
   private resumeTimer: TimerToken | null = null
   private runInFlight = false
+  private hasReadSettings = false
   private readonly enabledAt = new Map<number, number>()
   private readonly observedEnabled = new Map<number, boolean>()
 
@@ -46,12 +49,12 @@ export class AutomaticScanScheduler {
   start(): void {
     if (this.started) return
     this.started = true
-    for (const library of this.dependencies.listLibraries()) {
-      this.observedEnabled.set(library.libraryId, library.enabled)
-    }
+    try {
+      this.observeInitialSettings(this.dependencies.listLibraries())
+    } catch (error) { console.error('Failed to read automatic scan settings:', sanitizeLibraryScanError(error)) }
     this.startupTimer = this.dependencies.setTimer(async () => {
       this.startupTimer = null
-      await this.checkDue('startup')
+      await this.checkSafely('startup')
       this.schedulePoll()
     }, AUTOMATIC_SCAN_STARTUP_DELAY_MS)
   }
@@ -63,6 +66,7 @@ export class AutomaticScanScheduler {
     this.clearTimer('resumeTimer')
     this.enabledAt.clear()
     this.observedEnabled.clear()
+    this.hasReadSettings = false
   }
 
   handleResume(): void {
@@ -70,7 +74,7 @@ export class AutomaticScanScheduler {
     this.clearTimer('resumeTimer')
     this.resumeTimer = this.dependencies.setTimer(async () => {
       this.resumeTimer = null
-      await this.checkDue('resume')
+      await this.checkSafely('resume')
     }, AUTOMATIC_SCAN_RESUME_DELAY_MS)
   }
 
@@ -78,9 +82,19 @@ export class AutomaticScanScheduler {
     if (!this.started || this.pollTimer !== null) return
     this.pollTimer = this.dependencies.setTimer(async () => {
       this.pollTimer = null
-      await this.checkDue('interval')
+      await this.checkSafely('interval')
       this.schedulePoll()
     }, AUTOMATIC_SCAN_POLL_INTERVAL_MS)
+  }
+
+  private async checkSafely(trigger: LibraryScanTrigger): Promise<void> {
+    try { await this.checkDue(trigger) }
+    catch (error) { console.error('Failed to check automatic scans:', sanitizeLibraryScanError(error)) }
+  }
+
+  private observeInitialSettings(libraries: readonly MediaLibraryAutomaticScanState[]): void {
+    for (const library of libraries) this.observedEnabled.set(library.libraryId, library.enabled)
+    this.hasReadSettings = true
   }
 
   private refreshEnabledTransitions(
@@ -111,6 +125,7 @@ export class AutomaticScanScheduler {
     const libraries = [...this.dependencies.listLibraries()].sort(
       (left, right) => left.position - right.position || left.libraryId - right.libraryId
     )
+    if (!this.hasReadSettings) this.observeInitialSettings(libraries)
     this.refreshEnabledTransitions(libraries, now)
     const due = libraries.filter((library) => {
       if (
@@ -153,6 +168,7 @@ export const automaticScanScheduler = new AutomaticScanScheduler({
   now: Date.now,
   setTimer: (callback, delay) => setTimeout(() => void callback(), delay),
   clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
-  isMaintenanceBusy: () => maintenanceTaskGate.active !== null || scanCoordinator.running || (isDatabaseOpen() && Boolean(readCatalogIdentity()?.frozen)),
-  runScan: (libraryId, trigger) => scanCoordinator.run({ libraryId, trigger })
+  isMaintenanceBusy: () => !isDatabaseOpen() || maintenanceTaskGate.active !== null ||
+    hasOpenCatalogMaintenance() || Boolean(readCatalogIdentity()?.frozen),
+  runScan: (libraryId, trigger) => startLibraryScan(enqueueLibraryScan({ libraryId, trigger }).taskId)
 })

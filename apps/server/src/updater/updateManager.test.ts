@@ -34,7 +34,7 @@ class FixtureDeployment implements UpdateDeployment {
   async inspect(): Promise<DeploymentSnapshot> { return structuredClone(this.current) }
   async prepare(_manifest: ServerUpdateManifest, file?: string): Promise<void> { this.events.push('prepare'); if (file) assert.deepEqual(fs.readFileSync(file), archive) }
   async stop(): Promise<void> { this.stopped = true; this.events.push('stop') }
-  async install(manifest: DeploymentRelease): Promise<void> { this.events.push('install'); this.current.identity.schema = manifest.targetSchema; this.current.identity.version = manifest.version; this.current.release = `${manifest.version}-${manifest.archive.sha256}` }
+  async install(manifest: DeploymentRelease): Promise<void> { this.events.push('install'); this.current.identity.schema = manifest.targetSchema; this.current.identity.version = manifest.version; this.current.identity.environmentVersion = manifest.environmentVersion; this.current.release = `${manifest.version}-${manifest.archive.sha256}` }
   async verify(): Promise<void> { this.events.push('verify'); if (this.failure === 'verify') throw new Error('worker failed after migration') }
   async activate(): Promise<void> { this.events.push('activate'); if (this.failure === 'activate') throw new Error('connection lost after activation'); this.stopped = false }
   async cleanup(): Promise<void> {}
@@ -109,6 +109,41 @@ test('image upgrade installs and verifies without copying library data', async (
   await f.manager.installImage(image, 100, async () => assert.fail('same version'))
   await f.manager.installImage({ ...image, version: '0.8.0' }, 100, async () => assert.fail('downgrade'))
   assert.equal(f.deployment.events.length, 5)
+})
+
+test('a rebuilt image replaces a same-version release with an older gateway contract', async () => {
+  const f = fixture()
+  const oldEnvironment = SERVER_ENVIRONMENT_VERSION - 1
+  Object.assign(f.deployment.current.identity, { version: image.version, environmentVersion: oldEnvironment, schema: image.targetSchema })
+  const previousIds = [f.deployment.current.identity.serverId, f.deployment.current.identity.catalogId]
+  const replacement = { ...image, sourceSchemas: [image.targetSchema] }
+  assert.throws(() => checkUpdateTarget(replacement, f.deployment.current.identity), /更新的版本/)
+  await f.manager.installImage(replacement, 100, async () => { f.deployment.events.push('image') })
+  assert.deepEqual(f.deployment.events, ['image', 'stop', 'install', 'verify', 'activate'])
+  assert.equal((await f.manager.status()).job?.phase, 'complete')
+  assert.equal(f.deployment.current.identity.environmentVersion, SERVER_ENVIRONMENT_VERSION)
+  assert.deepEqual([f.deployment.current.identity.serverId, f.deployment.current.identity.catalogId], previousIds)
+  await f.manager.installImage(replacement, 100, async () => assert.fail('same environment must not reinstall'))
+})
+
+test('replacement manager retires an uninstalled bundle for the previous environment without touching its archive', async () => {
+  const f = fixture()
+  const old = signed({ ...target, environmentVersion: SERVER_ENVIRONMENT_VERSION - 1 })
+  const id = randomUUID()
+  const jobDir = path.join(f.dir, 'jobs', id)
+  fs.mkdirSync(jobDir)
+  const stored = path.join(jobDir, 'release.tar.gz')
+  fs.writeFileSync(stored, archive)
+  fs.writeFileSync(path.join(f.dir, 'current.json'), JSON.stringify({ id, version: target.version, phase: 'prepared',
+    receivedBytes: archive.length, totalBytes: archive.length, updatedAt: new Date().toISOString(), message: null,
+    signed: old, offline: true, deployment: f.deployment.current }))
+  const restarted = new ServerUpdateManager(f.dir, trusted, f.deployment)
+  await restarted.recover()
+  assert.equal((await restarted.status()).job?.phase, 'failed')
+  assert.deepEqual(fs.readFileSync(stored), archive)
+  assert.deepEqual(f.deployment.events, [])
+  await restarted.installImage(image, 100, async () => {})
+  assert.equal((await restarted.status()).job?.phase, 'complete')
 })
 test('failed image remains in maintenance after restart and cannot retry over migrated data', async () => {
   const f = fixture()

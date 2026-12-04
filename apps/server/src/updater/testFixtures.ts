@@ -9,7 +9,7 @@ import { SERVER_ENVIRONMENT_VERSION } from '@shared/serverEnvironment'
 import { loadUpdaterConfig } from './config'
 
 export const fixtureServer = `const fs=require('node:fs'),path=require('node:path'),http=require('node:http');const config=JSON.parse(fs.readFileSync(process.argv.at(-1),'utf8'));config.port=Number(process.env.JAVDEX_LISTEN_PORT||config.port);config.accessHosts=[process.env.JAVDEX_ACCESS_HOSTS||config.accessHosts[0]];const f=path.join(config.dataDir,'catalog.fixture.json');const d=JSON.parse(fs.readFileSync(f,'utf8'));const p=JSON.parse(fs.readFileSync(path.join(__dirname,'package.json'),'utf8'));if(process.env.JAVDEX_UPDATE_JOB){d.schema=20;fs.writeFileSync(f,JSON.stringify(d));if(fs.readFileSync(path.join(__dirname,'webCatalogWorker.js'),'utf8').includes('intentional failure'))process.exit(1)}const s=http.createServer((q,r)=>{if(q.headers.host!==config.accessHosts[0]+":"+config.port){r.writeHead(403);r.end();return}let open=!process.env.JAVDEX_UPDATE_JOB;try{open=open||JSON.parse(fs.readFileSync(path.join(config.dataDir,'server-update-guard.json'),'utf8')).phase==='active'}catch{}if(q.url==='/ready'){r.end('{}');return}r.writeHead(open?200:503,{'Content-Type':'application/json'});r.end(JSON.stringify({appVersion:p.version,schemaVersion:d.schema,identity:{serverId:d.serverId,catalogId:d.catalogId}}))});s.listen(config.port,'127.0.0.1');process.on('SIGTERM',()=>s.close(()=>process.exit(0)));`
-export function makeRelease(directory: string, version = '0.8.0', badWorker = false): ServerReleaseDescriptor {
+export function makeRelease(directory: string, version = '0.8.0', badWorker = false, browserPath = '/'): ServerReleaseDescriptor {
   const sources: Record<string, string> = {
     'index.js': fixtureServer, 'webCatalogWorker.js': badWorker ? 'intentional failure' : '// synthetic worker',
     'web/index.html': '<!doctype html><title>synthetic fixture</title>',
@@ -18,7 +18,8 @@ export function makeRelease(directory: string, version = '0.8.0', badWorker = fa
     'node_modules/better-sqlite3/index.js': 'module.exports=class {prepare(){return {get(){return {}}}}close(){}}',
     'node_modules/sharp/package.json': '{"main":"index.js"}',
     'node_modules/sharp/index.js': 'module.exports=()=>({png(){return {toBuffer(){return Promise.resolve(Buffer.alloc(1))}}}})',
-    'build-info.json': JSON.stringify({ format: 1, build: 'a'.repeat(40), targetSchema: version === '0.8.0' ? 19 : 20 })
+    'build-info.json': JSON.stringify({ format: 1, build: 'a'.repeat(40), targetSchema: version === '0.8.0' ? 19 : 20 }),
+    'browser-routes.json': JSON.stringify({ format: 1, routes: [{ path: browserPath, methods: ['GET'], surface: 'web' }] })
   }
   const files: ServerReleaseDescriptor['files'] = {}
   for (const [name, contents] of Object.entries(sources)) {

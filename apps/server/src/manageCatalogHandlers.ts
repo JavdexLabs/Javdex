@@ -871,6 +871,10 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
       requireManageBrowserSurface().pairDecide(input.code, input.decision === 'approve')
     )
   },
+  'browser.playerRemove'(args) {
+    const input = args.envelope.input as { deviceId: string }
+    return commit(args, () => requireManageBrowserSurface().playerRemove(input.deviceId))
+  },
   'browser.deviceRemove'(args) {
     const input = args.envelope.input as { deviceId: string }
     return commit(args, () => requireManageBrowserSurface().deviceRemove(input.deviceId))

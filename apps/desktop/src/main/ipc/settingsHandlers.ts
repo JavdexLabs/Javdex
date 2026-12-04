@@ -55,6 +55,7 @@ function mapRemoteBrowserStatus(value: unknown): WebAccessStatus {
     hasPassword: row.hasPassword === true,
     urls,
     devices,
+    ...(Array.isArray(row.players) ? { players: row.players as WebDevice[] } : {}),
     pairingUntil: typeof row.pairingUntil === 'number' ? row.pairingUntil : 0,
     pairingActivity,
     sessions: typeof row.sessions === 'number' ? row.sessions : 0,
@@ -121,6 +122,12 @@ export function registerSettingsHandlers(ctx: IpcContext, backend: CatalogBacken
       )
     }
     return webAccess.decidePair(code, approve)
+  })
+  appCommandAdapter.register(IPC.WEB_ACCESS_PLAYER_REMOVE, async id => {
+    if (backend.mode === 'remote') {
+      return mapRemoteBrowserStatus(await backend.browser.playerRemove({ deviceId: id }, ipcMutation()))
+    }
+    return webAccess.removePlayer(id)
   })
   appCommandAdapter.register(IPC.WEB_ACCESS_DEVICE_REMOVE, async (id) => {
     if (backend.mode === 'remote') {

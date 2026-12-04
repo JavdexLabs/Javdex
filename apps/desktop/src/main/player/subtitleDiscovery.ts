@@ -1,12 +1,17 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import type { PlaybackSnapshot } from '@shared/desktop/playback'
-import type { SubtitleFilesSnapshot, SubtitleFileView } from '@shared/desktop/subtitleTasks'
+import type { SubtitleFilesSnapshot, SubtitleFileView, SubtitleOutput } from '@shared/desktop/subtitleTasks'
 import type { NativePlayback } from './nativePlayback'
 import type { PlaybackSource } from './playbackSource'
 import { atomicWrite } from '../utils/atomicWrite'
-import { discoverSubtitleFiles } from './aiSubtitles/subtitleFiles'
+import { discoverSubtitleFiles } from '@library/sidecarSubtitles'
+import { subtitleOutputPath } from './aiSubtitles/subtitleFiles'
+
+type SavedAiSubtitle = { file: string; output: SubtitleOutput }
+type SavedAiSubtitleSelection = SavedAiSubtitle & { track: number; previous: number | null }
 
 const choiceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('off') }),
@@ -30,8 +35,10 @@ export function createSubtitleDiscovery(deps: Dependencies) {
   let session: string | null = null, intent = 0, loading = false, closed = false
   let explicitSession: string | null = null
   let loaded = new Set<string>()
+  let savedAiFile: SavedAiSubtitle | null = null
   let pending: { choice: Choice; intent: number; deadline: number } | null = null
   let writes = Promise.resolve(), refreshPromise: Promise<void> | null = null
+  let refreshSession: string | null = null
   const ready = (async () => {
     try {
       if ((await fs.stat(deps.filename)).size > 8 * 1024 * 1024) throw new Error('字幕选择记录过大')
@@ -46,7 +53,7 @@ export function createSubtitleDiscovery(deps: Dependencies) {
     writes = writes.then(() => atomicWrite(deps.filename, body)).catch(() => { storageError = '字幕选择无法保存，请检查磁盘权限和空间' })
     return writes
   }
-  const tracks = (): Array<{ id: number; type: string; 'external-filename'?: string; title?: string; lang?: string }> => {
+  const tracks = (): Array<{ id: number; type: string; selected?: boolean; 'external-filename'?: string; title?: string; lang?: string }> => {
     try { return JSON.parse(deps.native.read()['track-list'] ?? '[]') } catch { return [] }
   }
   const normalize = (file: string): string => process.platform === 'win32' ? path.resolve(file).toLowerCase() : path.resolve(file)
@@ -116,8 +123,10 @@ export function createSubtitleDiscovery(deps: Dependencies) {
   async function refresh(): Promise<void> {
     const playback = deps.playback()
     if (!playback || closed) return
+    resetSession(playback.sessionId)
     const id = playback.sessionId, source = deps.source(id), epoch = intent
     if (source.mode !== 'local') return
+    loading = true
     const valid = (): boolean => !closed && deps.playback()?.sessionId === id
     const snapshot = await files(source)
     const entry = entries[source.resumeKey]
@@ -133,6 +142,7 @@ export function createSubtitleDiscovery(deps: Dependencies) {
       } catch { missing.push(path.basename(file)) }
     }
     if (!valid()) return
+    savedAiFile = findSavedAiFile(source, candidates)
     notice = missing.length ? `部分字幕不可用：${missing.join('、')}` : snapshot.error
     if (epoch !== intent || explicitSession === id) return
     // Only restore once. Explicit commands invalidate the pending selection.
@@ -143,10 +153,58 @@ export function createSubtitleDiscovery(deps: Dependencies) {
     }
   }
   function requestRefresh(): Promise<void> {
-    if (refreshPromise) return refreshPromise
+    const id = deps.playback()?.sessionId ?? null
+    if (refreshPromise) {
+      if (refreshSession === id) return refreshPromise
+      return refreshPromise.then(() => {
+        if (deps.playback()?.sessionId === id) return requestRefresh()
+      })
+    }
+    refreshSession = id
     refreshPromise = refresh().catch(cause => { notice = cause instanceof Error ? cause.message : '字幕发现失败' })
-      .finally(() => { refreshPromise = null })
+      .finally(() => { refreshPromise = null; refreshSession = null })
     return refreshPromise
+  }
+  function resetSession(id: string | null): void {
+    if (session === id) return
+    session = id; intent++; loading = false; loaded = new Set(); savedAiFile = null; pending = null; notice = null
+  }
+  function findSavedAiFile(source: PlaybackSource, candidates: string[]): SavedAiSubtitle | null {
+    const available = new Set(candidates.map(normalize))
+    for (const output of ['bilingual', 'japanese'] as const) {
+      const ass = subtitleOutputPath(source.locator, output)
+      for (const file of [ass, ass.replace(/\.ass$/i, '.srt')]) {
+        const key = normalize(file)
+        if (loaded.has(key) && available.has(key)) return { file, output }
+      }
+    }
+    return null
+  }
+  function savedAiSubtitle(id: string): SavedAiSubtitle | null {
+    return !closed && session === id && deps.playback()?.sessionId === id ? savedAiFile : null
+  }
+  async function selectSavedAiSubtitle(id: string, saved: SavedAiSubtitle, signal: AbortSignal): Promise<SavedAiSubtitleSelection> {
+    const source = deps.source(id)
+    if (!await fs.lstat(saved.file).then(stat => stat.isFile(), () => false) || await fileError(saved.file)) {
+      throw new Error('已保存的 AI 字幕文件不可读取，请刷新字幕列表后重试')
+    }
+    await deps.validate(source)
+    const deadline = Date.now() + 5000
+    while (Date.now() < deadline) {
+      signal.throwIfAborted()
+      const playback = deps.playback()
+      if (closed || playback?.sessionId !== id || playback.phase === 'error') throw new Error('播放会话已变化')
+      const currentTracks = tracks()
+      const track = currentTracks.find(track => track.type === 'sub' && track['external-filename']
+        && normalize(track['external-filename']) === normalize(saved.file))
+      if (track && playback.tracks.some(item => item.type === 'sub' && item.id === track.id)) {
+        const previous = currentTracks.find(item => item.type === 'sub' && item.selected)?.id ?? null
+        if (!track.selected) deps.select(id, track.id)
+        return { ...saved, track: track.id, previous }
+      }
+      await delay(50, undefined, { signal })
+    }
+    throw new Error('播放器未能加载已保存的 AI 字幕')
   }
   function remember(choice: Choice, added?: string): void {
     intent++; pending = null
@@ -163,6 +221,16 @@ export function createSubtitleDiscovery(deps: Dependencies) {
   }
   return {
     refresh: requestRefresh,
+    savedAiSubtitle,
+    selectSavedAiSubtitle,
+    restoreSavedAiSubtitle(id: string, selection: SavedAiSubtitleSelection): void {
+      const playback = deps.playback()
+      if (closed || playback?.sessionId !== id || playback.phase === 'error') return
+      const current = tracks().find(track => track.type === 'sub' && track.selected)?.id ?? null
+      if (current !== selection.track || current === selection.previous) return
+      const previous = playback.tracks.some(track => track.type === 'sub' && track.id === selection.previous) ? selection.previous : null
+      deps.select(id, previous)
+    },
     files,
     associateFiles,
     associate: (source: PlaybackSource, file: string) => associateFiles(source, [file]),
@@ -178,7 +246,7 @@ export function createSubtitleDiscovery(deps: Dependencies) {
     suppressSelection(): void { intent++; pending = null; explicitSession = deps.playback()?.sessionId ?? null },
     tick(state: PlaybackSnapshot | null): void {
       if (closed) return
-      if (state?.sessionId !== session) { session = state?.sessionId ?? null; intent++; loading = false; loaded = new Set(); pending = null; notice = null }
+      resetSession(state?.sessionId ?? null)
       if (!state || state.source !== 'local' || state.phase === 'opening' || state.phase === 'error') return
       if (!loading && !refreshPromise) { loading = true; void requestRefresh() }
       if (!pending || pending.intent !== intent) return

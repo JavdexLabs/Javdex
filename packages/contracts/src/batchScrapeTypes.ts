@@ -1,4 +1,5 @@
 export interface BatchProgress {
+  jobId?: string
   total: number
   current: number
   success: number
@@ -6,6 +7,8 @@ export interface BatchProgress {
   failed: number
   currentCode: string | null
   status: 'idle' | 'running' | 'paused' | 'done' | 'cancelled'
+  requestedAction?: 'pause' | 'discard'
+  discardError?: string
   logs: BatchLogEntry[]
 }
 

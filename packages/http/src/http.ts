@@ -78,47 +78,64 @@ export function parseRange(
   return { start, end }
 }
 
+export interface FileIdentity {
+  dev: number
+  ino: number
+  size: number
+  mtimeMs: number
+}
+
+/** Open the actual file and recheck the identity read during authorization. */
+export async function openVerifiedFile(file: string, expected?: FileIdentity): Promise<FileHandle> {
+  const handle = await open(file, 'r')
+  try {
+    const stat = await handle.stat()
+    if (!stat.isFile() || (expected &&
+      (stat.dev !== expected.dev || stat.ino !== expected.ino ||
+        stat.size !== expected.size || stat.mtimeMs !== expected.mtimeMs))) {
+      throw new WebError(404, '资源已变化或不可用')
+    }
+    return handle
+  } catch (error) {
+    await handle.close()
+    throw error
+  }
+}
+
 /** Stream from a verified open descriptor, never buffer a video in memory. */
 export async function sendFile(
   request: IncomingMessage,
   response: ServerResponse,
   file: string,
   mime: string,
-  expected?: { dev: number; ino: number; size: number; mtimeMs: number }
+  expected?: FileIdentity,
+  authorize?: () => void
 ): Promise<void> {
-  let handle: FileHandle | undefined
+  const handle = await openVerifiedFile(file, expected)
   try {
-    handle = await open(file, 'r')
-    const stat = await handle.stat()
-    if (
-      !stat.isFile() ||
-      (expected &&
-        (stat.dev !== expected.dev ||
-          stat.ino !== expected.ino ||
-          stat.size !== expected.size ||
-          stat.mtimeMs !== expected.mtimeMs))
-    )
-      throw new WebError(404, '资源已变化或不可用')
+    const size = expected?.size ?? (await handle.stat()).size
+    authorize?.()
+    if (response.destroyed) return
     response.setHeader('Accept-Ranges', 'bytes')
     let range: ReturnType<typeof parseRange>
     try {
-      range = parseRange(request.headers.range, stat.size)
+      range = parseRange(request.headers.range, size)
     } catch (error) {
-      response.setHeader('Content-Range', `bytes */${stat.size}`)
+      response.setHeader('Content-Range', `bytes */${size}`)
       throw error
     }
     response.setHeader('Content-Type', mime)
     response.setHeader(
       'Content-Length',
-      range ? range.end - range.start + 1 : stat.size
+      range ? range.end - range.start + 1 : size
     )
     if (range)
       response.setHeader(
         'Content-Range',
-        `bytes ${range.start}-${range.end}/${stat.size}`
+        `bytes ${range.start}-${range.end}/${size}`
       )
     response.statusCode = range ? 206 : 200
-    if (request.method === 'HEAD' || stat.size === 0) {
+    if (request.method === 'HEAD' || size === 0) {
       response.end()
       return
     }
@@ -128,7 +145,7 @@ export async function sendFile(
     })
     await pipeline(stream, response)
   } finally {
-    await handle?.close()
+    await handle.close()
   }
 }
 

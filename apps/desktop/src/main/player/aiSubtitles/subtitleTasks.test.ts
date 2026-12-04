@@ -8,8 +8,10 @@ import { createSubtitleTasks } from './subtitleTasks'
 import type { PlaybackSource } from '../playbackSource'
 import type { AiRuntimePaths } from '../../services/localModels/runtimeInstaller'
 import type { createOfflineSubtitleInference } from './offlineInference'
-import { subtitleOutputPath, publishSubtitleFile, discoverSubtitleFiles, inspectSubtitleOutput } from './subtitleFiles'
+import { discoverSubtitleFiles } from '@library/sidecarSubtitles'
+import { subtitleOutputPath, publishSubtitleFile, inspectSubtitleOutput } from './subtitleFiles'
 import { createBackgroundSubtitleDisplay } from './backgroundSubtitleDisplay'
+import { createSubtitleDiscovery } from '../subtitleDiscovery'
 import { renderSubtitleAss } from './subtitleDocument'
 import type { AiSubtitleSnapshot } from '@shared/desktop/aiSubtitles'
 import type { PlaybackSnapshot } from '@shared/desktop/playback'
@@ -225,6 +227,69 @@ test('finished bilingual jobs publish beside media, deduplicate, survive restart
     assert.match(await fs.readFile(filename, 'utf8'), /原文/)
     await assert.rejects(fs.stat(path.join(f.root, 'tasks', id)), { code: 'ENOENT' })
   } finally { await f.cleanup() }
+})
+
+test('the player reuses the saved sidecar after clearing task history and restores the previous track when switched off', async () => {
+  const f = await fixture()
+  const source = { ...f.source, locator: await fs.realpath(f.source.locator) }
+  let selected: number | null = 1
+  let sessionId = 'reopened'
+  let modelsInstalled = false
+  const tracks = [{ id: 1, type: 'sub' as const, 'external-filename': undefined as string | undefined }]
+  const playback = (): PlaybackSnapshot => ({ sessionId, target: source.target, title: source.title, source: 'local',
+    presentation: 'expanded', presentationRevision: 1, seekable: modelsInstalled, duration: modelsInstalled ? 30 : null,
+    phase: 'paused', paused: true, seeking: false, position: 0, volume: 100, muted: false, speed: 1,
+    subtitleDelay: null, subtitleSize: null, chapters: [], error: null, resumePosition: null, recordingProgress: false, progressError: null,
+    info: { videoCodec: null, audioCodec: null, width: null, height: null, hardwareDecoder: null, audioOutput: null, droppedFrames: null },
+    tracks: tracks.map(track => ({ ...track, selected: track.id === selected, title: null, language: null, codec: null, channelCountHint: null })) })
+  const native = { selectedAudioStream: () => modelsInstalled ? 1 : null,
+    read: () => ({ 'track-list': JSON.stringify(playback().tracks) }) } as NativePlayback
+  const discovery = createSubtitleDiscovery({ filename: path.join(f.root, 'selection.json'), native, playback,
+    source: () => source, validate: async () => {},
+    add: (_id, file) => { tracks.push({ id: tracks.length + 1, type: 'sub', 'external-filename': file }) },
+    select: (_id, track) => { selected = track } })
+  let display: ReturnType<typeof createBackgroundSubtitleDisplay> | undefined
+  try {
+    const id = await f.jobs.enqueue(f.source, 1, 30)
+    await until(() => f.jobs.state(id)?.job.status === 'completed')
+    await f.jobs.bulkAction('clear-completed', [id])
+    await f.restart()
+    await fs.writeFile(subtitleOutputPath(source.locator, 'japanese'), 'Japanese sidecar')
+    const bilingual = subtitleOutputPath(source.locator, 'bilingual')
+    const original = await fs.readFile(bilingual, 'utf8')
+    display = createBackgroundSubtitleDisplay({ jobs: f.jobs, savedFiles: discovery, root: f.root, native, playback,
+      source: () => source, base: () => ({ installed: modelsInstalled, supported: modelsInstalled }) as AiSubtitleSnapshot,
+      changed: () => {}, exportFile: async () => {} })
+    await discovery.refresh()
+    display.tick(playback())
+    assert.deepEqual(display.snapshot()?.savedSubtitle, { output: 'bilingual', active: false })
+
+    for (const installed of [false, true]) {
+      modelsInstalled = installed
+      const enabled = await display.command(sessionId, { action: 'start' })
+      assert.equal(enabled.enabled, true)
+      assert.equal(enabled.taskId, undefined)
+      assert.deepEqual(enabled.savedSubtitle, { output: 'bilingual', active: true })
+      assert.equal(tracks.find(track => track.id === selected)?.['external-filename'], bilingual)
+      assert.equal((await f.jobs.snapshot()).tasks.length, 0)
+      assert.equal(f.recognizes(), 1)
+      assert.equal((await display.command(sessionId, { action: 'stop' })).enabled, false)
+      assert.equal(selected, 1)
+    }
+    assert.equal(await fs.readFile(bilingual, 'utf8'), original)
+
+    await fs.unlink(bilingual)
+    sessionId = 'another-open'
+    await discovery.refresh()
+    display.tick(playback())
+    assert.equal(display.snapshot()?.sessionId, sessionId)
+    assert.deepEqual((await display.command(sessionId, { action: 'start' })).savedSubtitle, { output: 'japanese', active: true })
+    display.selectionChanged()
+    selected = 1
+    assert.equal(display.snapshot()?.enabled, false)
+    await display.command(sessionId, { action: 'stop' })
+    assert.equal(selected, 1, 'stopping AI leaves a manual track choice in place')
+  } finally { await display?.close(); await discovery.close(); await f.cleanup() }
 })
 
 test('a byte-identical existing sidecar stays user-owned and save retry reuses recognition', async () => {

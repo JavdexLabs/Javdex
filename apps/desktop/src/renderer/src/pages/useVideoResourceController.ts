@@ -13,11 +13,14 @@ interface Options {
   leave(): void
 }
 
+type ResourceRemovalReason = 'manual' | 'playback-missing' | 'reveal-missing'
+
 /** Resource edit/read/delete workflow, scoped to the currently displayed video. */
 export function useVideoResourceController({ scopeKey, videoId, libraryId, notify, invalidateVideos, refresh, leave }: Options) {
   const [editResourceTarget, setEditResourceTarget] = useState<VideoResource | null>(null)
   const [moveResourceTarget, setMoveResourceTarget] = useState<VideoResourceDetail | null>(null)
-  const [removeResourceTarget, setRemoveResourceTarget] = useState<VideoResourceDetail | null>(null)
+  const [removal, setRemoval] = useState<{ resource: VideoResourceDetail; reason: ResourceRemovalReason } | null>(null)
+  const removeResourceTarget = removal?.resource
   const [removingResource, setRemovingResource] = useState(false)
   const [localResourceLabel, setLocalResourceLabel] = useState('')
   const [savingResource, setSavingResource] = useState(false)
@@ -32,7 +35,7 @@ export function useVideoResourceController({ scopeKey, videoId, libraryId, notif
     moveSession.current += 1
     setEditResourceTarget(null)
     setMoveResourceTarget(null)
-    setRemoveResourceTarget(null)
+    setRemoval(null)
     setRemovingResource(false)
     removalInFlight.current = false
     setLocalResourceLabel('')
@@ -46,10 +49,10 @@ export function useVideoResourceController({ scopeKey, videoId, libraryId, notif
     setMoveResourceTarget(null)
   }, [])
   const closeResourceRemoval = useCallback(() => {
-    if (!removalInFlight.current) setRemoveResourceTarget(null)
+    if (!removalInFlight.current) setRemoval(null)
   }, [])
-  const openResourceRemoval = useCallback((resource: VideoResourceDetail) => {
-    if (!removalInFlight.current) setRemoveResourceTarget(resource)
+  const openResourceRemoval = useCallback((resource: VideoResourceDetail, reason: ResourceRemovalReason = 'manual') => {
+    if (!removalInFlight.current) setRemoval({ resource, reason })
   }, [])
 
   const handleSetPrimaryResource = async (resourceId: number): Promise<void> => {
@@ -86,7 +89,7 @@ export function useVideoResourceController({ scopeKey, videoId, libraryId, notif
       const removedSourceFile =
         removeResourceTarget.kind === 'local' || Boolean(removeResourceTarget.strm_source_path)
       const removedStrm = Boolean(removeResourceTarget.strm_source_path)
-      setRemoveResourceTarget(null)
+      setRemoval(null)
       if (result.videoDeleted) {
         notify('影片及全部数据已删除', 'success')
         leave()
@@ -215,7 +218,7 @@ export function useVideoResourceController({ scopeKey, videoId, libraryId, notif
   return {
     editResourceTarget, closeResourceEditor, savingResource, resourceUpdated,
     moveResourceTarget, closeResourceMove, resourceMoved,
-    removeResourceTarget, openResourceRemoval, closeResourceRemoval, removingResource,
+    removal, openResourceRemoval, closeResourceRemoval, removingResource,
     localResourceLabel, setLocalResourceLabel, handleSetPrimaryResource, doRemoveResource,
     readResourceLocator, openResourceEditor, openResourceMove, saveLocalResourceLabel
   }

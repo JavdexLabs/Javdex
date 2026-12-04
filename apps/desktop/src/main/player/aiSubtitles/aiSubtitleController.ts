@@ -12,11 +12,12 @@ import { createOfflineSubtitleInference } from './offlineInference'
 import { createSubtitleScheduler } from './subtitleScheduler'
 import { renderSubtitleAss, renderSubtitleSrt, type SubtitleCue } from './subtitleDocument'
 import { createSubtitleLog } from './subtitleLog'
-import { createBackgroundSubtitleDisplay } from './backgroundSubtitleDisplay'
+import { createBackgroundSubtitleDisplay, type SavedSubtitleFiles } from './backgroundSubtitleDisplay'
 import type { SubtitleTasks } from './subtitleTasks'
 
 interface Dependencies {
   background?: SubtitleTasks
+  savedFiles?: SavedSubtitleFiles
   root: string
   workRoot?: string
   native: NativePlayback
@@ -239,8 +240,9 @@ export function createAiSubtitleController(deps: Dependencies) {
     selectionChanged: () => background?.selectionChanged(),
     stop: async () => { await background?.stop(); await stop() },
     async command(id: string, command: AiSubtitleCommand): Promise<AiSubtitleSnapshot> {
-      current(id); await initialization; current(id)
+      current(id)
       if (background && deps.source(id).mode === 'local') return background.command(id, command)
+      await initialization; current(id)
       if (command.action === 'view-log') {
         if (!deps.openLog) throw new Error('当前环境不支持查看日志')
         if (logSession !== id) { log.clear(); logSession = id }

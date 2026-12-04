@@ -62,6 +62,7 @@ import type {
 } from './pluginDevTypes'
 import type { ScraperPluginDescriptor } from './scraperPluginTypes'
 import type { RendererSettingsPatch, SettingsSnapshot } from './settingsTypes'
+import type { StartupPasswordSettingsCommand, StartupPasswordSettingsStatus } from './desktop/startupPassword'
 import type {
   DesktopSessionSnapshot,
   DesktopWriterClaimRequest,
@@ -158,6 +159,7 @@ export interface AppIpcContract {
   [IPC.WEB_ACCESS_PAIR_CLOSE]: { args: []; result: WebAccessStatus }
   [IPC.WEB_ACCESS_PAIR_INSPECT]: { args: [string]; result: { name: string; expires: number; remember: boolean } }
   [IPC.WEB_ACCESS_PAIR_DECIDE]: { args: [string, boolean]; result: WebAccessStatus }
+  [IPC.WEB_ACCESS_PLAYER_REMOVE]: { args: [string]; result: WebAccessStatus }
   [IPC.WEB_ACCESS_DEVICE_REMOVE]: { args: [string]; result: WebAccessStatus }
   [IPC.WEB_ACCESS_DEVICE_RENAME]: { args: [string, string]; result: WebAccessStatus }
   [IPC.WEB_ACCESS_DEVICE_RESET]: { args: []; result: WebAccessStatus }
@@ -166,6 +168,7 @@ export interface AppIpcContract {
   [IPC.WEB_ACCESS_REVOKE]: { args: []; result: WebAccessStatus }
   [IPC.SETTINGS_GET]: { args: []; result: SettingsSnapshot }
   [IPC.SETTINGS_UPDATE]: { args: [patch: RendererSettingsPatch]; result: SettingsSnapshot }
+  [IPC.SETTINGS_STARTUP_PASSWORD]: { args: [command: StartupPasswordSettingsCommand]; result: StartupPasswordSettingsStatus }
   [IPC.BACKUP_CONTROL]: { args: [import('./protocol/backup').BackupRequest]; result: import('./protocol/backup').BackupResponse }
   [IPC.BACKUP_FILE]: { args: [import('./protocol/backup').DesktopBackupFileRequest]; result: import('./protocol/backup').DesktopBackupFileResult }
   [IPC.DESKTOP_SESSION_GET]: { args: []; result: DesktopSessionSnapshot }
@@ -496,11 +499,20 @@ export interface AppIpcContract {
   [IPC.ASSET_STORAGE_RELOCATE]: { args: [targetPath?: string | null]; result: SettingsSnapshot }
   [IPC.ASSET_FETCH_REMOTE_IMAGE]: { args: [url: string]; result: RemoteImagePreviewResult }
   [IPC.LLM_TRANSLATE_TO_CHINESE]: { args: [text: string]; result: string }
+  [IPC.METADATA_TRANSLATION_MODEL]: { args: []; result: import('./desktop/metadataTranslationTasks').TranslationModelView }
+  [IPC.METADATA_TRANSLATION_START]: { args: [import('./desktop/metadataTranslationTasks').TranslationStart]; result: import('./desktop/metadataTranslationTasks').TranslationStartResult }
+  [IPC.METADATA_TRANSLATION_LIST]: { args: []; result: import('./desktop/metadataTranslationTasks').TranslationOverview }
+  [IPC.METADATA_TRANSLATION_PAGE]: { args: [offset: number, filter?: import('./desktop/metadataTranslationTasks').TranslationReviewFilter]; result: import('./desktop/metadataTranslationTasks').TranslationTaskPage }
+  [IPC.METADATA_TRANSLATION_BULK_TARGETS]: { args: [operation: import('./desktop/metadataTranslationTasks').TranslationBulkOperation]; result: import('./desktop/metadataTranslationTasks').TranslationFilmRef[] }
+  [IPC.METADATA_TRANSLATION_SELECTION]: { args: []; result: import('./desktop/metadataTranslationTasks').TranslationFieldSelection[] }
+  [IPC.METADATA_TRANSLATION_COMMAND]: { args: [import('./desktop/metadataTranslationTasks').TranslationTaskCommand]; result: import('./desktop/metadataTranslationTasks').TranslationDraftRef | undefined }
 }
 
 export interface AppIpcEventContract {
   [IPC.PLAYBACK_CHANGED]: import('./desktop/playback').PlaybackObservation
   [IPC.RECENT_PLAYBACK_CHANGED]: null
+  [IPC.WATCH_LATER_REMOVED]: { playlistId: number; videoId: number }
+  [IPC.METADATA_TRANSLATION_APPLIED]: null
   [IPC.PLAYBACK_AI_SUBTITLE_CHANGED]: import('./desktop/aiSubtitles').AiSubtitleSnapshot
   [IPC.LOCAL_MODELS_CHANGED]: import('./desktop/localModels').LocalModelSnapshot
   [IPC.APP_UPDATE_STATE_CHANGED]: UpdateCheckState

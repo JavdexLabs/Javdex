@@ -112,6 +112,7 @@ export const IPC_DISPOSITION = {
   WEB_ACCESS_PAIR_CLOSE: mutate('browser.pairClose', ['C']),
   WEB_ACCESS_PAIR_INSPECT: query('browser.pairInspect', ['C']),
   WEB_ACCESS_PAIR_DECIDE: mutate('browser.pairDecide', ['C']),
+  WEB_ACCESS_PLAYER_REMOVE: mutate('browser.playerRemove', ['C']),
   WEB_ACCESS_DEVICE_REMOVE: mutate('browser.deviceRemove', ['C']),
   WEB_ACCESS_DEVICE_RENAME: mutate('browser.deviceRename', ['C']),
   WEB_ACCESS_DEVICE_RESET: mutate('browser.deviceReset', ['C']),
@@ -120,6 +121,7 @@ export const IPC_DISPOSITION = {
   WEB_ACCESS_REVOKE: mutate('browser.revokeSessions', ['C']),
   SETTINGS_GET: workflow('settings.thisComputer.get', 'catalog.overviewStats', [], 'Splits this-computer vs current-catalog; no writer token in renderer'),
   SETTINGS_UPDATE: workflow('settings.thisComputer.update', undefined, [], 'Catalog-owned settings use dedicated manage ops; this-computer fields stay desktop'),
+  SETTINGS_STARTUP_PASSWORD: desktop('Controls the startup password for this desktop profile'),
   SETTINGS_PICK_FOLDER: desktop('Native folder picker'),
   SETTINGS_LIBRARY_PATH_REMOVE_PREVIEW: unavailable('Legacy global libraryPaths; catalog roots use libraries.*'),
   SETTINGS_LIBRARY_PATH_REMOVE_CONFIRM: unavailable('Legacy global libraryPaths; catalog roots use libraries.*'),
@@ -407,6 +409,7 @@ export const IPC_DISPOSITION = {
   RECENT_PLAYBACK_REMOVE: desktop('Remove one device history record without catalog mutations'),
   RECENT_PLAYBACK_CLEAR: desktop('Confirmed clearing of current-catalog device history only'),
   RECENT_PLAYBACK_CHANGED: event('Device history changed; no video IDs or locators in the event'),
+  WATCH_LATER_REMOVED: event('Confirmed playback removed a video from the watch-later playlist'),
   PLAYBACK_AI_SUBTITLE_SNAPSHOT: desktop('Offline subtitle setup and session progress without transcript or paths'),
   SUBTITLE_TASKS_SNAPSHOT: desktop('Device-local subtitle queue without media locators or transcript'),
   SUBTITLE_BATCH_CONTEXT: desktop('Check local subtitle models and bind a batch to this catalog'),
@@ -423,7 +426,15 @@ export const IPC_DISPOSITION = {
   ASSET_CRYPTO_PROGRESS: event('Local encryption progress; hidden in remote mode'),
   ASSET_STORAGE_RELOCATE: unavailable('Server asset location is the data volume'),
   ASSET_FETCH_REMOTE_IMAGE: workflow('assets.fetchRemote', 'uploads.create', [], 'Desktop may download to a temp handle then upload; renderer cannot pass host paths'),
-  LLM_TRANSLATE_TO_CHINESE: desktop('Translation is a desktop draft; save still uses videos.edit')
+  LLM_TRANSLATE_TO_CHINESE: desktop('Single field translation is a desktop draft'),
+  METADATA_TRANSLATION_MODEL: desktop('Current text translation model'),
+  METADATA_TRANSLATION_START: workflow('metadataTranslation.start', 'videos.translationTargets', [], 'Device-local translation batch'),
+  METADATA_TRANSLATION_LIST: desktop('Film translation task totals'),
+  METADATA_TRANSLATION_PAGE: desktop('Paged film translation tasks'),
+  METADATA_TRANSLATION_BULK_TARGETS: desktop('Eligible film tasks for the requested bulk action'),
+  METADATA_TRANSLATION_SELECTION: desktop('Snapshot of selectable translation fields, statuses and revisions'),
+  METADATA_TRANSLATION_COMMAND: workflow('metadataTranslation.command', 'videos.applyTranslation', [], 'Apply approved fields through the catalog'),
+  METADATA_TRANSLATION_APPLIED: event('Catalog metadata changed after a translation write')
 } as const satisfies Record<keyof typeof IPC, IpcDisposition>
 
 export type IpcDispositionKey = keyof typeof IPC_DISPOSITION

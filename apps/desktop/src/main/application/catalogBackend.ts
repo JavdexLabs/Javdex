@@ -51,6 +51,8 @@ export interface CatalogQueries {
 
 export interface CatalogVideoCommands {
   edit: Command<'videos.edit'>
+  applyTranslation: Command<'videos.applyTranslation'>
+  translationTargets: Query<'videos.translationTargets'>
   clearMeta: Command<'videos.clearMeta'>
   markScrapeSuccess: Command<'videos.markScrapeSuccess'>
   markScrapeFailed: Command<'videos.markScrapeFailed'>
@@ -230,6 +232,7 @@ export interface CatalogBrowserCommands {
   pairClose: Command<'browser.pairClose'>
   pairInspect: Query<'browser.pairInspect'>
   pairDecide: Command<'browser.pairDecide'>
+  playerRemove: Command<'browser.playerRemove'>
   deviceRemove: Command<'browser.deviceRemove'>
   deviceRename: Command<'browser.deviceRename'>
   deviceReset: Command<'browser.deviceReset'>

@@ -6,9 +6,10 @@ import path from 'node:path'
 import type Database from 'better-sqlite3'
 import type { ScanResult } from '@shared/libraryTypes'
 import { initDatabaseAtPath, closeDatabase, openReadOnlyDatabaseAtPath } from '@library/db/database'
-import { createMediaLibrary } from '@library/db/mediaLibraryRepo'
+import { addMediaLibraryRoot, createMediaLibrary, getMediaLibrary } from '@library/db/mediaLibraryRepo'
 import { removeResourceLessMemberships, removeResourceLessMembershipsWithAudit } from '@library/db/libraryMembershipRepo'
 import { readScanAuditSource } from '@library/db/scanAuditSource'
+import { importVideoLinkResourceRecord, insertLocalVideoResource } from '@library/db/videoRepo'
 import { resetSettingsCacheForTests } from '../settings/settingsStore'
 import { createScanCoordinator } from './scanCoordinator'
 
@@ -118,4 +119,50 @@ for (const cleanupMode of ['atomic', 'cooperative'] as const) {
     assert.equal((await coordinator.run({libraryId})).deletedVideos,1)
     assert.deepEqual(db.prepare('SELECT video_id FROM library_video_memberships WHERE library_id=? ORDER BY video_id').all(libraryId),[{video_id:2},{video_id:count+1}])
   })
+
+  for (const incompleteScan of ['selected roots', 'offline root'] as const) {
+    it(`${cleanupMode}: ${incompleteScan} only prunes extra memberships for confirmed removals`, async () => {
+      const online = db.prepare('SELECT id, path FROM media_library_roots WHERE library_id=?')
+        .get(libraryId) as { id: number; path: string }
+      const otherPath = path.join(directory, 'other')
+      fs.mkdirSync(otherPath)
+      const other = addMediaLibraryRoot({
+        libraryId, expectedRevision: getMediaLibrary(libraryId)!.revision, root: { path: otherPath }
+      })
+      for (const videoId of [1, 2, 3, 5, 6, 7]) {
+        insertLocalVideoResource({
+          libraryId, videoId, rootId: online.id, locator: path.join(online.path, `missing-${videoId}.mp4`), sizeBytes: 1
+        })
+      }
+      const elsewhere = path.join(otherPath, 'unverified.mp4')
+      insertLocalVideoResource({ libraryId, videoId: 2, rootId: other.id, locator: elsewhere, sizeBytes: 1 })
+      for (const [linkLibraryId, videoId] of [[1, 1], [libraryId, 7]]) {
+        const locator = `https://example.invalid/${videoId}.mp4`
+        importVideoLinkResourceRecord({
+          libraryId: linkLibraryId, code: `MEM-${videoId}`, target: { kind: 'existing', videoId },
+          kind: 'direct', locator, resourceKey: locator
+        })
+      }
+      db.prepare('DELETE FROM library_video_memberships WHERE library_id=1 AND video_id=3').run()
+      db.exec('INSERT INTO playlist_video(playlist_id,video_id,position) VALUES(1,5,0)')
+      db.prepare('UPDATE library_video_memberships SET is_pinned=1 WHERE library_id=? AND video_id=6').run(libraryId)
+      db.prepare('UPDATE media_library_configs SET remove_resource_less_memberships=0 WHERE library_id=?').run(libraryId)
+      if (incompleteScan === 'offline root') fs.renameSync(otherPath, `${otherPath}-offline`)
+
+      const coordinator = createScanCoordinator({
+        cleanupMode, createRunId: () => 'incomplete', scanFolders: async scope => empty(scope)
+      })
+      const result = await coordinator.run({
+        libraryId, ...(incompleteScan === 'selected roots' ? { rootIds: [online.id] } : {})
+      })
+      assert.equal(result.removed, 6)
+      assert.equal(result.deletedVideos, 1)
+      assert.deepEqual(audit('incomplete').deletedVideos, [expected()[0]])
+      assert.deepEqual(db.prepare('SELECT video_id FROM library_video_memberships WHERE library_id=? AND video_id<=7 ORDER BY video_id')
+        .all(libraryId), [2, 3, 4, 5, 6, 7].map(video_id => ({ video_id })))
+      assert.ok(db.prepare('SELECT 1 FROM video_resources WHERE library_id=1 AND video_id=1').get())
+      assert.ok(db.prepare('SELECT 1 FROM videos WHERE id=1').get())
+      assert.ok(db.prepare('SELECT 1 FROM video_resources WHERE library_id=? AND locator=?').get(libraryId, elsewhere))
+    })
+  }
 }

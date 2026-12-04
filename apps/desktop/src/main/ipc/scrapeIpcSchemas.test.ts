@@ -4,6 +4,17 @@ import { IPC } from '@shared/ipc-channels'
 import { scrapeIpcSchemas } from './ipcCommandSchemas'
 
 describe('scrape IPC schemas', () => {
+  it('accepts optional batch identities on task controls', () => {
+    for (const channel of [IPC.BATCH_SCRAPE_PAUSE, IPC.BATCH_SCRAPE_RESUME, IPC.BATCH_SCRAPE_DISCARD]) {
+      const schema = scrapeIpcSchemas[channel]
+      assert.equal(schema.safeParse([]).success, true)
+      assert.equal(schema.safeParse([undefined]).success, true)
+      assert.equal(schema.safeParse(['batch-id']).success, true)
+      assert.equal(schema.safeParse(['']).success, false)
+      assert.equal(schema.safeParse(['batch-id', 'extra']).success, false)
+    }
+  })
+
   it('strictly validates media-library-scoped video batch scrape commands', () => {
     const countSchema = scrapeIpcSchemas[IPC.SCRAPE_VIDEO_BATCH_COUNT]
     const startSchema = scrapeIpcSchemas[IPC.SCRAPE_VIDEO_BATCH_START]

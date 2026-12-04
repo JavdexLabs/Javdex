@@ -1,3 +1,5 @@
+import type { LibraryScanTrigger, ScanCompletionResult } from '../libraryTypes'
+
 export const CATALOG_TASK_STATES = [
   'queued',
   'running',
@@ -25,6 +27,8 @@ export interface CatalogTaskSnapshot {
   label?: string
   counts?: Record<string, number>
   errorCode?: string
+  scanTrigger?: LibraryScanTrigger
+  scanResult?: ScanCompletionResult
 }
 
 export interface TaskCancelInput {

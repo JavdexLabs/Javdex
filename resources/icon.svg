@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Javdex</title>
+  <!-- The continuous blue face under the facets keeps their shared edges solid. -->
+  <path fill="#5ba7d9" d="M125 174 358 36 945 373V651L358 988 125 850Z"/>
+  <g fill="#95cbeb">
+    <path d="M125 174 265 512 125 850Z"/>
+    <path d="M358 36 945 373 577 328Z"/>
+    <path d="M358 988 577 696 945 651Z"/>
+  </g>
+  <g fill="#1880be">
+    <path d="M125 174 358 36V302Z"/>
+    <path d="M125 850 358 722V988Z"/>
+    <path d="M265 512 358 302 577 328 715 512 577 696 358 722Z"/>
+    <path d="M715 512 945 373V651Z"/>
+  </g>
+  <path fill="#fff" d="M358 302 715 512 358 722Z"/>
+</svg>

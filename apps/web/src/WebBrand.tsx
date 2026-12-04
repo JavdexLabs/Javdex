@@ -1,4 +1,4 @@
-import appIcon from '../../../build/icon-128.png'
+import appIcon from '../../../resources/icon.svg'
 import styles from './WebBrand.module.css'
 
 export default function WebBrand({ href, description, className = '' }: {

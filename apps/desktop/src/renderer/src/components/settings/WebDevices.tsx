@@ -1,9 +1,9 @@
 import TextInput from '../TextInput'
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import QRCode from "qrcode";
 import { Check, X, LoaderCircle, Link2, LogOut, MonitorSmartphone, Pencil } from "lucide-react";
 import { UI_ICON_SM } from "../iconDefaults";
-import type { WebAccessStatus } from "@shared/webTypes";
+import type { WebAccessStatus, WebDevice } from "@shared/webTypes";
 import { api } from "../../api";
 import Button from "../Button";
 import IconButton from "../IconButton";
@@ -42,6 +42,36 @@ export function AddressCode({ url }: { url: string }): JSX.Element {
     </div>
   );
 }
+export function WebDeviceTable({ devices, label, now, actions }: {
+  devices: WebDevice[];
+  label: string;
+  now?: number;
+  actions: (device: WebDevice) => ReactNode;
+}): JSX.Element {
+  return (
+    <div className={styles.tableScroll} role="region" aria-label={`${label}，可横向滚动`} tabIndex={0}>
+      <table className={styles.deviceTable} aria-label={label}>
+        <colgroup><col className={styles.nameColumn} /><col className={styles.loginColumn} /><col className={styles.timeColumn} /><col /><col className={styles.actionsColumn} /></colgroup>
+        <thead><tr>{['设备', '登录类型', '最近访问', '有效期', '操作'].map(label => <th className={`${styles.deviceCell} ${styles.deviceHead}`} scope="col" key={label}>{label}</th>)}</tr></thead>
+        <tbody>{devices.map((device, index) => {
+          const cell = `${styles.deviceCell}${index === devices.length - 1 ? ` ${styles.lastCell}` : ''}`;
+          return <tr key={device.id} data-device-id={device.id}>
+            <th scope="row" className={cell}><strong className={styles.deviceName} title={device.name}>{device.name}</strong></th>
+            <td className={cell}><SettingsStatusPill status="muted">{device.remember ? '已记住' : '临时登录'}</SettingsStatusPill></td>
+            <td className={cell}><time className={styles.deviceTime} title={new Date(device.touched).toLocaleString()} dateTime={new Date(device.touched).toISOString()}>
+              {now !== undefined && now - device.touched < 60000 ? '刚刚' : now !== undefined && now - device.touched < 3600000 ? `${Math.floor((now - device.touched) / 60000)} 分钟前` : new Date(device.touched).toLocaleString()}
+            </time></td>
+            <td className={cell}><span className={styles.deviceTime}>{device.expires === null ? '长期有效' : new Date(device.expires).toLocaleString()}</span></td>
+            <td className={cell}><div className={styles.deviceActions}>
+              {actions(device)}
+            </div></td>
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function WebDevices({
   status,
   onChange,
@@ -240,31 +270,14 @@ export default function WebDevices({
         </div>}
       >
         {status.devices.length === 0 ? <SettingsEmptyPanel variant="compact">暂无授权设备。登录或配对后，设备会显示在这里。</SettingsEmptyPanel> :
-          <div className={styles.tableScroll} role="region" aria-label="授权设备列表，可横向滚动" tabIndex={0}>
-            <table className={styles.deviceTable} aria-label="授权设备列表">
-              <colgroup><col className={styles.nameColumn} /><col className={styles.loginColumn} /><col className={styles.timeColumn} /><col /><col className={styles.actionsColumn} /></colgroup>
-              <thead><tr>{['设备', '登录类型', '最近访问', '有效期', '操作'].map(label => <th className={`${styles.deviceCell} ${styles.deviceHead}`} scope="col" key={label}>{label}</th>)}</tr></thead>
-              <tbody>{status.devices.map((device, index) => {
-                const cell = `${styles.deviceCell}${index === status.devices.length - 1 ? ` ${styles.lastCell}` : ''}`;
-                return <tr key={device.id} data-device-id={device.id}>
-                  <th scope="row" className={cell}><strong className={styles.deviceName} title={device.name}>{device.name}</strong></th>
-                  <td className={cell}><SettingsStatusPill status="muted">{device.remember ? '已记住' : '临时登录'}</SettingsStatusPill></td>
-                  <td className={cell}><time className={styles.deviceTime} title={new Date(device.touched).toLocaleString()} dateTime={new Date(device.touched).toISOString()}>
-                    {now - device.touched < 60000 ? '刚刚' : now - device.touched < 3600000 ? `${Math.floor((now - device.touched) / 60000)} 分钟前` : new Date(device.touched).toLocaleString()}
-                  </time></td>
-                  <td className={cell}><span className={styles.deviceTime}>{device.expires === null ? '长期有效' : new Date(device.expires).toLocaleString()}</span></td>
-                  <td className={cell}><div className={styles.deviceActions}>
-                    <IconButton size="control" icon={<Pencil {...UI_ICON_SM} />} label={`重命名“${device.name}”`} disabled={busy} onClick={event => {
-                      setNewName(device.name); requestConfirm({ kind: 'rename', id: device.id, name: device.name }, event?.currentTarget);
-                    }} />
-                    <IconButton size="control" tone="danger" icon={<LogOut {...UI_ICON_SM} />} label={`撤销“${device.name}”的授权`} disabled={busy} onClick={event => {
-                      setError(''); requestConfirm({ kind: 'revoke', id: device.id, name: device.name }, event?.currentTarget);
-                    }} />
-                  </div></td>
-                </tr>;
-              })}</tbody>
-            </table>
-          </div>}
+          <WebDeviceTable devices={status.devices} now={now} label="授权设备列表" actions={device => <>
+            <IconButton size="control" icon={<Pencil {...UI_ICON_SM} />} label={`重命名“${device.name}”`} disabled={busy} onClick={event => {
+              setNewName(device.name); requestConfirm({ kind: 'rename', id: device.id, name: device.name }, event?.currentTarget);
+            }} />
+            <IconButton size="control" tone="danger" icon={<LogOut {...UI_ICON_SM} />} label={`撤销“${device.name}”的授权`} disabled={busy} onClick={event => {
+              setError(''); requestConfirm({ kind: 'revoke', id: device.id, name: device.name }, event?.currentTarget);
+            }} />
+          </>} />}
         <SettingsDisclosure className={styles.deviceRules} title="授权有效期与退出规则">
           <p>记住的设备长期有效，退出登录、撤销授权或修改密码后失效；临时登录不跨应用重启保留。</p>
         </SettingsDisclosure>

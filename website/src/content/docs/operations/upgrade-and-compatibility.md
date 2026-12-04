@@ -1,11 +1,21 @@
 ---
 title: 版本升级与 Schema 兼容性
-description: Javdex 0.9.1 升级、0.8.0 至 0.9.0 迁移、SQLite Schema 21 与 Docker 程序卷兼容性。
+description: Javdex 正式版与 Beta 的 SQLite 资料库升级、备份恢复及 Docker 程序卷兼容性。
 ---
 
 Javdex 在迭代过程中严格实施数据库版本门禁与客户端/服务端同版本约束。从 `0.8.0` 升级至 `0.9.0` 引入了多可信设备授权、容器内托管更新网关（`/opt/javdex-manager` + `/program`）及本地 AI 模型管理 Schema v4。
 
 在执行升级前，请仔细阅读本页的兼容性边界与操作步骤。
+
+## 升级到 0.9.4
+
+请先退出桌面应用或停止服务端，然后备份资料库和图片。桌面与服务端须使用相同版本。Docker 升级时保留原有 `/data`、`/program` 和媒体挂载。
+
+首次打开 0.9.3 的资料库会将 schema 21 自动升级到 22，为每个媒体库保存「直接用文件名作为番号导入」设置，默认关闭。0.9.4-beta.1 已使用 schema 22。更早的正式库从 schema 19 按既有迁移顺序升级到 22。模型管理文档仍使用格式 4。未应用的批量译稿和任务保存在发起设备的桌面工作数据库中，资料库备份只包含已应用的影片资料。需要保留译稿时，请额外备份完整的桌面用户数据目录。
+
+如需退回正式版 0.9.3，请恢复升级前的备份。0.9.3 拒绝打开已升级到 schema 22 的资料库。
+
+Docker 托管服务端从运行环境 1 升级时，请换用 `ghcr.io/javdexlabs/javdex-server:0.9.4` 重建容器并保留原卷。已有环境 2 如需此次 Jellyfin 网关的跨站兼容修复，也请换用该镜像。安装包从 [GitHub 最新正式版](https://github.com/JavdexLabs/Javdex/releases/latest) 下载。
 
 ## 从 0.9.0 升级至 0.9.1
 
@@ -21,14 +31,14 @@ Javdex 在迭代过程中严格实施数据库版本门禁与客户端/服务端
 
 1. **数据库 Schema 19 → 21 单向自动迁移（不可逆）**：
    - `0.9.0` 核心资料库的 SQLite 结构版本为 **`CURRENT_SCHEMA_VERSION = 21`**（`packages/library/src/db/migrations.ts`）。
-   - 首次使用 `0.9.0` 打开 `0.8.0`（schema 19）的数据库时，系统会自动将数据库从 schema 19 逐步升级到 21（其中 Migration 20 重构了演员待办冲突表，Migration 21 新增了 `catalog_writer_credentials` 多可信设备凭证表）。
+   - 首次使用 `0.9.0` 打开 `0.8.0`（schema 19）的数据库时，系统会自动将数据库从 schema 19 逐步升级到 21。迁移 20 引入评分默认项与内置清单，迁移 21 扩展 `catalog_writer_credentials` 以支持多台可信设备。
    - :::danger[严禁用旧版打开已升级的数据库]
      数据库迁移是**单向不可逆**的。一旦数据库被 `0.9.0` 升级到 Schema 21，旧版 `0.8.0` 程序将无法识别并拒绝打开该数据库。如需回退版本，必须恢复升级前创建的完整备份。
      :::
 2. **模型管理配置 Schema 3 → 4 自动迁移**：
    - 桌面端的 AI 模型配置文件（`ai-configuration.json`）在 `0.9.0` 中为 **`MODEL_MANAGEMENT_SCHEMA_VERSION = 4`**，首次启动时会自动从 v3 迁移至 v4。
 3. **桌面客户端与独立服务端必须同版本**：
-   - 连接远程服务端时，桌面端与服务端业务版本必须严格一致；当前正式版两端均使用 `0.9.1`。
+   - 连接远程服务端时，桌面端与服务端业务版本必须严格一致。升级时请参阅[最新正式版发布说明](https://github.com/JavdexLabs/Javdex/releases/latest)，选择同一版本的桌面安装包和服务端更新方式。
 
 ---
 

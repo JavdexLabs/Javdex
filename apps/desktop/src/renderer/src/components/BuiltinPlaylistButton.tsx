@@ -4,7 +4,7 @@ import { Heart, Clock } from 'lucide-react'
 import type { VideoCard } from '@shared/videoTypes'
 import { expectedPlaylistVersion } from '@shared/protocol/versions'
 import { api } from '../api'
-import { updateBuiltinPlaylistMembership } from '../query/updateBuiltinPlaylistMembership'
+import { publishBuiltinPlaylistMembership } from '../query/updateBuiltinPlaylistMembership'
 import { useToast } from './Toast'
 import IconButton from './IconButton'
 import { UI_ICON } from './iconDefaults'
@@ -45,8 +45,7 @@ export default function BuiltinPlaylistButton({ video, kind, className = '' }: {
         if (next) await api.playlists.addVideo(playlist.id, video.id, expectedPlaylistVersion(playlist))
         else await api.playlists.removeVideo(playlist.id, video.id, expectedPlaylistVersion(playlist))
         setSelected(next)
-        await updateBuiltinPlaylistMembership(queryClient, video.id, kind, next)
-        window.dispatchEvent(new CustomEvent('builtin-playlist-changed', { detail: { videoId: video.id, kind, selected: next } }))
+        await publishBuiltinPlaylistMembership(queryClient, video.id, kind, next, playlist.id)
       } catch (error) { toast.show((error as Error).message, 'error') }
       finally { pending.current = false; setBusy(false) }
     }} />

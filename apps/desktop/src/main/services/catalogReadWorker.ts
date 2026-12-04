@@ -1,6 +1,7 @@
 import { createScopedVideoCatalogRepo } from '@library/db/scopedVideoCatalogRepo'
 import { createHomeDiscoveryRepo } from '@library/db/homeDiscoveryRepo'
 import { WebCatalogQueryReader } from '../web/catalogQueryReader'
+import { JellyfinCatalogQueryReader } from '@http/jellyfin/catalogQuery'
 import { IPC } from '@shared/ipc-channels'
 import { videoIpcSchemas } from '../ipc/ipcCommandSchemas'
 import { mediaLibraryIpcSchemas } from '../ipc/mediaLibraryIpcSchemas'
@@ -21,6 +22,7 @@ const connection = openReadOnlyDatabaseAtPath(workerData.databasePath)
 const catalog = createScopedVideoCatalogRepo(connection)
 const home = createHomeDiscoveryRepo({database:connection})
 const web = new WebCatalogQueryReader(connection)
+const jellyfin = new JellyfinCatalogQueryReader(connection)
 const read = createTagFilterOptionsReader(() => connection)
 const readImages = createClassificationImagePageReader(() => connection)
 const canRevealAuditPath = createScanAuditPathPermissionReader(connection)
@@ -59,6 +61,10 @@ port.on('message', (message: CatalogReadCommand | {type:'close'}) => {
     if (message.operation === 'home-search') {
       const [input]=mediaLibraryIpcSchemas[IPC.HOME_SEARCH].parse([message.query])
       port.postMessage({type:'result',id:message.id,result:home.search(input)})
+      return
+    }
+    if (message.operation === 'jellyfin') {
+      port.postMessage({ type: 'result', id: message.id, result: jellyfin.read(message.query) })
       return
     }
     if (message.operation === 'web-browse' || message.operation === 'web-home' || message.operation === 'web-collections') {

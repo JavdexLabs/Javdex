@@ -4,7 +4,6 @@ import path from 'node:path'
 export { AssetReadQueueFullError } from './mediaAssetStore/readQueue'
 export { AssetReadTooLargeError, MAX_ASSET_READ_BYTES } from './mediaAssetStore/boundedRead'
 export { AssetPixelLimitError, inspectServedImage, MAX_ASSET_PIXELS } from './mediaAssetStore/pixelBudget'
-import type { ImageThumbnailSize } from '@shared/imageVariants'
 import {
   assetsRoot,
   deleteAssetOrThrow,
@@ -63,7 +62,7 @@ import {
   encryptStoredAsset as encryptStoredAssetImpl,
   listStoredImageAssetRels as listStoredImageAssetRelsImpl
 } from './mediaAssetStore/cryptoMigration'
-import type { AssetFetcher, DownloadedImageAsset, StoredAssetPathRewrite } from './mediaAssetStore/types'
+import type { AssetFetcher, AssetThumbnailRequest, DownloadedImageAsset, StoredAssetPathRewrite } from './mediaAssetStore/types'
 import { mimeFromExt } from './assetCrypto'
 
 export type { StoredAssetPathRewrite }
@@ -206,8 +205,8 @@ export class MediaAssetStore {
     return readAssetForServe(relPath)
   }
 
-  readForServeAsync(relPath: string, signal?: AbortSignal, size?: ImageThumbnailSize): Promise<{ body: Buffer; mime: string }> {
-    return readAssetForServeAsync(relPath, signal, size)
+  readForServeAsync(relPath: string, signal?: AbortSignal, thumbnail?: AssetThumbnailRequest): Promise<{ body: Buffer; mime: string }> {
+    return readAssetForServeAsync(relPath, signal, thumbnail)
   }
 
   fingerprint(data: Buffer): string {

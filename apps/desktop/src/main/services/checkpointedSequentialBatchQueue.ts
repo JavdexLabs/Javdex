@@ -172,6 +172,7 @@ export class CheckpointedSequentialBatchQueue<TTarget extends { id: number }, TR
     try {
       const outcome = await this.queue.start({
         targets,
+        jobId: job.jobId,
         startIndex: job.nextIndex,
         initialProgress: {
           success: job.success,
@@ -188,6 +189,10 @@ export class CheckpointedSequentialBatchQueue<TTarget extends { id: number }, TR
         onCheckpoint: (progress, nextIndex) => {
           if (!this.activeJob) return
           this.checkpointPort().persist(this.activeJob, progress, nextIndex, 'running')
+        },
+        onDiscard: () => {
+          this.checkpointPort().discard()
+          this.activeJob = null
         },
         runTarget: async (target) => {
           browserClosedAfterLastTarget = false
@@ -213,10 +218,6 @@ export class CheckpointedSequentialBatchQueue<TTarget extends { id: number }, TR
       } else if (outcome === 'done') {
         this.checkpointPort().finish()
         this.activeJob = null
-      } else if (outcome === 'cancelled') {
-        this.checkpointPort().discard()
-        this.activeJob = null
-        this.queue.resetToIdle()
       }
     } finally {
       if (!browserClosedAfterLastTarget) this.closeBrowser()

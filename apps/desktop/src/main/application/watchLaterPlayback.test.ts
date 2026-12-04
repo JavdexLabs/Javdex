@@ -11,12 +11,12 @@ it('only removes a queued video when the watch-later option is enabled', async (
     listForVideo: async () => [{ id: 3, system_kind: 'watch_later', remove_after_play: enabled, contains_video: contains, generation: 1, revision: 2 }],
     removeVideo: async (input: unknown) => { removals.push(input); return true }
   } } as unknown as CatalogBackend
-  await removePlayedWatchLater(backend, 8)
+  assert.equal(await removePlayedWatchLater(backend, 8), undefined)
   assert.equal(removals.length, 0)
   enabled = 1
-  await removePlayedWatchLater(backend, 8)
+  assert.equal(await removePlayedWatchLater(backend, 8), 3)
   assert.deepEqual(removals, [{ playlistId: 3, videoId: 8 }])
   contains = false
-  await removePlayedWatchLater(backend, 8)
+  assert.equal(await removePlayedWatchLater(backend, 8), undefined)
   assert.equal(removals.length, 1)
 })

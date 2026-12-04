@@ -1,10 +1,13 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useBatchScrapeActivity } from '../contexts/BatchScrapeContext'
 import { api } from '../api'
 import { useBatchProgressRefresh } from './useOverviewStatsBatchRefresh'
 import { shouldRefetchLibraryOnRouteChange } from '../lib/librarySurfacePaths'
+import { publishBuiltinPlaylistMembership } from '../query/updateBuiltinPlaylistMembership'
+import { useDesktopSession } from '../desktop/DesktopSessionContext'
+import { mediaLibraryKeys, scanKeys } from '../query/queryKeys'
 import {
   invalidateAllLibraryQueries,
   invalidateActressLibraryQueries,
@@ -58,6 +61,19 @@ export function useLibraryDataSync(): void {
   const location = useLocation()
   const previousPathnameRef = useRef<string | null>(null)
   const { videoBatch, actressBatch } = useBatchScrapeActivity()
+  const { session, catalogReadsEnabled } = useDesktopSession()
+  const observedScans = useRef<{ catalog: string | null; revisions: Map<number, number> } | null>(null)
+  const remoteLibraries = useQuery({ queryKey: mediaLibraryKeys.activeList(), queryFn: () => api.mediaLibraries.list(),
+    enabled: session.mode === 'remote' && catalogReadsEnabled, refetchInterval: 3000, staleTime: 2000 })
+
+  const refreshScans = useCallback((libraryIds: readonly number[]): void => {
+    invalidateAllLibraryQueries(queryClient)
+    void queryClient.invalidateQueries({ queryKey: scanKeys.active })
+    for (const libraryId of libraryIds) {
+      void queryClient.invalidateQueries({ queryKey: scanKeys.latest(libraryId) })
+      void queryClient.invalidateQueries({ queryKey: scanKeys.taskResult(libraryId) })
+    }
+  }, [queryClient])
 
   const syncVideoLibrary = useCallback(() => {
     invalidateVideoLibraryQueries(queryClient)
@@ -84,12 +100,28 @@ export function useLibraryDataSync(): void {
   useEffect(
     () =>
       api.scan.onStateChanged((event) => {
-        if (event.phase === 'completed' || event.phase === 'failed') {
-          invalidateAllLibraryQueries(queryClient)
+        if (session.mode === 'remote') return
+        if (event.phase === 'started') void queryClient.invalidateQueries({ queryKey: scanKeys.active })
+        else if (event.phase === 'completed' || event.phase === 'failed') {
+          refreshScans([event.libraryId])
         }
       }),
-    [queryClient]
+    [queryClient, refreshScans, session.mode]
   )
+
+  useEffect(() => {
+    if (session.mode !== 'remote' || !catalogReadsEnabled || !remoteLibraries.data) return
+    const revisions = new Map(remoteLibraries.data.map(library => [library.id, library.completedScanRevision ?? 0]))
+    const previous = observedScans.current
+    observedScans.current = { catalog: session.catalogId, revisions }
+    if (previous?.catalog !== session.catalogId) return
+    const changed = [...revisions].filter(([id, revision]) => revision > (previous.revisions.get(id) ?? 0))
+    if (changed.length) refreshScans(changed.map(([id]) => id))
+  }, [catalogReadsEnabled, refreshScans, remoteLibraries.data, session.catalogId, session.mode])
+
+  useEffect(() => api.playlists?.onWatchLaterRemoved?.(({ playlistId, videoId }) => {
+    void publishBuiltinPlaylistMembership(queryClient, videoId, 'watch_later', false, playlistId)
+  }), [queryClient])
 
   useEffect(() => {
     const previousPathname = previousPathnameRef.current

@@ -22,6 +22,7 @@ import type {
   VideoRematchBatchRequest,
   VideoRematchScope,
   VideoScrapeField,
+  VideoScrapeTranslation,
   VideoScrapeOneResult,
   VideoScrapeUpdateMode
 } from '@shared/scrapeTypes'
@@ -40,10 +41,7 @@ import {
   actressScrapeQueue,
   createActressScrapeQueue
 } from './actressScrapeQueue'
-import {
-  createVideoBatchScrapeQueue,
-  videoBatchScrapeQueue
-} from './videoBatchScrapeQueue'
+import { VideoBatchScrapeQueue } from './videoBatchScrapeQueue'
 import { scrapeRunCoordinator } from './scrapeRunCoordinator'
 import {
   assertActressBatchJobRecoverable,
@@ -63,7 +61,7 @@ import {
 import type { PersistedBatchScrapeJob } from './batchScrapeJobStore'
 import { estimateActressBatchScrapeTargetCount } from './actressBatchScrapeTargets'
 import { resolveVideoScrapeFieldSources } from '../scrapers/scraperManager'
-import { createScrapeCatalogBinding } from './scrapeCatalogBinding'
+import { createScrapeCatalogBinding, type DesktopVideoBatchScrapeRequest, type ScrapeTranslationService } from './scrapeCatalogBinding'
 import {
   countRemoteActressTargets,
   countRemoteVideoTargets
@@ -81,10 +79,13 @@ import {
   type AvatarAutoCropMediatorDependencies
 } from './avatarAutoCropMediator'
 
+export type { ScrapeTranslationService } from './scrapeCatalogBinding'
+
 type ProgressListener = (progress: BatchProgress) => void
 
 interface BatchQueue<Request> {
   isRunning(): boolean
+  getProgress(): BatchProgress
   setListener(listener: ProgressListener | null): void
   start(request?: Request | string): Promise<void>
   resume(): Promise<void>
@@ -131,6 +132,8 @@ export interface ScrapeJobControllerDependencies {
       fields?: VideoScrapeField[]
       mode?: VideoScrapeUpdateMode
       directorSelectionId?: number
+      libraryId?: number
+      translation?: VideoScrapeTranslation
       directorAmbiguity?: 'choice' | 'preserve'
     }
   ): Promise<VideoScrapeOutcome>
@@ -228,7 +231,8 @@ export class ScrapeJobController {
     fields?: VideoScrapeField[],
     mode?: VideoScrapeUpdateMode,
     directorSelectionId?: number,
-    libraryId?: number
+    libraryId?: number,
+    translation?: VideoScrapeTranslation
   ): Promise<VideoScrapeOneResult> {
     if (
       libraryId !== undefined &&
@@ -242,7 +246,8 @@ export class ScrapeJobController {
         fields,
         mode,
         directorSelectionId,
-        directorAmbiguity: 'choice'
+        directorAmbiguity: 'choice',
+        ...(translation && { translation, libraryId })
       })
     )
     if (!outcome.ok) {
@@ -294,7 +299,17 @@ export class ScrapeJobController {
   }
 
   getBatchState(): BatchScrapeState {
-    return this.dependencies.getBatchState()
+    const running = this.runningBatch()
+    return running
+      ? { kind: running.kind, progress: running.queue.getProgress(), recoverable: true }
+      : this.dependencies.getBatchState()
+  }
+
+  private runningBatch(): { kind: PersistedBatchScrapeJob['kind']; queue: Pick<BatchQueue<unknown>, 'getProgress' | 'pause' | 'discard'> } | null {
+    const { videoQueue, actressQueue } = this.dependencies
+    if (videoQueue.isRunning()) return { kind: 'video', queue: videoQueue }
+    if (actressQueue.isRunning()) return { kind: 'actress', queue: actressQueue }
+    return null
   }
 
   countPendingVideoScrapes(): number {
@@ -356,12 +371,12 @@ export class ScrapeJobController {
       | typeof IPC.SCRAPE_BATCH_PROGRESS
       | typeof IPC.SCRAPE_VIDEO_BATCH_PROGRESS
       | typeof IPC.SCRAPE_REMATCH_BATCH_PROGRESS,
-    request: VideoBatchScrapeRequest
+    request: DesktopVideoBatchScrapeRequest
   ): boolean {
     this.assertCanStartNewBatch()
     if (!request.fields?.length) throw new Error('请至少选择一个要更新的字段')
-    this.runBatch(this.dependencies.videoQueue, progressChannel, '影片批量更新',
-      () => this.dependencies.videoQueue.start(request), 'video batch scrape failed:')
+    void this.runBatch(this.dependencies.videoQueue, progressChannel, '影片批量更新',
+      () => this.dependencies.videoQueue.start(request), 'video batch scrape failed:').catch(() => {})
     return true
   }
 
@@ -379,8 +394,8 @@ export class ScrapeJobController {
     if (typeof request !== 'string' && request && !request.fields?.length) {
       throw new Error('请至少选择一个要更新的字段')
     }
-    this.runBatch(this.dependencies.actressQueue, IPC.ACTRESS_SCRAPE_BATCH_PROGRESS, '演员批量刮削',
-      () => this.dependencies.actressQueue.start(request), 'actress scrape batch failed:')
+    void this.runBatch(this.dependencies.actressQueue, IPC.ACTRESS_SCRAPE_BATCH_PROGRESS, '演员批量刮削',
+      () => this.dependencies.actressQueue.start(request), 'actress scrape batch failed:').catch(() => {})
     return true
   }
 
@@ -396,23 +411,23 @@ export class ScrapeJobController {
     return true
   }
 
-  pauseActiveBatch(): boolean {
-    if (this.dependencies.videoQueue.isRunning()) return this.pauseVideoBatch()
-    if (this.dependencies.actressQueue.isRunning()) return this.pauseActressBatch()
-    return false
+  pauseActiveBatch(expectedJobId?: string): boolean {
+    const running = this.runningBatch()
+    if (!running || expectedJobId !== undefined && running.queue.getProgress().jobId !== expectedJobId) return false
+    running.queue.pause()
+    return true
   }
 
-  resumeActiveBatch(): boolean {
-    this.assertCanResumeBatch()
-    const job = this.dependencies.checkpoints.load()
-    if (!job) throw new Error('没有可继续的批量刮削任务')
+  async resumeActiveBatch(expectedJobId?: string): Promise<boolean> {
+    const job = this.getResumableBatch(expectedJobId)
+    if (!job) return false
     if (job.kind === 'video') {
-      this.runBatch(this.dependencies.videoQueue, IPC.SCRAPE_VIDEO_BATCH_PROGRESS, '影片批量更新',
+      await this.runBatch(this.dependencies.videoQueue, IPC.SCRAPE_VIDEO_BATCH_PROGRESS, '影片批量更新',
         () => this.dependencies.videoQueue.resume(), 'video batch scrape resume failed:')
-      return true
+    } else {
+      await this.runBatch(this.dependencies.actressQueue, IPC.ACTRESS_SCRAPE_BATCH_PROGRESS, '演员批量刮削',
+        () => this.dependencies.actressQueue.resume(), 'actress batch scrape resume failed:')
     }
-    this.runBatch(this.dependencies.actressQueue, IPC.ACTRESS_SCRAPE_BATCH_PROGRESS, '演员批量刮削',
-      () => this.dependencies.actressQueue.resume(), 'actress batch scrape resume failed:')
     return true
   }
 
@@ -423,45 +438,65 @@ export class ScrapeJobController {
     label: string,
     run: () => Promise<void>,
     errorMessage: string
-  ): void {
-    void this.dependencies.coordinator.runExclusive(label, async () => {
-      const publisher = createProgressPublisher<BatchProgress>((progress) => {
+  ): Promise<void> {
+    return new Promise((resolve, reject) => {
+      void this.dependencies.coordinator.runExclusive(label, async () => {
+        const publisher = createProgressPublisher<BatchProgress>((progress) => {
+          try {
+            this.dependencies.emit(channel, progress)
+          } catch (error) {
+            console.error('batch progress delivery failed:', error)
+          }
+        })
+        let failed = 0
+        let requestedAction: BatchProgress['requestedAction']
+        queue.setListener((progress) => {
+          const immediate = progress.status !== 'running' || progress.failed > failed ||
+            progress.requestedAction !== requestedAction
+          failed = progress.failed
+          requestedAction = progress.requestedAction
+          publisher.update(progress, immediate)
+          // Acknowledge admission without waiting for the batch to finish.
+          if (progress.status === 'running') resolve()
+        })
         try {
-          this.dependencies.emit(channel, progress)
-        } catch (error) {
-          console.error('batch progress delivery failed:', error)
+          await run()
+        } finally {
+          // Clear pending delivery before releasing the coordinator's exclusive run.
+          publisher.close()
+          queue.setListener(null)
         }
+      }).then(() => resolve(), (error) => {
+        console.error(errorMessage, error)
+        reject(error)
       })
-      let failed = 0
-      queue.setListener((progress) => {
-        const immediate = progress.status !== 'running' || progress.failed > failed
-        failed = progress.failed
-        publisher.update(progress, immediate)
-      })
-      try {
-        await run()
-      } finally {
-        // Clear pending delivery before releasing the coordinator's exclusive run.
-        publisher.close()
-        queue.setListener(null)
-      }
-    }).catch((error) => console.error(errorMessage, error))
+    })
   }
 
-  discardActiveBatch(): boolean {
+  discardActiveBatch(expectedJobId?: string): boolean {
+    const running = this.runningBatch()
+    if (running) {
+      if (expectedJobId !== undefined && running.queue.getProgress().jobId !== expectedJobId) return false
+      running.queue.discard()
+      return true
+    }
     const job = this.dependencies.checkpoints.load()
-    if (!job) return false
+    if (!job || expectedJobId !== undefined && job.jobId !== expectedJobId) return false
+    if (this.dependencies.coordinator.isRunning()) {
+      throw new Error(`${this.dependencies.coordinator.getActiveLabel()}进行中，请稍后再试`)
+    }
+    const progress: BatchProgress = {
+      ...this.dependencies.checkpoints.toProgress(job),
+      currentCode: null,
+      status: 'cancelled'
+    }
     if (job.kind === 'video') {
       this.dependencies.videoQueue.discard()
-      if (!this.dependencies.videoQueue.isRunning()) {
-        this.dependencies.emit(IPC.SCRAPE_VIDEO_BATCH_PROGRESS, idleBatchProgress())
-      }
+      this.dependencies.emit(IPC.SCRAPE_VIDEO_BATCH_PROGRESS, progress)
       return true
     }
     this.dependencies.actressQueue.discard()
-    if (!this.dependencies.actressQueue.isRunning()) {
-      this.dependencies.emit(IPC.ACTRESS_SCRAPE_BATCH_PROGRESS, idleBatchProgress())
-    }
+    this.dependencies.emit(IPC.ACTRESS_SCRAPE_BATCH_PROGRESS, progress)
     return true
   }
 
@@ -490,7 +525,7 @@ export class ScrapeJobController {
     this.assertQueuesIdleForNewBatch()
   }
 
-  private assertCanResumeBatch(): void {
+  private getResumableBatch(expectedJobId?: string): PersistedBatchScrapeJob | null {
     if (this.avatarAutoCrop.hasActiveBatch()) {
       throw new Error('批量智能构图正在进行中，请完成或停止后再试')
     }
@@ -501,8 +536,9 @@ export class ScrapeJobController {
       throw new Error('批量刮削已在进行中')
     }
     const job = this.dependencies.checkpoints.load()
+    if (expectedJobId !== undefined && job?.jobId !== expectedJobId) return null
     if (!job) throw new Error('没有可继续的批量刮削任务')
-    if (job.kind === 'actress') this.dependencies.checkpoints.assertActressRecoverable(job)
+    return job.kind === 'actress' ? this.dependencies.checkpoints.assertActressRecoverable(job) : job
   }
 }
 
@@ -516,18 +552,17 @@ export function createDefaultScrapeJobController(
   boundary: Pick<ScrapeJobControllerDependencies, 'emit' | 'rendererAvailable'> & {
     avatarAutoCropOptions?: ScrapeJobControllerDependencies['avatarAutoCropOptions']
     backend?: CatalogBackend
+    translations?: ScrapeTranslationService
   }
 ): ScrapeJobController {
-  const binding = createScrapeCatalogBinding(boundary.backend)
+  const binding = createScrapeCatalogBinding(boundary.backend, boundary.translations)
   const remote = boundary.backend?.mode === 'remote' ? boundary.backend : null
   const catalogKey = remote ? () => catalogKeyFor(boundary.backend) : 'local'
   return createScrapeJobController({
     coordinator: scrapeRunCoordinator,
     assertBatchAvailable: assertBatchScrapeAvailable,
     getBatchState: getBatchScrapeState,
-    videoQueue: remote
-      ? createVideoBatchScrapeQueue(remote, catalogKey)
-      : videoBatchScrapeQueue,
+    videoQueue: new VideoBatchScrapeQueue(binding, catalogKey),
     actressQueue: remote
       ? createActressScrapeQueue(remote, catalogKey)
       : actressScrapeQueue,
@@ -601,17 +636,4 @@ function rematchScopeToBatchStatus(scope: VideoRematchScope): VideoBatchScrapeSt
   if (scope === 'scraped') return 1
   if (scope === 'failed') return 2
   return 'all'
-}
-
-function idleBatchProgress(): BatchProgress {
-  return {
-    total: 0,
-    current: 0,
-    success: 0,
-    pending: 0,
-    failed: 0,
-    currentCode: null,
-    status: 'idle',
-    logs: []
-  }
 }

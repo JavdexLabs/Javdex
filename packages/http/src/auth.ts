@@ -35,6 +35,10 @@ export async function verifyPassword(
 
 interface SessionEntry extends Omit<WebDevice, 'expires'> {
   digest: string
+  playerKey?: string
+}
+export class InvalidWebSessionStoreError extends Error {
+  constructor() { super('设备记录无效') }
 }
 /** Persistent records contain hashes only; unremembered sessions never reach disk. */
 export class WebSessions {
@@ -45,9 +49,11 @@ export class WebSessions {
     load = true
   ) {
     if (load && file && fs.existsSync(file)) {
-      const rows: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
+      const content = fs.readFileSync(file, 'utf8')
+      let rows: unknown
+      try { rows = JSON.parse(content) } catch { throw new InvalidWebSessionStoreError() }
       if (!Array.isArray(rows) || rows.length > 100)
-        throw new Error('设备记录无效')
+        throw new InvalidWebSessionStoreError()
       for (const row of rows) {
         if (
           !row ||
@@ -57,11 +63,12 @@ export class WebSessions {
           !/^[a-f0-9]{32}$/.test(row.id) ||
           typeof row.name !== 'string' ||
           row.name.length > 80 ||
+          (row.playerKey !== undefined && (typeof row.playerKey !== 'string' || !/^[a-f0-9]{64}$/.test(row.playerKey))) ||
           row.remember !== true ||
           !Number.isFinite(row.created) ||
           !Number.isFinite(row.touched)
         )
-          throw new Error('设备记录无效')
+          throw new InvalidWebSessionStoreError()
         this.sessions.set(row.digest, row)
       }
       this.prune()
@@ -112,22 +119,32 @@ export class WebSessions {
     }
   }
   create(remember = false, name = '浏览器'): string {
+    return this.issue(remember, name).token
+  }
+  createPlayer(name: string, client: string, deviceId?: string): { token: string; replaced: string[] } {
+    const playerKey = deviceId ? digest(JSON.stringify([client.toLowerCase(), deviceId])) : undefined
+    return this.issue(Boolean(playerKey), name, playerKey)
+  }
+  private issue(remember: boolean, name: string, playerKey?: string): { token: string; replaced: string[] } {
     this.prune()
-    if (this.sessions.size >= 100)
+    const previous = playerKey ? [...this.sessions.values()].filter(row => row.playerKey === playerKey) : []
+    if (this.sessions.size - previous.length >= 100)
       throw new Error('设备数量已达上限，请先撤销旧设备')
     const token = randomBytes(32).toString('base64url')
     const key = digest(token)
-    this.commit((rows) =>
+    this.commit((rows) => {
+      for (const row of previous) rows.delete(row.digest)
       rows.set(key, {
         digest: key,
         id: randomBytes(16).toString('hex'),
         name: name.slice(0, 80),
         remember,
+        ...(playerKey ? { playerKey } : {}),
         created: this.now(),
         touched: this.now()
       })
-    )
-    return token
+    })
+    return { token, replaced: previous.map(row => row.id) }
   }
   check(token: string): boolean {
     this.prune()

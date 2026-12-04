@@ -2,6 +2,7 @@ import { Worker } from 'node:worker_threads'
 import type { WebCatalogQueryReads } from '@http/catalogWorkerAdapter'
 import type { WebBrowseQuery, WebCollections, WebHome } from '@http/catalogQueryRequest'
 import type { WebBrowse } from '@shared/webTypes'
+import type { JellyfinCatalogQuery, JellyfinCatalogResult } from '@http/jellyfin/catalogQuery'
 
 type WorkerMessage =
   | { type: 'ready' }
@@ -67,6 +68,10 @@ export class WebCatalogWorkerClient implements WebCatalogQueryReads {
     private readonly databasePath: string
   ) {}
 
+  readJellyfin(query: JellyfinCatalogQuery, signal?: AbortSignal): Promise<JellyfinCatalogResult> {
+    return this.request('jellyfin', query, signal) as Promise<JellyfinCatalogResult>
+  }
+
   readWebBrowse(query: WebBrowseQuery, signal?: AbortSignal): Promise<WebBrowse> {
     return this.request('web-browse', query, signal) as Promise<WebBrowse>
   }
@@ -122,13 +127,14 @@ export class WebCatalogWorkerClient implements WebCatalogQueryReads {
   }
 
   private async request(
-    operation: 'web-browse' | 'web-home' | 'web-collections',
+    operation: 'web-browse' | 'web-home' | 'web-collections' | 'jellyfin',
     query: unknown,
     signal?: AbortSignal
   ): Promise<unknown> {
     if (this.disposed) throw new Error('Catalog read client disposed')
     if (signal?.aborted) throw abortError()
     await this.ensureStarted()
+    if (signal?.aborted) throw abortError()
     const id = ++this.nextId
     return await new Promise((resolve, reject) => {
       const abort = (): void => {

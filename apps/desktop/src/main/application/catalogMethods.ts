@@ -22,6 +22,8 @@ export const CATALOG_METHODS = {
   },
   videos: {
     edit: true,
+    applyTranslation: true,
+    translationTargets: true,
     clearMeta: true,
     markScrapeSuccess: true,
     markScrapeFailed: true,
@@ -187,6 +189,7 @@ export const CATALOG_METHODS = {
     pairClose: true,
     pairInspect: true,
     pairDecide: true,
+    playerRemove: true,
     deviceRemove: true,
     deviceRename: true,
     deviceReset: true,

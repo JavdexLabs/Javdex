@@ -1,4 +1,5 @@
 import type { CatalogTaskSnapshot, CatalogTaskState } from '@shared/protocol/tasks'
+import { isStructuredError } from '@shared/protocol/errors'
 import type { CatalogBackend } from './catalogBackend'
 
 const TERMINAL_STATES = new Set<CatalogTaskState>([
@@ -148,6 +149,7 @@ export async function waitForCatalogTask(options: {
   const now = options.now ?? Date.now
   const sleep = options.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)))
   const deadline = options.timeoutMs === null ? Number.POSITIVE_INFINITY : now() + (options.timeoutMs ?? 120_000)
+  const catalogId = options.backend.session().catalogId
   let current: CatalogTaskSnapshot | null = null
   let delayMs = 0
   let failureBackoffMs = intervalMs
@@ -159,6 +161,9 @@ export async function waitForCatalogTask(options: {
     }
     const requestGeneration = options.backend.generation
     const expectedCatalogId = options.backend.session().catalogId
+    if (catalogId && expectedCatalogId && catalogId !== expectedCatalogId) {
+      throw new Error('资料库已更换，已停止等待原任务')
+    }
     let incoming: CatalogTaskSnapshot
     try {
       incoming = (await withAbort(
@@ -172,6 +177,7 @@ export async function waitForCatalogTask(options: {
         failureBackoffMs = intervalMs
         continue
       }
+      if (isStructuredError(error) && ['INVALID_INPUT', 'AUTH_REQUIRED', 'WRITER_REVOKED', 'UNSUPPORTED_CAPABILITY'].includes(error.code)) throw error
       if (now() >= deadline) throw error
       delayMs = isAbortError(error) ? 0 : failureBackoffMs
       if (!isAbortError(error)) {

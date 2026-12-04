@@ -10,10 +10,11 @@ import type { AiSubtitleController } from './useAiSubtitles'
 import { playbackTime } from './playbackTime'
 import styles from './AiSubtitleToggle.module.css'
 
-export default function AiSubtitleToggle({ playback, controller, onOpenModels }: {
+export default function AiSubtitleToggle({ playback, controller, onOpenModels, focusPlayback }: {
   playback: PlaybackSnapshot
   controller: AiSubtitleController
   onOpenModels: (sessionId: string) => Promise<void>
+  focusPlayback: () => void
 }): JSX.Element {
   const { state, enabled, busy, pending, error, execute } = controller
   const { state: models } = useLocalModels()
@@ -43,7 +44,10 @@ export default function AiSubtitleToggle({ playback, controller, onOpenModels }:
   const description = feedback || (unsupported ? '请在模型设置中查看可用的运行环境。'
     : missingFiles ? '请在字幕模型设置中下载所选模型及所需文件。' : '选择日语识别和中文翻译模型，并下载所需文件。')
   const canStart = playback.seekable && playback.duration != null && playback.phase !== 'opening' && playback.phase !== 'error'
-  const disabled = pending === 'stop' || !enabled && (busy || !state && !error || state?.installed && !canStart)
+  const saved = state?.savedSubtitle
+  const usingSaved = saved?.active
+  const showProgress = enabled && !usingSaved && !(saved && pending === 'start')
+  const disabled = pending === 'stop' || !enabled && (busy || !state && !error || !saved && state?.installed && !canStart)
   const positionText = (value: number | null | undefined): string => value == null
     ? pending === 'start' || state?.phase === 'preparing' ? '准备中' : '等待处理'
     : playbackTime(value)
@@ -60,15 +64,15 @@ export default function AiSubtitleToggle({ playback, controller, onOpenModels }:
   }
   async function toggle(): Promise<void> {
     if (disabled) return
-    if (!enabled && (!state?.installed || unsupported)) { setOpen(value => !value); return }
+    if (!enabled && !saved && (!state?.installed || unsupported)) { setOpen(value => !value); return }
     setOpen(false)
     const succeeded = await execute({ action: enabled ? 'stop' : 'start' })
     if (!succeeded && mounted.current) setOpen(true)
   }
   return <div className={styles.root}>
-    <div className={styles.card} data-enabled={enabled}>
-      <div className={styles.progress} aria-hidden={!enabled}>
-        {enabled && <div id={`${id}-position`} className={styles.positions} role="group" aria-label="AI 字幕处理位置">
+    <div className={styles.card} data-enabled={enabled} data-show-progress={showProgress}>
+      <div className={styles.progress} aria-hidden={!showProgress}>
+        {showProgress && <div id={`${id}-position`} className={styles.positions} role="group" aria-label="AI 字幕处理位置">
           {positions.map(position => <div key={position.label} className={styles.position}>
             <span className={styles.mark} aria-hidden="true">{position.complete ? <Check size={12} className={position.className} />
               : <Circle size={6} fill="currentColor" className={position.className} />}</span>
@@ -77,11 +81,12 @@ export default function AiSubtitleToggle({ playback, controller, onOpenModels }:
           </div>)}
         </div>}
       </div>
-      <label ref={anchor} className={styles.toggle} title={enabled ? '停止 AI 字幕并恢复此前字幕' : state?.installed && !canStart ? '当前影片暂不能生成 AI 字幕' : 'AI 日中字幕'}>
+      <label ref={anchor} className={styles.toggle} title={enabled ? '停止 AI 字幕并恢复此前字幕' : saved ? '使用已保存的 AI 字幕' : state?.installed && !canStart ? '当前影片暂不能生成 AI 字幕' : 'AI 日中字幕'}>
         <span>AI 字幕</span>
         <Switch checked={enabled} disabled={Boolean(disabled)} aria-label="AI 字幕"
+          tabIndex={-1} onFocus={focusPlayback}
           aria-expanded={open} aria-controls={open ? id : undefined}
-          aria-describedby={open ? `${id}-description` : enabled ? `${id}-position` : undefined}
+          aria-describedby={open ? `${id}-description` : showProgress ? `${id}-position` : undefined}
           onChange={() => void toggle()} />
       </label>
     </div>

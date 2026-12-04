@@ -32,6 +32,7 @@ description: Javdex 各平台真实存储路径、userData 与 /program 文件�
 | `.media_assets_key` | 开启图片磁盘加密时生成的 32 字节 AES-256-GCM 主密钥文件。 | 本机文件权限（`0o600`） | ❌ 否 |
 | `settings.json` | 全局应用配置（默认刮削源、组合刮削器字段映射、请求延迟等）。 | 明文 JSON | ❌ 否 |
 | `this-computer.json` | 当前电脑专属配置（本地/远程模式、局域网 Web 开关、7 项防窥遮罩、托盘驻留、播放器偏好、AI 字幕开关）。 | 明文 JSON | ❌ 否 |
+| `startup-password.json` | 桌面应用锁的密码校验值及重试状态。 | 随机盐与 scrypt 哈希、本机文件权限（`0o600`） | ❌ 否 |
 | `ai-configuration.json` | 模型管理 Schema v4 配置（云端服务商列表、工作负载模型指派、本地模型目录与加速后端配置）。 | 明文 JSON | ❌ 否 |
 | `ai-configuration.secrets.json` | 云端大模型服务商的 API Key 密文存储。 | Electron `safeStorage` | ❌ 否 |
 | `scraper-service-secrets.json` | 自建 MetaTube 服务的 Bearer API Token 密文。 | Electron `safeStorage` | ❌ 否 |

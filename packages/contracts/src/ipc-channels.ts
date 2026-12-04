@@ -28,6 +28,7 @@ export const IPC = {
   WEB_ACCESS_PAIR_CLOSE: 'webAccess:pairClose',
   WEB_ACCESS_PAIR_INSPECT: 'webAccess:pairInspect',
   WEB_ACCESS_PAIR_DECIDE: 'webAccess:pairDecide',
+  WEB_ACCESS_PLAYER_REMOVE: 'webAccess:playerRemove',
   WEB_ACCESS_DEVICE_REMOVE: 'webAccess:deviceRemove',
   WEB_ACCESS_DEVICE_RENAME: 'webAccess:deviceRename',
   WEB_ACCESS_DEVICE_RESET: 'webAccess:deviceReset',
@@ -36,6 +37,7 @@ export const IPC = {
   WEB_ACCESS_REVOKE: 'webAccess:revoke',
   SETTINGS_GET: 'settings:get',
   SETTINGS_UPDATE: 'settings:update',
+  SETTINGS_STARTUP_PASSWORD: 'settings:startup-password',
   SETTINGS_PICK_FOLDER: 'settings:pickFolder',
   SETTINGS_LIBRARY_PATH_REMOVE_PREVIEW: 'settings:libraryPathRemovePreview',
   SETTINGS_LIBRARY_PATH_REMOVE_CONFIRM: 'settings:libraryPathRemoveConfirm',
@@ -348,6 +350,7 @@ export const IPC = {
   RECENT_PLAYBACK_REMOVE: 'recentPlayback:remove',
   RECENT_PLAYBACK_CLEAR: 'recentPlayback:clear',
   RECENT_PLAYBACK_CHANGED: 'recentPlayback:changed',
+  WATCH_LATER_REMOVED: 'playlist:watchLaterRemoved',
   PLAYBACK_AI_SUBTITLE_SNAPSHOT: 'playback:ai-subtitle-snapshot',
   SUBTITLE_TASKS_SNAPSHOT: 'subtitles:tasks',
   SUBTITLE_BATCH_CONTEXT: 'subtitles:batch-context',
@@ -368,7 +371,15 @@ export const IPC = {
   ASSET_FETCH_REMOTE_IMAGE: 'asset:fetchRemoteImage',
 
   // LLM utilities
-  LLM_TRANSLATE_TO_CHINESE: 'llm:translateToChinese'
+  LLM_TRANSLATE_TO_CHINESE: 'llm:translateToChinese',
+  METADATA_TRANSLATION_MODEL: 'metadataTranslation:model',
+  METADATA_TRANSLATION_START: 'metadataTranslation:start',
+  METADATA_TRANSLATION_LIST: 'metadataTranslation:list',
+  METADATA_TRANSLATION_PAGE: 'metadataTranslation:page',
+  METADATA_TRANSLATION_BULK_TARGETS: 'metadataTranslation:bulkTargets',
+  METADATA_TRANSLATION_SELECTION: 'metadataTranslation:selection',
+  METADATA_TRANSLATION_COMMAND: 'metadataTranslation:command',
+  METADATA_TRANSLATION_APPLIED: 'metadataTranslation:applied'
 } as const
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC]

@@ -25,6 +25,7 @@ export function useAiSubtitles(sessionId: string | null) {
   }, [sessionId])
   const state = observed?.sessionId && observed.sessionId !== sessionId
     ? { ...observed, sessionId: null, enabled: false, error: null, phase: 'idle' as const,
+      savedSubtitle: undefined,
       activeStart: null, recognizedSeconds: 0, translatedSeconds: 0, recognizedUntil: null, translatedUntil: null, duration: null }
     : observed
   const execute = async (command: AiSubtitleCommand): Promise<boolean> => {

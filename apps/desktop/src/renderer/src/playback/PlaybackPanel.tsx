@@ -137,7 +137,8 @@ export default function PlaybackPanel(): JSX.Element | null {
         target.matches('input[type="range"][aria-label="音量"]')
         || volumeKey && target.matches('input[type="range"][aria-label="播放进度"]'))
       if (typeof Element !== 'undefined' && target instanceof Element) {
-        if (!focusedPlayerSlider && target.closest('input,select,textarea,[contenteditable]:not([contenteditable="false"]),[role="combobox"],[role="listbox"],[role="slider"],[aria-haspopup="listbox"]')) return
+        const allowsSeek = seek && target.closest('[data-playback-seek-shortcuts]')
+        if (!focusedPlayerSlider && !allowsSeek && target.closest('input,select,textarea,[contenteditable]:not([contenteditable="false"]),[role="combobox"],[role="listbox"],[role="slider"],[aria-haspopup="listbox"]')) return
         if (key === ' ' && target.closest('button,[role="button"],a[href],summary')) return
       }
       if (seek && (current.phase === 'opening' || current.resumePosition != null || !current.seekable)) {
@@ -429,7 +430,7 @@ export default function PlaybackPanel(): JSX.Element | null {
           <Button size="sm" disabled={recoverySession === state.sessionId} onClick={() => void recover(true)}>使用外部播放器打开</Button>
           <label>音轨{trackSelect('audio')}</label>
           <p className={styles.note}>声道数来自文件标记，不代表设备实际输出。</p>
-          <label>倍速{speedSelect()}</label>
+          <label data-playback-seek-shortcuts>倍速{speedSelect()}</label>
           {state.chapters.length > 0 && <label>章节<SelectControl aria-label="章节" value="none" disabled={seekDisabled} onChange={event => control({ kind: 'seek', seconds: Number(event.target.value) })}>
             <option value="none">跳到章节…</option>{state.chapters.map((chapter, index) => <option key={index} value={chapter.time}>{chapter.title}</option>)}
           </SelectControl></label>}
@@ -530,7 +531,8 @@ export default function PlaybackPanel(): JSX.Element | null {
               onChange={event => changeVolume(state.sessionId, Number(event.target.value))} aria-valuetext={`${volume}%`} />
             <span className={styles.volumeValue}>{volume}%</span>
           </div>
-          {!docked && <><span className={styles.spacer} /><AiSubtitleToggle key={`${state.sessionId}-${state.presentation}`} playback={state} controller={aiSubtitles} onOpenModels={openSubtitleModels} /><span className={styles.separator} /><div className={styles.quickControls}>{speedSelect(true)}</div>
+          {!docked && <><span className={styles.spacer} /><AiSubtitleToggle key={`${state.sessionId}-${state.presentation}`} playback={state} controller={aiSubtitles} onOpenModels={openSubtitleModels}
+            focusPlayback={() => video.current?.focus({ preventScroll: true })} /><span className={styles.separator} /><div className={styles.quickControls} data-playback-seek-shortcuts>{speedSelect(true)}</div>
             <span className={styles.separator} /><IconButton ref={settingsToggle} size="control" icon={<SlidersHorizontal size={18} />} label="播放设置" aria-expanded={options} aria-controls={settingsId} aria-pressed={options} onClick={() => presentationHistory.setOptions(!options)} /></>}
           <IconButton size="control" icon={docked ? <PanelTop size={18} /> : fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
             label={docked ? '恢复展开' : fullscreen ? '退出全屏' : '全屏'} disabled={waitingResume && !docked}

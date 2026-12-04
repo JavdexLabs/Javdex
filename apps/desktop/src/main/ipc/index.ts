@@ -15,7 +15,7 @@ import { registerDesktopSessionHandlers } from './desktopSessionHandlers'
 import { registerVideoHandlers, type VideoHandlerDesktopPorts } from './videoHandlers'
 import { registerUpdateHandlers } from './updateHandlers'
 import { createServerUpdateService } from '../desktop/serverUpdateService'
-import { appCommandAdapter } from './appContractAdapter'
+import { appCommandAdapter, appEventAdapter } from './appContractAdapter'
 import { IPC } from '@shared/ipc-channels'
 import type { IpcContext } from './shared'
 import { configureIpcSecurity } from './ipcSecurity'
@@ -31,11 +31,14 @@ import type { CatalogBackend } from '../application/catalogBackend'
 import type { DesktopSettingsStore } from '../application/desktopPorts'
 import type { DesktopWorkStoreHandle } from '../desktop/workStore'
 import { bindMainWindow } from '../desktop/mainWindowBindings'
+import type { createMetadataTranslationTasks } from '../services/metadataTranslationTasks'
 
 export interface RegisterIpcHandlersOptions {
   backend: CatalogBackend
+  isDesktopLocked: () => boolean
   settings: DesktopSettingsStore
   workStore: DesktopWorkStoreHandle
+  translation: ReturnType<typeof createMetadataTranslationTasks>
   videoDesktop?: VideoHandlerDesktopPorts
   actressDesktop?: ActressHandlerDesktopQueries
   mediaLibraryDesktop?: MediaLibraryHandlerDesktopPorts
@@ -47,11 +50,19 @@ export function registerIpcHandlers(
   options: RegisterIpcHandlersOptions
 ): void {
   const ctx: IpcContext = { getWindow }
-  configureIpcSecurity({ getWindow, isTrustedUrl })
+  configureIpcSecurity({ getWindow: () => options.isDesktopLocked() ? null : getWindow(), isTrustedUrl })
 
   registerDesktopSessionHandlers(ctx, { backend: options.backend, settings: options.settings })
   registerBackupHandlers(ctx, options.backend)
   registerSettingsHandlers(ctx, options.backend)
+  const { translation } = options
+  appCommandAdapter.register(IPC.METADATA_TRANSLATION_MODEL, translation.modelView)
+  appCommandAdapter.register(IPC.METADATA_TRANSLATION_START, translation.start)
+  appCommandAdapter.register(IPC.METADATA_TRANSLATION_LIST, translation.list)
+  appCommandAdapter.register(IPC.METADATA_TRANSLATION_PAGE, translation.page)
+  appCommandAdapter.register(IPC.METADATA_TRANSLATION_BULK_TARGETS, translation.bulkTargets)
+  appCommandAdapter.register(IPC.METADATA_TRANSLATION_SELECTION, translation.selection)
+  appCommandAdapter.register(IPC.METADATA_TRANSLATION_COMMAND, translation.command)
   registerNfoExportHandlers(ctx, options.backend)
   registerMediaLibraryHandlers(options.backend, options.mediaLibraryDesktop)
   registerUpdateHandlers(ctx)
@@ -62,7 +73,7 @@ export function registerIpcHandlers(
   registerPlaylistHandlers(options.backend)
   registerActressHandlers(options.backend, options.actressDesktop)
   registerFacetHandlers(options.backend)
-  registerScrapeHandlers(ctx, options.backend)
+  registerScrapeHandlers(ctx, options.backend, translation.scrape)
   registerPluginDevHandlers(ctx)
   registerLibraryCuratorHandlers(options.backend)
   registerAgentMetadataHandlers(ctx, options.backend)
@@ -71,7 +82,10 @@ export function registerIpcHandlers(
     workStore: options.workStore
   })
   const recentStarted = registerRecentPlaybackHandlers(ctx, options.backend)
-  const openBuiltin = registerBuiltinPlayback(options.backend, getWindow, options.settings, recentStarted)
-  registerPlayerHandlers(options.backend, options.settings, openBuiltin, recentStarted)
+  const watchLaterRemoved = (playlistId: number, videoId: number): void => {
+    appEventAdapter.send(getWindow()?.webContents, IPC.WATCH_LATER_REMOVED, { playlistId, videoId })
+  }
+  const openBuiltin = registerBuiltinPlayback(options.backend, getWindow, options.settings, recentStarted, watchLaterRemoved)
+  registerPlayerHandlers(options.backend, options.settings, openBuiltin, recentStarted, watchLaterRemoved)
   bindMainWindow(getWindow())
 }

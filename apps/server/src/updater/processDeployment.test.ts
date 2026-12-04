@@ -22,10 +22,13 @@ for (const badWorker of [false, true]) test(`image startup transaction with real
       readyTimeoutMs: 3000, probe: async () => JSON.parse(fs.readFileSync(path.join(config.dataDir, 'catalog.fixture.json'), 'utf8'))
     })
     await deployment.startCurrent()
+    assert.equal(supervisor.browserPolicy?.('GET', '/'), 'web')
+    assert.equal(supervisor.browserPolicy?.('GET', '/api/fixture'), undefined)
     const original = await deployment.inspect()
     await deployment.stop()
+    assert.equal(Boolean(supervisor.browserPolicy), false)
     fs.writeFileSync(path.join(config.dataDir, 'user-bytes'), 'preserve image upgrade data')
-    makeRelease(config.seedDir, '0.8.1', badWorker)
+    makeRelease(config.seedDir, '0.8.1', badWorker, '/api/fixture')
     const image = store.imageRelease()
     const manager = new ServerUpdateManager(config.stateDir, {}, deployment)
     await manager.installImage(image.release, image.bytes, () => store.prepareImage(image.release))
@@ -33,8 +36,14 @@ for (const badWorker of [false, true]) test(`image startup transaction with real
     assert.equal(store.current(), releaseId(image.release))
     assert.equal((await deployment.inspect()).identity.serverId, original.identity.serverId)
     assert.equal(fs.readFileSync(path.join(config.dataDir, 'user-bytes'), 'utf8'), 'preserve image upgrade data')
-    if (badWorker) assert.equal(supervisor.running, false)
-    else assert.equal((await requestBusiness(new URL('/manage/v1/handshake.get', config.serverUrl), config.healthHost)).status, 200)
+    if (badWorker) {
+      assert.equal(supervisor.running, false)
+      assert.equal(supervisor.browserPolicy, undefined)
+    } else {
+      assert.equal(supervisor.browserPolicy?.('GET', '/'), undefined)
+      assert.equal(supervisor.browserPolicy?.('GET', '/api/fixture'), 'web')
+      assert.equal((await requestBusiness(new URL('/manage/v1/handshake.get', config.serverUrl), config.healthHost)).status, 200)
+    }
   } finally { await supervisor.shutdown(); fs.rmSync(root, { recursive: true, force: true }) }
 })
 

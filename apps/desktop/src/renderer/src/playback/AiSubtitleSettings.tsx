@@ -16,7 +16,7 @@ export default function AiSubtitleSettings({ playback, onOpenModels, controller 
 }): JSX.Element {
   const { state: models } = useLocalModels()
   const fallback = useAiSubtitles(controller ? null : playback.sessionId)
-  const { state, busy: commandBusy, error: commandError, enabled, execute } = controller ?? fallback
+  const { state, pending, busy: commandBusy, error: commandError, enabled, execute } = controller ?? fallback
   const [navigationBusy, setBusy] = useState(false)
   const [navigationError, setError] = useState<string | null>(null)
   const busy = commandBusy || navigationBusy
@@ -35,7 +35,12 @@ export default function AiSubtitleSettings({ playback, onOpenModels, controller 
     } catch { if (revision === request.current.revision) setError('无法打开模型设置，请先收起播放器后打开设置') }
     finally { if (revision === request.current.revision) setBusy(false) }
   }
+  const saved = state?.savedSubtitle
+  const savedLabel = saved?.output === 'japanese' ? '日语' : '日中双语'
   const status = !state ? '正在读取状态'
+    : saved?.active ? `正在显示已保存的${savedLabel} AI 字幕`
+      : saved && pending === 'start' ? '正在开启 AI 字幕'
+        : !enabled && saved ? `可使用已保存的${savedLabel} AI 字幕`
     : !enabled ? state.installed ? '字幕模型与运行依赖已就绪' : '请在字幕模型设置中选择模型并下载所需文件'
       : state.taskStatus === 'queued' ? '任务排队中'
         : state.taskStatus === 'paused' ? '生成已暂停，已生成部分仍可使用'
@@ -61,17 +66,17 @@ export default function AiSubtitleSettings({ playback, onOpenModels, controller 
       <Button size="sm" disabled={busy} onClick={() => void openModels()}>字幕模型设置</Button>
       <Button size="sm" disabled={busy} onClick={() => void execute({ action: 'view-log' })}>查看日志</Button>
     </div>
-    {state?.supported === false ? <p className={styles.note}>当前平台无法运行内置字幕模型，请在模型设置中查看运行环境。</p> : <>
+    {state?.supported === false && !saved ? <p className={styles.note}>当前平台无法运行内置字幕模型，请在模型设置中查看运行环境。</p> : <>
       <div className={styles.actions}>
-        {state?.installed && <Button size="sm" variant={enabled ? 'default' : 'primary'}
-          disabled={!enabled && (busy || !playback.seekable || playback.duration == null || playback.phase === 'error')}
+        {(state?.installed || saved) && <Button size="sm" variant={enabled ? 'default' : 'primary'}
+          disabled={!enabled && (busy || !saved && (!playback.seekable || playback.duration == null || playback.phase === 'error'))}
           onClick={() => void execute({ action: enabled ? 'stop' : 'start' })}>{enabled ? playback.source === 'local' ? '关闭 AI 字幕显示' : '停止 AI 字幕' : '开启 AI 字幕'}</Button>}
         {enabled && state?.error && <Button size="sm" disabled={busy} onClick={() => void execute({ action: 'retry' })}>重试未完成字幕</Button>}
       </div>
       <p className={styles.status} role="status" aria-live="polite">{status}</p>
       {state?.taskStatus && <p className={styles.note}>{state.taskStatus === 'completed' ? '字幕已保存，可在字幕管理中查看' : state.taskStatus === 'awaiting-save' ? '生成完成，等待保存，请打开字幕管理处理' : state.taskStatus === 'paused' ? '生成已暂停，可在任务中继续' : '可在任务中心查看和管理后台字幕任务'}</p>}
-      {enabled && <p className={styles.note}>已识别 {playbackTime(state?.recognizedSeconds ?? 0)} · 已翻译 {playbackTime(state?.translatedSeconds ?? 0)} / {playbackTime(playback.duration ?? 0)}</p>}
-      {state?.installed && <>
+      {enabled && !saved?.active && <p className={styles.note}>已识别 {playbackTime(state?.recognizedSeconds ?? 0)} · 已翻译 {playbackTime(state?.translatedSeconds ?? 0)} / {playbackTime(playback.duration ?? 0)}</p>}
+      {state?.installed && !saved?.active && <>
         <label className={styles.field}>AI 字幕显示<SelectControl value={state.display} aria-label="AI 字幕显示" disabled={busy}
           onChange={event => void execute({ action: 'display', value: event.target.value as AiSubtitleSnapshot['display'] })}>
           <option value="bilingual">中日双语</option><option value="chinese">仅中文</option><option value="japanese">仅日语</option>

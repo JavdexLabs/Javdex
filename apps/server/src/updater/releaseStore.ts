@@ -9,9 +9,13 @@ import { isServerReleasePath, releaseDescriptorSchema, SERVER_RELEASE_REQUIRED_F
 import type { UpdaterConfig } from './config'
 import { readJsonIfExists, writeJsonAtomic } from './files'
 import type { DeploymentRelease } from './deployment'
-import { assertServerEnvironmentVersion } from '@shared/serverEnvironment'
+import { assertServerEnvironmentVersion, SERVER_ENVIRONMENT_VERSION } from '@shared/serverEnvironment'
+import { browserRoutesManifest } from '@http/browserRoutes'
+import { BROWSER_ROUTES_ENVIRONMENT, BROWSER_ROUTES_FILE, BROWSER_ROUTES_MAX_BYTES, compileBrowserRoutePolicy, type BrowserRoutePolicy } from '@http/browserRoutePolicy'
 
 const run = promisify(execFile)
+// A pre-policy release still enforces its own HTTP allowlist inside the business server.
+const legacyBrowserPolicy = compileBrowserRoutePolicy(browserRoutesManifest)
 export { isServerReleasePath as releasePath } from '@shared/serverUpdateTypes'
 export async function fileHash(file: string): Promise<string> {
   const hash = createHash('sha256')
@@ -74,9 +78,24 @@ export class ReleaseStore {
     if (fs.statSync(file).size > 4 * 1024 ** 2) throw new Error('发行清单超过限制')
     const result = releaseDescriptorSchema.parse(JSON.parse(fs.readFileSync(file, 'utf8')))
     if (result.platform !== this.platform || result.runtime !== SERVER_RUNTIME_ID) throw new Error('发行包与当前容器运行环境不兼容')
+    // Older installed releases can still boot while upgrading the image. A newer release requires its own runtime.
+    if (result.environmentVersion !== undefined && result.environmentVersion > SERVER_ENVIRONMENT_VERSION) {
+      assertServerEnvironmentVersion(result.environmentVersion)
+    }
     for (const name of Object.keys(result.files)) if (!isServerReleasePath(name) || name === 'release.json') throw new Error('发行清单含不安全路径')
     for (const name of SERVER_RELEASE_REQUIRED_FILES) if (!Object.hasOwn(result.files, name)) throw new Error(`完整发行包缺少 ${name}`)
     return result
+  }
+  browserPolicy(directory: string, descriptor = this.descriptor(directory)): BrowserRoutePolicy {
+    if ((descriptor.environmentVersion ?? 0) < BROWSER_ROUTES_ENVIRONMENT) return legacyBrowserPolicy
+    const file = path.join(directory, BROWSER_ROUTES_FILE)
+    const expected = descriptor.files[BROWSER_ROUTES_FILE]
+    if (!expected || expected.bytes > BROWSER_ROUTES_MAX_BYTES || !fs.lstatSync(file).isFile() || fs.statSync(file).size !== expected.bytes) {
+      throw new Error('发行包缺少有效的浏览路由清单')
+    }
+    const bytes = fs.readFileSync(file)
+    if (bytes.length !== expected.bytes || createHash('sha256').update(bytes).digest('hex') !== expected.sha256) throw new Error('浏览路由清单校验失败')
+    return compileBrowserRoutePolicy(JSON.parse(bytes.toString('utf8')))
   }
   async verify(directory: string, manifest?: DeploymentRelease): Promise<ServerReleaseDescriptor> {
     const descriptor = this.descriptor(directory)
@@ -98,6 +117,7 @@ export class ReleaseStore {
     }
     await walk(directory)
     if (found.size !== Object.keys(descriptor.files).length) throw new Error('发行包文件集合不完整')
+    this.browserPolicy(directory, descriptor)
     const product = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8')) as { version?: string }
     if (product.version !== descriptor.version) throw new Error('发行包应用版本不一致')
     return descriptor

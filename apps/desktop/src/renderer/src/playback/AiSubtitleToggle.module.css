@@ -31,7 +31,7 @@
   transition: width var(--motion-med), opacity var(--motion-med);
 }
 
-.card[data-enabled='true'] > .progress {
+.card[data-show-progress='true'] > .progress {
   width: calc(var(--control-h-md) * 5);
   opacity: 1;
 }

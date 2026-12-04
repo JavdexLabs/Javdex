@@ -25,7 +25,6 @@ import { UI_ICON_SM } from './iconDefaults'
 import MediaLibraryCreateModal from './MediaLibraryCreateModal'
 import { useToast } from './Toast'
 import { mediaLibraryKeys } from '../query/queryKeys'
-import { invalidateAllLibraryQueries } from '../query/invalidateLibraryQueries'
 import { mediaLibraryIdentityStyle } from './mediaLibraryIdentity'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
 import { SidebarNavIcon, SidebarNavLabel, SidebarNavLink, SidebarNavRow } from './SidebarNav'
@@ -79,7 +78,6 @@ export default function MediaLibraryNav(): JSX.Element {
           )
         })
         .catch((error) => toast.show(String((error as Error).message ?? error), 'error'))
-        .finally(() => invalidateAllLibraryQueries(queryClient))
     }
   }
 

@@ -25,6 +25,13 @@ export class MediaLibraryRootFileAccessError extends Error {
   }
 }
 
+export class MediaLibraryRootFileUnavailableError extends Error {
+  constructor() {
+    super(MANAGED_ROOT_FILE_ERROR)
+    this.name = 'MediaLibraryRootFileUnavailableError'
+  }
+}
+
 export interface AuthorizedMediaLibraryRoot {
   readonly root: MediaLibraryRoot
   readonly realPath: string
@@ -44,7 +51,7 @@ export type AuthorizedMediaLibraryRootFileInspector = (
 
 function rejectManagedRootFile(error?: unknown): never {
   if (['EACCES', 'EPERM'].includes(String((error as NodeJS.ErrnoException)?.code))) throw new MediaLibraryRootFileAccessError()
-  throw new Error(MANAGED_ROOT_FILE_ERROR)
+  throw new MediaLibraryRootFileUnavailableError()
 }
 
 function isMissingPathError(error: unknown): boolean {

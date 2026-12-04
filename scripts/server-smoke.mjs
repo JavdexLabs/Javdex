@@ -114,23 +114,19 @@ if (run.status !== 0) {
 const base = `https://127.0.0.1:${port}`
 const connection = smokeConnection(base)
 const fetch = connection.fetch
-try {
-  let live = null
-  for (let i = 0; i < 240; i += 1) {
+async function waitForReady() {
+  for (let attempt = 0; attempt < 240; attempt += 1) {
     try {
-      live = await fetchLive(`${base}/live`)
-      if (live.ok) break
-    } catch {
-      live = null
-    }
+      if ((await fetchLive(`${base}/ready`)).ok) return
+    } catch { /* Wait for the business process and the gateway policy to activate. */ }
     await delay(250)
   }
-  if (!live?.ok) {
-    const logs = spawnSync('docker', ['logs', 'javdex-server-smoke'], { encoding: 'utf8' })
-    assert.fail(`container /live did not become ready: ${logs.stdout}${logs.stderr}`)
-  }
-  assert.deepEqual(await live.json(), { status: 'live' })
-  assert.equal((await fetch(`${base}/ready`)).status, 200)
+  const logs = spawnSync('docker', ['logs', 'javdex-server-smoke'], { encoding: 'utf8' })
+  assert.fail(`container /ready did not become ready: ${logs.stdout}${logs.stderr}`)
+}
+try {
+  await waitForReady()
+  assert.deepEqual(await (await fetchLive(`${base}/live`)).json(), { status: 'live' })
   const webHttp = `http://127.0.0.1:${port}`
   assert.equal((await globalThis.fetch(webHttp)).status, 200, 'the same public port must also serve HTTP Web')
   for (const route of ['/manage/v1/handshake.get', '/connect/v1/claim', '/update/v1/control', '/runtime/v1/info', '/play/v1/file', '/live', '/ready']) {
@@ -180,17 +176,7 @@ try {
   assert.equal((await globalThis.fetch(`${webHttp}/api/collections`, { headers: { Cookie: cookie } })).status, 200)
 
   spawnSync('docker', ['restart', 'javdex-server-smoke'], { stdio: 'inherit' })
-  live = null
-  for (let i = 0; i < 40; i += 1) {
-    try {
-      live = await fetchLive(`${base}/live`)
-      if (live.ok) break
-    } catch {
-      live = null
-    }
-    await delay(250)
-  }
-  assert.ok(live?.ok, 'container did not come back after restart')
+  await waitForReady()
   assert.equal((await fetch(`${base}/api/session`, { headers: { Cookie: cookie } })).status, 200)
   const dataCheck = spawnSync('docker', [
     'exec', 'javdex-server-smoke', 'node', '-e',

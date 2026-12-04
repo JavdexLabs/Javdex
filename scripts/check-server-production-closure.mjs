@@ -29,6 +29,7 @@ if (fs.existsSync(productionPath)) {
   const files = fs.readdirSync('out/server')
   assert.ok(files.includes('index.js'))
   assert.ok(files.includes('webCatalogWorker.js'))
+  assert.ok(files.includes('browser-routes.json'))
   assert.equal(files.includes('electron'), false)
 }
 

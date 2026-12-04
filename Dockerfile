@@ -9,7 +9,7 @@ ARG NPM_CONFIG_REGISTRY
 WORKDIR /app
 
 COPY out/server/package.json ./package.json
-COPY out/server/index.js out/server/webCatalogWorker.js ./
+COPY out/server/index.js out/server/webCatalogWorker.js out/server/browser-routes.json ./
 COPY out/server/web ./web
 COPY out/server/LICENSE out/server/NOTICE ./
 COPY out/server/LICENSES ./LICENSES

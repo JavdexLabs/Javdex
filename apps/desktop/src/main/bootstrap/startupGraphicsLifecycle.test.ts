@@ -31,6 +31,7 @@ test(`graphics restart at ${stage} waits only for initialization that actually s
     require(id: string) {
       if (id === 'electron') return { app, protocol: { registerSchemesAsPrivileged() {} }, BrowserWindow: class { constructor() { assert.fail('cancelled startup cannot create a window') } } }
       if (id === './bootstrap/startupGraphics') return { startupGraphics: startup }
+      if (id === './bootstrap/startupPassword') return { StartupPassword: class { isLocked = false; lock() {} } }
       if (id === './player/linuxPlaybackDevice') return { prepareLinuxPlaybackDevice: async () => {} }
       if (id === './bootstrap/createDesktopRuntime') return { createDesktopRuntime: () => { entered(); return runtime } }
       return noop

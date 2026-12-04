@@ -492,6 +492,8 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
     },
     videos: {
       edit: m('videos.edit'),
+      applyTranslation: m('videos.applyTranslation'),
+      translationTargets: q('videos.translationTargets'),
       setRating: m('videos.setRating'),
       clearMeta: m('videos.clearMeta'),
       markScrapeSuccess: m('videos.markScrapeSuccess'),
@@ -877,6 +879,7 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
       pairClose: m('browser.pairClose'),
       pairInspect: q('browser.pairInspect'),
       pairDecide: m('browser.pairDecide'),
+      playerRemove: m('browser.playerRemove'),
       deviceRemove: m('browser.deviceRemove'),
       deviceRename: m('browser.deviceRename'),
       deviceReset: m('browser.deviceReset'),

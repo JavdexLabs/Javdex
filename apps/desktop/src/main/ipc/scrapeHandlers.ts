@@ -2,7 +2,7 @@ import { dialog } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { IPC } from '@shared/ipc-channels'
 import type { ScraperPluginKind } from '@shared/scraperPluginTypes'
-import { createDefaultScrapeJobController } from '../services/scrapeJobController'
+import { createDefaultScrapeJobController, type ScrapeTranslationService } from '../services/scrapeJobController'
 import { createDefaultScraperPluginCatalog } from '../services/scraperPluginCatalog'
 import { createDefaultScraperServiceConfiguration } from '../services/scraperServiceConfiguration'
 import { loadCatalogActressAvatarCropSnapshot } from '../application/catalogActressAvatarCropSnapshot'
@@ -11,7 +11,7 @@ import type { IpcContext } from './shared'
 import { registerScrapeHandler, sendScrapeEvent } from './scrapeContractAdapter'
 import { registerMainWindowBinder } from '../desktop/mainWindowBindings'
 
-export function registerScrapeHandlers(ctx: IpcContext, backend: CatalogBackend): void {
+export function registerScrapeHandlers(ctx: IpcContext, backend: CatalogBackend, translations: ScrapeTranslationService): void {
   const plugins = createDefaultScraperPluginCatalog()
   const serviceConfiguration = createDefaultScraperServiceConfiguration()
   const jobs = createDefaultScrapeJobController({
@@ -21,6 +21,7 @@ export function registerScrapeHandlers(ctx: IpcContext, backend: CatalogBackend)
     },
     emit: (channel, payload) => sendScrapeEvent(ctx.getWindow()?.webContents, channel, payload),
     backend,
+    translations,
     avatarAutoCropOptions:
       backend.mode === 'remote'
         ? { createBatchTargets: () => loadCatalogActressAvatarCropSnapshot(backend) }
@@ -115,6 +116,7 @@ export function registerScrapeHandlers(ctx: IpcContext, backend: CatalogBackend)
   )
   registerScrapeHandler(IPC.PENDING_VIDEO_SCRAPE_LIST, () => backend.pendingVideoScrapes.list({}))
   registerScrapeHandler(IPC.PENDING_VIDEO_SCRAPE_CONFIRM, async (input) => {
+    const scope = translations.scope()
     const pending = (await backend.pendingVideoScrapes.get({
       pendingScrapeId: input.pendingScrapeId
     })) as { videoId: number; revision: number } | null
@@ -123,17 +125,24 @@ export function registerScrapeHandlers(ctx: IpcContext, backend: CatalogBackend)
       scope: { kind: 'all' },
       videoId: pending.videoId
     })) as { generation?: number; revision?: number } | null
-    return backend.pendingVideoScrapes.confirm(input, {
-      operationId: randomUUID(),
-      expectedVersions: {
-        Q: { generation: 1, revision: pending.revision },
-        ...(video?.revision != null
-          ? { V: { generation: video.generation ?? 1, revision: video.revision } }
-          : {})
-      }
-    })
+    const operationId = randomUUID()
+    const expectedVersions = {
+      Q: { generation: 1, revision: pending.revision },
+      ...(video?.revision != null ? { V: { generation: video.generation ?? 1, revision: video.revision } } : {})
+    }
+    translations.beforeConfirm(scope, { operationId, input, expectedVersions, originalId: pending.videoId })
+    let responseReceived = false
+    try {
+      const result = await backend.pendingVideoScrapes.confirm(input, { operationId, expectedVersions })
+      responseReceived = true
+      await translations.afterConfirm(scope, input.pendingScrapeId, pending.videoId, input.mergeRetainedVideoId ?? pending.videoId, result, operationId)
+      return result
+    } finally {
+      translations.confirmEnded(operationId, responseReceived)
+    }
   })
   registerScrapeHandler(IPC.PENDING_VIDEO_SCRAPE_DISCARD, async (pendingScrapeId) => {
+    const scope = translations.scope()
     const pending = (await backend.pendingVideoScrapes.get({ pendingScrapeId })) as {
       revision: number
     } | null
@@ -145,6 +154,7 @@ export function registerScrapeHandlers(ctx: IpcContext, backend: CatalogBackend)
         expectedVersions: { Q: { generation: 1, revision: pending.revision } }
       }
     )) as { ok?: boolean }
+    if (result.ok !== false) translations.discard(scope, pendingScrapeId)
     return result.ok !== false
   })
   registerScrapeHandler(IPC.SCRAPE_BATCH_START, (scraperName) =>
@@ -152,9 +162,10 @@ export function registerScrapeHandlers(ctx: IpcContext, backend: CatalogBackend)
   )
   registerScrapeHandler(IPC.SCRAPE_BATCH_CANCEL, () => jobs.pauseVideoBatch())
   registerScrapeHandler(IPC.SCRAPE_VIDEO_BATCH_COUNT, (filter) => jobs.countVideoBatch(filter))
-  registerScrapeHandler(IPC.SCRAPE_VIDEO_BATCH_START, (request) =>
-    jobs.startVideoBatch(IPC.SCRAPE_VIDEO_BATCH_PROGRESS, request)
-  )
+  registerScrapeHandler(IPC.SCRAPE_VIDEO_BATCH_START, async (request) => {
+    const translationModel = request.translation ? await translations.captureModel(request.translation.modelToken) : undefined
+    return jobs.startVideoBatch(IPC.SCRAPE_VIDEO_BATCH_PROGRESS, { ...request, translationModel })
+  })
   registerScrapeHandler(IPC.SCRAPE_VIDEO_BATCH_CANCEL, () => jobs.pauseVideoBatch())
   registerScrapeHandler(IPC.SCRAPE_REMATCH_COUNT, (scope) => jobs.countRematches(scope))
   registerScrapeHandler(IPC.SCRAPE_REMATCH_BATCH_START, (request) =>
@@ -172,9 +183,9 @@ export function registerScrapeHandlers(ctx: IpcContext, backend: CatalogBackend)
   registerScrapeHandler(IPC.ACTRESS_SCRAPE_BATCH_CANCEL, () => jobs.pauseActressBatch())
 
   registerScrapeHandler(IPC.BATCH_SCRAPE_STATE, () => jobs.getBatchState())
-  registerScrapeHandler(IPC.BATCH_SCRAPE_PAUSE, () => jobs.pauseActiveBatch())
-  registerScrapeHandler(IPC.BATCH_SCRAPE_RESUME, () => jobs.resumeActiveBatch())
-  registerScrapeHandler(IPC.BATCH_SCRAPE_DISCARD, () => jobs.discardActiveBatch())
+  registerScrapeHandler(IPC.BATCH_SCRAPE_PAUSE, (jobId) => jobs.pauseActiveBatch(jobId))
+  registerScrapeHandler(IPC.BATCH_SCRAPE_RESUME, (jobId) => jobs.resumeActiveBatch(jobId))
+  registerScrapeHandler(IPC.BATCH_SCRAPE_DISCARD, (jobId) => jobs.discardActiveBatch(jobId))
   registerScrapeHandler(IPC.AVATAR_AUTO_CROP_BATCH_BEGIN, () => jobs.beginAvatarAutoCropBatch())
   registerScrapeHandler(IPC.AVATAR_AUTO_CROP_BATCH_TARGETS, (token, afterId) => jobs.pageAvatarAutoCropTargets(token, afterId))
   registerScrapeHandler(IPC.AVATAR_AUTO_CROP_BATCH_END, (token) =>

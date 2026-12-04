@@ -8,10 +8,10 @@ import type {
 } from '@shared/libraryTypes'
 import { api } from '../api'
 import { matchesMediaLibraryScanRun } from '../mediaLibraryScanState'
-import { invalidateAllLibraryQueries } from '../query/invalidateLibraryQueries'
+import { scanKeys } from '../query/queryKeys'
+import { useDesktopSession } from '../desktop/DesktopSessionContext'
 
-export const mediaLibraryScanLatestKey = (libraryId: number): readonly unknown[] =>
-  ['media-library-scan-header', libraryId] as const
+export const mediaLibraryScanLatestKey = scanKeys.latest
 
 export interface MediaLibraryScanController {
   latest: ScanAuditReadHeader | null
@@ -31,13 +31,12 @@ export interface MediaLibraryScanController {
 
 export function useMediaLibraryScanController(
   libraryId: number,
-  options?: { onSettled?: () => void | Promise<void>; loadLatest?: boolean }
+  options?: { loadLatest?: boolean }
 ): MediaLibraryScanController {
   const queryClient = useQueryClient()
   const activeRunIdRef = useRef<string | null>(null)
   const handledRunIdsRef = useRef(new Set<string>())
-  const onSettledRef = useRef(options?.onSettled)
-  onSettledRef.current = options?.onSettled
+  const { session, catalogReadsEnabled } = useDesktopSession()
   const [running, setRunning] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [activeRunId, setActiveRunId] = useState<string | null>(null)
@@ -48,6 +47,9 @@ export function useMediaLibraryScanController(
   const latestContextRef = useRef({ libraryId, loadLatest })
   latestContextRef.current = { libraryId, loadLatest }
   const latestRevisionRef = useRef(0)
+  const activeScans = useQuery({ queryKey: scanKeys.active, queryFn: () => api.scan.getActive(),
+    enabled: catalogReadsEnabled && Boolean(api.scan.getActive), refetchInterval: session.mode === 'remote' ? 2000 : false })
+  const observedActive = activeScans.data?.find(scan => scan.libraryId === libraryId && !handledRunIdsRef.current.has(scan.runId))
   const latestQuery = useQuery({
     queryKey: loadLatest ? mediaLibraryScanLatestKey(libraryId) : ['media-library-scan-inactive', libraryId],
     enabled: loadLatest,
@@ -64,14 +66,13 @@ export function useMediaLibraryScanController(
     setActiveRunId(runId)
   }, [])
 
-  const invalidateAfterScan = useCallback(async (): Promise<void> => {
-    invalidateAllLibraryQueries(queryClient)
+  const refreshRemoteResult = useCallback(async (): Promise<void> => {
+    if (session.mode !== 'remote') return
     await queryClient.invalidateQueries({
       queryKey: mediaLibraryScanLatestKey(libraryId),
       exact: true
     })
-    await onSettledRef.current?.()
-  }, [libraryId, queryClient])
+  }, [libraryId, queryClient, session.mode])
 
   const completeRun = useCallback(
     async (nextResult: ScanCompletionResult): Promise<void> => {
@@ -84,9 +85,9 @@ export function useMediaLibraryScanController(
       setRunning(false)
       setCancelling(false)
       setRunId(null)
-      await invalidateAfterScan()
+      await refreshRemoteResult()
     },
-    [invalidateAfterScan, libraryId, setRunId]
+    [refreshRemoteResult, libraryId, setRunId]
   )
 
   const failRun = useCallback(
@@ -99,9 +100,9 @@ export function useMediaLibraryScanController(
       setRunning(false)
       setCancelling(false)
       setRunId(null)
-      await invalidateAfterScan()
+      await refreshRemoteResult()
     },
-    [invalidateAfterScan, libraryId, setRunId]
+    [refreshRemoteResult, libraryId, setRunId]
   )
 
   useEffect(
@@ -142,7 +143,7 @@ export function useMediaLibraryScanController(
   )
 
   const start = async (): Promise<void> => {
-    if (running) return
+    if (running || observedActive) return
     setRunning(true)
     setCancelling(false)
     setProgress(null)
@@ -156,17 +157,17 @@ export function useMediaLibraryScanController(
       setRunning(false)
       setCancelling(false)
       setRunId(null)
-      await invalidateAfterScan()
+      await refreshRemoteResult()
     }
   }
 
   const cancel = async (): Promise<void> => {
-    const runId = activeRunIdRef.current
+    const runId = activeRunIdRef.current ?? observedActive?.runId
     if (!runId || cancelling) return
     setCancelling(true)
     try {
       const accepted = await api.scan.cancel(runId)
-      if (!accepted) setCancelling(false)
+      if (!accepted || !activeRunIdRef.current) setCancelling(false)
     } catch (cancelError) {
       setCancelling(false)
       setError(String((cancelError as Error).message ?? cancelError))
@@ -183,10 +184,10 @@ export function useMediaLibraryScanController(
     latestRevision: loadLatest ? latestQuery.data?.revision ?? 0 : 0,
     latestLoading: loadLatest && latestQuery.isLoading,
     latestError: loadLatest && latestQuery.error ? latestQuery.error.message : null,
-    running,
+    running: running || Boolean(observedActive),
     cancelling,
-    activeRunId,
-    progress,
+    activeRunId: activeRunId ?? observedActive?.runId ?? null,
+    progress: progress ?? observedActive?.progress ?? null,
     result,
     error,
     start,

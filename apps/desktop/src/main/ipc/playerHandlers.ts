@@ -11,7 +11,8 @@ export function registerPlayerHandlers(
   backend: CatalogBackend,
   settings: DesktopSettingsStore,
   openBuiltin: (target: PlaybackTarget) => Promise<PlayResult>,
-  recentStarted?: (videoId: number) => Promise<void>
+  recentStarted?: (videoId: number) => Promise<void>,
+  watchLaterRemoved?: (playlistId: number, videoId: number) => void
 ): void {
   const service = createPlayerService({
     catalog: backend,
@@ -21,7 +22,8 @@ export function registerPlayerHandlers(
     externalStarted: async (videoId, current) => {
       if (!current()) return
       await recentStarted?.(videoId)
-      if (current()) await removePlayedWatchLater(backend, videoId, current)
+      const playlistId = await removePlayedWatchLater(backend, videoId, current)
+      if (playlistId != null) watchLaterRemoved?.(playlistId, videoId)
     }
   })
   appCommandAdapter.register(IPC.PLAYER_PLAY, async (libraryId, videoId): Promise<PlayResult> =>

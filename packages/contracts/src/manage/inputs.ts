@@ -1,6 +1,7 @@
 import { backupRequestSchema } from '../protocol/backup'
 import { actressProfileEditFieldsSchema } from '../actressEditContract'
 import { z } from 'zod'
+import { applyMetadataTranslationSchema, translationTargetsSchema } from '../metadataTranslation'
 import { ALL_VIDEO_SCRAPE_FIELDS } from '../videoScrapeTypes'
 import { ALL_ACTRESS_SCRAPE_FIELDS } from '../actressScrapeTypes'
 import { NFO_EXPORT_PROFILE_IDS } from '../nfoExportTypes'
@@ -338,6 +339,7 @@ const scrapedStatusSchema = z.union([z.literal(0), z.literal(1), z.literal(2), z
 const videoQuerySchema = z
   .object({
     search: searchTextSchema.optional(),
+    exactCode: codeSchema.optional(),
     scrapedStatus: scrapedStatusSchema.optional(),
     minRating: z.number().min(0).max(5).optional(),
     year: z.union([z.number().int(), z.literal('all')]).optional(),
@@ -457,6 +459,7 @@ const mediaLibraryConfigPatchSchema = z
     autoScanEnabled: z.boolean().optional(),
     autoScanIntervalMinutes: z.number().int().positive().optional(),
     minImportDurationMinutes: z.number().int().nonnegative().optional(),
+    useFilenameAsCode: z.boolean().optional(),
     autoMergeSameCodeResources: z.boolean().optional(),
     autoImportLocalNfo: z.boolean().optional(),
     removeResourceLessMemberships: z.boolean().optional(),
@@ -507,6 +510,8 @@ export const MANAGE_OPERATION_INPUTS = {
   'tasks.list': z
     .object({
       libraryId: idSchema.optional(),
+      kind: z.string().min(1).max(128).optional(),
+      activeOnly: z.boolean().optional(),
       ...pageQuerySchema.shape
     })
     .strict(),
@@ -575,6 +580,8 @@ export const MANAGE_OPERATION_INPUTS = {
   'videos.sources': videoSourceQuerySchema,
   'videos.years': z.object({ scope: catalogScopeSchema }).strict(),
   'videos.edit': z.object({ videoId: idSchema, fields: videoEditFields }).strict(),
+  'videos.applyTranslation': applyMetadataTranslationSchema,
+  'videos.translationTargets': translationTargetsSchema,
   'videos.clearMeta': z.object({ videoId: idSchema }).strict(),
   'videos.markScrapeSuccess': z.object({ videoId: idSchema }).strict(),
   'videos.markScrapeFailed': z.object({ videoId: idSchema }).strict(),
@@ -1274,6 +1281,7 @@ export const MANAGE_OPERATION_INPUTS = {
       decision: z.enum(['approve', 'deny'])
     })
     .strict(),
+  'browser.playerRemove': z.object({ deviceId: z.string().regex(/^[a-f0-9]{32}$/) }).strict(),
   'browser.deviceRemove': z.object({ deviceId: z.string().min(1).max(80) }).strict(),
   'browser.deviceRename': z
     .object({

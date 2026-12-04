@@ -50,6 +50,9 @@ export default function DetailOperationsFixture({ variant }) {
     splitResource: async (...input) => deferredCommand('split', input),
     removeResource: async (...input) => deferredCommand('remove', input)
   })
+  const fileMissing = async () => ({ ok: false, fileMissing: true })
+  window.api.player = { play: fileMissing, openResource: fileMissing, revealResource: fileMissing }
+  window.api.playback = { ...window.api.playback, open: fileMissing }
   window.api.mediaLibraries.get = async () => ({ id: 3, name: '测试媒体库', config: { defaultVideoScraper: '' } })
   window.api.scrape = { listPlugins: async () => [], listPluginDetails: async () => [] }
   window.api.agentMetadata = { onSnapshotChanged: () => () => {} }

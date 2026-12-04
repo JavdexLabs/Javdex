@@ -12,7 +12,7 @@ const output = path.join(root, 'out/marketing')
 const images = path.join(root, 'docs/images')
 mkdirSync(output, { recursive: true }); mkdirSync(images, { recursive: true })
 const image = (file, type = 'png') => `data:image/${type};base64,${readFileSync(path.join(root, file)).toString('base64')}`
-const logo = image('resources/icon.png')
+const logo = image('resources/icon.svg', 'svg+xml')
 const library = image('output/playwright/website-product-profile/social/screenshots/library.png')
 const html = `<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><title>Javdex social preview</title>
 <style>

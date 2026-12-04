@@ -113,11 +113,7 @@ export function MediaLibrarySettingsContent({
     queryFn: () => api.mediaLibraries.list()
   })
   const scan = useMediaLibraryScanController(libraryId, {
-    loadLatest: tab === 'sources',
-    onSettled: () =>
-      Promise.all([
-        libraryQuery.refetch()
-      ]).then(() => undefined)
+    loadLatest: tab === 'sources'
   })
   const library = libraryQuery.data ?? null
   const identityForm = useSettingsDraft<MediaLibraryIdentityDraft | null>(library ? identityDraftFromLibrary(library) : null)

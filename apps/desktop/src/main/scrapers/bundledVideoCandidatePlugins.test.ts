@@ -106,6 +106,44 @@ describe('bundled video candidate plugins', () => {
     assert.equal(requested.some((url) => url.endsWith('/v/fuzzy')), false)
   })
 
+  it('JavDB collects only unique image URLs from the preview gallery', async () => {
+    setSandboxPageFetcherForTests(async (url) => {
+      if (url.includes('/search?')) {
+        return `
+          <div class="movie-list">
+            <div class="item"><a class="box" href="/v/gallery"></a><div class="video-title"><strong>ABC-123</strong></div></div>
+          </div>
+        `
+      }
+      if (!url.endsWith('/v/gallery')) throw new Error(`unexpected request: ${url}`)
+      return `${javdbDetail('ABC-123', 'Gallery')}
+        <a data-fancybox="gallery" href="/other/unrelated.jpg"></a>
+        <div class="preview-images">
+          <a data-fancybox="gallery" href="#preview-video-box"></a>
+          <a data-fancybox="gallery" href="/preview/trailer.mp4"></a>
+          <a data-fancybox="gallery" href="/preview/player?file=still.jpg"></a>
+          <a data-fancybox="gallery" href="/covers/cover.jpg"></a>
+          <a data-fancybox="gallery" href="/login/placeholder.png"></a>
+          <a data-fancybox="gallery" href="ftp://cdn.example/unsupported.png"></a>
+          <a data-fancybox="gallery" href="//cdn.example/samples/one.JPG?size=full"></a>
+          <a data-fancybox="gallery" href="https://cdn.example/samples/one.JPG?size=full"></a>
+          <a data-fancybox="gallery" href="./stills/two.webp"></a>
+        </div>
+      `
+    })
+
+    const [candidate] = asCandidates(await runUserVideoPlugin(
+      'JavDB preview gallery fixture',
+      fs.readFileSync(JAVDB_PLUGIN_PATH, 'utf-8'),
+      'ABC-123'
+    ))
+
+    assert.deepEqual(candidate?.sampleImageUrls, [
+      'https://cdn.example/samples/one.JPG?size=full',
+      'https://javdb.com/v/stills/two.webp'
+    ])
+  })
+
   it('JavDB fails the complete scrape when any exact-match detail fails', async () => {
     setSandboxPageFetcherForTests(async (url) => {
       if (url.includes('/search?')) {

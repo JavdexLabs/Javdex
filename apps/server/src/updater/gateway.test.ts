@@ -7,11 +7,40 @@ import https from 'node:https'
 import net from 'node:net'
 import { execFileSync } from 'node:child_process'
 import { after, before, test } from 'node:test'
-import { gatewayRequestAllowed, gatewayRouteAllowed, cleanProxyHeaders, proxyBusiness } from './gateway'
+import { gatewayRequestAllowed as checkRequest, gatewayRouteAllowed as checkRoute, cleanProxyHeaders, proxyBusiness } from './gateway'
+import { browserRoutesManifest } from '@http/browserRoutes'
+import { compileBrowserRoutePolicy, type BrowserRoutePolicy } from '@http/browserRoutePolicy'
 import { gatewayContext, httpBrowserOrigin } from '@http/gatewayPeer'
 import { WebServer } from '@http/server'
 import { hashPassword } from '@http/auth'
 import { createDualProtocolServer } from './dualProtocolServer'
+
+const browserPolicy = compileBrowserRoutePolicy(browserRoutesManifest)
+const gatewayRequestAllowed = (request: IncomingMessage, origin: string) => checkRequest(request, origin, browserPolicy)
+const gatewayRouteAllowed = (request: IncomingMessage) => checkRoute(request, browserPolicy)
+
+test('the selected release controls the browser route allowlist within fixed gateway limits', () => {
+  const request = (url: string, method = 'GET') => ({ url, method, headers: { host: 'library.local:8096' },
+    socket: { remoteAddress: '192.168.1.5' } }) as unknown as IncomingMessage
+  const next = compileBrowserRoutePolicy({ format: 1, routes: [...browserRoutesManifest.routes,
+    { path: '/api/new-read', methods: ['GET'], surface: 'web' },
+    { path: '/System/NewRead', methods: ['GET', 'HEAD'], surface: 'jellyfin' }] })
+  for (const url of ['/api/new-read', '/System/NewRead']) {
+    assert.equal(checkRoute(request(url), browserPolicy), false)
+    assert.equal(checkRoute(request(url), next), true)
+    assert.equal(checkRoute(request(url, 'POST'), next), false)
+    assert.equal(checkRoute(request(url), undefined), false)
+  }
+  const excessive: BrowserRoutePolicy = () => 'jellyfinImage'
+  for (const url of ['/manage/v1/handshake.get', '/play/v1/test', '/update/v1/control', '/connect/v1/claim', '/runtime/v1/info',
+    '/ready', '/live', '/%6danage/v1/handshake.get', '/Items/../manage/v1/handshake.get']) {
+    assert.equal(checkRoute(request(url), excessive), false)
+  }
+  assert.equal(checkRoute(request('/System/NewRead', 'DELETE'), excessive), false)
+  for (const path of ['/manage/v1/handshake.get', '/{name}/anything', '/System/.*']) {
+    assert.throws(() => compileBrowserRoutePolicy({ format: 1, routes: [{ path, methods: ['GET'], surface: 'web' }] }))
+  }
+})
 
 test('gateway trusts only authenticated protocol metadata and validates the actual origin', () => {
   const origin = 'https://library.local:8096'
@@ -38,6 +67,38 @@ test('gateway trusts only authenticated protocol metadata and validates the actu
   assert.equal(httpBrowserOrigin('https://nas.local'), 'http://nas.local:443')
   assert.equal(httpBrowserOrigin('https://nas.local:80'), 'http://nas.local')
   assert.equal(httpBrowserOrigin('https://[fd00::1]:8096'), 'http://[fd00::1]:8096')
+})
+
+test('cross-site Jellyfin requests use the active policy while the LAN and Host guards stay in force', () => {
+  const origin = 'https://library.local:8096'
+  const id = '12345678123412341234123456789012'
+  const poster = `/Items/${id}/Images/Primary?tag=example`
+  const crossSite = { host: 'library.local:8096', origin: 'https://player.test', 'sec-fetch-site': 'cross-site' }
+  for (const encrypted of [true, false]) {
+    const request = { method: 'GET', url: poster, headers: crossSite, socket: { remoteAddress: '192.168.1.5', encrypted } } as unknown as IncomingMessage
+    assert.equal(gatewayRequestAllowed(request, origin), true)
+    assert.equal(gatewayRequestAllowed({ ...request, method: 'HEAD' } as IncomingMessage, origin), true)
+    assert.equal(gatewayRequestAllowed({ ...request, method: 'DELETE' } as IncomingMessage, origin), false)
+    const person = { ...request, url: '/Persons/An%20Actor/Images/Primary/0' } as IncomingMessage
+    assert.equal(gatewayRequestAllowed(person, origin), true)
+    assert.equal(gatewayRequestAllowed({ ...person, method: 'POST' } as IncomingMessage, origin), false)
+    assert.equal(gatewayRequestAllowed({ ...person, url: '/Persons/Name%2FSeparator/Images/Primary' } as IncomingMessage, origin), false)
+    for (const url of ['/System/Info/Public', `/Videos/${id}/stream`, `/Videos/${id}/${id}/Subtitles/0/Stream.ass`, `/Items/${id}`]) {
+      const jellyfinRequest = { ...request, url } as IncomingMessage
+      assert.equal(gatewayRequestAllowed(jellyfinRequest, origin), true, url)
+      assert.equal(checkRequest(jellyfinRequest, origin, undefined), false, url)
+    }
+    const playbackInfo = { ...request, method: 'POST', url: `/Items/${id}/PlaybackInfo` } as IncomingMessage
+    assert.equal(gatewayRequestAllowed(playbackInfo, origin), true)
+    assert.equal(gatewayRequestAllowed({ ...playbackInfo, socket: { remoteAddress: '203.0.113.4', encrypted } } as unknown as IncomingMessage, origin), false)
+    assert.equal(gatewayRequestAllowed({ ...playbackInfo, headers: { ...crossSite, host: 'untrusted.test:8096' } } as IncomingMessage, origin), false)
+    assert.equal(gatewayRequestAllowed({ ...request, url: '/api/videos/1/images/cover' } as IncomingMessage, origin), false)
+    for (const url of ['/manage/v1/handshake.get', '/connect/v1/claim', '/update/v1/control', '/runtime/v1/info', '/play/v1/test', '/Items/../update/v1/control']) {
+      const reserved = { ...playbackInfo, url } as IncomingMessage
+      assert.equal(gatewayRequestAllowed(reserved, origin), false, url)
+      assert.equal(checkRequest(reserved, origin, () => 'jellyfin'), false, url)
+    }
+  }
 })
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-dual-gateway-'))
@@ -87,7 +148,7 @@ before(async () => {
   gateway = createDualProtocolServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, (request, response) => {
     if (!gatewayRequestAllowed(request, config.origin) || !gatewayRouteAllowed(request)) { response.writeHead(403); response.end(); return }
     if (/^\/(runtime|connect|update)\//.test(request.url!)) { managerRequests++; response.end('manager'); return }
-    proxyBusiness(request, response, `http://127.0.0.1:${businessPort}`, `127.0.0.1:${businessPort}`, config)
+    proxyBusiness(request, response, `http://127.0.0.1:${businessPort}`, `127.0.0.1:${businessPort}`, config, browserPolicy)
   })
   await new Promise<void>(resolve => gateway.listen(0, '127.0.0.1', resolve))
   const address = gateway.address(); assert.ok(address && typeof address !== 'string')

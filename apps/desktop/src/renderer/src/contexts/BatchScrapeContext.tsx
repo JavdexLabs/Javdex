@@ -75,7 +75,14 @@ export function BatchScrapeProvider({ children }: { children: ReactNode }): JSX.
   }, [refresh])
 
   useEffect(() => {
-    const offVideo = api.scrape.onVideoBatchProgress((progress) => { revision.current++; setError(null); setVideoBatch(progress) })
+    const onVideo = (progress: BatchProgress): void => {
+      revision.current++
+      setError(null)
+      setVideoBatch(progress)
+    }
+    const offVideo = api.scrape.onVideoBatchProgress(onVideo)
+    const offLegacyVideo = api.scrape.onBatchProgress?.(onVideo)
+    const offRematch = api.scrape.onRematchBatchProgress?.(onVideo)
     const offActress = api.actressScrape.onBatchProgress((progress) => {
       revision.current++
       setError(null)
@@ -87,6 +94,8 @@ export function BatchScrapeProvider({ children }: { children: ReactNode }): JSX.
     })
     return () => {
       offVideo()
+      offLegacyVideo?.()
+      offRematch?.()
       offActress()
     }
   }, [])

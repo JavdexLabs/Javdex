@@ -115,7 +115,7 @@ const imageUrl = ctx.service.publicUrl('/v1/images/primary/provider/id', {
 
 ### 共享浏览器窗口
 
-helper 启动与建立租约时不显示窗口；实际加载网页或显式展示浏览器时才显示。仅使用服务接口、索引和图片请求的插件（如内置 MetaTube、Gfriends）在后台运行，网页刮削与人工验证仍使用可见窗口。
+helper 启动与建立租约时不显示窗口；实际加载网页或显式展示浏览器时才显示。仅使用服务接口、索引和图片请求的插件（如内置 MetaTube、Gfriends）在后台运行，网页刮削与人工验证仍使用可见窗口。桌面应用关闭到托盘并上锁时，刮削继续运行，浏览器窗口在解锁后恢复显示。
 
 用户可在插件设置开启「刮削前预登入」。开启后，宿主在调用 `parseVideo` / `parseActress` 之前打开 `plugin.json` 的 `homepage`，由用户在当前页完成登入或验证，点窗口顶部操作栏「登入完成」后才进入插件解析。预登入与 Cloudflare 人机验证都使用刮削窗口顶部操作栏，不覆盖网页；两套菜单分开，预登入期间只显示登入菜单。插件无需实现该流程，`ctx.browser` 也不包含预登入接口。helper 拒绝 `window.open` 与 popup，仅支持同页表单登入；需要弹出新窗口登入的站点本期无法用此开关覆盖。`homepage` 须为站点 HTTP(S) 地址；GitHub / GitHub Pages、组合插件、以及需要单独配置服务端的插件（如 MetaTube）不会出现此开关。
 

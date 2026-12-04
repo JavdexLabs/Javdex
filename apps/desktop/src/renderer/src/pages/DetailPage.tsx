@@ -49,6 +49,7 @@ import type { VideoEditInput } from '@shared/videoTypes'
 import { expectedVideoVersion } from '@shared/protocol/versions'
 import type {
   VideoScrapeField,
+  VideoScrapeTranslation,
   VideoScrapeUpdateMode
 } from '@shared/videoScrapeTypes'
 import { VIDEO_SCRAPE_FIELD_OPTIONS, VIDEO_SCRAPE_UPDATE_MODE_OPTIONS, ALL_VIDEO_SCRAPE_FIELDS } from '@shared/videoScrapeTypes'
@@ -92,6 +93,24 @@ import {
   rememberRecentMediaLibraryId
 } from '../listView/recentMediaLibrary'
 import { resolveVideoDetailDefaultScraper } from './videoDetailScraperState'
+
+const resourceRemovalCopy = {
+  local: {
+    title: '删除本地文件',
+    action: '删除文件',
+    impact: '「删除文件」会移除这条资源记录，并删除该路径下仍存在的视频文件。影片资料会保留。'
+  },
+  strm: {
+    title: '删除 STRM 源文件',
+    action: '删除源文件',
+    impact: '「删除源文件」会移除这条资源记录，并删除该路径下仍存在的 STRM 文件。影片资料和远程内容会保留。'
+  },
+  link: {
+    title: '移除链接资源',
+    action: '移除资源',
+    impact: '「移除资源」只会从媒体库移除这条链接记录。影片资料和远程内容会保留。'
+  }
+}
 
 export default function DetailPage(): JSX.Element {
   const { id, videoId: videoIdParam } = useParams()
@@ -184,7 +203,7 @@ export default function DetailPage(): JSX.Element {
 
   const {
     editResourceTarget, closeResourceEditor, savingResource, resourceUpdated, resourceMoved, moveResourceTarget, closeResourceMove,
-    removeResourceTarget, openResourceRemoval, closeResourceRemoval, removingResource,
+    removal, openResourceRemoval, closeResourceRemoval, removingResource,
     localResourceLabel, setLocalResourceLabel, handleSetPrimaryResource, doRemoveResource,
     readResourceLocator, openResourceEditor, openResourceMove, saveLocalResourceLabel
   } = useVideoResourceController({
@@ -368,16 +387,18 @@ export default function DetailPage(): JSX.Element {
     if (!video) return
     try {
       const res = await api.player.play(video.activeLibraryId, videoId)
+      if (currentDetailScopeRef.current !== detailScopeKey) return
       if (res.ok) {
         void load({ silent: true })
       } else if (res.fileMissing) {
         const primary = video?.resources.find((resource) => resource.is_primary === 1)
-        if (primary?.kind === 'local') openResourceRemoval(primary)
+        if (primary?.kind === 'local') openResourceRemoval(primary, 'playback-missing')
         else toast.show(res.error ?? '本地主资源不存在', 'error')
       } else {
         toast.show(res.error ?? '播放失败', 'error')
       }
     } catch (e) {
+      if (currentDetailScopeRef.current !== detailScopeKey) return
       toast.show(String((e as Error).message), 'error')
     }
   }
@@ -386,15 +407,17 @@ export default function DetailPage(): JSX.Element {
     if (!video) return
     try {
       const result = await api.player.openResource(video.activeLibraryId, resourceId, videoId, player)
+      if (currentDetailScopeRef.current !== detailScopeKey) return
       if (result.ok) return
       if (result.fileMissing) {
         const resource = video?.resources.find((item) => item.id === resourceId)
-        if (resource?.kind === 'local') openResourceRemoval(resource)
+        if (resource?.kind === 'local') openResourceRemoval(resource, 'playback-missing')
         else toast.show(result.error ?? '本地资源不存在', 'error')
       } else {
         toast.show(result.error ?? '打开资源失败', 'error')
       }
     } catch (error) {
+      if (currentDetailScopeRef.current !== detailScopeKey) return
       toast.show(String((error as Error).message), 'error')
     }
   }
@@ -403,8 +426,13 @@ export default function DetailPage(): JSX.Element {
     if (!video) return
     try {
       const result = await api.playback.open({ libraryId: video.activeLibraryId, videoId, resourceId })
-      if (!result.ok) toast.show(result.error ?? '内置播放不可用', 'error')
-    } catch (error) { toast.show((error as Error).message, 'error') }
+      if (currentDetailScopeRef.current !== detailScopeKey || result.ok) return
+      const resource = video.resources.find((item) => item.id === resourceId)
+      if (result.fileMissing && resource?.kind === 'local') openResourceRemoval(resource, 'playback-missing')
+      else toast.show(result.error ?? '内置播放不可用', 'error')
+    } catch (error) {
+      if (currentDetailScopeRef.current === detailScopeKey) toast.show((error as Error).message, 'error')
+    }
   }
 
   const handleReveal = async (): Promise<void> => {
@@ -421,15 +449,17 @@ export default function DetailPage(): JSX.Element {
     if (!video) return
     try {
       const res = await api.player.revealResource(video.activeLibraryId, resourceId)
+      if (currentDetailScopeRef.current !== detailScopeKey) return
       if (res.fileMissing) {
         const resource = video?.resources.find((item) => item.id === resourceId)
         if (resource?.kind === 'local' || resource?.strm_source_path) {
-          openResourceRemoval(resource)
+          openResourceRemoval(resource, 'reveal-missing')
         }
         return
       }
       if (!res.ok) toast.show(res.error ?? '打开文件夹失败', 'error')
     } catch (e) {
+      if (currentDetailScopeRef.current !== detailScopeKey) return
       toast.show(String((e as Error).message), 'error')
     }
   }
@@ -511,10 +541,11 @@ export default function DetailPage(): JSX.Element {
   const handleRescrape = (
     fields: VideoScrapeField[],
     site: string,
-    mode?: VideoScrapeUpdateMode
+    mode?: VideoScrapeUpdateMode,
+    translation?: VideoScrapeTranslation
   ): void => {
     setShowScrapeFields(false)
-    void executeRescrape(fields, site, mode)
+    void executeRescrape(fields, site, mode, undefined, translation)
   }
 
   const { handleRating, rating: displayedRating } = useVideoRatingController({
@@ -637,9 +668,11 @@ export default function DetailPage(): JSX.Element {
 
   const codeParts = splitVideoCode(video.code)
   const hasPrimaryResource = video.resources.some((resource) => Boolean(resource.is_primary))
-  const removeResourceIsStrm = Boolean(removeResourceTarget?.strm_source_path)
-  const removeResourceDeletesSource =
-    removeResourceTarget?.kind === 'local' || removeResourceIsStrm
+  const removeResourceTarget = removal?.resource
+  const removalCopy = resourceRemovalCopy[removeResourceTarget?.strm_source_path ? 'strm'
+    : removeResourceTarget?.kind === 'local' ? 'local' : 'link']
+  const missingFileTitle = removal?.reason === 'playback-missing' ? '找不到视频文件，无法播放'
+    : removal?.reason === 'reveal-missing' ? '找不到文件，无法定位' : undefined
   return (
     <DetailPane stacked={actressStackOpen}>
       <DetailScrollBody
@@ -1011,8 +1044,8 @@ export default function DetailPage(): JSX.Element {
           updateModeOptions={VIDEO_SCRAPE_UPDATE_MODE_OPTIONS}
           initialUpdateMode="fillEmpty"
           onCancel={() => setShowScrapeFields(false)}
-          onConfirm={(fields, site, _scope, mode) => {
-            handleRescrape(fields, site, mode as VideoScrapeUpdateMode | undefined)
+          onConfirmVideo={(fields, site, _scope, mode, _missing, translation) => {
+            handleRescrape(fields, site, mode as VideoScrapeUpdateMode | undefined, translation)
           }}
         />
       )}
@@ -1027,7 +1060,8 @@ export default function DetailPage(): JSX.Element {
               pendingDirectorChoice.fields,
               pendingDirectorChoice.site,
               pendingDirectorChoice.mode,
-              directorId
+              directorId,
+              pendingDirectorChoice.translation
             )
           }}
         />
@@ -1257,23 +1291,12 @@ export default function DetailPage(): JSX.Element {
 
       {removeResourceTarget && (
         <Modal
-          title={
-            removeResourceIsStrm
-              ? '删除 STRM 源文件'
-              : removeResourceTarget.kind === 'local'
-                ? '删除本地文件'
-                : '移除链接资源'
-          }
+          title={missingFileTitle ?? removalCopy.title}
+          hint={missingFileTitle
+            ? '文件可能已移动或改名，磁盘或网络共享也可能暂时离线。可先点「取消」，检查下方路径和连接后重试。'
+            : undefined}
           danger
-          confirmText={
-            removingResource
-              ? '处理中…'
-              : removeResourceIsStrm
-                ? '删除源文件'
-                : removeResourceTarget.kind === 'local'
-                  ? '删除文件'
-                  : '移除资源'
-          }
+          confirmText={removingResource ? '处理中…' : removalCopy.action}
           onConfirm={() => void doRemoveResource()}
           onCancel={() => {
             if (!removingResource) closeResourceRemoval()
@@ -1283,7 +1306,6 @@ export default function DetailPage(): JSX.Element {
               <>
                 <Button
                   type="button"
-
                   disabled={removingResource}
                   onClick={() => closeResourceRemoval()}
                 >
@@ -1291,51 +1313,37 @@ export default function DetailPage(): JSX.Element {
                 </Button>
                 <Button
                   type="button"
-
+                  variant="danger"
                   disabled={removingResource}
                   onClick={() => void doRemoveResource('retain-video')}
                 >
-                  保留影片元数据
+                  {removalCopy.action}
                 </Button>
                 <Button
                   type="button"
-                  variant="danger"
                   disabled={removingResource}
                   onClick={() => {
                     closeResourceRemoval()
                     void openDeletePreview()
                   }}
                 >
-                  永久删除影片
+                  查看删除范围
                 </Button>
               </>
             ) : undefined
           }
         >
-          {video.resources.length === 1
-            ? '这是当前媒体库中的最后一个资源。可仅移除该资源并保留影片元数据，或先查看完整影响再永久删除全局影片资料。'
-            : removeResourceDeletesSource
-              ? removeResourceIsStrm
-                ? '将删除磁盘上的 STRM 源文件及资源记录；不会访问或删除远程内容，影片与其它资源会保留。'
-                : '将删除磁盘上的本地文件及资源记录；影片与其它资源会保留。'
-              : '将只移除这条链接资源记录，不会访问或删除远程内容。'}
-          {video.resources.length === 1 && removeResourceDeletesSource ? (
-            <div>
-              {removeResourceIsStrm
-                ? '选择“保留影片元数据”会删除 STRM 源文件并保留影片资料；选择“永久删除影片”会删除影片资料和该源文件。'
-                : '选择“保留影片元数据”会删除本地视频文件并保留影片资料；选择“永久删除影片”会删除影片资料和该文件。'}
-            </div>
-          ) : null}
-          {video.resources.length === 1 && video.has_pending_scrape ? (
-            <div>
-              选择“永久删除影片”还会在确认后删除待确认刮削候选与暂存图片。
-            </div>
-          ) : null}
-          <div className={styles.operationPath}>
-            {removeResourceDeletesSource
-              ? removeResourceTarget.strm_source_path ?? removeResourceTarget.display_locator
-              : removeResourceTarget.display_name || '链接资源'}
-          </div>
+          <p className={styles.operationPath}>
+            {removeResourceTarget.strm_source_path ?? (removeResourceTarget.kind === 'local'
+              ? removeResourceTarget.display_locator : removeResourceTarget.display_name || '链接资源')}
+          </p>
+          <p>{removalCopy.impact}</p>
+          {video.resources.length === 1 && (
+            <p>
+              这是本片在当前媒体库中的最后一个资源。如要从所有媒体库永久删除整部影片，先选择「查看删除范围」，再确认删除。
+              {video.has_pending_scrape ? '确认后也会删除待确认的刮削候选和暂存图片。' : ''}
+            </p>
+          )}
         </Modal>
       )}
 

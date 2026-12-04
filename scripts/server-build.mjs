@@ -54,6 +54,10 @@ async function main() {
   fs.mkdirSync(outDir, { recursive: true })
   await bundle(path.join(root, 'apps/server/src/index.ts'), path.join(outDir, 'index.js'))
   await bundle(path.join(root, 'apps/server/src/webCatalogWorker.ts'), path.join(outDir, 'webCatalogWorker.js'))
+  const { outputFiles: [policy] } = await build({ absWorkingDir: root, entryPoints: ['packages/http/src/browserRoutes.ts'],
+    bundle: true, write: false, platform: 'node', format: 'esm' })
+  const { browserRoutesManifest } = await import(`data:text/javascript;base64,${Buffer.from(policy.contents).toString('base64')}`)
+  fs.writeFileSync(path.join(outDir, 'browser-routes.json'), `${JSON.stringify(browserRoutesManifest)}\n`)
 
   if (!fs.existsSync(path.join(webSource, 'index.html'))) {
     throw new Error('server:build requires out/web/index.html; run npm run web:build first')

@@ -61,7 +61,7 @@ import {
 import type { PersistedBatchScrapeJob } from './batchScrapeJobStore'
 import { estimateActressBatchScrapeTargetCount } from './actressBatchScrapeTargets'
 import { resolveVideoScrapeFieldSources } from '../scrapers/scraperManager'
-import { createScrapeCatalogBinding, type ScrapeTranslationService } from './scrapeCatalogBinding'
+import { createScrapeCatalogBinding, type DesktopVideoBatchScrapeRequest, type ScrapeTranslationService } from './scrapeCatalogBinding'
 import {
   countRemoteActressTargets,
   countRemoteVideoTargets
@@ -371,7 +371,7 @@ export class ScrapeJobController {
       | typeof IPC.SCRAPE_BATCH_PROGRESS
       | typeof IPC.SCRAPE_VIDEO_BATCH_PROGRESS
       | typeof IPC.SCRAPE_REMATCH_BATCH_PROGRESS,
-    request: VideoBatchScrapeRequest
+    request: DesktopVideoBatchScrapeRequest
   ): boolean {
     this.assertCanStartNewBatch()
     if (!request.fields?.length) throw new Error('请至少选择一个要更新的字段')

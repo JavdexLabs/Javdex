@@ -575,6 +575,9 @@ test('Jellyfin movie search, facets, people and studios honor membership before 
   }
   const persons = await get<MoviePage>('/Persons', { ParentId: libId, PersonTypes: 'Actor', Limit: '1' })
   assert.deepEqual(persons.Items.map(({ Id, Name }) => [Id, Name]), [[person, actor]])
+  const moviesWithActors = await get<MoviePage>('/Items', { ParentId: libId, PersonTypes: 'Actor' })
+  assert.deepEqual(moviesWithActors.Items.map(item => item.Id), [alpha])
+  assert.equal((await get<MoviePage>('/Items', { ParentId: libId, PersonTypes: 'Director' })).TotalRecordCount, 0)
   assert.deepEqual(await get('/Genres', { ParentId: libId }), { Items: [], StartIndex: 0, TotalRecordCount: 0 })
   const filtered = await get<MoviePage>('/Items', { ParentId: libId, Tags: tag, StudioIds: org, PersonIds: person, HasOverview: 'true', Limit: '1' })
   assert.deepEqual(filtered.Items.map(item => item.Id), [alpha])

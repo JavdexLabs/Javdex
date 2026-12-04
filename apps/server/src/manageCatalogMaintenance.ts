@@ -6,7 +6,7 @@ import type { ManageOperationId } from '@shared/manage/operations'
 import type { NfoExportPlanRequest, NfoExportPreferences } from '@shared/nfoExportTypes'
 import type { VideoResourceImportTarget } from '@shared/videoTypes'
 import type { ScanAuditViewQuery } from '@shared/scanAuditReadTypes'
-import type { LibraryScanAudit } from '@shared/libraryTypes'
+import type { LibraryScanAudit, LibraryScanSummary } from '@shared/libraryTypes'
 import type { CatalogTaskSnapshot } from '@shared/protocol/tasks'
 import {
   getMediaLibraryDetail,
@@ -103,6 +103,27 @@ function projectRemoteAuditPath(
   return relative ?? path.basename(value)
 }
 
+function projectRemoteScanError(libraryId: number, message: string): string {
+  const missing = /^无法确认本地资源是否存在：(.+)$/s.exec(message)
+  if (missing && path.isAbsolute(missing[1])) {
+    return `无法确认本地资源是否存在：${projectRemoteAuditPath(libraryId, missing[1])}`
+  }
+  if (/(?:^|[\s'"：:])\/(?![\s/])/.test(message)) return '无法读取媒体文件或目录，请查看服务端日志'
+  return message
+}
+
+function projectRemoteScanSummary(libraryId: number, summary: LibraryScanSummary): LibraryScanSummary {
+  return {
+    ...summary,
+    offlineFolders: summary.offlineFolders.map(folder => projectRemoteAuditPath(libraryId, folder) ?? folder),
+    errorSummary: summary.errorSummary && projectRemoteScanError(libraryId, summary.errorSummary),
+    ...(summary.strmFailures && { strmFailures: summary.strmFailures.map(failure => ({ ...failure,
+      sourcePath: projectRemoteAuditPath(libraryId, failure.sourcePath) ?? failure.sourcePath,
+      message: projectRemoteScanError(libraryId, failure.message)
+    })) })
+  }
+}
+
 function projectRemoteTask(task: CatalogTaskSnapshot): CatalogTaskSnapshot {
   if (task.kind !== 'scan' || task.libraryId == null) return task
   const libraryId = task.libraryId
@@ -115,10 +136,11 @@ function projectRemoteTask(task: CatalogTaskSnapshot): CatalogTaskSnapshot {
   const result = task.scanResult
   return {
     ...task,
-    ...(task.label ? { label: projectPath(task.label) } : {}),
+    ...(task.label ? { label: task.state === 'failed' ? projectRemoteScanError(libraryId, task.label) : projectPath(task.label) } : {}),
     ...(result ? { scanResult: { ...result,
       offlineFolders: result.offlineFolders.map(projectPath),
-      strmFailures: result.strmFailures.map(failure => ({ ...failure, sourcePath: projectPath(failure.sourcePath) }))
+      strmFailures: result.strmFailures.map(failure => ({ ...failure, sourcePath: projectPath(failure.sourcePath),
+        message: projectRemoteScanError(libraryId, failure.message) }))
     } } : {})
   }
 }
@@ -174,12 +196,7 @@ function projectRemoteAuditHeader(
   if (!header.summary) return header
   return {
     ...header,
-    summary: {
-      ...header.summary,
-      offlineFolders: header.summary.offlineFolders.map(
-        (folder) => projectRemoteAuditPath(libraryId, folder) ?? folder
-      )
-    }
+    summary: projectRemoteScanSummary(libraryId, header.summary)
   }
 }
 
@@ -447,8 +464,15 @@ export const maintenanceHandlers: Partial<Record<ManageOperationId, CatalogHandl
     return commit(args, () => projectRemoteTask(requestLibraryScanCancel(input)))
   },
   'scans.getLatest'(args) {
-    const input = args.envelope.input as { libraryId: number }
-    return catalogScanLatest(input.libraryId)
+    const { libraryId } = args.envelope.input as { libraryId: number }
+    const latest = catalogScanLatest(libraryId)
+    return {
+      summary: latest.summary && projectRemoteScanSummary(libraryId, latest.summary),
+      audit: projectRemoteAudit(libraryId, latest.audit),
+      unrecognized: latest.unrecognized.map(entry => ({ ...entry,
+        filePath: projectRemoteAuditPath(libraryId, entry.filePath, entry.rootId) ?? entry.filePath
+      }))
+    }
   },
   'scans.auditGet'(args) {
     const input = args.envelope.input as { libraryId: number }

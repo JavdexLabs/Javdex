@@ -35,6 +35,7 @@ import type { createMetadataTranslationTasks } from '../services/metadataTransla
 
 export interface RegisterIpcHandlersOptions {
   backend: CatalogBackend
+  isDesktopLocked: () => boolean
   settings: DesktopSettingsStore
   workStore: DesktopWorkStoreHandle
   translation: ReturnType<typeof createMetadataTranslationTasks>
@@ -49,7 +50,7 @@ export function registerIpcHandlers(
   options: RegisterIpcHandlersOptions
 ): void {
   const ctx: IpcContext = { getWindow }
-  configureIpcSecurity({ getWindow, isTrustedUrl })
+  configureIpcSecurity({ getWindow: () => options.isDesktopLocked() ? null : getWindow(), isTrustedUrl })
 
   registerDesktopSessionHandlers(ctx, { backend: options.backend, settings: options.settings })
   registerBackupHandlers(ctx, options.backend)

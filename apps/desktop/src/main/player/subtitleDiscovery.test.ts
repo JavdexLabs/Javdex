@@ -18,7 +18,7 @@ async function fixture() {
   const source = { mode: 'local', locator: path.join(root, 'ABC.mp4'), resumeKey: 'revision-1' } as PlaybackSource
   const added: Array<{ file: string; selected: boolean }> = []
   const selections: Array<number | null> = []
-  const tracks: Array<{ id: number; type: string; 'external-filename': string }> = []
+  const tracks: Array<{ id: number; type: string; 'external-filename': string; selected?: boolean }> = []
   let wait = async (): Promise<void> => {}
   const deps = { filename: path.join(root, 'choices.json'), native: { read: () => ({ 'track-list': JSON.stringify(tracks) }) } as NativePlayback,
     playback: () => playback, source: () => source, validate: async () => { await wait() },
@@ -29,6 +29,10 @@ async function fixture() {
     stop: () => { playback = null },
     start: () => { playback = { sessionId: 'new', source: 'local', phase: 'playing', tracks: [] } as unknown as PlaybackSnapshot },
     tick: () => discovery.tick(playback), replace: () => { playback = { ...playback!, sessionId: 'two' } },
+    selectTrack(file: string) {
+      for (const track of tracks) track.selected = track['external-filename'] === file
+      playback = { ...playback!, tracks: tracks.map(track => ({ ...track })) } as unknown as PlaybackSnapshot
+    },
     wait: (fn: typeof wait) => { wait = fn },
     restart: async () => { await discovery.close(); tracks.length = 0; added.length = 0; selections.length = 0; discovery = createSubtitleDiscovery(deps) },
     cleanup: async () => { await discovery.close(); await fs.rm(root, { recursive: true, force: true }) } }
@@ -92,6 +96,20 @@ test('a refresh requested by a new playback waits for the old scan and discovers
     assert.equal(f.added.filter(item => item.file === file).length, 1)
     assert.deepEqual(f.discovery.savedAiSubtitle('two'), { file, output: 'bilingual' })
   } finally { release(); await f.cleanup() }
+})
+
+test('turning AI display off keeps a saved AI track that was already selected', async () => {
+  const f = await fixture()
+  try {
+    const file = path.join(f.root, 'ABC.zh-ja.ai.srt')
+    await fs.writeFile(file, 'saved AI subtitle')
+    await f.discovery.refresh()
+    f.selectTrack(file)
+    const selection = await f.discovery.selectSavedAiSubtitle('one', f.discovery.savedAiSubtitle('one')!, new AbortController().signal)
+    assert.equal(selection.previous, selection.track)
+    f.discovery.restoreSavedAiSubtitle('one', selection)
+    assert.deepEqual(f.selections, [])
+  } finally { await f.cleanup() }
 })
 
 test('resource associations work without playback, survive restart and preserve explicit subtitle off', async () => {

@@ -6,7 +6,7 @@ import {
   resolveVideoScrapeFieldSources,
   type ScrapeOutcome
 } from '../scrapers/scraperManager'
-import type { ScrapeCatalogBinding } from './scrapeCatalogBinding'
+import type { DesktopVideoBatchScrapeRequest, ScrapeCatalogBinding } from './scrapeCatalogBinding'
 import {
   freezeRemoteVideoTargets
 } from './catalogRemoteBatch'
@@ -190,7 +190,7 @@ function createVideoBatchPolicy(
     restoreTarget: (item) => ({ id: item.id, code: item.label, generation: item.generation, revision: item.revision }),
     beforeResume: (job) => assertVideoBatchResumeScope(job, resolveVideoBatchTargets, binding.catalog),
     planRun: (job, _targets, helpers) => {
-      const request = job.request as VideoBatchScrapeRequest
+      const request = job.request as DesktopVideoBatchScrapeRequest
       const fields = request.fields
       if (fields.length === 0) return null
 
@@ -230,6 +230,7 @@ function createVideoBatchPolicy(
           const itemOutcome = await binding.scrapeVideo(id, request.scraperName, {
             closeBrowser: false,
             translation: request.translation,
+            translationModel: request.translationModel,
             libraryId: request.libraryId,
             fields,
             mode,

@@ -87,10 +87,11 @@ export function createMetadataTranslationTasks(
     return found
   }
 
-  async function start(input: TranslationStart, writtenText?: VideoScrapeTextReceipt['writtenText'], source?: ConfirmedScrapeSource): Promise<TranslationStartResult> {
+  async function start(input: TranslationStart, writtenText?: VideoScrapeTextReceipt['writtenText'], source?: ConfirmedScrapeSource,
+    savedModel?: TranslationModel): Promise<TranslationStartResult> {
     const scope = scopeKey(requireCatalog())
     requireWritable(scope)
-    const model = await confirmedModel(input.modelToken)
+    const model = savedModel ?? await confirmedModel(input.modelToken)
     const ids = [...new Set(input.videoIds)]
     const fields = [...new Set(input.fields)]
     const library = await backend.libraries.get({ libraryId: input.libraryId })
@@ -152,7 +153,8 @@ export function createMetadataTranslationTasks(
   }
 
   async function enqueueScrapedText(scope: string, videoId: number, libraryId: number | undefined,
-    settings: VideoScrapeTranslation, writtenText: VideoScrapeTextReceipt['writtenText'], source?: ConfirmedScrapeSource): Promise<void> {
+    settings: VideoScrapeTranslation, writtenText: VideoScrapeTextReceipt['writtenText'], source?: ConfirmedScrapeSource,
+    savedModel?: TranslationModel): Promise<void> {
     requireWritable(scope)
     if (!writtenText) throw new Error('资料库未返回已写入的文本字段，可在媒体库手动发起翻译')
     const fields = METADATA_TRANSLATION_FIELDS.filter(field => typeof writtenText[field] === 'string' && writtenText[field]?.trim())
@@ -163,19 +165,27 @@ export function createMetadataTranslationTasks(
     const sourceLibrary = libraryId ?? (await backend.queries.getVideo({ scope: { kind: 'all' }, videoId }))?.activeLibraryId
     if (!sourceLibrary) throw new Error('找不到影片所在的活动媒体库')
     requireWritable(scope)
-    const result = await start({ ...settings, videoIds: [videoId], libraryId: sourceLibrary, fields }, writtenText, source)
+    const result = await start({ ...settings, videoIds: [videoId], libraryId: sourceLibrary, fields }, writtenText, source, savedModel)
     if (result.unavailable) throw new Error('影片已不在来源媒体库中')
   }
 
   const scrape = {
     scope: currentScope,
+    captureModel: confirmedModel,
     async afterWrite(scope: string | null, videoId: number, libraryId: number | undefined, settings: VideoScrapeTranslation,
-      outcome: VideoScrapeTextReceipt & { pending?: boolean; pendingScrapeId?: number; skipped?: boolean; warnings?: string[] }) {
+      outcome: VideoScrapeTextReceipt & { pending?: boolean; pendingScrapeId?: number; skipped?: boolean; warnings?: string[] },
+      capturedModel?: TranslationModel) {
       try {
         if (!scope) throw new Error('当前资料库不可用')
         requireWritable(scope)
-        if (outcome.pending && outcome.pendingScrapeId) store.deferScrape(scope, outcome.pendingScrapeId, videoId, libraryId, settings)
-        else if (!outcome.pending && !outcome.skipped) await enqueueScrapedText(scope, videoId, libraryId, settings, outcome.writtenText)
+        if (outcome.pending && outcome.pendingScrapeId) {
+          const model = capturedModel ?? await confirmedModel(settings.modelToken)
+          requireWritable(scope)
+          store.deferScrape(scope, outcome.pendingScrapeId, videoId, libraryId, settings, model)
+        }
+        else if (!outcome.pending && !outcome.skipped) {
+          await enqueueScrapedText(scope, videoId, libraryId, settings, outcome.writtenText, undefined, capturedModel)
+        }
       } catch (error) {
         outcome.warnings = [...outcome.warnings ?? [], `自动翻译未启动：${messageOf(error)}`]
       }
@@ -207,8 +217,9 @@ export function createMetadataTranslationTasks(
         return
       }
       try {
+        const model = saved.model ? JSON.parse(saved.model) as TranslationModel : undefined
         await enqueueScrapedText(scope, retainedId, saved.libraryId ?? undefined,
-          { modelToken: saved.modelToken, directApply: Boolean(saved.directApply) }, result.writtenText, { pendingId, originalId })
+          { modelToken: saved.modelToken, directApply: Boolean(saved.directApply) }, result.writtenText, { pendingId, originalId }, model)
       } catch (error) {
         result.warnings = [...result.warnings ?? [], `自动翻译未启动：${messageOf(error)}`]
       }

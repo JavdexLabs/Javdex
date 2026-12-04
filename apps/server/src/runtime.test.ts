@@ -2241,6 +2241,9 @@ describe('server runtime lifecycle', () => {
           assert.deepEqual(snapshot.scanResult?.offlineFolders, ['offline'])
           assert.equal(snapshot.scanResult?.strmFailures[0].sourcePath, 'gone.strm')
         }
+        putCatalogTask({ ...finished, state: 'failed', label: `无法确认本地资源是否存在：${path.join(mount, 'gone.strm')}` })
+        const failed = await remote.tasks.get({ taskId })
+        assert.equal(failed.label, '无法确认本地资源是否存在：gone.strm')
       }
       if (pending) {
         const row = getDb().prepare('SELECT id FROM pending_video_scrapes WHERE video_id=?').get(id) as { id: number }

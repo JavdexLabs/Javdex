@@ -398,6 +398,13 @@ jobs:
       - name: Verify single-container updates before publishing this architecture
         run: npm run server:updater:smoke
       - run: npm run server:smoke
+      - name: Verify Jellyfin through the packaged HTTP and HTTPS gateway
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          node --require ./scripts/register-test-paths.cjs --import tsx scripts/jellyfin-container-smoke.mjs javdex-server:smoke
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io

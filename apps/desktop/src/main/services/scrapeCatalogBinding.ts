@@ -1,4 +1,5 @@
-import type { VideoScrapeTranslation } from '@shared/videoScrapeTypes'
+import type { VideoBatchScrapeRequest, VideoScrapeTranslation } from '@shared/videoScrapeTypes'
+import type { TranslationModel } from './llmTextTranslate'
 import type { createMetadataTranslationTasks } from './metadataTranslationTasks'
 import type { CatalogBackend } from '../application/catalogBackend'
 import { scrapeActress, type ScrapeActressOptions } from '../scrapers/actressScraperManager'
@@ -11,6 +12,7 @@ import { scrapeActressThroughCatalog, scrapeVideoThroughCatalog } from './catalo
 import type { ActressScrapeDisposition } from '@shared/actressScrapeTypes'
 
 export type ScrapeTranslationService = ReturnType<typeof createMetadataTranslationTasks>['scrape']
+export type DesktopVideoBatchScrapeRequest = VideoBatchScrapeRequest & { translationModel?: TranslationModel }
 
 /** Per-controller catalog-aware scrape operations; intentionally no global binding. */
 export interface ScrapeCatalogBinding {
@@ -18,7 +20,7 @@ export interface ScrapeCatalogBinding {
   scrapeVideo(
     videoId: number,
     scraperName?: string,
-    options?: ScrapeVideoOptions & { translation?: VideoScrapeTranslation; libraryId?: number }
+    options?: ScrapeVideoOptions & { translation?: VideoScrapeTranslation; translationModel?: TranslationModel; libraryId?: number }
   ): Promise<ScrapeOutcome>
   scrapeActress(
     actressId: number,
@@ -31,13 +33,14 @@ export function createScrapeCatalogBinding(backend?: CatalogBackend, translation
   const catalog = backend?.mode === 'remote' ? backend : null
   return {
     catalog,
-    scrapeVideo: async (videoId, scraperName, { translation, libraryId, ...options } = {}) => {
+    scrapeVideo: async (videoId, scraperName, { translation, translationModel, libraryId, ...options } = {}) => {
       const scope = translation ? translations?.scope() : null
+      const model = translation && translations ? translationModel ?? await translations.captureModel(translation.modelToken) : undefined
       const outcome = catalog
         ? await scrapeVideoThroughCatalog(catalog, videoId, scraperName, options)
         : await scrapeVideo(videoId, scraperName, options)
       if (outcome.ok && translation && translations) {
-        await translations.afterWrite(scope ?? null, videoId, libraryId, translation, outcome)
+        await translations.afterWrite(scope ?? null, videoId, libraryId, translation, outcome, model)
       }
       return outcome
     },

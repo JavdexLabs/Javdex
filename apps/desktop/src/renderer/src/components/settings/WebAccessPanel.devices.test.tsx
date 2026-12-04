@@ -64,9 +64,11 @@ it('keeps address actions tied to the saved service and device table actions tie
     await act(async () => button('保存').props.onClick())
     assert.equal(button('打开访问地址').props.disabled, false)
     assert.equal(button('开启配对').props.disabled, false)
-    const table = renderer!.root.findByType('table')
+    const table = renderer!.root.findByProps({ 'aria-label': '授权设备列表' })
+    const playerTable = renderer!.root.findByProps({ 'aria-label': '播放器授权列表' })
     assert.match(renderedText(table), /设备登录类型最近访问有效期操作/)
     assert.match(renderedText(table), /我的手机已记住.*客厅电视临时登录/)
+    assert.match(renderedText(playerTable), /最近访问有效期.*Infuse 客厅.*长期有效/)
 
     act(() => button('重命名“客厅电视”').props.onClick())
     const rename = renderer!.root.findByType(ConfirmModal)
@@ -107,7 +109,7 @@ it('keeps address actions tied to the saved service and device table actions tie
     assert.equal(renderer!.root.findByType(ConfirmModal).props.title, '退出所有设备')
     await act(async () => renderer!.root.findByType(ConfirmModal).props.onConfirm())
     assert.deepEqual(commands.at(-1), ['revoke-all'])
-    assert.equal(renderer!.root.findAllByType('table').length, 0)
+    assert.equal(renderer!.root.findAllByProps({ 'aria-label': '授权设备列表' }).length, 0)
     assert.match(renderedText(renderer!.root), /暂无授权设备/)
     assert.equal(button('退出所有设备').props.disabled, true)
   } finally {

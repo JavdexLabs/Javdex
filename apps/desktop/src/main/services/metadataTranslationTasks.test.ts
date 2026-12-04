@@ -109,7 +109,12 @@ test('recovers a committed scrape confirmation after restart and queues exactly 
     replayed.push(context.operationId)
     return { status: 'applied', applied: true, warnings: [], writtenText: { title: '原文' } }
   } }
-  const models = { current: async () => model, translate: async () => '译文' }
+  let defaultModel: TranslationModel = model
+  const usedModels: TranslationModel[] = []
+  const models = { current: async () => defaultModel, translate: async (_: string, selected: TranslationModel) => {
+    usedModels.push(selected)
+    return '译文'
+  } }
   let tasks = createMetadataTranslationTasks(db, backend, () => {}, models)
   try {
     const scope = tasks.scrape.scope()!
@@ -118,8 +123,10 @@ test('recovers a committed scrape confirmation after restart and queues exactly 
     assert.equal(tasks.scrape.beforeConfirm(scope, { operationId, input, expectedVersions, originalId: 7 }), true)
     assert.equal(tasks.scrape.beforeConfirm(scope, { operationId: 'receipt-unknown', input, expectedVersions, originalId: 7 }), true)
     tasks.close()
+    defaultModel = { ...model, name: 'New default', ref: { ...model.ref, variant: 'other' } }
     tasks = createMetadataTranslationTasks(db, backend, () => {}, models)
     await waitFor(() => tasks.selection().length === 1)
+    assert.deepEqual(usedModels, [model])
     assert.deepEqual(replayed, [operationId])
     assert.equal(tasks.list().total, 1)
     assert.equal(db.prepare('SELECT 1 FROM scrape_translation_confirmations').get(), undefined)

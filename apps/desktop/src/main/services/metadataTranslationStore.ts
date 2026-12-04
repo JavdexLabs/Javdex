@@ -48,7 +48,8 @@ export function openMetadataTranslationStore(db: Database.Database) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS scrape_translation_requests (
       scope TEXT NOT NULL, pendingId INTEGER NOT NULL, videoId INTEGER NOT NULL, libraryId INTEGER,
-      modelToken TEXT NOT NULL, directApply INTEGER NOT NULL, PRIMARY KEY(scope,pendingId), UNIQUE(scope,videoId)
+      modelToken TEXT NOT NULL, directApply INTEGER NOT NULL, model TEXT,
+      PRIMARY KEY(scope,pendingId), UNIQUE(scope,videoId)
     );
     CREATE TABLE IF NOT EXISTS scrape_translation_confirmations (
       operationId TEXT PRIMARY KEY, scope TEXT NOT NULL, pendingId INTEGER NOT NULL, payload TEXT NOT NULL
@@ -84,6 +85,9 @@ export function openMetadataTranslationStore(db: Database.Database) {
     CREATE INDEX IF NOT EXISTS translation_intent_film ON metadata_translation_intents(taskId,json_extract(input,'$.videoId'),state);
   `)
   db.transaction(() => {
+    if (!(db.pragma('table_info(scrape_translation_requests)') as { name: string }[]).some(column => column.name === 'model')) {
+      db.exec('ALTER TABLE scrape_translation_requests ADD COLUMN model TEXT')
+    }
     db.exec(`UPDATE metadata_translation_films AS f SET paused = 1, message = '应用已退出，可继续未完成的翻译'
       WHERE paused = 0 AND EXISTS (SELECT 1 FROM metadata_translation_items i
         WHERE ${filmFields} AND i.status IN ('queued','running'));
@@ -159,13 +163,14 @@ export function openMetadataTranslationStore(db: Database.Database) {
   const deleteEmptySubmission = db.prepare(`DELETE FROM metadata_translation_batches WHERE id=?
     AND NOT EXISTS (SELECT 1 FROM metadata_translation_films WHERE taskId=metadata_translation_batches.id)`)
   return {
-    deferScrape(scope: string, pendingId: number, videoId: number, libraryId: number | undefined, settings: VideoScrapeTranslation) {
-      db.prepare('INSERT OR REPLACE INTO scrape_translation_requests VALUES (?,?,?,?,?,?)')
-        .run(scope, pendingId, videoId, libraryId ?? null, settings.modelToken, Number(settings.directApply))
+    deferScrape(scope: string, pendingId: number, videoId: number, libraryId: number | undefined,
+      settings: VideoScrapeTranslation, model: TranslationModel) {
+      db.prepare(`INSERT OR REPLACE INTO scrape_translation_requests (scope,pendingId,videoId,libraryId,modelToken,directApply,model)
+        VALUES (?,?,?,?,?,?,?)`).run(scope, pendingId, videoId, libraryId ?? null, settings.modelToken, Number(settings.directApply), JSON.stringify(model))
     },
     deferredScrape(scope: string, pendingId: number, videoId: number) {
-      return db.prepare('SELECT libraryId,modelToken,directApply FROM scrape_translation_requests WHERE scope=? AND pendingId=? AND videoId=?')
-        .get(scope, pendingId, videoId) as { libraryId: number | null; modelToken: string; directApply: number } | undefined
+      return db.prepare('SELECT libraryId,modelToken,directApply,model FROM scrape_translation_requests WHERE scope=? AND pendingId=? AND videoId=?')
+        .get(scope, pendingId, videoId) as { libraryId: number | null; modelToken: string; directApply: number; model: string | null } | undefined
     },
     forgetScrape(scope: string, pendingId: number) {
       db.prepare('DELETE FROM scrape_translation_requests WHERE scope=? AND pendingId=?').run(scope, pendingId)

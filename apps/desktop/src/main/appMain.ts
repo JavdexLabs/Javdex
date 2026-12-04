@@ -313,10 +313,11 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
     })
     stopMetadataTranslation = translation.close
     registerIpcHandlers(
-      () => password.isLocked ? null : mainWindow,
+      () => mainWindow,
       (url) => isSameRendererLocation(url, rendererEntryUrl),
       {
         backend: runtime.backend,
+        isDesktopLocked: () => password.isLocked,
         settings: runtime.settings,
         workStore: runtime.workStore,
         translation,
@@ -371,6 +372,10 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
     if (shutdownInProgress) return
     shutdownInProgress = true
     startupPassword?.lock()
+    if (startupPassword?.isLocked) {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide()
+      scrapeBrowser.setWindowPresentationAllowed(false)
+    }
     // A graphics restart can arrive while the database/runtime is opening.
     // Let that operation settle before disposing its resources or relaunching.
     void Promise.resolve(startupTask).then(() => {

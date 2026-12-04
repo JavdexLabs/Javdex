@@ -1,6 +1,6 @@
 import TextInput from '../TextInput'
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, ExternalLink, Globe, KeyRound, QrCode, RefreshCw, Server, ShieldCheck } from "lucide-react";
+import { Check, Copy, ExternalLink, Globe, KeyRound, LogOut, QrCode, RefreshCw, Server, ShieldCheck } from "lucide-react";
 import type { WebAccessStatus, WebDevice } from "@shared/webTypes";
 import { api } from "../../api";
 import { useSettingsDraft } from "../../settings/useSettingsDraft";
@@ -14,7 +14,7 @@ import { SettingsCard, SettingsStatusPill, SettingsValueRow } from "./SettingsPr
 import SettingsFormActions from "./SettingsFormActions";
 import { WEB_ACCESS_LABEL } from "../../settings/settingsRoutes";
 import styles from "./WebAccessPanel.module.css";
-import WebDevices, { AddressCode } from "./WebDevices";
+import WebDevices, { AddressCode, WebDeviceTable } from "./WebDevices";
 import SelectControl from "../SelectControl";
 import Modal from "../Modal";
 import { useDesktopSession } from "../../desktop/DesktopSessionContext";
@@ -339,15 +339,13 @@ function WebAccessForm({
           title={<span ref={playerHeading} tabIndex={-1}>Jellyfin 播放器</span>}
           hint="使用上方的服务地址和网页访问账号登录。">
           {status.players.length === 0 ? <SettingsValueRow label="授权设备" value="暂无授权" />
-            : status.players.map(device => (
-              <SettingsValueRow key={device.id} label="播放器" value={device.name}
-                actions={<Button size="sm" aria-label={`撤销“${device.name}”的授权`}
-                  disabled={saving || devicesBusy} onClick={event => {
-                    event.currentTarget.focus();
-                    playerRevokeButton.current = event.currentTarget;
-                    setPlayer(device);
-                  }}>撤销授权</Button>} />
-            ))}
+            : <WebDeviceTable devices={status.players} label="播放器授权列表" actions={device =>
+              <IconButton size="control" tone="danger" icon={<LogOut {...UI_ICON_SM} />}
+                label={`撤销“${device.name}”的授权`} disabled={saving || devicesBusy} onClick={event => {
+                  event.currentTarget.focus();
+                  playerRevokeButton.current = event.currentTarget;
+                  setPlayer(device);
+                }} />} />}
         </SettingsCard>
       )}
       {player && (

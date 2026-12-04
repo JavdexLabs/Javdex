@@ -16,7 +16,8 @@ import { isImageUpgrade, sha256 } from './manifest'
 import { signedUpdateSchema } from '@shared/serverUpdateTypes'
 import { discoverUpgrade } from './upgradeDiscovery'
 import { serverUpgradeVersionSchema } from '@shared/serverUpdateTypes'
-import { gatewayRequestAllowed, gatewayRouteAllowed, proxyBusiness } from './gateway'
+import { gatewayRequestAllowed, gatewayRouteAllowed, isSecureRequest, proxyBusiness } from './gateway'
+import { protectedBrowserPath } from '@http/browserRoutePolicy'
 import { ConnectionPairing } from './connectionPairing'
 import { requestBusiness } from './businessHttp'
 import { connectionClaimSchema } from '@shared/serverUpdateTypes'
@@ -115,13 +116,17 @@ async function main(): Promise<void> {
     const url = new URL(request.url ?? '/', 'https://updater.invalid')
     const browserPolicy = supervisor.browserPolicy
     if (!gatewayRequestAllowed(request, config.gateway.origin, browserPolicy)) { reply(403, { error: '访问地址或来源无效' }); return }
-    if (!gatewayRouteAllowed(request, browserPolicy)) { reply(403, { error: '此接口仅支持 HTTPS 或当前发行未开放该浏览路由' }); return }
+    const isBusinessPath = !url.pathname.startsWith('/update/') && !url.pathname.startsWith('/connect/')
+    const method = request.method ?? 'GET'
+    const httpBrowserStarting = !browserPolicy && !protectedBrowserPath(url.pathname) &&
+      (method === 'GET' || method === 'HEAD' || method === 'POST')
+    if (!gatewayRouteAllowed(request, browserPolicy) && !httpBrowserStarting) { reply(403, { error: '此接口仅支持 HTTPS 或当前发行未开放该浏览路由' }); return }
     if (serveServerEnvironment(request, response)) return
     if (url.pathname.startsWith('/runtime/')) { reply(404, { error: '运行环境接口不存在' }); return }
-    if (!manager || startupFailed || (url.pathname === '/ready' && !browserPolicy)) {
+    if (!manager || startupFailed || (!browserPolicy && isBusinessPath && (!isSecureRequest(request) || url.pathname !== '/live'))) {
       reply(503, { code: 'BUSINESS_NOT_READY', error: '服务端正在启动或需要人工核对，请查看容器日志' }); return
     }
-    if (!url.pathname.startsWith('/update/') && !url.pathname.startsWith('/connect/')) {
+    if (isBusinessPath) {
       proxyBusiness(request, response, config.serverUrl, config.healthHost, config.gateway, browserPolicy)
       return
     }

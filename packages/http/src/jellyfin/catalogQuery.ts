@@ -366,7 +366,7 @@ export class JellyfinCatalogQueryReader {
         }
         from += `${studios})`
       }
-      if (page.person || page.personIds.length) {
+      if (page.person || page.personIds.length || (request.action !== 'names' && page.personTypes.length)) {
         let person = ` AND EXISTS (SELECT 1 FROM (${personRows}) p WHERE p.videoId = v.id`
         if (page.person) { person += ' AND p.name COLLATE NOCASE = ?'; params.push(page.person) }
         if (page.personIds.length) {

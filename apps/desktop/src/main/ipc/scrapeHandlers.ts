@@ -162,9 +162,10 @@ export function registerScrapeHandlers(ctx: IpcContext, backend: CatalogBackend,
   )
   registerScrapeHandler(IPC.SCRAPE_BATCH_CANCEL, () => jobs.pauseVideoBatch())
   registerScrapeHandler(IPC.SCRAPE_VIDEO_BATCH_COUNT, (filter) => jobs.countVideoBatch(filter))
-  registerScrapeHandler(IPC.SCRAPE_VIDEO_BATCH_START, (request) =>
-    jobs.startVideoBatch(IPC.SCRAPE_VIDEO_BATCH_PROGRESS, request)
-  )
+  registerScrapeHandler(IPC.SCRAPE_VIDEO_BATCH_START, async (request) => {
+    const translationModel = request.translation ? await translations.captureModel(request.translation.modelToken) : undefined
+    return jobs.startVideoBatch(IPC.SCRAPE_VIDEO_BATCH_PROGRESS, { ...request, translationModel })
+  })
   registerScrapeHandler(IPC.SCRAPE_VIDEO_BATCH_CANCEL, () => jobs.pauseVideoBatch())
   registerScrapeHandler(IPC.SCRAPE_REMATCH_COUNT, (scope) => jobs.countRematches(scope))
   registerScrapeHandler(IPC.SCRAPE_REMATCH_BATCH_START, (request) =>

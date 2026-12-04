@@ -1,5 +1,7 @@
 # Infuse Direct Mode 实机验收
 
+0.9.4 发布前，用户确认已完成 Infuse Direct Mode 实机验证，发布验收通过。下文保留各开发快照的原始证据与当时的覆盖范围。
+
 2026-12-02 检查了 `dev` 上以 `b25c32ec` 为基线的本地开发构建。验证环境为 Apple Silicon、macOS 26.5（25F71）。本机未安装 Infuse，本轮没有可操作的 iOS 或 Apple TV 客户端。Infuse 版本与客户端请求尚未采集。
 
 | 宿主和传输 | 客户端 | 结果 |

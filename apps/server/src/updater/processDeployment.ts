@@ -104,28 +104,16 @@ export class ProcessUpdateDeployment implements UpdateDeployment {
     this.releases.select(releaseId(manifest))
     await this.startRelease(releaseId(manifest), jobId)
   }
-  private async waitReady(): Promise<void> {
-    const end = Date.now() + (this.options.readyTimeoutMs ?? 90000)
-    while (Date.now() < end) {
-      if (!this.supervisor.running) throw new Error('业务进程启动失败')
-      try {
-        const response = await requestBusiness(new URL('/ready', this.config.serverUrl), this.config.healthHost)
-        if (response.ok) return
-      } catch { /* Wait for the real worker and HTTP listener. */ }
-      await new Promise(resolve => setTimeout(resolve, 100))
-    }
-    throw new Error('服务端启动验证超时')
-  }
   async startCurrent(): Promise<void> {
     const release = this.releases.current()
     if (!release) throw new Error('当前发行记录缺失')
     await this.releases.verifyInstalled(release)
     if (!this.supervisor.running) await this.startRelease(release)
-    await this.waitReady()
+    await this.supervisor.waitReady(this.options.readyTimeoutMs)
     this.supervisor.allowRestart()
   }
   async verify(manifest: DeploymentRelease, original: DeploymentSnapshot): Promise<void> {
-    await this.waitReady()
+    await this.supervisor.waitReady(this.options.readyTimeoutMs)
     const checked = await this.inspect()
     if (checked.release !== releaseId(manifest) || checked.identity.version !== manifest.version || checked.identity.schema !== manifest.targetSchema || checked.identity.serverId !== original.identity.serverId || checked.identity.catalogId !== original.identity.catalogId) throw new Error('新版本、schema 或资料库身份验证失败')
   }

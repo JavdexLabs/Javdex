@@ -198,7 +198,7 @@ export function createSubtitleDiscovery(deps: Dependencies) {
       const track = currentTracks.find(track => track.type === 'sub' && track['external-filename']
         && normalize(track['external-filename']) === normalize(saved.file))
       if (track && playback.tracks.some(item => item.type === 'sub' && item.id === track.id)) {
-        const previous = currentTracks.find(item => item.type === 'sub' && item.selected && item.id !== track.id)?.id ?? null
+        const previous = currentTracks.find(item => item.type === 'sub' && item.selected)?.id ?? null
         if (!track.selected) deps.select(id, track.id)
         return { ...saved, track: track.id, previous }
       }
@@ -227,7 +227,7 @@ export function createSubtitleDiscovery(deps: Dependencies) {
       const playback = deps.playback()
       if (closed || playback?.sessionId !== id || playback.phase === 'error') return
       const current = tracks().find(track => track.type === 'sub' && track.selected)?.id ?? null
-      if (current !== selection.track && current !== selection.previous) return
+      if (current !== selection.track || current === selection.previous) return
       const previous = playback.tracks.some(track => track.type === 'sub' && track.id === selection.previous) ? selection.previous : null
       deps.select(id, previous)
     },

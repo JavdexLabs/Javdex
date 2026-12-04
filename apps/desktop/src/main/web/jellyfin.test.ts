@@ -248,7 +248,7 @@ test('Jellyfin uses current per-library membership, selects local resources and 
   assert.equal((await request(`${posterPath}?tag=${tag}`, undefined, { method: 'HEAD', headers: crossSite })).status, 200)
   assert.equal((await request(posterPath, authorization, { headers: crossSite })).status, 200)
   assert.equal((await request(posterPath, undefined, { headers: crossSite })).status, 401)
-  assert.equal((await request('/Items/' + a, authorization, { headers: crossSite })).status, 403)
+  assert.equal((await request('/Items/' + a, authorization, { headers: crossSite })).status, 200)
   assert.equal((await request(`/api/videos/${f.first.videoId}/images/cover?tag=${tag}`, authorization, { headers: crossSite })).status, 403)
   assert.equal((await request(`${posterPath}?tag=${tag}`, authorization, { method: 'DELETE', headers: crossSite })).status, 403)
   assert.equal((await request(posterPath)).status, 401)
@@ -355,7 +355,7 @@ test('Jellyfin accepts the Filmly query token only for authenticated original st
   assert.equal((await request(`${signedIn}&x-emby-token=${token}`)).status, 401)
   assert.equal((await request(original + '&X-Emby-Token=invalid', authorization, { method: 'HEAD' })).status, 200)
   assert.equal((await request(signedIn, `${browser}, Token="invalid"`)).status, 401)
-  assert.equal((await request(signedIn, undefined, { headers: crossSite })).status, 403)
+  assert.equal((await request(signedIn, undefined, { method: 'HEAD', headers: crossSite })).status, 200)
   for (const path of ['/Users/Me', '/Items', `/Items/${id}/PlaybackInfo`, `/Items/${id}/Images/Primary`]) {
     assert.equal((await request(`${path}?X-Emby-Token=${token}`)).status, 401, path)
   }
@@ -436,31 +436,25 @@ test('Jellyfin serves only the visible selected source subtitles, with or withou
   assert.equal((await request(plain.replace(id, otherId))).status, 404)
   assert.equal((await request(plain.replace(`/Subtitles/${subrip.Index}/`, `/Subtitles/${ai.Index}/`))).status, 404)
   assert.equal((await request(subrip.DeliveryUrl.replace(`/Subtitles/${subrip.Index}/`, `/Subtitles/${ai.Index}/`))).status, 401)
-  assert.equal((await request(ai.DeliveryUrl, undefined, { headers: crossSite })).status, 403)
-  assert.equal((await request(plainAss, undefined, { headers: crossSite })).status, 403)
+  assert.equal(await (await request(ai.DeliveryUrl, undefined, { headers: crossSite })).text(), ass)
+  const browserSubtitle = await request(plainAss, undefined, { headers: { ...crossSite, 'Sec-Fetch-Dest': 'empty' } })
+  assert.equal(browserSubtitle.status, 200)
+  assert.equal(browserSubtitle.headers.get('cross-origin-resource-policy'), 'same-origin')
+  assert.equal(browserSubtitle.headers.get('access-control-allow-origin'), null)
+  assert.equal(await browserSubtitle.text(), ass)
   const filmlySubtitle = { mode: 'no-cors', headers: { 'Sec-Fetch-Site': 'cross-site' } } satisfies RequestInit
   const filmlyResponse = await request(plainAss, undefined, filmlySubtitle)
   assert.equal(filmlyResponse.status, 200)
   assert.equal(filmlyResponse.headers.get('cross-origin-resource-policy'), 'same-origin')
   assert.equal(filmlyResponse.headers.get('access-control-allow-origin'), null)
   assert.equal(await filmlyResponse.text(), ass)
-  const browserHeaders = { Origin: 'null', Referer: 'https://player.test/', 'Sec-Fetch-Dest': 'empty',
-    'Sec-Fetch-User': '?1', Cookie: 'javdex_web_session=synthetic' }
-  for (const [name, value] of Object.entries(browserHeaders)) {
-    assert.equal((await request(plainAss, undefined, {
-      ...filmlySubtitle, headers: { ...filmlySubtitle.headers, [name]: value }
-    })).status, 403, name)
-  }
-  assert.equal((await request(plainAss, undefined, { ...filmlySubtitle, mode: 'cors' })).status, 403)
-  assert.equal((await request(plainAss, authorization, filmlySubtitle)).status, 403)
+  assert.equal((await request(plainAss, authorization, filmlySubtitle)).status, 200)
   assert.equal((await request(plainAss.replace(detail.Id, otherSource), undefined, filmlySubtitle)).status, 404)
   assert.equal((await request(`${plainAss}?ApiKey=invalid`, undefined, filmlySubtitle)).status, 401)
   assert.equal((await request(plainAss, undefined, { ...filmlySubtitle, method: 'POST' })).status, 403)
   for (const route of [`/Items/${id}`, `/Items/${id}/PlaybackInfo`, `/Items/${id}/File`, `/Videos/${id}/stream`, `/Items/${id}/Images/Primary`, '/Items']) {
     assert.equal((await request(route)).status, 401, route)
-  }
-  for (const route of [`/Items/${id}/PlaybackInfo`, `/Items/${id}/File`, `/Videos/${id}/stream`, '/Items']) {
-    assert.equal((await request(route, undefined, filmlySubtitle)).status, 403, route)
+    assert.equal((await request(route, undefined, { headers: crossSite })).status, 401, route)
   }
   assert.equal((await request(plainAss, authorization, { method: 'DELETE' })).status, 405)
 
@@ -502,21 +496,33 @@ test('Infuse home routes return recent movies and empty history for the current 
 
 test('Jellyfin discovery and JSON profiles use the read-only player contract', async t => {
   const f = await fixture(t)
-  const { request, login, origin } = await f.launch()
+  const { request, origin } = await f.launch()
   for (const method of ['GET', 'POST']) {
-    const ping = await request('/System/Ping', undefined, { method })
+    const ping = await request('/System/Ping', undefined, { method, headers: crossSite })
     assert.equal(ping.status, 200)
     assert.equal(await ping.json(), 'Jellyfin Server')
   }
   assert.deepEqual(await (await request('/Users/Public')).json(), [])
   assert.equal((await request('/System/Info')).status, 401)
-  const { authorization } = await login()
-  const headers = { Accept: 'application/json; profile="CamelCase"' }
+  const application = await request('/Users/AuthenticateByName', browser, { method: 'POST',
+    headers: { ...crossSite, 'Content-Type': 'application/json' }, body: JSON.stringify({ Username: 'viewer', Pw: password }) })
+  assert.equal(application.status, 200)
+  assert.equal(application.headers.get('access-control-allow-origin'), null)
+  const { AccessToken } = await jsonAs<{ AccessToken: string }>(application)
+  const authorization = `${browser}, Token="${AccessToken}"`
+  const headers = { ...crossSite, Accept: 'application/json; profile="CamelCase"' }
   const info = await jsonAs<Record<string, unknown>>(await request('/System/Info', authorization, { headers }))
   assert.equal(info.localAddress, origin)
   assert.equal(info.serverName, 'Javdex')
   assert.equal(info.hasPendingRestart, false)
   assert.equal(info.programDataPath, undefined)
+  const wrongHost = await new Promise<number | undefined>((resolve, reject) => {
+    http.get(origin + '/Items', { headers: { ...crossSite, Authorization: authorization, Host: 'untrusted.test' } }, response => {
+      response.resume()
+      response.once('end', () => resolve(response.statusCode))
+    }).once('error', reject)
+  })
+  assert.equal(wrongHost, 403)
   const id = makeJellyfinId('catalog-test', 'movie', 1, f.first.videoId)
   const item = await jsonAs<{ id: string; imageTags: { Primary: string }; userData: { itemId: string } }>(
     await request(`/Items/${id}`, authorization, { headers }))
@@ -636,9 +642,8 @@ test('Jellyfin detail images and original file endpoint enforce scoped read acce
   assert.equal((await request(file)).status, 401)
   assert.equal((await request(`${file}?X-Emby-Token=${token}`, undefined, { method: 'HEAD' })).status, 200)
   assert.equal((await request(`${item}/Images?X-Emby-Token=${token}`)).status, 401)
-  assert.equal((await request(file, authorization, { headers: crossSite })).status, 403)
-  assert.equal((await request(`${file}?X-Emby-Token=${token}`, undefined, { headers: crossSite })).status, 403)
-  const range = await request(file, authorization, { headers: { Range: 'bytes=2-5' } })
+  assert.equal((await request(`${file}?X-Emby-Token=${token}`, undefined, { method: 'HEAD', headers: crossSite })).status, 200)
+  const range = await request(file, authorization, { headers: { ...crossSite, Range: 'bytes=2-5' } })
   assert.equal(range.status, 206)
   assert.equal(range.headers.get('content-disposition'), null)
   assert.equal(await range.text(), '2345')
@@ -892,10 +897,9 @@ test('web and Jellyfin password attempts share one login budget', async t => {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...(origin ? { Origin: origin } : {}) },
     body: JSON.stringify({ Username: 'viewer', Pw: pw })
   })
-  assert.equal((await playerLogin(password, 'http://other.test')).status, 403)
   for (let attempt = 0; attempt < 4; attempt++) {
     assert.equal((await browserLogin('incorrect password')).status, 401)
-    assert.equal((await playerLogin('incorrect password')).status, 401)
+    assert.equal((await playerLogin('incorrect password', 'http://other.test')).status, 401)
   }
   assert.equal((await browserLogin(password)).status, 429)
   assert.equal((await playerLogin(password)).status, 429)

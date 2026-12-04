@@ -22,7 +22,7 @@ import { handleManageHttpRequest, type ManageHttpSurface } from './manage'
 import { handlePlayHttpRequest, closePlayStreams, type PlayHttpSurface } from './play'
 import { gatewayContext, isLocalPeer, type GatewayConfig } from './gatewayPeer'
 import { browserVideoRoute, isBrowserRequest } from './browserRoutes'
-import { isJellyfinImageRoute, jellyfinRoute } from './jellyfin/routes'
+import { jellyfinRoute } from './jellyfin/routes'
 import { JellyfinServer, type JellyfinCatalogAccess } from './jellyfin/server'
 export { isLocalPeer } from './gatewayPeer'
 
@@ -284,16 +284,9 @@ export class WebServer {
     const method = request.method ?? 'GET'
     const playerRoute = jellyfinRoute(method, url.pathname)
     const originOk = !request.headers.origin || request.headers.origin === origin
-    const crossSite = request.headers['sec-fetch-site'] === 'cross-site'
-    // Filmly on Windows forwards partial Fetch Metadata on its native subtitle request.
-    const nativeSubtitle = !this.options.gateway && playerRoute?.kind === 'subtitle' && crossSite &&
-      request.headers['sec-fetch-mode'] === 'no-cors' &&
-      ['origin', 'referer', 'sec-fetch-dest', 'sec-fetch-user', 'cookie', 'authorization']
-        .every(header => request.headers[header] === undefined)
-    // Jellyfin image reads authenticate with a player token or an image-scoped grant.
-    if ((!originOk || crossSite) && !isJellyfinImageRoute(playerRoute) && !nativeSubtitle)
+    // Jellyfin routes validate player credentials independently of browser cookies.
+    if (!playerRoute && (!originOk || request.headers['sec-fetch-site'] === 'cross-site'))
       throw new WebError(403, '不允许跨站请求')
-    if (nativeSubtitle) response.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
     if (forwarded?.protocol === 'http' && !isBrowserRequest(method, url.pathname))
       throw new WebError(403, '此接口仅支持 HTTPS')
     if (this.options.maintenance?.() && !((request.method === 'GET' || request.method === 'HEAD') && (url.pathname === '/live' || url.pathname === '/ready'))) {
@@ -332,6 +325,7 @@ export class WebServer {
     }
     if (playerRoute) {
       if (!this.players) throw new WebError(404, '页面不存在')
+      if (playerRoute.kind === 'subtitle') response.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
       await this.players.handle(playerRoute, request, response, url, origin, remoteAddress, () => {
         if (!this.server || !this.browserSurfaceEnabled || this.options.maintenance?.()) {
           throw new WebError(503, '浏览入口暂不可用')

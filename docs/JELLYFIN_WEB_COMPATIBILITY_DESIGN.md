@@ -34,7 +34,8 @@ Jellyfin API 是网页服务的固有能力，在桌面本地模式和独立服�
 - 独立服务端需要持久凭据版本。环境变量密码每次启动都会生成新的随机盐，版本检查根据当前账号和可以跨重启比较的凭据校验材料判定配置是否变更。对配置中的显式密码摘要也要定义版本更新规则。持久化和日志仅使用所需的校验材料与令牌摘要。 [服务端配置](../apps/server/src/config.ts) · [会话实现](../packages/http/src/auth.ts) · [资料库恢复](../packages/library/src/catalog/catalogBackup.ts)
 - 兼容 Windows 版网易爆米花在原片 URL 中传入的 `X-Emby-Token` 查询参数。仅 `/Videos/{id}/stream[.{container}]` 和 `/Items/{id}/File` 的 `GET` 和 `HEAD` 可在没有 `Authorization` 令牌时使用该参数，继续验证播放器会话和影片、片源权限。Javdex 生成的 URL 不包含播放器会话令牌。
 - 外挂字幕下载接受播放器会话，以及字幕 `DeliveryUrl` 附带的单轨 `ApiKey`。该凭证绑定影片、片源、轨道、格式和字幕文件版本，播放器授权撤销后随之失效。同时提交会话令牌和单轨 `ApiKey` 时，两者须对应同一有效会话。为兼容原版 Jellyfin 的取流方式，局域网客户端也可不带凭据下载字幕，仅限下表的字幕路由。服务仍会校验影片可见性、片源归属和字幕文件身份。字幕地址不公开宿主路径或完整会话令牌。
-- 桌面网页服务兼容 Windows 爆米花字幕下载附带的 `Sec-Fetch-Site: cross-site` 和 `Sec-Fetch-Mode: no-cors`。例外只匹配缺少来源、浏览器目标和会话请求头的字幕读取。响应的 `Cross-Origin-Resource-Policy` 为 `same-origin`。托管网关沿用环境 2 的跨站规则。
+- 桌面网页服务和托管网关按方法及路径识别 Jellyfin 请求。跨站 Jellyfin 请求进入业务层，由播放器凭据和资源权限控制访问。局域网、Host、网页来源及管理入口校验照常执行。字幕响应使用 `Cross-Origin-Resource-Policy: same-origin`。公开连接探测可在登录前使用，媒体资源中仅字幕下载支持无凭据访问。
+- 已部署旧环境 2 网关时，本次兼容需要替换一次 Docker 镜像。保留资料卷和程序卷。业务版本相同且运行环境仍为 2 时，换镜像会启动新网关并继续使用原业务发行，需同时通过更高业务版本的镜像或签名包切换业务代码。后续常规 Jellyfin 路由继续随签名业务包更新。
 
 ## API 范围
 

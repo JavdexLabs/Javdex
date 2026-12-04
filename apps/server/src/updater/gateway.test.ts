@@ -69,7 +69,7 @@ test('gateway trusts only authenticated protocol metadata and validates the actu
   assert.equal(httpBrowserOrigin('https://[fd00::1]:8096'), 'http://[fd00::1]:8096')
 })
 
-test('cross-site forwarding is limited to Jellyfin image reads on the configured host', () => {
+test('cross-site Jellyfin requests use the active policy while the LAN and Host guards stay in force', () => {
   const origin = 'https://library.local:8096'
   const id = '12345678123412341234123456789012'
   const poster = `/Items/${id}/Images/Primary?tag=example`
@@ -83,9 +83,21 @@ test('cross-site forwarding is limited to Jellyfin image reads on the configured
     assert.equal(gatewayRequestAllowed(person, origin), true)
     assert.equal(gatewayRequestAllowed({ ...person, method: 'POST' } as IncomingMessage, origin), false)
     assert.equal(gatewayRequestAllowed({ ...person, url: '/Persons/Name%2FSeparator/Images/Primary' } as IncomingMessage, origin), false)
-    assert.equal(gatewayRequestAllowed({ ...request, url: `/Videos/${id}/stream` } as IncomingMessage, origin), false)
+    for (const url of ['/System/Info/Public', `/Videos/${id}/stream`, `/Videos/${id}/${id}/Subtitles/0/Stream.ass`, `/Items/${id}`]) {
+      const jellyfinRequest = { ...request, url } as IncomingMessage
+      assert.equal(gatewayRequestAllowed(jellyfinRequest, origin), true, url)
+      assert.equal(checkRequest(jellyfinRequest, origin, undefined), false, url)
+    }
+    const playbackInfo = { ...request, method: 'POST', url: `/Items/${id}/PlaybackInfo` } as IncomingMessage
+    assert.equal(gatewayRequestAllowed(playbackInfo, origin), true)
+    assert.equal(gatewayRequestAllowed({ ...playbackInfo, socket: { remoteAddress: '203.0.113.4', encrypted } } as unknown as IncomingMessage, origin), false)
+    assert.equal(gatewayRequestAllowed({ ...playbackInfo, headers: { ...crossSite, host: 'untrusted.test:8096' } } as IncomingMessage, origin), false)
     assert.equal(gatewayRequestAllowed({ ...request, url: '/api/videos/1/images/cover' } as IncomingMessage, origin), false)
-    assert.equal(gatewayRequestAllowed({ ...request, headers: { ...crossSite, host: 'untrusted.test:8096' } } as IncomingMessage, origin), false)
+    for (const url of ['/manage/v1/handshake.get', '/connect/v1/claim', '/update/v1/control', '/runtime/v1/info', '/play/v1/test', '/Items/../update/v1/control']) {
+      const reserved = { ...playbackInfo, url } as IncomingMessage
+      assert.equal(gatewayRequestAllowed(reserved, origin), false, url)
+      assert.equal(checkRequest(reserved, origin, () => 'jellyfin'), false, url)
+    }
   }
 })
 

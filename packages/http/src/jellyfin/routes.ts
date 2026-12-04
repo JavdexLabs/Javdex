@@ -64,10 +64,6 @@ function isImageKind(kind: JellyfinRoute['kind'] | undefined): boolean {
   return kind === 'image' || kind === 'personImage'
 }
 
-export function isJellyfinImageRoute(route: JellyfinRoute | null): boolean {
-  return isImageKind(route?.kind)
-}
-
 export function jellyfinRoute(method: string, pathname: string): JellyfinRoute | null {
   const rule = match(method, pathname)
   if (!rule) return null

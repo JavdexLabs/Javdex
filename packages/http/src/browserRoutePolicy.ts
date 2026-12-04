@@ -43,7 +43,7 @@ const ruleSchema = z.object({ path: z.string().max(256), methods: z.array(browse
   }
   if (new Set(methods).size !== methods.length) ctx.addIssue({ code: 'custom', message: '浏览路由方法重复' })
   if (surface === 'jellyfinImage' && (methods.includes('POST') || parts.length < 4 || parts[2].toLowerCase() !== 'images')) {
-    ctx.addIssue({ code: 'custom', message: '跨站仅支持 Jellyfin 图片读取' })
+    ctx.addIssue({ code: 'custom', message: 'Jellyfin 图片规则仅支持图片读取' })
   }
 })
 const policySchema = z.object({ format: z.literal(1), routes: z.array(ruleSchema).max(512) }).strict()

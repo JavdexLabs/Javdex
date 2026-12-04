@@ -49,7 +49,7 @@
 
 ## 合同分层
 
-托管管理器的单一公共端口按首包识别 HTTP 与 TLS。环境 2 的 HTTP 网关按当前已激活业务发行的 `browser-routes.json` 放行网页和 Jellyfin 请求。清单由 [Web 与 Jellyfin 路由定义](../packages/http/src/browserRoutes.ts) 生成，签名业务包的发行描述记录其摘要，网关只接受指定方法和有限的路径模板。业务进程完成验证和激活后，管理器才启用该发行的清单。跨站只转发清单中声明的 Jellyfin 图片读取，业务服务仍验证播放器会话和图片凭证。
+托管管理器的单一公共端口按首包识别 HTTP 与 TLS。环境 2 的 HTTP 网关按当前已激活业务发行的 `browser-routes.json` 放行网页和 Jellyfin 请求。清单由 [Web 与 Jellyfin 路由定义](../packages/http/src/browserRoutes.ts) 生成，签名业务包的发行描述记录其摘要，网关只接受指定方法和有限的路径模板。业务进程完成验证和激活后，管理器才启用该发行的清单。网关对清单中的 Jellyfin 路由转发跨站请求，业务服务继续验证播放器凭据和资源权限。部署了旧环境 2 网关时，需要更换镜像并切换到支持此规则的业务发行。
 
 管理、客户端播放、令牌领取、运行环境及更新接口均由网关固定为 HTTPS。管理器清理外部转发头，按真实 socket 协议注入带内部令牌的协议元数据。业务层验证后再次限制 HTTP 路由，不能借 Cookie、设备凭据或伪造头扩权。内部业务监听为回环端口。Web 两种协议共用会话及不带 `Secure` 的 Cookie，保留 `HttpOnly`、`SameSite=Strict`、有效期与撤销语义。桌面配置的公共地址继续使用 HTTPS。
 

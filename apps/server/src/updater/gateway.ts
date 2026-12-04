@@ -14,10 +14,12 @@ export function gatewayRequestAllowed(request: IncomingMessage, origin: string, 
   if (!isLocalPeer(request.socket.remoteAddress ?? '') || request.headers.host !== new URL(requestOrigin).host ||
       !target?.startsWith('/') || target.startsWith('//')) return false
   if ((!request.headers.origin || request.headers.origin === requestOrigin) && request.headers['sec-fetch-site'] !== 'cross-site') return true
-  // Forward only the image route so the business process can validate its player authorization.
+  // Registered Jellyfin routes use player authorization at the business layer.
   const method = request.method ?? 'GET'
-  const pathname = target.split('?', 1)[0]
-  return (method === 'GET' || method === 'HEAD') && !protectedBrowserPath(pathname) && browserPolicy?.(method, pathname) === 'jellyfinImage'
+  const url = URL.parse(target, requestOrigin)
+  if ((method !== 'GET' && method !== 'HEAD' && method !== 'POST') || url?.origin !== requestOrigin || protectedBrowserPath(url.pathname)) return false
+  const surface = browserPolicy?.(method, url.pathname)
+  return surface === 'jellyfin' || surface === 'jellyfinImage'
 }
 export function isSecureRequest(request: IncomingMessage): boolean {
   return (request.socket as TLSSocket).encrypted === true

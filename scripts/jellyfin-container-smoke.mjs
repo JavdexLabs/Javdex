@@ -31,6 +31,7 @@ const httpsOrigin = `https://127.0.0.1:${port}`
 const connection = smokeConnection(httpsOrigin)
 const client = 'MediaBrowser Client="JavdexSmoke", Device="Container fixture", DeviceId="smoke", Version="1"'
 const authHeaders = token => ({ Authorization: `${client}, Token="${token}"` })
+const crossSite = { Origin: 'https://player.test', 'Sec-Fetch-Site': 'cross-site' }
 const subtitleFixtures = {
   srt: '1\n00:00:00,000 --> 00:00:02,000\n简体中文字幕\n',
   ass: '[Script Info]\nScriptType: v4.00+\n[Events]\nDialogue: 0,0:00:00.00,0:00:02.00,Default,,0,0,0,,日中\n'
@@ -92,6 +93,8 @@ async function verifyVersionedRoutes(appVersion, secret, identity, playerToken, 
   assert.equal((await fetch(httpOrigin + jellyfinRoute, { headers })).status, 403)
   const browserHeaders = await browserLogin()
   assert.equal((await fetch(httpOrigin + '/api/collections', { headers: browserHeaders })).status, 200)
+  const baselineCrossSite = (await fetch(httpOrigin + '/Items', { headers: { ...headers, ...crossSite } })).status
+  assert.ok(baselineCrossSite === 200 || baselineCrossSite === 403)
   const movies = await fetch(httpOrigin + '/Items?SortBy=SortName', { headers })
   assert.equal(movies.status, 200)
   const { Items: [first, second] } = await movies.json()
@@ -184,8 +187,36 @@ async function verifyVersionedRoutes(appVersion, secret, identity, playerToken, 
   await waitForBusinessRoutes()
   assert.equal((await fetch(httpOrigin + webRoute, { headers: browserHeaders })).status, 200)
   assert.equal((await fetch(httpOrigin + jellyfinRoute, { headers })).status, 200)
+  if (baselineImage !== image) {
+    await verifySubtitle(httpsOrigin, connection.fetch, playerToken, second.Id, 'ass', baselineCrossSite)
+    // A business-only update keeps the manager's source rules. Replace the manager with both volumes attached.
+    docker('stop', container)
+    docker('rm', container)
+    container = runContainer(originalPassword, image)
+    await waitForBusinessRoutes()
+    const installed = await update.control('status')
+    assert.equal(installed.currentVersion, futureVersion)
+    assert.equal(installed.catalogId, identity.catalogId)
+    assert.equal((await (await connection.fetch(httpsOrigin + '/runtime/v1/info')).json()).environmentVersion, SERVER_ENVIRONMENT_VERSION)
+    console.log('PASS: replacing the environment 2 image preserved the signed business release and its data')
+  }
   await verifySubtitle(httpOrigin, fetch, playerToken, first.Id, 'srt')
   await verifySubtitle(httpsOrigin, connection.fetch, playerToken, second.Id, 'ass')
+  for (const [origin, fetcher] of [[httpOrigin, fetch], [httpsOrigin, connection.fetch]]) {
+    const crossPlayer = { ...headers, ...crossSite }
+    const list = await fetcher(origin + '/Items', { headers: crossPlayer })
+    assert.equal(list.status, 200)
+    assert.equal(list.headers.get('access-control-allow-origin'), null)
+    assert.equal((await fetcher(origin + '/Items', { headers: crossSite })).status, 401)
+    assert.equal((await fetcher(origin + jellyfinRoute, { headers: crossPlayer })).status, 200)
+    assert.equal((await fetcher(`${origin}/Items/${first.Id}/File`, { method: 'HEAD', headers: crossPlayer })).status, 200)
+    assert.equal((await fetcher(`${origin}/Items/${first.Id}/File`, { method: 'HEAD', headers: crossSite })).status, 401)
+    assert.equal((await fetcher(`${origin}/Items/${first.Id}/PlaybackInfo`, { method: 'POST', headers: crossPlayer })).status, 200)
+    assert.equal((await fetcher(`${origin}/Items/${first.Id}/PlaybackInfo`, { method: 'POST', headers: crossSite })).status, 401)
+    assert.equal((await fetcher(origin + webRoute, { headers: { ...browserHeaders, ...crossSite } })).status, 403)
+    assert.equal((await fetcher(origin + '/manage/v1/handshake.get', { method: 'POST', headers: crossSite })).status, 403)
+    assert.equal((await fetcher(origin + '/update/v1/control', { method: 'POST', headers: crossSite })).status, 403)
+  }
 
   // Restore the matched pre-update data and program snapshots using the same image.
   docker('stop', container)
@@ -199,11 +230,12 @@ async function verifyVersionedRoutes(appVersion, secret, identity, playerToken, 
   assert.equal((await fetch(httpOrigin + '/api/collections', { headers: browserHeaders })).status, 200)
   assert.equal((await fetch(httpOrigin + '/System/Info', { headers })).status, 200)
   assert.equal(await readSubtitleBaseline(), baselineSubtitleStatus)
+  assert.equal((await fetch(httpOrigin + '/Items', { headers: { ...headers, ...crossSite } })).status, baselineCrossSite)
   console.log(`PASS: unsigned subtitle download returned ${baselineSubtitleStatus} before update and after rollback, 200 after activation`)
   console.log('PASS: signed business-only Web and Jellyfin routes activated, HTTPS controls stayed protected, full rollback restored the previous allowlist')
 }
 
-async function verifySubtitle(origin, fetcher, token, itemId, format) {
+async function verifySubtitle(origin, fetcher, token, itemId, format, crossSiteStatus = 200) {
   const headers = authHeaders(token)
   const getTracks = async suffix => {
     const response = await fetcher(`${origin}/Items/${itemId}${suffix}`, { headers })
@@ -230,7 +262,14 @@ async function verifySubtitle(origin, fetcher, token, itemId, format) {
   const anonymous = await fetcher(link)
   assert.equal(anonymous.status, 200)
   assert.equal(await anonymous.text(), subtitleFixtures[format])
-  assert.equal((await fetcher(link, { mode: 'no-cors', headers: { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'no-cors' } })).status, 403)
+  const filmly = await fetcher(link, { mode: 'no-cors', headers: { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'no-cors' } })
+  assert.equal(filmly.status, crossSiteStatus)
+  if (crossSiteStatus === 200) {
+    assert.equal(filmly.headers.get('cross-origin-resource-policy'), 'same-origin')
+    assert.equal(filmly.headers.get('access-control-allow-origin'), null)
+    assert.equal(await filmly.text(), subtitleFixtures[format])
+    assert.equal((await fetcher(`${link.href}?ApiKey=invalid`, { headers: crossSite })).status, 401)
+  }
   assert.equal((await fetcher(`${link.href}?ApiKey=invalid`)).status, 401)
   assert.equal((await fetcher(`${origin}/Items/${itemId}/File`)).status, 401)
 }

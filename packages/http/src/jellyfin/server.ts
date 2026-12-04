@@ -64,6 +64,8 @@ function pageQuery(params: URLSearchParams) {
   const included = csv(params.get('includeitemtypes'))
   const excluded = csv(params.get('excludeitemtypes'))
   const media = csv(params.get('mediatypes'))
+  const years = [...new Set(csv(params.getAll('years').join(',')))]
+  if (years.some(year => !/^\d{4}$/.test(year) || year === '0000')) throw new WebError(400, '年份参数无效')
   const search = params.get('searchterm')?.trim() ?? ''
   if (search.length > 200 || sorts.length > 6 || orders.length > 6 ||
       sorts.some(value => !Object.hasOwn(SORTS, value)) || orders.some(value => value !== 'ascending' && value !== 'descending')) {
@@ -74,6 +76,7 @@ function pageQuery(params: URLSearchParams) {
     limit: int(params.get('limit'), 100, 1000),
     offset: int(params.get('startindex'), 0, 2_147_483_647),
     search,
+    years,
     sorts: (sorts.length ? sorts : ['sortname']).map((value, index) => ({
       by: SORTS[value], descending: (orders[index] ?? orders[0]) === 'descending'
     })),

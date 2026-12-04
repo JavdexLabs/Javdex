@@ -15,6 +15,7 @@ export interface JellyfinPageQuery {
   offset: number
   limit: number
   search: string
+  years: string[]
   sorts: { by: JellyfinSort; descending: boolean }[]
   includeMovies: boolean
 }
@@ -58,13 +59,14 @@ const visibleLocal = `FROM library_video_memberships m JOIN media_libraries l ON
 const movieColumns = `m.library_id AS libraryId, m.video_id AS videoId, v.code,
   coalesce(nullif(v.title, ''), v.code) AS title, v.summary, v.original_title AS originalTitle,
   v.cover_path AS cover, v.release_date AS released, m.added_at AS added, v.duration_seconds AS duration, v.rating`
+const releaseYear = 'substr(v.release_date, 1, 4)'
 const sortColumn: Record<JellyfinSort, string> = {
   name: 'coalesce(nullif(v.title, \'\'), v.code) COLLATE NOCASE',
   added: 'm.added_at',
   released: 'v.release_date',
   rating: 'v.rating',
   runtime: 'v.duration_seconds',
-  year: 'substr(v.release_date, 1, 4)'
+  year: releaseYear
 }
 
 export function readJellyfinMovie(db: Database.Database, membership: JellyfinMembership): JellyfinMovie | undefined {
@@ -111,6 +113,10 @@ export class JellyfinCatalogQueryReader {
       if (parent >= 0) {
         from += ' AND m.library_id = ?'
         params.push(libraries[parent].id)
+      }
+      if (page.years.length) {
+        from += ` AND ${releaseYear} IN (${page.years.map(() => '?').join(', ')})`
+        params.push(...page.years)
       }
       if (page.search) {
         from += ` AND (v.code LIKE ? ESCAPE '\\' OR v.title LIKE ? ESCAPE '\\' OR v.original_title LIKE ? ESCAPE '\\')`

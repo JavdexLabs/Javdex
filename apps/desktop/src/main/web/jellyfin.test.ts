@@ -26,7 +26,7 @@ async function jsonAs<T>(response: Response): Promise<T> {
   return await response.json() as T
 }
 interface MoviePage {
-  Items: { Id: string; Name: string; Overview?: string; ImageTags: { Primary?: string } }[]
+  Items: { Id: string; Name: string; Overview?: string; ProductionYear?: number; ImageTags: { Primary?: string } }[]
   TotalRecordCount: number
   StartIndex: number
 }
@@ -317,6 +317,39 @@ test('Jellyfin accepts the Filmly query token only for authenticated original st
   f.db.prepare('UPDATE library_video_memberships SET is_hidden = 0 WHERE video_id = ? AND library_id = 1').run(f.first.videoId)
   assert.equal((await request('/Sessions/Logout', authorization, { method: 'POST' })).status, 204)
   assert.equal((await request(signedIn)).status, 401)
+})
+
+test('Jellyfin filters both item routes by release year before counting and paginating', async t => {
+  const f = await fixture(t)
+  f.db.prepare("UPDATE videos SET release_date = '2024-06-01' WHERE code IN ('ZETA', 'HIDDEN', 'STRM')").run()
+  const { request, login } = await f.launch()
+  const { authorization, userId } = await login()
+  const readPage = async (url: string) => {
+    const response = await request(url, authorization)
+    assert.equal(response.status, 200)
+    return jsonAs<MoviePage>(response)
+  }
+
+  const single = await readPage('/Items?Years=2024')
+  assert.equal(single.TotalRecordCount, 1)
+  assert.deepEqual(single.Items.map(item => [item.Name, item.ProductionYear]), [['ZETA', 2024]])
+
+  const legacy = `/Users/${userId}/Items`
+  const multi = await readPage(`${legacy}?years=2023,2024&Years=2023&SortBy=ProductionYear&SortOrder=Descending&StartIndex=1&Limit=1`)
+  assert.equal(multi.TotalRecordCount, 3)
+  assert.equal(multi.StartIndex, 1)
+  assert.deepEqual(multi.Items.map(item => item.ProductionYear), [2023])
+
+  const libraryB = makeJellyfinId('catalog-test', 'library', 2)
+  const scoped = await readPage(`${legacy}?ParentId=${libraryB}&Years=2023,2024&SearchTerm=Alpha`)
+  assert.equal(scoped.TotalRecordCount, 1)
+  assert.equal(scoped.Items[0].ProductionYear, 2023)
+  assert.deepEqual(await readPage('/Items?Years=1900'), { Items: [], TotalRecordCount: 0, StartIndex: 0 })
+  assert.equal((await request('/Items?Years=2024,invalid', authorization)).status, 400)
+
+  f.db.prepare('UPDATE videos SET release_date = NULL WHERE id = ?').run(f.offline.videoId)
+  assert.deepEqual(await readPage('/Items?Years=2024'), { Items: [], TotalRecordCount: 0, StartIndex: 0 })
+  assert.equal((await readPage('/Items?Years=')).TotalRecordCount, 3)
 })
 
 test('player scope, restart, expiry by logout, selective revocation and unified stop', async t => {

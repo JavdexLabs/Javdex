@@ -42,7 +42,7 @@ Jellyfin API 是网页服务的固有能力，在桌面本地模式和独立服�
 | 识别实例 | `GET /System/Info/Public` | 仅在网页服务启用时返回兼容所需的公开实例信息。实例 ID 按当前资料库命名空间生成，地址基于经校验的请求入口 |
 | 登录、识别当前用户、退出 | `POST /Users/AuthenticateByName`、`GET /Users/Me`、`GET /Users/{userId}`、`POST /Sessions/Logout` | 返回协议所需的只读用户与会话，使用独立播放器令牌。路径中的用户 ID 须与当前用户一致 |
 | 浏览媒体库 | `GET /UserViews` 或 `GET /Users/{userId}/Views` | 返回当前可见的电影库视图 |
-| 列表和详情 | `GET /Items`、`GET /Items/{itemId}` 及带 `/Users/{userId}` 前缀的对应路径 | 列表支持筛选、搜索、排序与分页，显示标题包含番号。单项详情返回影片资料、用户状态和可用原片的基本信息。原片缺失或媒体库目录不可用时仍返回影片资料 |
+| 列表和详情 | `GET /Items`、`GET /Items/{itemId}` 及带 `/Users/{userId}` 前缀的对应路径 | 列表支持搜索、排序、分页和 `Years` 发行年份筛选。多个年份可用逗号分隔或重复传入 `Years`，筛选先于总数统计和分页。显示标题包含番号。单项详情返回影片资料、用户状态和可用原片的基本信息。原片缺失或媒体库目录不可用时仍返回影片资料 |
 | 继续观看 | `GET /Items/Resume` 或 `GET /Users/{userId}/Items/Resume` | 校验当前用户后返回空列表。首版观看历史留在客户端 |
 | 海报 | `GET` 和 `HEAD /Items/{itemId}/Images/Primary` | 主图读取允许跨站请求，继续校验播放器令牌或短时 `tag`。横版封面从右侧裁成 2:3 的影片主图，已有竖版封面沿用原构图。`tag` 只授权读取对应条目的当前主图，并随播放器授权撤销而失效 |
 | 播放信息 | `GET` 和 `POST /Items/{itemId}/PlaybackInfo` | 返回选定本地影片资源的媒体信息与原片访问方式。轨道探测达到读取或时间限制时仍返回已知的直播放信息。文件定位由服务端按资源身份完成 |

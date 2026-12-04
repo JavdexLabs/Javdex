@@ -6,6 +6,7 @@
 
 - 网页服务加入只读 Jellyfin API。播放器使用网页账号连接同一个地址，可以浏览电影库、查看海报和读取原片。播放器授权可在桌面端逐台撤销。Infuse Direct Mode 的验收状态见[实机记录](docs/reviews/jellyfin-infuse-direct-mode.md)。
 - Jellyfin 播放器可读取影片同目录的同名 SRT 和 ASS 外挂字幕，包括已保存在影片旁的 AI 字幕。
+- 桌面端可在「设置 → 外观与隐私」启用启动密码。冷启动或关闭窗口后重新打开 Javdex 时需要解锁。
 
 ### 升级
 

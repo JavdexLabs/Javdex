@@ -197,6 +197,7 @@ export async function startScrapeBrowserHelper(): Promise<void> {
     if (frame.type === 'cancel') {
       requests.get(frame.id)?.abort(new Error(frame.reason || 'Browser request cancelled'))
     }
+    if (frame.type === 'window-presentation') runtime.setWindowPresentationAllowed(frame.allowed === true)
   }
 
   framed = new ScrapeBrowserFramedSocket(socket, onFrame, () => shutdown())

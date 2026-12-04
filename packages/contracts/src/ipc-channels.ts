@@ -37,6 +37,7 @@ export const IPC = {
   WEB_ACCESS_REVOKE: 'webAccess:revoke',
   SETTINGS_GET: 'settings:get',
   SETTINGS_UPDATE: 'settings:update',
+  SETTINGS_STARTUP_PASSWORD: 'settings:startup-password',
   SETTINGS_PICK_FOLDER: 'settings:pickFolder',
   SETTINGS_LIBRARY_PATH_REMOVE_PREVIEW: 'settings:libraryPathRemovePreview',
   SETTINGS_LIBRARY_PATH_REMOVE_CONFIRM: 'settings:libraryPathRemoveConfirm',

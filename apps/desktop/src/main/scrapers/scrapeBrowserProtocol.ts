@@ -71,6 +71,7 @@ export type ScrapeBrowserProtocolFrame =
   | ScrapeBrowserResponseFrame
   | ScrapeBrowserCancelFrame
   | ScrapeBrowserEventFrame
+  | { type: 'window-presentation'; allowed: boolean }
 
 export function assertScrapeBrowserHello(
   frame: ScrapeBrowserHelloFrame,

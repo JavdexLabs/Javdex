@@ -276,6 +276,8 @@ function injectGoogleChrome(existing: string | undefined, major: string, full = 
  */
 export class ScrapeBrowserHelperRuntime {
   private win: ScraperHelperWindow | null = null
+  private windowPresentationAllowed = true
+  private revealAfterUnlock = false
   private helperToolbarView: WebContentsView | null = null
   private toolbarReady: Promise<void> = Promise.resolve()
   private ses: Session | null = null
@@ -329,6 +331,31 @@ export class ScrapeBrowserHelperRuntime {
   private readonly actionNetwork = new ActionNetworkCapture()
 
   constructor(private readonly onWindowClosed?: () => void) {}
+
+  setWindowPresentationAllowed(allowed: boolean): void {
+    if (this.windowPresentationAllowed === allowed) return
+    this.windowPresentationAllowed = allowed
+    const win = this.win
+    if (!win || win.isDestroyed()) return
+    if (!allowed) {
+      this.revealAfterUnlock = win.isVisible()
+      win.hide()
+    } else if (this.revealAfterUnlock) {
+      this.revealAfterUnlock = false
+      win.showInactive()
+    }
+  }
+
+  private presentWindow(win: ScraperHelperWindow, focus = false, stealFocus = false): void {
+    if (win.isDestroyed()) return
+    if (!this.windowPresentationAllowed) {
+      this.revealAfterUnlock = true
+      return
+    }
+    if (!win.isVisible()) win.show()
+    if (stealFocus) app.focus({ steal: true })
+    if (focus) win.focus()
+  }
 
   async initialize(signal?: AbortSignal): Promise<{ targetId: string; toolbarTargetId: string }> {
     signal?.throwIfAborted()
@@ -468,7 +495,10 @@ export class ScrapeBrowserHelperRuntime {
       this.navigationRevision++
       this.mainFrameChallengeUrl = ''
     })
-    win.on('show', () => this.layoutHelperToolbar(win))
+    win.on('show', () => {
+      if (this.windowPresentationAllowed) this.layoutHelperToolbar(win)
+      else win.hide()
+    })
 
     win.on('closed', () => {
       if (this.win !== win) return
@@ -938,9 +968,7 @@ export class ScrapeBrowserHelperRuntime {
     if (win.isDestroyed() || (this.helperBannerKind === 'challenge' && hostname === this.challengeBannerHost)) return
     this.challengeBannerHost = hostname
     this.applyHelperBanner(win, 'challenge')
-    if (!win.isVisible()) win.show()
-    app.focus({ steal: true })
-    win.focus()
+    this.presentWindow(win, true, true)
   }
 
   private removeHelperBanner(win: ScraperHelperWindow): void {
@@ -956,10 +984,8 @@ export class ScrapeBrowserHelperRuntime {
       if (this.helperBannerKind !== 'preLogin') {
         this.installPreLoginBanner(win, this.preLoginPluginName)
       }
-      if (!win.isVisible()) win.show()
+      this.presentWindow(win, true, true)
       this.layoutHelperToolbar(win)
-      app.focus({ steal: true })
-      win.focus()
       return
     }
     const url = win.webContents.getURL()
@@ -1021,7 +1047,7 @@ export class ScrapeBrowserHelperRuntime {
     // Align client hints with a real Chrome before hitting Cloudflare.
     await this.ensureStealth(win)
 
-    if (!win.isVisible()) win.show()
+    this.presentWindow(win)
 
     // Drop previous page images so cover/sample downloads cannot reuse a stale body.
     this.clearNetworkImageCache()
@@ -1130,10 +1156,7 @@ export class ScrapeBrowserHelperRuntime {
       await this.sleep(700, signal)
     }
 
-    if (!win.isDestroyed()) {
-      win.show()
-      win.focus()
-    }
+    this.presentWindow(win, true)
     throw new Error('页面加载超时：请检查 URL 或网络连接后重试')
   }
 
@@ -1202,18 +1225,17 @@ export class ScrapeBrowserHelperRuntime {
     signal?.throwIfAborted()
     const win = this.ensureWindow()
     await this.ensureStealth(win)
-    if (!win.isVisible()) win.show()
+    this.presentWindow(win)
 
     switch (action) {
       case 'present':
-        win.show()
-        win.focus()
+        this.presentWindow(win, true)
         return this.pageStatus(win)
       case 'waitPreLogin':
         return this.enqueuePageWork(async () => {
           const queued = this.ensureWindow()
           await this.ensureStealth(queued)
-          if (!queued.isVisible()) queued.show()
+          this.presentWindow(queued)
           return this.waitPreLogin(queued, params, signal)
         })
       case 'snapshot':
@@ -1268,9 +1290,8 @@ export class ScrapeBrowserHelperRuntime {
     this.preLoginMode = true
     this.preLoginDone = false
     this.installPreLoginBanner(win, pluginName)
-    if (!win.isVisible()) win.show()
     win.setTitle(pluginName ? `刮削登入 · ${pluginName}` : '刮削登入')
-    win.focus()
+    this.presentWindow(win, true)
     // A site may keep navigating after login. Confirmation must not wait for
     // loadURL or page inspection to settle before the scraper can continue.
     void win.loadURL(parsed.toString()).catch(() => {

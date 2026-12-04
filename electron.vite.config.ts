@@ -136,7 +136,8 @@ export default defineConfig({
     build: {
       rollupOptions: {
         input: {
-          index: resolve('apps/desktop/src/preload/index.ts')
+          index: resolve('apps/desktop/src/preload/index.ts'),
+          startupUnlock: resolve('apps/desktop/src/preload/startupUnlock.ts')
         }
       }
     }
@@ -149,12 +150,24 @@ export default defineConfig({
         '@shared': resolve('packages/contracts/src')
       }
     },
-    plugins: [react(), mediaPipeRuntimePlugin()],
+    plugins: [
+      react(),
+      mediaPipeRuntimePlugin(),
+      {
+        name: 'startup-unlock-development-csp',
+        apply: 'serve',
+        transformIndexHtml(html, context) {
+          if (context.path !== '/startup-unlock.html') return
+          return html.replace("default-src 'self';", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline';")
+        }
+      }
+    ],
     build: {
       manifest: true,
       rollupOptions: {
         input: {
-          index: resolve('apps/desktop/src/renderer/index.html')
+          index: resolve('apps/desktop/src/renderer/index.html'),
+          startupUnlock: resolve('apps/desktop/src/renderer/startup-unlock.html')
         }
       }
     }

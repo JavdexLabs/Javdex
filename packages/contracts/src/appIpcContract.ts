@@ -62,6 +62,7 @@ import type {
 } from './pluginDevTypes'
 import type { ScraperPluginDescriptor } from './scraperPluginTypes'
 import type { RendererSettingsPatch, SettingsSnapshot } from './settingsTypes'
+import type { StartupPasswordSettingsCommand, StartupPasswordSettingsStatus } from './desktop/startupPassword'
 import type {
   DesktopSessionSnapshot,
   DesktopWriterClaimRequest,
@@ -167,6 +168,7 @@ export interface AppIpcContract {
   [IPC.WEB_ACCESS_REVOKE]: { args: []; result: WebAccessStatus }
   [IPC.SETTINGS_GET]: { args: []; result: SettingsSnapshot }
   [IPC.SETTINGS_UPDATE]: { args: [patch: RendererSettingsPatch]; result: SettingsSnapshot }
+  [IPC.SETTINGS_STARTUP_PASSWORD]: { args: [command: StartupPasswordSettingsCommand]; result: StartupPasswordSettingsStatus }
   [IPC.BACKUP_CONTROL]: { args: [import('./protocol/backup').BackupRequest]; result: import('./protocol/backup').BackupResponse }
   [IPC.BACKUP_FILE]: { args: [import('./protocol/backup').DesktopBackupFileRequest]; result: import('./protocol/backup').DesktopBackupFileResult }
   [IPC.DESKTOP_SESSION_GET]: { args: []; result: DesktopSessionSnapshot }

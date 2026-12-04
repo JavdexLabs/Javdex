@@ -333,6 +333,8 @@ const api = {
   settings: {
     get: () => invokeApp(IPC.SETTINGS_GET),
     update: (patch: RendererSettingsPatch) => invokeApp(IPC.SETTINGS_UPDATE, patch),
+    startupPassword: (...args: AppIpcArgs<typeof IPC.SETTINGS_STARTUP_PASSWORD>) =>
+      invokeApp(IPC.SETTINGS_STARTUP_PASSWORD, ...args),
     pickFolder: () => invokeApp(IPC.SETTINGS_PICK_FOLDER),
     previewLibraryPathRemoval: (libraryId: number, rootId: number) =>
       invokeApp(IPC.SETTINGS_LIBRARY_PATH_REMOVE_PREVIEW, libraryId, rootId),

@@ -121,6 +121,7 @@ export const IPC_DISPOSITION = {
   WEB_ACCESS_REVOKE: mutate('browser.revokeSessions', ['C']),
   SETTINGS_GET: workflow('settings.thisComputer.get', 'catalog.overviewStats', [], 'Splits this-computer vs current-catalog; no writer token in renderer'),
   SETTINGS_UPDATE: workflow('settings.thisComputer.update', undefined, [], 'Catalog-owned settings use dedicated manage ops; this-computer fields stay desktop'),
+  SETTINGS_STARTUP_PASSWORD: desktop('Controls the startup password for this desktop profile'),
   SETTINGS_PICK_FOLDER: desktop('Native folder picker'),
   SETTINGS_LIBRARY_PATH_REMOVE_PREVIEW: unavailable('Legacy global libraryPaths; catalog roots use libraries.*'),
   SETTINGS_LIBRARY_PATH_REMOVE_CONFIRM: unavailable('Legacy global libraryPaths; catalog roots use libraries.*'),

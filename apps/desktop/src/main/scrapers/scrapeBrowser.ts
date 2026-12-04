@@ -343,6 +343,7 @@ function isTransientObservationError(error: unknown): boolean {
 /** Owns helper process startup, authenticated RPC, CDP validation and the exclusive lease. */
 export class ScrapeBrowserHostModule implements ScrapeBrowserHost {
   private helper: RunningHelper | null = null
+  private windowPresentationAllowed = true
   private helperPromise: Promise<RunningHelper> | null = null
   private helperStopPromise: Promise<void> | null = null
   private readonly pending = new Map<string, PendingRequest>()
@@ -361,6 +362,15 @@ export class ScrapeBrowserHostModule implements ScrapeBrowserHost {
   private readonly leaseContext = new AsyncLocalStorage<ScrapeBrowserLease>()
   private legacyProxyUrl: string | undefined
   private legacyLease: ScrapeBrowserLease | null = null
+
+  setWindowPresentationAllowed(allowed: boolean): void {
+    if (this.windowPresentationAllowed === allowed) return
+    this.windowPresentationAllowed = allowed
+    const helper = this.helper
+    if (!helper || helper.fatal) return
+    try { helper.framed.send({ type: 'window-presentation', allowed }) }
+    catch { this.markHelperFatal(helper, 'Scraper helper IPC disconnected') }
+  }
 
   async acquire(input: ScrapeBrowserAcquireInput): Promise<ScrapeBrowserLease> {
     if (this.sessionClosePromise) {
@@ -761,6 +771,7 @@ export class ScrapeBrowserHostModule implements ScrapeBrowserHost {
       }
       onFailure = (error) => this.markHelperFatal(helper, error)
       this.helper = helper
+      if (!this.windowPresentationAllowed) framed.send({ type: 'window-presentation', allowed: false })
       page.on('framenavigated', (frame) => {
         if (frame === page.mainFrame()) {
           helper.pageEpoch += 1

@@ -47,6 +47,7 @@ import SettingsToggleList from '../SettingsToggleList'
 import { ThemeChoice } from './ThemePreview'
 import styles from './AppearanceSettingsPanel.module.css'
 import SettingsFormActions from './SettingsFormActions'
+import StartupPasswordSettings from './StartupPasswordSettings'
 import { useSettingsDraft } from '../../settings/useSettingsDraft'
 import { useSettingsFormGuard } from '../../settings/SettingsLeaveGuard'
 import { WEB_ACCESS_LABEL } from '../../settings/settingsRoutes'
@@ -883,6 +884,8 @@ export default function AppearanceSettingsPanel({
             ) : null}
           </div>
       </SettingsCard>
+
+      <StartupPasswordSettings />
 
       <SettingsCard title="窗口行为" hint="关闭窗口时的运行方式，立即生效。">
         <SettingsToggleList>

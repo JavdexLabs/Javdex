@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { translationBulkOperationSchema, translationReviewFilterSchema, translationStartSchema, translationTaskCommandSchema } from '@shared/desktop/metadataTranslationTasks'
 import { LLM_PROVIDER_PROTOCOLS } from '@shared/llmProviders'
 import { IPC } from '@shared/ipc-channels'
+import { STARTUP_PASSWORD_MAX_LENGTH } from '@shared/desktop/startupPassword'
 import type { ActressIpcContract } from '@shared/actressIpcContract'
 import { ALL_ACTRESS_SCRAPE_FIELDS } from '@shared/actressScrapeTypes'
 import type { AppIpcContract } from '@shared/appIpcContract'
@@ -708,6 +709,13 @@ export const scrapeIpcSchemas = {
 } satisfies IpcArgsSchemaMap<ScrapeIpcContract>
 
 const profileInput = object
+const startupPasswordText = z.string().max(STARTUP_PASSWORD_MAX_LENGTH)
+const startupPasswordCommand = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('status') }),
+  z.strictObject({ action: z.literal('enable'), password: startupPasswordText, confirmation: startupPasswordText }),
+  z.strictObject({ action: z.literal('change'), currentPassword: startupPasswordText, password: startupPasswordText, confirmation: startupPasswordText }),
+  z.strictObject({ action: z.literal('disable'), currentPassword: startupPasswordText })
+])
 const listQuery = object
 const mergeInput = z.object({ sourceId: id, targetId: id }).passthrough()
 
@@ -728,6 +736,7 @@ export const appIpcSchemas = {
   }).strict()]),
   [IPC.SETTINGS_GET]: noArgs,
   [IPC.SETTINGS_UPDATE]: z.tuple([settingsPatch]),
+  [IPC.SETTINGS_STARTUP_PASSWORD]: z.tuple([startupPasswordCommand]),
   [IPC.BACKUP_CONTROL]: z.tuple([backupRequestSchema]),
   [IPC.BACKUP_FILE]: z.tuple([desktopBackupFileSchema]),
   [IPC.DESKTOP_SESSION_GET]: noArgs,

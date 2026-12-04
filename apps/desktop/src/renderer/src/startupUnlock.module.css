@@ -1,0 +1,39 @@
+.window {
+  display: grid;
+  min-height: 100dvh;
+  align-items: center;
+  padding: 20px 24px;
+}
+
+.form {
+  display: grid;
+  gap: var(--form-field-gap);
+  width: min(100%, 360px);
+  margin-inline: auto;
+}
+
+.title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.feedback {
+  min-height: 1.5em;
+  margin: 0;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--form-field-gap);
+}
+
+@media (height <= 240px) {
+  .window {
+    padding-block: var(--form-label-gap);
+  }
+}

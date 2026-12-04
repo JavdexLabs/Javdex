@@ -81,6 +81,8 @@ Fetch HTTP 测试夹具可使用 `scripts/test-http.ts` 的 `listenFetchServer`�
 node scripts/run-electron-tests.mjs packages/library/src/nfo/nfoArtifactCodec.test.ts
 ```
 
+桌面启动密码的原生界面回归在 `npm run build` 后执行 `node scripts/startup-password-smoke.mjs`，使用独立测试资料目录，覆盖资料库延迟启动、托盘重开、应用锁期间的局域网浏览及凭据修改和关闭。
+
 测试应验证真实模块的输出、交互或外部副作用。不要用 JSX 源码字符串、固定控件总数或逐项复制 CSS 声明代替行为验证；虚拟列表行高等跨模块数值约束可以保留。类型契约使用 `*.typecheck.ts`，由 TypeScript 检查，不交给运行时测试器计数。平台或系统能力不满足时应明确 `skip` 并注明原因，不能直接返回并计为通过。清理测试时保留已发布升级、故障回滚、权限边界及不同宿主的端到端验证；仅在断言不能验证声称的行为或有更完整的同路径覆盖时删除，不能因短小、较慢或存在平台跳过而删除。
 
 `npm run build` 生成 `out/`，并校验人脸检测资源与 Pi 运行时。生产构建通过不等于各平台安装包已完成验证。

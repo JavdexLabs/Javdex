@@ -62,6 +62,12 @@ async function verifyRange(origin, fetcher, token, item) {
   const poster = await fetcher(origin + '/Items/' + item.Id + '/Images/Primary', { headers })
   assert.equal(poster.status, 200)
   assert.match(poster.headers.get('content-type'), /^image\//)
+  const crossSitePoster = await fetcher(origin + '/Items/' + item.Id + '/Images/Primary', {
+    headers: { ...headers, Origin: 'https://player.test', 'Sec-Fetch-Site': 'cross-site' }
+  })
+  assert.equal(crossSitePoster.status, 200)
+  assert.match(crossSitePoster.headers.get('content-type'), /^image\//)
+  assert.ok((await crossSitePoster.arrayBuffer()).byteLength > 0)
   const playback = await fetcher(origin + '/Items/' + item.Id + '/PlaybackInfo',
     origin === httpsOrigin ? { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify({ EnableDirectPlay: true, EnableTranscoding: false }) } : { headers })
@@ -72,10 +78,16 @@ async function verifyRange(origin, fetcher, token, item) {
   assert.ok(source.MediaStreams.some(stream => stream.Type === 'Video' && stream.Codec === 'h264'), JSON.stringify(source.MediaStreams))
   assert.ok(source.MediaStreams.some(stream => stream.Type === 'Audio' && stream.Codec === 'aac'), JSON.stringify(source.MediaStreams))
   assert.ok(!source.Path.includes('/fixture') && !source.Path.includes(token))
+  const filmlyUrl = new URL(source.Path, origin)
+  assert.deepEqual([...filmlyUrl.searchParams.keys()].sort(), ['MediaSourceId', 'Static'])
   const partial = await fetcher(origin + source.Path, { headers: { ...headers, Range: 'bytes=4-31' } })
   assert.equal(partial.status, 206)
   assert.equal(partial.headers.get('content-range'), `bytes 4-31/${source.Size}`)
   assert.equal((await partial.arrayBuffer()).byteLength, 28)
+  filmlyUrl.searchParams.set('X-Emby-Token', token)
+  const filmly = await fetcher(filmlyUrl.href, { headers: { Range: 'bytes=4-31' } })
+  assert.equal(filmly.status, 206)
+  assert.equal((await filmly.arrayBuffer()).byteLength, 28)
   const head = await fetcher(origin + '/Videos/' + item.Id + '/stream?Static=true', {
     method: 'HEAD', headers: { ...headers, Range: 'bytes=-16' }
   })

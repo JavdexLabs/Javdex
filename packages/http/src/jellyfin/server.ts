@@ -227,7 +227,12 @@ export class JellyfinServer {
       }
       return
     }
-    const token = credentials.get('token') ?? ''
+    let token = credentials.get('token')
+    if (token === undefined && route.kind === 'stream') {
+      const streamTokens = params.getAll('x-emby-token')
+      if (streamTokens.length > 1 || streamTokens[0] === '') throw new WebError(401, '请先登录播放器')
+      token = streamTokens[0]
+    }
     const sessions = this.catalog.sessions
     const posterGrant = !token && route.kind === 'image' ? this.posterTags.verify(route.id, params.get('tag')) : null
     const currentSessionId = (): string | undefined => {

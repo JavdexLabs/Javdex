@@ -2,6 +2,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http'
 import type { TLSSocket } from 'node:tls'
 import { httpBrowserOrigin, isLocalPeer, type GatewayConfig } from '@http/gatewayPeer'
 import { isBrowserRequest } from '@http/browserRoutes'
+import { jellyfinRoute } from '@http/jellyfin/routes'
 
 const hop = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade'])
 export function cleanProxyHeaders(headers: http.IncomingHttpHeaders): http.IncomingHttpHeaders {
@@ -10,9 +11,12 @@ export function cleanProxyHeaders(headers: http.IncomingHttpHeaders): http.Incom
 }
 export function gatewayRequestAllowed(request: IncomingMessage, origin: string): boolean {
   const requestOrigin = isSecureRequest(request) ? origin : httpBrowserOrigin(origin)
-  return isLocalPeer(request.socket.remoteAddress ?? '') && request.headers.host === new URL(requestOrigin).host &&
-    (!request.headers.origin || request.headers.origin === requestOrigin) && request.headers['sec-fetch-site'] !== 'cross-site' &&
-    Boolean(request.url?.startsWith('/') && !request.url.startsWith('//'))
+  const target = request.url
+  if (!isLocalPeer(request.socket.remoteAddress ?? '') || request.headers.host !== new URL(requestOrigin).host ||
+      !target?.startsWith('/') || target.startsWith('//')) return false
+  if ((!request.headers.origin || request.headers.origin === requestOrigin) && request.headers['sec-fetch-site'] !== 'cross-site') return true
+  // Forward only the image route so the business process can validate its player authorization.
+  return jellyfinRoute(request.method ?? 'GET', target.split('?', 1)[0])?.kind === 'image'
 }
 export function isSecureRequest(request: IncomingMessage): boolean {
   return (request.socket as TLSSocket).encrypted === true

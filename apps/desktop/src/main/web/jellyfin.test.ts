@@ -20,6 +20,7 @@ import { startFetchServer } from '../../../../../scripts/test-http'
 
 const password = 'fixture web password'
 const browser = 'MediaBrowser Client="Fixture", Device="Test Apple TV", DeviceId="fixture", Version="1"'
+const crossSite = { Origin: 'https://player.test', 'Sec-Fetch-Site': 'cross-site' }
 const fixtureBytes = Buffer.from('0123456789abcdef')
 async function jsonAs<T>(response: Response): Promise<T> {
   return await response.json() as T
@@ -196,12 +197,19 @@ test('Jellyfin uses current per-library membership, selects local resources and 
   assert.deepEqual([info.width, info.height], [400, 600])
   assert.ok(data[2] > 160 && data[0] < 80, 'the poster begins in the blue area at the right edge of the original')
   assert.equal((await request(`${posterPath}?tag=${tag}`, undefined, { method: 'HEAD' })).status, 200)
+  assert.equal((await request(`${posterPath}?tag=${tag}`, undefined, { method: 'HEAD', headers: crossSite })).status, 200)
+  assert.equal((await request(posterPath, authorization, { headers: crossSite })).status, 200)
+  assert.equal((await request(posterPath, undefined, { headers: crossSite })).status, 401)
+  assert.equal((await request('/Items/' + a, authorization, { headers: crossSite })).status, 403)
+  assert.equal((await request(`/api/videos/${f.first.videoId}/images/cover?tag=${tag}`, authorization, { headers: crossSite })).status, 403)
+  assert.equal((await request(`${posterPath}?tag=${tag}`, authorization, { method: 'DELETE', headers: crossSite })).status, 403)
   assert.equal((await request(posterPath)).status, 401)
   assert.equal((await request(`/Items/${b}/Images/Primary?tag=${tag}`)).status, 401)
   assert.equal((await request(`/Items/${a}?tag=${tag}`)).status, 401)
   assert.equal((await request(`/Videos/${a}/stream?tag=${tag}`)).status, 401)
   const tamperedTag = tag.slice(0, -1) + (tag.endsWith('0') ? '1' : '0')
   assert.equal((await request(`${posterPath}?tag=${tamperedTag}`)).status, 401)
+  assert.equal((await request(`${posterPath}?tag=${tamperedTag}`, undefined, { headers: crossSite })).status, 401)
   const setCover = f.db.prepare('UPDATE videos SET cover_path = ? WHERE id = ?')
   setCover.run('covers/replaced.png', f.first.videoId)
   assert.equal((await request(`${posterPath}?tag=${tag}`)).status, 404)
@@ -220,6 +228,9 @@ test('Jellyfin uses current per-library membership, selects local resources and 
   assert.equal(source.Container, 'mp4')
   assert.equal(source.Size, fixtureBytes.length)
   assert.doesNotMatch(JSON.stringify(source), /\/var\/|\/tmp\/|api_key|Token=/i)
+  const playbackUrl = new URL(source.Path, origin)
+  assert.equal(playbackUrl.pathname, `/Videos/${a}/stream.mp4`)
+  assert.deepEqual(Object.fromEntries(playbackUrl.searchParams), { Static: 'true', MediaSourceId: source.Id })
   assert.equal((await request('/Items/' + a + '/PlaybackInfo', authorization, { method: 'POST' })).status, 200)
   const report = { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ItemId: a, PositionTicks: 125_000_000 }) }
@@ -272,6 +283,42 @@ test('Jellyfin uses current per-library membership, selects local resources and 
   assert.equal((await request('/Items/' + b, authorization)).status, 404)
 })
 
+test('Jellyfin accepts the Filmly query token only for authenticated original streams', async t => {
+  const f = await fixture(t)
+  const { request, login } = await f.launch()
+  const { authorization, token } = await login()
+  const id = makeJellyfinId('catalog-test', 'movie', 1, f.first.videoId)
+  const source = makeJellyfinId('catalog-test', 'source', 1, f.first.videoId, f.first.fileId)
+  const otherSource = makeJellyfinId('catalog-test', 'source', 2, f.first.videoId, f.second)
+  const route = `/Videos/${id}/stream`
+  const original = `${route}.mp4?Static=true&MediaSourceId=${source}`
+  const signedIn = `${original}&X-Emby-Token=${token}`
+  const range = await request(signedIn, undefined, { headers: { Range: 'bytes=0-' } })
+  assert.equal(range.status, 206)
+  assert.equal(range.headers.get('content-range'), 'bytes 0-15/16')
+  assert.deepEqual(Buffer.from(await range.arrayBuffer()), fixtureBytes)
+  const head = await request(`${route}?x-emby-token=${token}`, undefined, { method: 'HEAD' })
+  assert.equal(head.status, 200)
+  assert.equal(await head.text(), '')
+
+  assert.equal((await request(original)).status, 401)
+  assert.equal((await request(`${original}&X-Emby-Token=`)).status, 401)
+  assert.equal((await request(`${original}&X-Emby-Token=${'0'.repeat(43)}`)).status, 401)
+  assert.equal((await request(`${signedIn}&x-emby-token=${token}`)).status, 401)
+  assert.equal((await request(original + '&X-Emby-Token=invalid', authorization, { method: 'HEAD' })).status, 200)
+  assert.equal((await request(signedIn, `${browser}, Token="invalid"`)).status, 401)
+  assert.equal((await request(signedIn, undefined, { headers: crossSite })).status, 403)
+  for (const path of ['/Users/Me', '/Items', `/Items/${id}/PlaybackInfo`, `/Items/${id}/Images/Primary`]) {
+    assert.equal((await request(`${path}?X-Emby-Token=${token}`)).status, 401, path)
+  }
+  assert.equal((await request(signedIn.replace(source, otherSource))).status, 404)
+  f.db.prepare('UPDATE library_video_memberships SET is_hidden = 1 WHERE video_id = ? AND library_id = 1').run(f.first.videoId)
+  assert.equal((await request(signedIn)).status, 404)
+  f.db.prepare('UPDATE library_video_memberships SET is_hidden = 0 WHERE video_id = ? AND library_id = 1').run(f.first.videoId)
+  assert.equal((await request('/Sessions/Logout', authorization, { method: 'POST' })).status, 204)
+  assert.equal((await request(signedIn)).status, 401)
+})
+
 test('player scope, restart, expiry by logout, selective revocation and unified stop', async t => {
   const f = await fixture(t)
   let host = await f.launch()
@@ -290,6 +337,7 @@ test('player scope, restart, expiry by logout, selective revocation and unified 
   const item = await jsonAs<MoviePage['Items'][number]>(await host.request('/Items/' + movieId, first.authorization))
   const image = `/Items/${movieId}/Images/Primary?tag=${item.ImageTags.Primary}`
   assert.equal((await host.request(image)).status, 200)
+  assert.equal((await host.request(`/Items/${movieId}/Images/Primary`, undefined, { headers: { ...crossSite, Cookie: cookie } })).status, 401)
   assert.equal((await host.request('/Sessions/Logout', first.authorization, { method: 'POST' })).status, 204)
   assert.equal((await host.request('/Users/Me', first.authorization)).status, 401)
   assert.equal((await host.request(image)).status, 401)
@@ -334,9 +382,9 @@ test('player revocation interrupts streams and a failed restore revocation block
   const file = path.join(path.dirname(f.db.name), 'media', 'movie.mp4')
   fs.truncateSync(file, 32 * 1024 * 1024)
   const id = makeJellyfinId('catalog-test', 'movie', 1, f.first.videoId)
-  const openPausedStream = (authorization: string): Promise<http.IncomingMessage> =>
+  const openPausedStream = (streamPath: string, authorization?: string): Promise<http.IncomingMessage> =>
     new Promise((resolve, reject) => {
-      http.get(host.origin + '/Videos/' + id + '/stream', { headers: { Authorization: authorization } }, response => {
+      http.get(host.origin + streamPath, { headers: authorization ? { Authorization: authorization } : {} }, response => {
         response.pause()
         response.on('error', () => {})
         t.after(() => response.destroy())
@@ -346,7 +394,7 @@ test('player revocation interrupts streams and a failed restore revocation block
   const awaitClose = (stream: http.IncomingMessage): Promise<void> =>
     new Promise(resolve => stream.once('close', resolve))
 
-  const stream = await openPausedStream(a.authorization)
+  const stream = await openPausedStream(`/Videos/${id}/stream?X-Emby-Token=${a.token}`)
   assert.equal(stream.statusCode, 200)
   const closed = awaitClose(stream)
   host.server.removePlayer(host.server.playerDevices[0].id)
@@ -355,7 +403,7 @@ test('player revocation interrupts streams and a failed restore revocation block
   assert.equal(stream.complete, false)
   assert.equal((await host.request('/Users/Me', b.authorization)).status, 200)
 
-  const restoreStream = await openPausedStream(b.authorization)
+  const restoreStream = await openPausedStream(`/Videos/${id}/stream`, b.authorization)
   assert.equal(restoreStream.statusCode, 200)
   const restoreClosed = awaitClose(restoreStream)
   const rename = fs.renameSync

@@ -278,18 +278,16 @@ export class WebServer {
     // Literal access hosts only: prevents DNS rebinding and ignores forwarded headers.
     if (!this.allowedAuthorities(port).has(authority))
       throw new WebError(403, '访问地址无效，请使用桌面端显示的地址')
-    if (request.headers['sec-fetch-site'] === 'cross-site')
-      throw new WebError(403, '不允许跨站请求')
-    if (
-      request.headers.origin &&
-      request.headers.origin !== origin
-    )
-      throw new WebError(403, '不允许跨站请求')
     const url = new URL(request.url ?? '/', origin)
     if (url.origin !== origin)
       throw new WebError(400, '请求地址无效')
+    const method = request.method ?? 'GET'
+    const playerRoute = jellyfinRoute(method, url.pathname)
     const originOk = !request.headers.origin || request.headers.origin === origin
-    if (forwarded?.protocol === 'http' && !isBrowserRequest(request.method ?? 'GET', url.pathname))
+    // Jellyfin image reads authenticate with a player token or a signed poster grant.
+    if ((!originOk || request.headers['sec-fetch-site'] === 'cross-site') && playerRoute?.kind !== 'image')
+      throw new WebError(403, '不允许跨站请求')
+    if (forwarded?.protocol === 'http' && !isBrowserRequest(method, url.pathname))
       throw new WebError(403, '此接口仅支持 HTTPS')
     if (this.options.maintenance?.() && !((request.method === 'GET' || request.method === 'HEAD') && (url.pathname === '/live' || url.pathname === '/ready'))) {
       throw new WebError(503, '服务端正在更新验证，请稍后重试')
@@ -300,7 +298,6 @@ export class WebServer {
     if (await handlePlayHttpRequest(request, response, url, this.options.play)) {
       return
     }
-    const method = request.method ?? 'GET'
     if (
       (method === 'GET' || method === 'HEAD') &&
       this.options.probes &&
@@ -326,7 +323,6 @@ export class WebServer {
     if (!this.browserSurfaceEnabled) {
       throw new WebError(404, '浏览入口已关闭')
     }
-    const playerRoute = jellyfinRoute(method, url.pathname)
     if (playerRoute) {
       if (!this.players) throw new WebError(404, '页面不存在')
       await this.players.handle(playerRoute, request, response, url, origin, remoteAddress, () => {

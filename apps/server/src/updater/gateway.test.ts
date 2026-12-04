@@ -40,6 +40,22 @@ test('gateway trusts only authenticated protocol metadata and validates the actu
   assert.equal(httpBrowserOrigin('https://[fd00::1]:8096'), 'http://[fd00::1]:8096')
 })
 
+test('cross-site forwarding is limited to Jellyfin image reads on the configured host', () => {
+  const origin = 'https://library.local:8096'
+  const id = '12345678123412341234123456789012'
+  const poster = `/Items/${id}/Images/Primary?tag=example`
+  const crossSite = { host: 'library.local:8096', origin: 'https://player.test', 'sec-fetch-site': 'cross-site' }
+  for (const encrypted of [true, false]) {
+    const request = { method: 'GET', url: poster, headers: crossSite, socket: { remoteAddress: '192.168.1.5', encrypted } } as unknown as IncomingMessage
+    assert.equal(gatewayRequestAllowed(request, origin), true)
+    assert.equal(gatewayRequestAllowed({ ...request, method: 'HEAD' } as IncomingMessage, origin), true)
+    assert.equal(gatewayRequestAllowed({ ...request, method: 'DELETE' } as IncomingMessage, origin), false)
+    assert.equal(gatewayRequestAllowed({ ...request, url: `/Videos/${id}/stream` } as IncomingMessage, origin), false)
+    assert.equal(gatewayRequestAllowed({ ...request, url: '/api/videos/1/images/cover' } as IncomingMessage, origin), false)
+    assert.equal(gatewayRequestAllowed({ ...request, headers: { ...crossSite, host: 'untrusted.test:8096' } } as IncomingMessage, origin), false)
+  }
+})
+
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-dual-gateway-'))
 const movie = path.join(directory, 'movie.mp4')
 const token = 'd'.repeat(64)

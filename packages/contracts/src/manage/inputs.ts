@@ -7,6 +7,7 @@ import { ALL_ACTRESS_SCRAPE_FIELDS } from '../actressScrapeTypes'
 import { NFO_EXPORT_PROFILE_IDS } from '../nfoExportTypes'
 import { SCAN_AUDIT_OUTCOMES, SCAN_AUDIT_SECTIONS } from '../scanAuditReadTypes'
 import { DIRECT_ID_BATCH_MAX, PAGE_SIZE_MAX } from '../protocol/limits'
+import { MANAGE_SUBTITLE_MAX_BYTES, SUBTITLE_BASE64_MAX_CHARS } from '../protocol/subtitles'
 import type { ManageOperationId } from './operations'
 import {
   catalogImageRefSchema,
@@ -32,6 +33,14 @@ import {
 } from './primitives'
 
 const emptyInput = z.object({}).strict()
+const resourceLocatorInput = z.object({
+  libraryId: idSchema,
+  videoId: idSchema,
+  resourceId: idSchema,
+  locatorRevision: z.string().min(1).max(128)
+}).strict()
+const subtitleFileName = z.string().min(1).max(512).regex(/^[^/\\:\p{Cc}]+\.(srt|ass)$/iu)
+const selectSubtitleFile = resourceLocatorInput.extend({ name: subtitleFileName, revision: digestSchema })
 const videoScrapeFieldSchema = z.enum(ALL_VIDEO_SCRAPE_FIELDS as unknown as [string, ...string[]])
 const actressScrapeFieldSchema = z.enum(
   ALL_ACTRESS_SCRAPE_FIELDS as unknown as [string, ...string[]]
@@ -498,14 +507,22 @@ export const MANAGE_OPERATION_INPUTS = {
     })
     .strict(),
   'uploads.inspect': z.object({ uploadId: uuidSchema }).strict(),
-  'play.grant': z
-    .object({
-      libraryId: idSchema,
-      videoId: idSchema,
-      resourceId: idSchema,
-      locatorRevision: z.string().min(1).max(128)
-    })
-    .strict(),
+  'play.grant': resourceLocatorInput,
+  'subtitles.inspect': resourceLocatorInput,
+  'subtitles.read': resourceLocatorInput.extend({ output: z.enum(['bilingual', 'japanese']), revision: digestSchema }),
+  'subtitles.publish': resourceLocatorInput.extend({
+    output: z.enum(['bilingual', 'japanese']),
+    anchorRevision: digestSchema,
+    replaceRevision: digestSchema.optional(),
+    content: z.string().min(1).max(MANAGE_SUBTITLE_MAX_BYTES)
+  }),
+  'subtitles.listFiles': resourceLocatorInput,
+  'subtitles.readFile': selectSubtitleFile,
+  'subtitles.attachFile': resourceLocatorInput.extend({
+    name: subtitleFileName, anchorRevision: digestSchema,
+    body: z.string().min(4).max(SUBTITLE_BASE64_MAX_CHARS).regex(/^[A-Za-z0-9+/]+={0,2}$/)
+  }),
+  'subtitles.deleteFile': selectSubtitleFile,
   'tasks.get': z.object({ taskId: uuidSchema }).strict(),
   'tasks.list': z
     .object({

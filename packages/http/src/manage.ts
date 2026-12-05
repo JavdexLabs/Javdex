@@ -8,6 +8,7 @@ import { MANAGE_OPERATIONS, type ManageOperationId } from '@shared/manage/operat
 import type { ManageErrorCode } from '@shared/protocol/errorCodes'
 import { isStructuredError, structuredError, toStructuredError } from '@shared/protocol/errors'
 import { JSON_REQUEST_MAX_BYTES } from '@shared/protocol/limits'
+import { MANAGE_SUBTITLE_MAX_BYTES } from '@shared/protocol/subtitles'
 import { json, readJson, WebError } from './http'
 
 const MANAGE_PREFIX = '/manage/v1/'
@@ -232,7 +233,8 @@ export async function handleManageHttpRequest(
   if (!operation) throw new WebError(404, '页面不存在')
   if ((request.method ?? 'GET') !== 'POST') throw new WebError(405, '管理接口仅接受 POST')
   if (operation !== 'handshake.get' && !requireAppVersion(request, manage, response)) return true
-  const body = await readJson(request, JSON_REQUEST_MAX_BYTES)
+  const sendsSubtitle = operation === 'subtitles.publish' || operation === 'subtitles.attachFile'
+  const body = await readJson(request, sendsSubtitle ? 2 * MANAGE_SUBTITLE_MAX_BYTES + 16384 : JSON_REQUEST_MAX_BYTES)
   await sendManageResult(response, () =>
     manage.dispatch({
       operation,

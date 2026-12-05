@@ -1,7 +1,5 @@
 import type { LocalTranslationModelId } from '@shared/desktop/localModels'
 
-const HY_TRANSLATION_VERSION = 'hy-mt2-7b-llama-b11435-prompt-v1'
-
 interface TranslationSettings {
   serverArguments: string[]
   request: { temperature: number; repeat_penalty: number; top_k?: number; top_p?: number
@@ -13,6 +11,13 @@ interface TranslationPolicy {
   textPrompt(text: string): string
   subtitlePrompt(japanese: string): string
 }
+
+const hyPrompts = {
+  textPrompt: (text: string) => `将以下文本翻译为简体中文，注意只需要输出翻译后的结果，不要额外解释。保留番号、作品代号、人名标识和原文结构；原文已是简体中文则原样返回，不补充原文没有的信息：\n\n${text}`,
+  subtitlePrompt: (japanese: string) => `将以下日语对白翻译为简体中文，注意只需要输出翻译后的结果，不要额外解释。忠实保留口语含义、说话人标签和原文换行，不补充原文没有的信息：\n\n${japanese}`
+}
+// Match Tencent's recommended sampling and retain both native 7B stop tokens.
+const hyRequest = { temperature: 0.7, top_k: 20, top_p: 0.6, repeat_penalty: 1.05, stop: ['<|eos|>', '<|extra_5|>'] }
 
 /** Each model owns its full policy; adding one must supply every required strategy. */
 const policies: Record<LocalTranslationModelId, TranslationPolicy> = {
@@ -28,12 +33,15 @@ const policies: Record<LocalTranslationModelId, TranslationPolicy> = {
     settings: {
       // The pinned GGUF marks token 3 ("$") as EOS; restore the native 7B termination IDs.
       serverArguments: ['--jinja', '--override-kv', 'tokenizer.ggml.eos_token_id=int:127960,tokenizer.ggml.eot_token_id=int:127967'],
-      // Use the model card's sampling rather than its different generation_config top_p.
-      request: { temperature: 0.7, top_k: 20, top_p: 0.6, repeat_penalty: 1.05, stop: ['<|eos|>', '<|extra_5|>'] }
+      request: hyRequest
     },
-    version: HY_TRANSLATION_VERSION,
-    textPrompt: text => `将以下文本翻译为简体中文，注意只需要输出翻译后的结果，不要额外解释。保留番号、作品代号、人名标识和原文结构；原文已是简体中文则原样返回，不补充原文没有的信息：\n\n${text}`,
-    subtitlePrompt: japanese => `将以下日语对白翻译为简体中文，注意只需要输出翻译后的结果，不要额外解释。忠实保留口语含义、说话人标签和原文换行，不补充原文没有的信息：\n\n${japanese}`
+    version: 'hy-mt2-7b-llama-b11435-prompt-v1',
+    ...hyPrompts
+  },
+  'hy-mt3-7b': {
+    settings: { serverArguments: ['--jinja'], request: hyRequest },
+    version: 'hy-mt3-7b-llama-b11435-prompt-v1',
+    ...hyPrompts
   }
 }
 function policy(model: LocalTranslationModelId): TranslationPolicy {

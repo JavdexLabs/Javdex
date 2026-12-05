@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto'
+import { statSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import type Database from 'better-sqlite3'
 import type { ImageThumbnailSize } from '@shared/imageVariants'
 import { MediaLibraryRepoError } from '@library/db/mediaLibraryRepo'
+import { getVideoResourceInLibrary } from '@library/db/videoRepo'
+import { inspectManagedSubtitleAnchor } from '@library/scan/subtitleAnchor'
+import { assertUniqueSubtitleStem } from '@library/sidecarSubtitles'
 import {
   MediaLibraryRootFileAccessError, MediaLibraryRootFileMissingError, MediaLibraryRootFileUnavailableError
 } from '@library/scan/mediaLibraryRootFileGuard'
@@ -11,7 +15,7 @@ import type { WebCatalogReader } from '../catalog'
 import { LoginLimiter, verifyPassword, WebSessions } from '../auth'
 import { isWebError, json, readJson, sendFile, VIDEO_MIMES, WebError } from '../http'
 import {
-  makeJellyfinId, readJellyfinImages, readJellyfinMetadata, readJellyfinMovie, readJellyfinSource,
+  makeJellyfinId, readJellyfinImages, readJellyfinMetadata, readJellyfinMovie, readJellyfinSource, jellyfinSourceExtension,
   type JellyfinCatalogRead, type JellyfinFacets, type JellyfinImage, type JellyfinNamesPage, type JellyfinPageQuery,
   type JellyfinMembership, type JellyfinMovie, type JellyfinName, type JellyfinNamedItem, type JellyfinPage, type JellyfinPersonAvatar,
   type JellyfinSort, type JellyfinView
@@ -277,9 +281,9 @@ function movieDto(item: JellyfinMovie, namespace: string, serverId: string, fiel
     Path: wants('path') ? streamPath : undefined,
     Container: source?.extension,
     MediaSources: wants('mediasources') && source && sourceId && streamPath ? [{
-      Id: sourceId, Path: streamPath, Protocol: 'File', Type: 'Default', Container: source.extension,
+      Id: sourceId, Path: streamPath, Protocol: source.strm ? 'Http' : 'File', Type: 'Default', Container: source.extension,
       Name: name, Size: source.size ?? undefined, RunTimeTicks: ticks(source.duration ?? item.duration),
-      VideoType: 'VideoFile', IsRemote: false, MediaStreams: [], SupportsProbing: true,
+      VideoType: 'VideoFile', IsRemote: Boolean(source.strm), MediaStreams: [], SupportsProbing: !source.strm,
       SupportsDirectPlay: true, SupportsDirectStream: false, SupportsTranscoding: false
     }] : undefined,
     MediaSourceCount: wants('mediasourcecount') ? 1 : undefined,
@@ -678,7 +682,7 @@ export class JellyfinServer {
         const source = this.mediaSource(namespace, item, requestedSource, currentMovie)
         const recheckSource = (): void => {
           const activeSource = this.mediaSource(namespace, item, source.id, currentMovie)
-          if (activeSource.file !== source.file || activeSource.stat.dev !== source.stat.dev ||
+          if (activeSource.redirect !== source.redirect || activeSource.file !== source.file || activeSource.stat.dev !== source.stat.dev ||
               activeSource.stat.ino !== source.stat.ino || activeSource.stat.mtimeMs !== source.stat.mtimeMs ||
               activeSource.stat.size !== source.stat.size) throw new WebError(404, '资源已变化或不可用')
         }
@@ -686,10 +690,16 @@ export class JellyfinServer {
           if (params.has('static') && params.get('static')?.toLowerCase() !== 'true') throw new WebError(400, '仅支持原片播放')
           const extension = route.kind === 'stream' ? route.extension ?? params.get('container')?.toLowerCase() : undefined
           if (extension && extension !== source.extension) throw new WebError(404, '播放格式与原片不匹配')
+          if (source.redirect) {
+            recheckSource()
+            response.writeHead(307, { Location: source.redirect, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).end()
+            return
+          }
           await sendFile(request, response, source.file, source.mime, source.stat, recheckSource)
           return
         }
-        const subtitles = await readJellyfinSubtitles(source.file, signal)
+        const unambiguous = !source.redirect || await assertUniqueSubtitleStem(source.file).then(() => true, () => false)
+        const subtitles = unambiguous ? await readJellyfinSubtitles(source.file, signal) : []
         recheckSource()
         if (route.kind === 'subtitle') {
           const subtitle = subtitles.find(track => track.index === route.index && track.format === route.format)
@@ -707,16 +717,16 @@ export class JellyfinServer {
           return
         }
         // A detail request can describe the source immediately. Only playback info needs to read container metadata.
-        const probed = detail ? undefined : await probeJellyfinMedia(source.file, source.stat, signal)
+        const probed = detail || source.redirect ? undefined : await probeJellyfinMedia(source.file, source.stat, signal)
         if (!detail) recheckSource()
         const subtitleStreams = subtitles.map(subtitle => subtitleDto(subtitle, route.id, source.id, this.assetTags.issue(
           subtitleAssetId(route.id, source.id, subtitle.index, subtitle.format), subtitle.revision, id)))
         const mediaSource = {
-          Id: source.id, Name: movieName(movie), Type: 'Default', Protocol: 'File', VideoType: 'VideoFile',
-          Container: source.extension, Size: source.stat.size, IsRemote: false,
+          Id: source.id, Name: movieName(movie), Type: 'Default', Protocol: source.redirect ? 'Http' : 'File', VideoType: 'VideoFile',
+          Container: source.extension, Size: source.redirect ? undefined : source.stat.size, IsRemote: Boolean(source.redirect),
           Path: originalStreamPath(route.id, source.id, source.extension),
           RunTimeTicks: ticks(probed?.duration ?? source.duration), MediaStreams: [...(probed?.streams ?? []), ...subtitleStreams],
-          SupportsProbing: true, SupportsDirectPlay: true, SupportsDirectStream: false, SupportsTranscoding: false
+          SupportsProbing: !source.redirect, SupportsDirectPlay: true, SupportsDirectStream: false, SupportsTranscoding: false
         }
         if (detail) {
           reply({ ...detail, MediaSources: [mediaSource], MediaStreams: mediaSource.MediaStreams,
@@ -745,10 +755,22 @@ export class JellyfinServer {
     if (requested !== null && requested !== undefined && (typeof requested !== 'string' || checkedId(requested) !== id)) {
       throw new WebError(404, '播放资源不属于此影片')
     }
+    if (resource.strm) {
+      const entry = getVideoResourceInLibrary(membership.libraryId, resource.id, this.catalog.database())
+      if (!entry || entry.video_id !== membership.videoId) throw new WebError(404, '原片资源暂不可用')
+      try {
+        const url = new URL(entry.locator)
+        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('无效的 STRM 直链')
+        const { file } = inspectManagedSubtitleAnchor(entry)
+        const extension = jellyfinSourceExtension(resource)
+        return { file, stat: statSync(file), id, extension, duration: resource.duration, redirect: url.href,
+          mime: VIDEO_MIMES[`.${extension}`] ?? 'application/octet-stream' }
+      } catch { throw new WebError(404, 'STRM 资源暂不可用') }
+    }
     const result = this.media.media(membership.videoId, resource.id, true)
     if ('redirect' in result) throw new WebError(404, '原片资源暂不可用')
     const extension = path.extname(result.file).slice(1).toLowerCase()
     if (!/^[a-z0-9]{2,8}$/.test(extension)) throw new WebError(415, '原片格式不可识别')
-    return { ...result, id, extension, duration: resource.duration, mime: VIDEO_MIMES[`.${extension}`] ?? 'application/octet-stream' }
+    return { ...result, id, extension, duration: resource.duration, redirect: undefined, mime: VIDEO_MIMES[`.${extension}`] ?? 'application/octet-stream' }
   }
 }

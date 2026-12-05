@@ -4,7 +4,7 @@ import { localSubtitleTranslationPrompt, localTextTranslationPrompt, localTransl
 import { LOCAL_MODEL_ASSETS } from './runtimeManifest'
 
 test('model policies cannot be mutated through returned settings or silently fall back for an unknown model', () => {
-  for (const model of ['qwen3', 'hy-mt2-7b'] as const) {
+  for (const model of ['qwen3', 'hy-mt2-7b', 'hy-mt3-7b'] as const) {
     const expected = localTranslationSettings(model), settings = localTranslationSettings(model)
     settings.serverArguments.push('--fixture')
     settings.request.temperature = 100
@@ -41,6 +41,18 @@ test('Qwen preserves its original inference policy, prompts and precision cache 
     assert.notEqual(localTranslationVersion('hy-mt2-7b', weight), weight)
   }
   assert.throws(() => localTranslationVersion('unknown' as never, 'weight'), /未知/)
+})
+
+test('Hy-MT3 uses the corrected GGUF EOS, the two native stop strings and a separate cache identity', () => {
+  const settings = localTranslationSettings('hy-mt3-7b')
+  assert.deepEqual(settings.serverArguments, ['--jinja'])
+  assert.deepEqual(settings.request, { temperature: 0.7, top_k: 20, top_p: 0.6, repeat_penalty: 1.05,
+    stop: ['<|eos|>', '<|extra_5|>'] })
+  assert.notEqual(localTranslationVersion('hy-mt3-7b', 'weight'), localTranslationVersion('hy-mt2-7b', 'weight'))
+  const cue = '[佐藤] $10です。'
+  assert.equal(localSubtitleTranslationPrompt('hy-mt3-7b', cue, ['おいくらですか。']),
+    localSubtitleTranslationPrompt('hy-mt2-7b', cue, ['おいくらですか。']))
+  assert.equal(localTextTranslationPrompt('hy-mt3-7b', 'AB-104'), localTextTranslationPrompt('hy-mt2-7b', 'AB-104'))
 })
 
 test('HY prompts distinguish context from the current cue and preserve identifiers and subtitle structure', () => {

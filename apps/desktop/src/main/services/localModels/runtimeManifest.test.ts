@@ -36,10 +36,10 @@ test('all supported targets share portable weights but never reuse another targe
     const paths = createAiRuntimeInstaller('/models', undefined, assets, { target }).paths()
     assert.equal(paths.translator.endsWith('.exe'), target.platform === 'win32')
     if (target.platform !== 'win32') assert.ok(paths.translator.includes(`${target.platform}-${target.arch}`))
-    for (const family of ['qwen3', 'hy-mt2-7b'] as const) {
+    for (const family of ['qwen3', 'hy-mt2-7b', 'hy-mt3-7b'] as const) {
       const selected = localModelAssets(DEFAULT_LOCAL_MODEL_VARIANTS, family, target)
       assert.equal(selected.find(asset => asset.id === 'translation-model')!.translationModelId, family)
-      assert.deepEqual(selected.filter(asset => asset.archive), assets.filter(asset => asset.archive))
+      assert.deepEqual(selected.filter(asset => asset.archive && asset.id !== 'speech-cpp'), assets.filter(asset => asset.archive))
     }
   }
 })

@@ -20,6 +20,8 @@ export interface PlaybackSource {
   revision: string
   /** Stable device progress key; deliberately excludes writer epoch and session generation. */
   resumeKey: string
+  /** Name from the catalog, never derived from a stream URL. */
+  mediaName?: string
   /** Main-only physical file identity; rechecked even for manually imported files. */
   fileIdentity?: string
 }
@@ -65,18 +67,22 @@ export function createPlaybackSourceResolver(backend: CatalogBackend) {
     if (!resource || resource.id !== target.resourceId || resource.video_id !== target.videoId || resource.library_id !== target.libraryId) {
       throw new PlaybackFailure('resource')
     }
-    const strm = backend.mode === 'local' && isHttpStrmResource(resource)
+    const strm = isHttpStrmResource(resource)
     if (resource.kind !== 'local' && !strm) throw new PlaybackFailure('unsupported')
     if (identityKey !== playbackCatalogKey(backend)) throw new PlaybackFailure('identity')
     return { resource, identityKey, strm }
   }
   return {
-    async resolve(target: PlaybackTarget): Promise<PlaybackSource> {
+    async resolve(target: PlaybackTarget, purpose: 'media' | 'metadata' = 'media'): Promise<PlaybackSource> {
       const { resource, identityKey, strm } = await inspect(target)
       const revision = resource.locatorRevision ?? resourceLocatorRevision(resource)
       let locator: string
       let fileIdentity: string | undefined
-      if (backend.mode === 'remote') {
+      if (strm) {
+        locator = strmPlaybackUrl(resource.locator)
+      } else if (backend.mode === 'remote' && purpose === 'metadata') {
+        locator = ''
+      } else if (backend.mode === 'remote') {
         const grant = await backend.assets.grantPlayback({ ...target, locatorRevision: revision }, { sessionBound: true })
         let url: URL
         try {
@@ -89,18 +95,17 @@ export function createPlaybackSourceResolver(backend: CatalogBackend) {
           throw error instanceof PlaybackFailure ? error : new PlaybackFailure('grant')
         }
         locator = grant.playbackHandle
-      } else if (strm) {
-        locator = strmPlaybackUrl(resource.locator)
       } else {
         const checked = inspectFile(resource)
         locator = checked.locator; fileIdentity = checked.fileIdentity
       }
       if (identityKey !== playbackCatalogKey(backend)) throw new PlaybackFailure('identity')
-      return { target, title: resource.display_name || '影片播放', mode: strm ? 'strm' : backend.mode, locator, identityKey, revision,
+      const mediaName = (resource.strm_source_path ?? resource.locator).split(/[/\\]/).at(-1)
+      return { target, title: resource.display_name || '影片播放', mode: strm ? 'strm' : backend.mode, locator, identityKey, revision, mediaName,
         resumeKey: playbackResumeKey(backend.identity, target.resourceId, fileIdentity ? JSON.stringify([revision, fileIdentity]) : revision), fileIdentity }
     },
     release(source: PlaybackSource): void {
-      if (source.mode === 'remote') backend.releasePlayback?.(source.locator)
+      if (source.mode === 'remote' && source.locator) backend.releasePlayback?.(source.locator)
     },
     async validate(source: PlaybackSource): Promise<void> {
       const { resource, identityKey, strm } = await inspect(source.target)

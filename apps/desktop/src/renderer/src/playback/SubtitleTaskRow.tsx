@@ -79,7 +79,7 @@ export default function SubtitleTaskRow({ job, busy, error, execute }: {
             <DetailMenuItem ref={firstMenuItem} onClick={() => { setMenu(false); setExpanded(!expanded) }}>{expanded ? '收起详情' : '查看详情'}</DetailMenuItem>
             {canExport && <><DetailMenuItem disabled={busy} onClick={() => command('save-as')}>另存／替换</DetailMenuItem><DetailMenuItem disabled={busy} onClick={() => command('export-srt')}>导出 SRT</DetailMenuItem></>}
             {canRemove && <DetailMenuSeparator />}
-            {job.status === 'completed' && job.outputName && <DetailMenuItem danger disabled={busy} onClick={() => requestRemoval('delete-output')}>删除生成字幕</DetailMenuItem>}
+            {job.status === 'completed' && job.outputName && job.canDeleteOutput !== false && <DetailMenuItem danger disabled={busy} onClick={() => requestRemoval('delete-output')}>删除生成字幕</DetailMenuItem>}
             {canRemove && <DetailMenuItem danger disabled={busy} onClick={() => requestRemoval('remove')}>移除任务</DetailMenuItem>}
           </div>
         </FloatingLayer>

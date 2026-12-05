@@ -306,13 +306,13 @@ test('dependency checking replaces old success after configuration and each prec
 
 test('local models separate speech and text modalities, keep families compact, and do not expose usage selectors', async () => {
   await mount()
-  const speech = renderer!.root.findAllByType('section').find(node => node.props['aria-label'] === '语音模型')!
+  const speech = renderer!.root.findAllByType('section').find(node => node.props['aria-label'] === 'Whisper 语音识别模型')!
   const text = renderer!.root.findAllByType('section').find(node => node.props['aria-label'] === '文本模型')!
   assert.equal(speech.findAllByType('article').length, 1)
   assert.equal(text.findAllByType('article').length, 2)
   assert.equal(renderer!.root.findAllByType('table').filter(node => String(node.props['aria-label']).endsWith('精度列表')).length, 2)
   const labels = renderer!.root.findAllByType(Select).map(node => node.props['aria-label'])
-  assert.deepEqual(labels, ['语音模型筛选', '文本模型筛选', '模型下载来源'])
+  assert.deepEqual(labels, ['Whisper 语音识别模型筛选', '文本模型筛选', '模型下载来源'])
 })
 
 test('precision browsing retains exact publisher identity and downloads never change usage', async () => {
@@ -604,7 +604,7 @@ test('all models and precisions remain visible even when no files are installed'
   assert.equal(renderer!.root.findAllByType('article').length, empty.models.length)
   assert.equal(renderer!.root.findAllByProps({ 'data-variant': 'qwen3-q6_k' }).length, 1)
   assert.equal(renderer!.root.findAllByProps({ 'data-variant': 'qwen3-official-q8_0' }).length, 1)
-  assert.deepEqual(renderer!.root.findAllByType(Select).map(node => node.props['aria-label']), ['语音模型筛选', '文本模型筛选', '模型下载来源'])
+  assert.deepEqual(renderer!.root.findAllByType(Select).map(node => node.props['aria-label']), ['Whisper 语音识别模型筛选', '文本模型筛选', '模型下载来源'])
 })
 
 test('targeted installation expands and highlights a missing nonrecommended precision, with a return route preserving scope', async () => {

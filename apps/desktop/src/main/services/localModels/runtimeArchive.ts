@@ -4,6 +4,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { Parser } from 'tar'
+import { openPromise as openZip } from 'yauzl'
 import { localModelProcessEnvironment } from './processRunner'
 
 export function safeRuntimePath(name: string): boolean {
@@ -11,6 +12,25 @@ export function safeRuntimePath(name: string): boolean {
     && !path.posix.isAbsolute(name) && name.split('/').every(part => part !== '' && part !== '.' && part !== '..')
 }
 const retained = (name: string): boolean => /^(whisper-cli|llama-server|ffmpeg|ffprobe)$|\.(?:so(?:\.[\d.]+)?|dylib|metal|metallib)$|^(LICENSE|COPYING|NOTICE|README|SOURCE)/i.test(path.posix.basename(name))
+
+/** The POSIX speech.cpp executable statically links libspeech and ggml. */
+export async function extractSpeechExecutable(archive: string, destination: string, signal: AbortSignal, expandedBytes: number): Promise<void> {
+  signal.throwIfAborted()
+  if (!Number.isSafeInteger(expandedBytes) || expandedBytes < 1) throw new Error('运行库解压上限无效')
+  const zip = await openZip(archive, { autoClose: false, lazyEntries: true, strictFileNames: true })
+  try {
+    if (zip.entryCount > 64) throw new Error('语音运行库压缩包超过安全限制')
+    for await (const entry of zip.eachEntry()) {
+      signal.throwIfAborted()
+      if (entry.fileName !== 'speech') continue
+      const fileType = (entry.externalFileAttributes >>> 16) & 0o170000
+      if ((fileType !== 0 && fileType !== 0o100000) || entry.uncompressedSize < 1 || entry.uncompressedSize > expandedBytes) {
+        throw new Error('语音运行库可执行文件无效')
+      }
+      await pipeline(await zip.openReadStreamPromise(entry), createWriteStream(path.join(destination, 'speech'), { flags: 'wx', mode: 0o755 }), { signal })
+    }
+  } finally { zip.close() }
+}
 
 /** Never create archive symlinks: resolve bounded in-archive aliases to regular copies.
  * Keeping bin/lib directories preserves upstream $ORIGIN/../lib loader paths. */

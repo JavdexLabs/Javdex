@@ -53,6 +53,8 @@
 
 管理、客户端播放、令牌领取、运行环境及更新接口均由网关固定为 HTTPS。管理器清理外部转发头，按真实 socket 协议注入带内部令牌的协议元数据。业务层验证后再次限制 HTTP 路由，不能借 Cookie、设备凭据或伪造头扩权。内部业务监听为回环端口。Web 两种协议共用会话及不带 `Secure` 的 Cookie，保留 `HttpOnly`、`SameSite=Strict`、有效期与撤销语义。桌面配置的公共地址继续使用 HTTPS。
 
+桌面字幕队列的检查、读取和保存沿用 HTTPS `/manage/v1/` 入口。服务端校验资源归属、媒体根及文件修订。普通视频和 STRM 的字幕管理可在片源同目录列出、读取、关联和删除 SRT／ASS，上传时保存副本。桌面读取握手能力决定普通视频是否能管理字幕文件，旧业务包沿用已有成品操作。Jellyfin 继续通过只读接口提供字幕。这些操作沿用环境 2 的现有路由。
+
 | 层 | 位置 | 调用方 |
 |---|---|---|
 | 桌面 API | 现有 `*IpcContract.ts` + `desktop/session|capabilities|settings` | renderer / preload |

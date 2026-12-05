@@ -5,19 +5,23 @@ import os from 'node:os'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { PlaybackSnapshot } from '@shared/desktop/playback'
+import { structuredError } from '@shared/protocol/errors'
 import type { NativePlayback } from '../nativePlayback'
 import type { PlaybackSource } from '../playbackSource'
 import { createAiSubtitleController } from './aiSubtitleController'
 import { createAiRuntimeInstaller, type AiRuntimePaths } from '../../services/localModels/runtimeInstaller'
 import { createOfflineSubtitleInference } from './offlineInference'
+import type { SubtitleTasks } from './subtitleTasks'
 
 async function until(predicate: () => boolean): Promise<void> {
   for (let attempt = 0; attempt < 200; attempt++) { if (predicate()) return; await delay(5) }
   assert.fail('controller did not reach expected state')
 }
-async function fixture() {
+async function fixture(options: Pick<Parameters<typeof createAiSubtitleController>[0], 'background' | 'savedFiles'> & {
+  mode?: PlaybackSource['mode']; installed?: boolean
+} = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-ai-controller-'))
-  let playback = { sessionId: 'one', phase: 'playing', seekable: true, duration: 15, position: 0,
+  let playback = { sessionId: 'one', phase: 'playing', source: options.mode ?? 'remote', seekable: true, duration: 15, position: 0,
     tracks: [{ type: 'sub', id: 8, title: null, language: null, codec: null, channelCountHint: null, selected: true }] } as PlaybackSnapshot
   let audio = 1, closeCount = 0, recognizeCount = 0, translateCount = 0, selected = false, subtitleErrors = 0
   let failUpdate = false
@@ -28,10 +32,10 @@ async function fixture() {
   let prepareStream = async (index: number, _signal: AbortSignal) => ({ index, identity: `audio-${index}` })
   let finishRecognition = async (signal: AbortSignal): Promise<void> => { await delay(5, undefined, { signal }) }
   let acquire = async (): Promise<void> => {}
-  let installed = async () => true, runtimeChanged = (): void => {}
+  let installed = async () => options.installed ?? true, runtimeChanged = (): void => {}
   const updates: Array<{ filename: string; select: boolean }> = [], removals: Array<number | null> = []
   const logs: string[] = []
-  const source: PlaybackSource = { target: { libraryId: 1, videoId: 1, resourceId: 1 }, mode: 'remote',
+  const source: PlaybackSource = { target: { libraryId: 1, videoId: 1, resourceId: 1 }, mode: options.mode ?? 'remote',
     locator: 'https://fixture.invalid/grant?secret=original', identityKey: 'fixture', revision: 'one', resumeKey: 'one', title: 'fixture' }
   const native: NativePlayback = { create: () => {}, load: () => {}, command: () => {}, read: () => ({ alive: true }),
     viewport: () => {}, render: () => {}, addSubtitle: () => {}, destroy: () => {},
@@ -56,6 +60,7 @@ async function fixture() {
   const runtime = { ...base, installed: () => installed(), paths: () => ({ ...base.paths(), asrVersion, translationVersion }) }
   let resolve = async (value: PlaybackSource) => ({ ...value, locator: 'https://fixture.invalid/grant?secret=renewed' })
   const controller = createAiSubtitleController({ root, runtime, native, playback: () => playback,
+    background: options.background, savedFiles: options.savedFiles,
     source: () => source, resolve: value => resolve(value), changed: () => {}, exportFile: async () => {},
     openLog: async content => { logs.push(content) },
     acquireRuntime: async () => { await acquire(); leases++; return () => { leases-- } },
@@ -89,6 +94,116 @@ async function fixture() {
     cleanup: async () => { await controller.close(); await fs.rm(root, { recursive: true, force: true }) }
   }
 }
+
+function backgroundFixture(startForPlayback: SubtitleTasks['startForPlayback']): SubtitleTasks {
+  return {
+    startForPlayback, subscribe: () => () => {}, observe: () => {}
+  } as unknown as SubtitleTasks
+}
+
+test('STRM selects the saved sidecar first even without installed models and restores the prior track', async t => {
+  const file = { file: 'video.zh-ja.ai.ass', output: 'bilingual' as const }
+  const selection = { ...file, track: 20, previous: 8 }
+  const selected: unknown[] = [], restored: unknown[] = []
+  const f = await fixture({ mode: 'strm', installed: false,
+    background: backgroundFixture(async () => assert.fail('saved file must take precedence over the queue')),
+    savedFiles: {
+      refresh: async () => {}, savedAiSubtitle: () => file,
+      selectSavedAiSubtitle: async (id, saved) => { selected.push([id, saved]); return selection },
+      restoreSavedAiSubtitle: (id, saved) => { restored.push([id, saved]) }
+    }
+  })
+  t.after(f.cleanup)
+  f.tick()
+  assert.deepEqual(f.controller.snapshot().savedSubtitle, { output: 'bilingual', active: false })
+  const active = await f.controller.command('one', { action: 'start' })
+  assert.equal(active.enabled, true)
+  assert.equal(active.installed, false)
+  assert.deepEqual(active.savedSubtitle, { output: 'bilingual', active: true })
+  assert.deepEqual(selected, [['one', file]])
+  assert.equal((await f.controller.command('one', { action: 'stop' })).enabled, false)
+  assert.deepEqual(restored, [['one', selection]])
+  assert.equal(f.recognizes(), 0)
+})
+
+test('STRM attaches to an existing task and detaches its display without changing task status', async t => {
+  const background = { ...backgroundFixture(async (source, audio) => {
+    assert.equal(source.mode, 'strm'); assert.equal(audio, 1); return 'existing'
+  }), state: () => ({ job: { id: 'existing', status: 'paused', duration: 15, output: 'japanese' },
+    cues: [{ start: 0, end: 3, japanese: '既存の字幕' }] }) } as unknown as SubtitleTasks
+  const f = await fixture({ mode: 'strm', background })
+  t.after(f.cleanup)
+  const active = await f.controller.command('one', { action: 'start' })
+  assert.equal(active.taskId, 'existing')
+  assert.equal(active.taskStatus, 'paused')
+  await until(() => f.updates.some(update => update.select))
+  assert.equal((await f.controller.command('one', { action: 'stop' })).enabled, false)
+  assert.deepEqual(f.removals, [8])
+  assert.equal(background.state('existing')?.job.status, 'paused')
+  assert.equal(f.recognizes(), 0)
+})
+
+for (const mode of ['local', 'strm', 'remote'] as const) {
+  test(`${mode} playback subscribes to the device queue for new subtitles`, async t => {
+    let calls = 0
+    const background = { ...backgroundFixture(async (source, audio, duration, current) => {
+      assert.equal(source.mode, mode); assert.equal(audio, 1); assert.equal(duration, 15); assert.equal(current(), true)
+      calls++; return 'queued'
+    }), state: () => ({ job: { id: 'queued', status: 'queued', duration: 15, output: 'bilingual' }, cues: [] }) } as unknown as SubtitleTasks
+    const f = await fixture({ mode, background })
+    t.after(f.cleanup)
+    assert.equal((await f.controller.command('one', { action: 'start' })).taskId, 'queued')
+    assert.equal((await f.controller.command('one', { action: 'start' })).taskId, 'queued')
+    assert.equal(calls, 1)
+    assert.equal(f.recognizes(), 0)
+  })
+}
+
+test('old business packages without subtitle storage can still use live inference', async t => {
+  const background = backgroundFixture(async () => { throw structuredError('UNSUPPORTED_CAPABILITY', '旧业务包尚不支持字幕存储') })
+  const f = await fixture({ mode: 'remote', background })
+  t.after(f.cleanup)
+  assert.equal((await f.controller.command('one', { action: 'start' })).enabled, true)
+  await until(() => f.recognizes() > 0)
+})
+
+test('a device queue failure is reported without starting a parallel inference task', async t => {
+  const f = await fixture({ mode: 'strm', background: backgroundFixture(async () => { throw new Error('queue unavailable') }) })
+  t.after(f.cleanup)
+  await assert.rejects(f.controller.command('one', { action: 'start' }), /queue unavailable/)
+  assert.equal(f.recognizes(), 0)
+})
+
+test('stopping STRM while a task lookup is pending prevents attachment and fallback', async t => {
+  let release!: (value: string | null) => void
+  let entered = false
+  const lookup = new Promise<string | null>(resolve => { release = resolve })
+  const f = await fixture({ mode: 'strm', background: backgroundFixture(async () => { entered = true; return lookup }) })
+  t.after(f.cleanup)
+  const starting = f.controller.command('one', { action: 'start' })
+  try {
+    await until(() => entered)
+    await f.controller.command('one', { action: 'stop' })
+  } finally { release(null); await starting }
+  assert.equal(f.controller.snapshot().enabled, false)
+  assert.equal(f.recognizes(), 0)
+})
+
+test('stopping STRM before initialization completes cancels the saved-subtitle lookup', async t => {
+  let release!: (value: boolean) => void
+  let initializing = false, lookups = 0
+  const installed = new Promise<boolean>(resolve => { release = resolve })
+  const f = await fixture({ mode: 'strm', background: backgroundFixture(async () => { lookups++; return null }) })
+  f.setInstalled(async () => { initializing = true; return installed })
+  t.after(f.cleanup)
+  const starting = f.controller.command('one', { action: 'start' })
+  try {
+    await until(() => initializing)
+    assert.equal((await f.controller.command('one', { action: 'stop' })).enabled, false)
+  } finally { release(true); await starting }
+  assert.equal(lookups, 0)
+  assert.equal(f.recognizes(), 0)
+})
 
 test('changing audio during preparation cancels the old probe and starts the latest stream', async () => {
   const f = await fixture()

@@ -34,6 +34,10 @@ Windows 原生播放 addon 的 MSVC 构建复用已安装的 [node-gyp](https://
 
 ## 本地 AI 运行库
 
+本地翻译提供腾讯 [Hy-MT3 7B Q4_K_M](https://huggingface.co/tencent/Hy-MT3-7B-GGUF) 权重，采用 Apache-2.0。安装和导出会附带许可及来源信息。
+
+Windows x64、macOS 15+ arm64 和 Linux x64 的 Haas 字幕识别使用 [speech.cpp 0.12.0](https://github.com/nyosegawa/speech.cpp/tree/v0.12.0)（MIT）及 [Silero VAD v6.2 GGUF](https://huggingface.co/sakasegawa/Silero-VAD-GGUF)（MIT），从 [Javdex Runtime speech-0.12.0-r1](https://github.com/JavdexLabs/javdex-runtime/releases/tag/speech-0.12.0-r1) 下载。Windows 发行包含从固定 Whisper Vulkan 发行中提取的原版 Vulkan Loader 及其许可。[Haas-ja-v1.0](https://huggingface.co/third-intelligence/Haas-ja-v1.0) 的原始权重为 Apache-2.0，[GGUF 版本](https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF)由 sakasegawa 转换。安装时随组件保留许可和来源信息。
+
 - whisper.cpp b5130 与 llama.cpp b11435：MIT；原始上游包由 Javdex Runtime 固定镜像，下载地址、大小、SHA-256 见 [资产清单](../apps/desktop/src/main/services/localModels/runtimeManifest.ts)。各系统的资产独立，不能用 Windows ZIP 代替 POSIX 运行库。安装保留上游许可文件，模型许可与运行库许可分别记录。
 - macOS Whisper b5130 及五目标 FFmpeg／ffprobe 8.1.3 由 [Javdex Runtime](https://github.com/JavdexLabs/javdex-runtime) 固定源码构建并按需下载，不再随主应用交付。FFmpeg 采用 LGPL-2.1-or-later 的静态最小音频构建，不启用 GPL／nonfree／自动探测外部编解码依赖；各目标附件同时提供对应源码及构建配方，包内保留许可和来源。主播放器的 GPL FFmpeg 9.0.2 保持独立。
 - Silero VAD v6.2 小型辅助模型以原始字节镜像到运行库仓库，保留固定摘要与 MIT 声明；其他大模型继续使用固定 Hugging Face 来源。

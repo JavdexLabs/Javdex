@@ -359,6 +359,7 @@ export const IPC = {
   SUBTITLE_TASKS_COMMAND: 'subtitles:command',
   SUBTITLE_FILES_LIST: 'subtitles:files-list',
   SUBTITLE_FILES_ADD: 'subtitles:files-add',
+  SUBTITLE_FILES_DELETE: 'subtitles:files-delete',
   PLAYBACK_SUBTITLE_REFRESH: 'playback:subtitle-refresh',
   PLAYBACK_AI_SUBTITLE_COMMAND: 'playback:ai-subtitle-command',
   PLAYBACK_AI_SUBTITLE_CHANGED: 'playback:ai-subtitle-changed',

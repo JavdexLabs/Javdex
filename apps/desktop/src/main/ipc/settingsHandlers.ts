@@ -310,8 +310,9 @@ export function registerSettingsHandlers(ctx: IpcContext, backend: CatalogBacken
     else if (command.action === 'copy-download-url') await clipboard.writeText(await models.downloadUrl(command.model, command.variant))
     else if (command.action === 'import') {
       const snapshot = await models.snapshot()
-      const model = snapshot.models.find(item => item.id === command.model)!
-      const variant = model.variants.find(item => item.id === (command.variant ?? model.selectedVariant))!
+      const model = snapshot.models.find(item => item.id === command.model)
+      const variant = model?.variants.find(item => item.id === (command.variant ?? model.selectedVariant))
+      if (!model || !variant) throw new Error('当前配置中没有此模型或精度')
       if (snapshot.supported && !variant.runtimeReady) throw new Error(`请先安装${command.model === 'kotoba' ? '语音' : '文本'}模型的基础运行环境；GPU 加速支持可选`)
       const options = { title: `导入 ${model.name} · ${variant.precision} · ${variant.publisher}`,
         properties: ['openFile'] as Array<'openFile'>,
@@ -333,13 +334,15 @@ export function registerSettingsHandlers(ctx: IpcContext, backend: CatalogBacken
     else if (command.action === 'translation-model') await models.selectTranslationModel(command.model)
     else if (command.action === 'usage') await models.setUsage(command.usage, command.expectedRevision)
     else if (command.action === 'delete') {
-      const model = (await models.snapshot()).models.find(item => item.id === command.model)!
-      const variant = model.variants.find(item => item.id === (command.variant ?? model.selectedVariant))!
       // The settings page confirms once; the manager retains identity, lease and dependency guards.
-      await models.remove(command.model, variant.id)
+      await models.remove(command.model, command.variant)
     } else if (command.action === 'export' || command.action === 'choose-location') {
-      const variant = command.action === 'export' ? command.variant
-        ?? (await models.snapshot()).models.find(item => item.id === command.model)!.selectedVariant : undefined
+      let variant: string | undefined
+      if (command.action === 'export') {
+        const model = (await models.snapshot()).models.find(item => item.id === command.model)
+        if (!model) throw new Error('当前配置中没有此模型')
+        variant = command.variant ?? model.selectedVariant
+      }
       const options = { title: command.action === 'export' ? '选择模型导出目录' : '选择本地模型保存位置', properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'> }
       const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
       if (!result.canceled && result.filePaths[0]) {

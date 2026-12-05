@@ -36,6 +36,8 @@ export default function AiSubtitleSettings({ playback, onOpenModels, controller 
     finally { if (revision === request.current.revision) setBusy(false) }
   }
   const saved = state?.savedSubtitle
+  const liveInference = playback.source !== 'local' && state?.enabled && !state.taskId && !saved?.active
+  const stopLabel = liveInference ? '停止 AI 字幕' : '关闭 AI 字幕显示'
   const savedLabel = saved?.output === 'japanese' ? '日语' : '日中双语'
   const status = !state ? '正在读取状态'
     : saved?.active ? `正在显示已保存的${savedLabel} AI 字幕`
@@ -62,7 +64,7 @@ export default function AiSubtitleSettings({ playback, onOpenModels, controller 
     <p className={styles.note}>音频与字幕文本留在本机。</p>
     <p className={styles.note}>首次生成需要等待，可先暂停预生成；识别与译文可能有误。</p>
     <div className={styles.actions}>
-      {playback.source === 'local' && <SubtitleTasksButton target={playback.target} label="字幕管理" />}
+      <SubtitleTasksButton target={playback.target} label="字幕管理" />
       <Button size="sm" disabled={busy} onClick={() => void openModels()}>字幕模型设置</Button>
       <Button size="sm" disabled={busy} onClick={() => void execute({ action: 'view-log' })}>查看日志</Button>
     </div>
@@ -70,7 +72,7 @@ export default function AiSubtitleSettings({ playback, onOpenModels, controller 
       <div className={styles.actions}>
         {(state?.installed || saved) && <Button size="sm" variant={enabled ? 'default' : 'primary'}
           disabled={!enabled && (busy || !saved && (!playback.seekable || playback.duration == null || playback.phase === 'error'))}
-          onClick={() => void execute({ action: enabled ? 'stop' : 'start' })}>{enabled ? playback.source === 'local' ? '关闭 AI 字幕显示' : '停止 AI 字幕' : '开启 AI 字幕'}</Button>}
+          onClick={() => void execute({ action: enabled ? 'stop' : 'start' })}>{enabled ? stopLabel : '开启 AI 字幕'}</Button>}
         {enabled && state?.error && <Button size="sm" disabled={busy} onClick={() => void execute({ action: 'retry' })}>重试未完成字幕</Button>}
       </div>
       <p className={styles.status} role="status" aria-live="polite">{status}</p>
@@ -87,9 +89,9 @@ export default function AiSubtitleSettings({ playback, onOpenModels, controller 
         </SelectControl></label>
         <div className={styles.actions}>
           <Button size="sm" disabled={busy || !enabled || !state.recognizedSeconds} onClick={() => void execute({ action: 'export' })}>导出已生成字幕</Button>
-          {playback.source !== 'local' && <Button size="sm" disabled={busy || !enabled || state.phase === 'preparing'} onClick={() => void execute({ action: 'clear-cache' })}>清除本片缓存</Button>}
+          {liveInference && <Button size="sm" disabled={busy || !enabled || state.phase === 'preparing'} onClick={() => void execute({ action: 'clear-cache' })}>清除本片缓存</Button>}
         </div>
-        <p className={styles.note}>{playback.source === 'local' ? '跳转后优先生成新位置；关闭显示或播放器会保留任务，生成完成后保存到影片目录。' : '跳转后优先生成新位置，未译完时先显示日语；停止 AI 字幕后恢复此前字幕。'}</p>
+        <p className={styles.note}>{liveInference ? '跳转后优先生成新位置，未译完时先显示日语；停止 AI 字幕后恢复此前字幕。' : '跳转后优先生成新位置；关闭显示或播放器会保留任务，生成完成后保存到资源同目录。'}</p>
       </>}
     </>}
     {(error || state?.error) && <p className={styles.error} role="alert">{error || state?.error}</p>}

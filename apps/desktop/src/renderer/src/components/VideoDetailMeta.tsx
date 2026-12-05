@@ -27,7 +27,6 @@ import { VIDEO_RESOURCE_KIND_LABELS } from './videoResourcePresentation'
 import ScrapeStatusBadge from './ScrapeStatusBadge'
 import styles from './VideoDetailMeta.module.css'
 import SubtitleTasksModal from '../playback/SubtitleTasksModal'
-import { useDesktopSession } from '../desktop/DesktopSessionContext'
 
 export type VideoPrimaryMetaItem =
   | { key: string; label: string; type: 'text'; value: string }
@@ -238,7 +237,6 @@ function VideoLocalResourceRow({
 }): JSX.Element {
   const [menuOpen, setMenuOpen] = useState(false)
   const [subtitlesOpen, setSubtitlesOpen] = useState(false)
-  const { session } = useDesktopSession()
   const menuRef = useRef<HTMLDivElement>(null)
   const path = resource.display_locator.trim()
   const title = localResourceDisplayName(resource, multiResources) ?? fileBaseName(path)
@@ -314,12 +312,12 @@ function VideoLocalResourceRow({
               {onOpenResource && <DetailMenuItem onClick={() => { setMenuOpen(false); onOpenResource(resource.id, 'external') }}>
                 外部播放
               </DetailMenuItem>}
-              {session.mode === 'local' && <DetailMenuItem onClick={() => {
+              <DetailMenuItem onClick={() => {
                 // Keep a persistent focus target when the menu item unmounts.
                 menuRef.current?.querySelector<HTMLButtonElement>(':scope > button')?.focus()
                 setMenuOpen(false)
                 setSubtitlesOpen(true)
-              }}>字幕管理</DetailMenuItem>}
+              }}>字幕管理</DetailMenuItem>
               <DetailMenuItem
                 onClick={() => {
                   setMenuOpen(false)
@@ -395,16 +393,16 @@ function VideoLinkResourceRow({
   onRemoveResource?: (resource: VideoResourceDetail) => void
 }): JSX.Element {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [subtitlesOpen, setSubtitlesOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const [fullLink, setFullLink] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
-  const { session } = useDesktopSession()
   const kind = VIDEO_RESOURCE_KIND_LABELS[resource.kind]
   const masked = resource.display_locator
   const title = resource.display_name?.trim() || masked
   const isPrimary = Boolean(resource.is_primary)
   const isStrm = Boolean(resource.strm_source_path)
-  const playableStrm = session.mode === 'local' && isHttpStrmResource(resource)
+  const playableStrm = isHttpStrmResource(resource)
 
   const copyFullLink = async (): Promise<void> => {
     const locator = fullLink ?? (await onReadResourceLocator?.(resource.id))
@@ -494,6 +492,11 @@ function VideoLinkResourceRow({
                   setMenuOpen(false)
                   onOpenResource(resource.id, 'external')
                 }}>使用外部播放器打开</DetailMenuItem>}
+                <DetailMenuItem onClick={() => {
+                  menuRef.current?.querySelector<HTMLButtonElement>(':scope > button')?.focus()
+                  setMenuOpen(false)
+                  setSubtitlesOpen(true)
+                }}>字幕管理</DetailMenuItem>
               </>}
               <DetailMenuItem
                 onClick={() => {
@@ -552,6 +555,7 @@ function VideoLinkResourceRow({
           ) : null}
         </DetailMenuAnchor>
       </div>
+      {subtitlesOpen && <SubtitleTasksModal target={{ libraryId: resource.library_id, videoId: resource.video_id, resourceId: resource.id }} onClose={() => setSubtitlesOpen(false)} />}
     </div>
   )
 }

@@ -313,7 +313,7 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
       if (hello.writerEpoch < 1) {
         throw structuredError('AUTH_REQUIRED', '远程资料库尚未认主')
       }
-      if (hello.identity.catalogId) {
+      if (hello.identity.catalogId && !operation.startsWith('subtitles.')) {
         options.workStore?.putVerification(ctx.operationId, hello.identity.catalogId)
       }
       return catalogRemoteResult(operation, await client.post(
@@ -456,6 +456,7 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
       return generation
     },
     capabilities: () => createRemoteSessionCapabilities(sessionState, handshake?.ready === 'frozen'),
+    supportsVideoSubtitleFiles: () => handshake?.capabilities?.videoSubtitleFiles === true,
     session,
     onSessionChanged(listener) { sessionListeners.add(listener); return () => { sessionListeners.delete(listener) } },
     reconnect,
@@ -935,6 +936,13 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
         }
         })
       },
+      inspectSubtitles: q('subtitles.inspect'),
+      readSubtitle: q('subtitles.read'),
+      publishSubtitle: m('subtitles.publish'),
+      listSubtitleFiles: q('subtitles.listFiles'),
+      readSubtitleFile: q('subtitles.readFile'),
+      attachSubtitleFile: m('subtitles.attachFile'),
+      deleteSubtitleFile: m('subtitles.deleteFile'),
       async grantPlayback(input, ctx) {
         input = { ...input }
         const issue = async (signal = ctx?.signal) => {

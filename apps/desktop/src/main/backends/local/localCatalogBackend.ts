@@ -1423,7 +1423,8 @@ export function createLocalCatalogBackend(
       }
     },
     assets: {
-      ...unsupportedSlice(['createUpload', 'inspectUpload', 'putUpload', 'grantPlayback']),
+      ...unsupportedSlice(['createUpload', 'inspectUpload', 'putUpload', 'grantPlayback', 'inspectSubtitles', 'readSubtitle', 'publishSubtitle',
+        'listSubtitleFiles', 'readSubtitleFile', 'attachSubtitleFile', 'deleteSubtitleFile']),
       async readImage(input, ctx) {
         return mediaAssetStore.readForServeAsync(input.relPath, ctx?.signal, input.size)
       }

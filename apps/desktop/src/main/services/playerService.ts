@@ -105,18 +105,19 @@ export function createPlayerService(
     return null
   }
 
-  async function openLocalOrExternal(resource: VideoResource, current: () => boolean): Promise<PlayResult> {
-    if (isHttpStrmResource(resource)) {
-      let locator: string
-      try { locator = strmPlaybackUrl(resource.locator) }
-      catch (error) { return { ok: false, error: playbackFailure(error, 'strmUrl').message } }
-      const { playerPath, useSystemPlayer = !playerPath } = await readExternalPlayer()
-      if (!current()) return staleResult()
-      if (useSystemPlayer || !playerPath) {
-        return { ok: false, error: 'STRM 需要使用内置播放器，或手动指定支持网络播放的外部播放器' }
-      }
-      return spawnPlayer(playerPath, [locator])
+  async function openExternalStrm(resource: VideoResource, current: () => boolean): Promise<PlayResult> {
+    let locator: string
+    try { locator = strmPlaybackUrl(resource.locator) }
+    catch (error) { return { ok: false, error: playbackFailure(error, 'strmUrl').message } }
+    const { playerPath, useSystemPlayer = !playerPath } = await readExternalPlayer()
+    if (!current()) return staleResult()
+    if (!playerPath || (catalog?.mode !== 'remote' && useSystemPlayer)) {
+      return { ok: false, error: 'STRM 需要使用内置播放器，或手动指定支持网络播放的外部播放器' }
     }
+    return spawnPlayer(playerPath, [locator])
+  }
+
+  async function openLocalOrExternal(resource: VideoResource, current: () => boolean): Promise<PlayResult> {
     if (resource.kind === 'local') {
       if (!fileExists(resource.locator)) {
         return { ok: false, fileMissing: true, error: '文件不存在' }
@@ -141,7 +142,8 @@ export function createPlayerService(
   async function openPreferred(resource: VideoResource, libraryId: number, videoId: number, current: () => boolean, player?: 'external'): Promise<PlayResult> {
     if (!current()) return staleResult()
     if (resource.library_id !== libraryId || resource.video_id !== videoId) return { ok: false, error: '资源不属于所选影片或媒体库' }
-    const builtinPlayable = resource.kind === 'local' || (catalog?.mode !== 'remote' && isHttpStrmResource(resource))
+    const strm = isHttpStrmResource(resource)
+    const builtinPlayable = resource.kind === 'local' || strm
     if (builtinPlayable && player !== 'external' && await dependencies.readPlayerPreference?.() === 'builtin') {
       // The native owner revalidates the target and obtains any remote grant itself.
       // An opening window is not evidence of actual playback and must not mark watch-later as played.
@@ -150,7 +152,9 @@ export function createPlayerService(
         ?? { ok: false, error: '内置播放不可用，请显式选择外部播放' }
     }
     if (!current()) return staleResult()
-    const result = catalog?.mode === 'remote' ? await openRemoteResource(libraryId, videoId, resource, current) : await openLocalOrExternal(resource, current)
+    const result = strm ? await openExternalStrm(resource, current)
+      : catalog?.mode === 'remote' ? await openRemoteResource(libraryId, videoId, resource, current)
+        : await openLocalOrExternal(resource, current)
     if (result.ok && current()) {
       try { await dependencies.externalStarted?.(videoId, current) }
       catch { console.warn('播放已开始，但未能从稍后观看移出影片') }

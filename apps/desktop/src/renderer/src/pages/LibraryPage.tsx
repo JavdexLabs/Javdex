@@ -784,8 +784,8 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
                 key: 'subtitles',
                 label: '生成 AI 字幕',
                 icon: <Captions {...UI_ICON_SM} aria-hidden />,
-                disabled: session.mode !== 'local' || selectingRange,
-                title: session.mode !== 'local' ? '批量生成字幕需要使用本机资料库' : selectingRange ? '正在读取所选影片' : undefined,
+                disabled: !canTranslate || selectingRange,
+                title: !canTranslate ? '当前资料库无法保存字幕' : selectingRange ? '正在读取所选影片' : undefined,
                 onClick: () => setSubtitleIds([...selectedIds])
               },
               {
@@ -1019,7 +1019,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
         />
       )}
 
-      {subtitleIds && session.mode === 'local' && (
+      {subtitleIds && (
         <BatchSubtitleModal key={libraryId} libraryId={libraryId} videoIds={subtitleIds} onClose={() => setSubtitleIds(null)} />
       )}
 

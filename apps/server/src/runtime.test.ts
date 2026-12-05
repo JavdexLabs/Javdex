@@ -4205,6 +4205,86 @@ describe('server runtime lifecycle', () => {
     }
   })
 
+  it('publishes generated subtitles beside managed videos and STRM files through authenticated management', async () => {
+    const { base, config } = await boot(path.join(root, 'managed-subtitles'))
+    const writer = await claimInitialWriter(base, config)
+    const identity = { serverId: writer.serverId, catalogId: writer.catalogId }
+    const bearer = { bearer: writer.secret }
+    const hello = await postManage(base, 'handshake.get', { input: {} }, { appVersion: '' })
+    assert.equal((hello.json as { capabilities: { videoSubtitleFiles?: boolean } }).capabilities.videoSubtitleFiles, true)
+    for (const extension of ['mp4', 'strm']) {
+      const clip = path.join(mediaRoot, `SUB-MANAGED-${extension}.${extension}`)
+      const locator = 'https://media.invalid/direct?signature=fixture'
+      fs.writeFileSync(clip, extension === 'mp4' ? 'video bytes' : locator)
+      const { fileId, videoId } = await insertBoundVideo(`SUB-MANAGED-${extension}`, clip)
+      if (extension === 'strm') {
+        getDb().prepare("UPDATE video_resources SET kind='web', locator=?, strm_source_path=? WHERE id=?").run(locator, clip, fileId)
+      }
+      const row = getDb().prepare('SELECT * FROM video_resources WHERE id=?').get(fileId) as Parameters<typeof resourceLocatorRevision>[0]
+      const resource = { libraryId: 1, videoId, resourceId: fileId, locatorRevision: resourceLocatorRevision(row) }
+      const inspect = await postManage(base, 'subtitles.inspect', { ...identity, input: resource }, bearer)
+      assert.equal(inspect.status, 200, JSON.stringify(inspect.json))
+      const state = inspect.json as { anchorRevision: string }
+      assert.match(state.anchorRevision, /^[a-f0-9]{64}$/)
+      assert.doesNotMatch(JSON.stringify(inspect.json), /signature|media\.invalid/)
+      const content = '[Script Info]\nTitle: First export\n'
+      const write = { ...resource, output: 'bilingual', anchorRevision: state.anchorRevision, content }
+      const publish = (input = write, options: { bearer?: string } = bearer) => postManage(base, 'subtitles.publish',
+        { ...identity, writerEpoch: writer.writerEpoch, operationId: randomUUID(), expectedVersions: {}, input }, options)
+      assert.equal((await publish(write, {})).status, 401)
+      assert.notEqual((await publish({ ...write, videoId: videoId + 10000 })).status, 200)
+      assert.notEqual((await publish({ ...write, anchorRevision: 'a'.repeat(64) })).status, 200)
+      const subtitle = path.join(mediaRoot, `SUB-MANAGED-${extension}.zh-ja.ai.ass`)
+      const [one, two] = await Promise.all([publish(), publish()])
+      assert.equal(one.status, 200, JSON.stringify(one.json))
+      assert.equal(two.status, 200, JSON.stringify(two.json))
+      assert.equal(fs.readFileSync(subtitle, 'utf8'), content)
+      assert.equal((await publish({ ...write, content: content + 'changed' })).status, 409)
+      const listed = await postManage(base, 'subtitles.inspect', { ...identity, input: resource }, bearer)
+      const revision = (listed.json as { files: { bilingual: { revision: string } } }).files.bilingual.revision
+      const readGenerated = await postManage(base, 'subtitles.read', { ...identity, input: { ...resource, output: 'bilingual', revision } }, bearer)
+      assert.deepEqual(readGenerated.json, { content })
+      const replacement = { ...write, content: content + 'changed', replaceRevision: revision }
+      assert.equal((await publish(replacement)).status, 200)
+      assert.equal(fs.readFileSync(subtitle, 'utf8'), replacement.content)
+      {
+        const read = (operation: string, input: object) => postManage(base, operation, { ...identity, input }, bearer)
+        const mutate = (operation: string, input: object, options: { bearer?: string } = bearer) => postManage(base, operation,
+          { ...identity, writerEpoch: writer.writerEpoch, operationId: randomUUID(), expectedVersions: {}, input }, options)
+        const external = Buffer.from('\uFEFF1\r\n00:00:00,000 --> 00:00:01,000\r\n外挂字幕\r\n', 'utf16le')
+        const upload = { ...resource, name: 'translation.srt', body: external.toString('base64'), anchorRevision: state.anchorRevision }
+        assert.equal((await mutate('subtitles.attachFile', upload, {})).status, 401)
+        assert.equal((await mutate('subtitles.attachFile', { ...upload, name: '../outside.srt' })).status, 400)
+        const attached = await mutate('subtitles.attachFile', upload)
+        assert.equal(attached.status, 200, JSON.stringify(attached.json))
+        assert.deepEqual((await mutate('subtitles.attachFile', upload)).json, attached.json)
+        const { name } = attached.json as { name: string }
+        assert.match(name, new RegExp(`^SUB-MANAGED-${extension}\\.external-[a-f0-9]{12}\\.srt$`))
+        const list = async () => {
+          const result = await read('subtitles.listFiles', resource)
+          assert.equal(result.status, 200, JSON.stringify(result.json))
+          return (result.json as { files: Array<{ name: string; revision: string }> }).files
+        }
+        const listed = await list()
+        assert.deepEqual(listed.map(file => file.name).sort(), [name, `SUB-MANAGED-${extension}.zh-ja.ai.ass`].sort())
+        const selected = { ...resource, name, revision: listed.find(file => file.name === name)!.revision }
+        assert.deepEqual((await read('subtitles.readFile', selected)).json, { body: upload.body })
+        assert.notEqual((await read('subtitles.readFile', { ...selected, videoId: videoId + 10000 })).status, 200)
+        const attachedPath = path.join(mediaRoot, name)
+        assert.deepEqual(fs.readFileSync(attachedPath), external)
+        fs.appendFileSync(attachedPath, '\n')
+        assert.equal((await mutate('subtitles.deleteFile', selected)).status, 409)
+        const changed = { ...resource, name, revision: (await list()).find(file => file.name === name)!.revision }
+        assert.equal((await mutate('subtitles.deleteFile', changed, {})).status, 401)
+        assert.equal((await mutate('subtitles.deleteFile', changed)).status, 200)
+        assert.equal(fs.existsSync(attachedPath), false)
+        assert.equal(fs.readFileSync(clip, 'utf8'), extension === 'strm' ? locator : 'video bytes')
+        fs.writeFileSync(clip, extension === 'strm' ? 'https://media.invalid/different' : 'different video bytes')
+        assert.notEqual((await publish(replacement)).status, 200)
+      }
+    }
+  })
+
   it('periodically reclaims expired grants and token indexes without another playback request', async t => {
     t.mock.timers.enable({ apis: ['setInterval'] })
     const dataDir = path.join(root, 's11-play-cleanup')

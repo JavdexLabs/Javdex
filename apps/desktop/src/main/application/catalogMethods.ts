@@ -225,6 +225,13 @@ export const CATALOG_METHODS = {
     inspectUpload: true,
     putUpload: true,
     grantPlayback: true,
+    inspectSubtitles: true,
+    readSubtitle: true,
+    publishSubtitle: true,
+    listSubtitleFiles: true,
+    readSubtitleFile: true,
+    attachSubtitleFile: true,
+    deleteSubtitleFile: true,
     readImage: true,
   },
 } as const satisfies {
@@ -234,7 +241,7 @@ export const CATALOG_METHODS = {
 }
 
 export type CatalogMethodSlice = Exclude<keyof CatalogBackend,
-  'mode' | 'identity' | 'generation' | 'capabilities' | 'session' | 'onSessionChanged' | 'releasePlayback' | 'finishExternalPlayback' | 'reconnect' | 'claimWriter' | 'devices' | 'dispose'>
+  'mode' | 'identity' | 'generation' | 'capabilities' | 'supportsVideoSubtitleFiles' | 'session' | 'onSessionChanged' | 'releasePlayback' | 'finishExternalPlayback' | 'reconnect' | 'claimWriter' | 'devices' | 'dispose'>
 
 export function rejectingCatalogSlice<S extends CatalogMethodSlice>(
   slice: S,

@@ -442,7 +442,7 @@ test('a replacement playback session releases AI subtitle busy state and rejects
   const component = (id: string) => <MemoryRouter><OverlayHistoryProvider><AiSettings playback={snapshot(id)} onOpenModels={async () => {}} /></OverlayHistoryProvider></MemoryRouter>
   await act(async () => { renderer = TestRenderer.create(component('first')) })
   await act(async () => button('开启 AI 字幕').props.onClick())
-  assert.equal(button('停止 AI 字幕').props.disabled, false, 'a pending start remains cancellable')
+  assert.equal(button('关闭 AI 字幕显示').props.disabled, false, 'a pending start remains cancellable')
   await act(async () => renderer!.update(component('second')))
   assert.equal(button('开启 AI 字幕').props.disabled, false)
   await act(async () => finish({ ...aiState, display: 'japanese', enabled: true, sessionId: 'first' }))
@@ -462,7 +462,13 @@ test('options offer only files belonging to the playing video and open an explic
   assert.deepEqual(opened, [{ ...target, resourceId: 4 }])
 })
 
-test('offers STRM alongside local files while keeping file-only subtitle actions off the stream', async () => {
+test('offers STRM alongside local files and supports session AI subtitles on seekable streams', async () => {
+  aiState = { ...aiSnapshot(), supported: true, installed: true }
+  const commands: Array<{ id?: string; action?: string }> = []
+  aiCommand = async (id, command) => {
+    commands.push({ id, action: command?.action })
+    return { ...aiState, sessionId: 'first', enabled: true, phase: 'ready', recognizedSeconds: 30 }
+  }
   getDetail = async () => {
     const video = detail()
     return { ...video, resources: [...video.resources, {
@@ -470,11 +476,21 @@ test('offers STRM alongside local files while keeping file-only subtitle actions
     }] }
   }
   await mount()
-  await act(async () => changed({ ...snapshot(), source: 'strm' }))
+  const stream = { ...snapshot(), source: 'strm' as const }
+  await act(async () => changed({ ...stream, seekable: false, duration: null }))
   await options()
   assert.deepEqual(React.Children.toArray(source().props.children).map(child => (child as React.ReactElement).props.value), [3, 4, 8])
   assert.match(renderedText(renderer!.root), /STRM 视频流/)
-  assert.equal(renderer!.root.findAllByProps({ 'aria-label': '离线 AI 日中字幕' }).length, 0)
+  assert.equal(aiSwitch().props.disabled, true)
+  assert.equal(button('开启 AI 字幕').props.disabled, true)
+  await act(async () => changed(stream))
+  await act(async () => aiSwitch().props.onChange())
+  assert.equal(aiSwitch().props.checked, true)
+  assert.equal(button('导出已生成字幕').props.disabled, false)
+  await act(async () => button('导出已生成字幕').props.onClick())
+  assert.deepEqual(commands, [{ id: 'first', action: 'start' }, { id: 'first', action: 'export' }])
+  assert.ok(button('字幕管理'))
+  assert.ok(button('刷新同目录字幕'))
   await act(async () => source().props.onChange({ target: { value: '8' } }))
   assert.deepEqual(opened, [{ ...target, resourceId: 8 }])
 })
@@ -913,26 +929,29 @@ test('the unconfigured toolbar switch opens a guide without enabling or starting
   assert.deepEqual(controls, [])
 })
 
-test('the toolbar and settings can show a saved AI subtitle without installed models', async () => {
-  aiState = { ...aiSnapshot(), savedSubtitle: { output: 'japanese', active: false } }
-  const commands: string[] = []
-  aiCommand = async (sessionId, command) => {
-    commands.push(command!.action)
-    const active = command!.action === 'start'
-    return { ...aiState, sessionId: sessionId!, enabled: active, savedSubtitle: { output: 'japanese', active } }
-  }
-  await mount()
-  await act(async () => aiSwitch().props.onChange())
-  assert.equal(aiSwitch().props.checked, true)
-  assert.equal(aiSwitch().props['aria-expanded'], false)
-  assert.equal(renderer!.root.findAllByProps({ 'aria-label': 'AI 字幕处理位置' }).length, 0)
+for (const playbackSource of ['remote', 'strm'] as const) {
+  test(`${playbackSource} toolbar and settings can show a saved AI subtitle without installed models`, async () => {
+    aiState = { ...aiSnapshot(), savedSubtitle: { output: 'japanese', active: false } }
+    const commands: string[] = []
+    aiCommand = async (sessionId, command) => {
+      commands.push(command!.action)
+      const active = command!.action === 'start'
+      return { ...aiState, sessionId: sessionId!, enabled: active, savedSubtitle: { output: 'japanese', active } }
+    }
+    await mount()
+    await act(async () => changed({ ...snapshot(), source: playbackSource }))
+    await act(async () => aiSwitch().props.onChange())
+    assert.equal(aiSwitch().props.checked, true)
+    assert.equal(aiSwitch().props['aria-expanded'], false)
+    assert.equal(renderer!.root.findAllByProps({ 'aria-label': 'AI 字幕处理位置' }).length, 0)
 
-  await options()
-  assert.ok(renderer!.root.findAllByProps({ role: 'status' }).some(node => renderedText(node).includes('正在显示已保存的日语 AI 字幕')))
-  await act(async () => button('停止 AI 字幕').props.onClick())
-  assert.equal(aiSwitch().props.checked, false)
-  assert.deepEqual(commands, ['start', 'stop'])
-})
+    await options()
+    assert.ok(renderer!.root.findAllByProps({ role: 'status' }).some(node => renderedText(node).includes('正在显示已保存的日语 AI 字幕')))
+    await act(async () => button('关闭 AI 字幕显示').props.onClick())
+    assert.equal(aiSwitch().props.checked, false)
+    assert.deepEqual(commands, ['start', 'stop'])
+  })
+}
 
 test('toolbar guide uses stable model navigation after docking unmounts the toolbar', async () => {
   aiState = { ...aiSnapshot(), supported: true }
@@ -962,8 +981,8 @@ test('the toolbar and sidebar share start/stop state, and a late start acknowled
   await act(async () => aiSwitch().props.onChange())
   assert.equal(aiSwitch().props.checked, true)
   assert.equal(aiSwitch().props.disabled, false)
-  assert.equal(button('停止 AI 字幕').props.disabled, false)
-  await act(async () => button('停止 AI 字幕').props.onClick())
+  assert.equal(button('关闭 AI 字幕显示').props.disabled, false)
+  await act(async () => button('关闭 AI 字幕显示').props.onClick())
   assert.equal(aiSwitch().props.checked, false)
   await act(async () => startDone({ ...aiState, sessionId: 'first', enabled: true, phase: 'preparing' }))
   assert.equal(aiSwitch().props.checked, false)

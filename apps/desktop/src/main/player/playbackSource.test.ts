@@ -168,7 +168,7 @@ test('STRM resolves the stored URL without an original-file grant and isolates r
   assert.deepEqual(f.released, [])
 })
 
-test('STRM playback rejects non-HTTP and embedded credentials and stays local to the desktop catalog', async () => {
+test('managed STRM plays directly from local and remote catalogs and rejects invalid HTTP targets', async () => {
   const f = fixture('file:///outside.mp4')
   f.patch({ kind: 'direct', strm_source_path: '/library/TEST-001.strm' })
   await assert.rejects(f.resolver.resolve(target), { code: 'strmUrl' })
@@ -177,7 +177,11 @@ test('STRM playback rejects non-HTTP and embedded credentials and stays local to
     error instanceof PlaybackFailure && error.code === 'strmUrl' && !error.message.includes('secret'))
   const remote = fixture('https://video.invalid/play', 'remote')
   remote.patch({ kind: 'direct', strm_source_path: '/library/TEST-001.strm' })
-  await assert.rejects(remote.resolver.resolve(target), { code: 'unsupported' })
+  const source = await remote.resolver.resolve(target)
+  assert.equal(source.mode, 'strm')
+  assert.equal(source.mediaName, 'TEST-001.strm')
+  assert.equal(source.locator, 'https://video.invalid/play')
+  await remote.resolver.validate(source)
   assert.deepEqual(remote.grants, [])
 })
 

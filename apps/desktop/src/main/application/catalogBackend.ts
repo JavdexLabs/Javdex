@@ -278,6 +278,13 @@ export interface CatalogAssetCommands {
     input: CatalogOperationInput<'play.grant'>,
     ctx?: CatalogQueryContext & { sessionBound?: boolean }
   ) => Promise<CatalogOperationResults['play.grant']>
+  inspectSubtitles: Query<'subtitles.inspect'>
+  readSubtitle: Query<'subtitles.read'>
+  publishSubtitle: Command<'subtitles.publish'>
+  listSubtitleFiles: Query<'subtitles.listFiles'>
+  readSubtitleFile: Query<'subtitles.readFile'>
+  attachSubtitleFile: Command<'subtitles.attachFile'>
+  deleteSubtitleFile: Command<'subtitles.deleteFile'>
   readImage: (
     input: { relPath: string; size?: 320 | 640 | 1280 },
     ctx?: CatalogQueryContext
@@ -296,6 +303,7 @@ export interface CatalogBackend {
   readonly identity: CatalogIdentity
   readonly generation: number
   capabilities(): DesktopCapabilityMap
+  supportsVideoSubtitleFiles?(): boolean
   session(): DesktopSession
   onSessionChanged?(listener: () => void): () => void
   /** Main-process local route only; does not revoke the server's scoped grant. */

@@ -120,7 +120,7 @@ export default function SubtitleTasksDialog({ target, onClose, filter, onFilterC
           <SegmentedOption selected={view === 'generate'} onClick={() => setView('generate')}>AI 生成</SegmentedOption>
         </SegmentedControl>
       </div>}
-      {target && view === 'files' ? <SubtitleFilesPanel target={target} /> : <>
+      {target && view === 'files' ? <SubtitleFilesPanel key={`${target.libraryId}:${target.videoId}:${target.resourceId}`} target={target} /> : <>
       {target && <section className={styles.preparation} aria-label="生成字幕">
         <div className={styles.preparationHead}>
           <p role="status">{preparing ? '正在检查影片' : prepared?.duration != null ? `时长 ${playbackTime(prepared.duration)}` : '请检查影片和模型运行环境后重试'}</p>

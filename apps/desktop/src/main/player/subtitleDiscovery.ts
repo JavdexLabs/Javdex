@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
@@ -8,7 +10,8 @@ import type { NativePlayback } from './nativePlayback'
 import type { PlaybackSource } from './playbackSource'
 import { atomicWrite } from '../utils/atomicWrite'
 import { discoverSubtitleFiles } from '@library/sidecarSubtitles'
-import { subtitleOutputPath } from './aiSubtitles/subtitleFiles'
+import { inspectSubtitleOutput, normalizeSubtitlePath as normalize, subtitleOutputPath } from './aiSubtitles/subtitleFiles'
+import type { SubtitleStorage } from './aiSubtitles/subtitleStorage'
 
 type SavedAiSubtitle = { file: string; output: SubtitleOutput }
 type SavedAiSubtitleSelection = SavedAiSubtitle & { track: number; previous: number | null }
@@ -26,8 +29,11 @@ interface Dependencies {
   playback(): PlaybackSnapshot | null
   source(id: string): PlaybackSource
   validate(source: PlaybackSource): Promise<void>
+  readSidecars?: SubtitleStorage['readSaved']
+  localStrm?: { enabled(): boolean; anchor(source: PlaybackSource): Promise<string> }
   add(id: string, filename: string, select: boolean): void
   select(id: string, track: number | null): void
+  sidecarRemoved?(file: string): Promise<boolean>
 }
 export function createSubtitleDiscovery(deps: Dependencies) {
   let entries: Record<string, z.infer<typeof entrySchema>> = Object.create(null)
@@ -35,10 +41,15 @@ export function createSubtitleDiscovery(deps: Dependencies) {
   let session: string | null = null, intent = 0, loading = false, closed = false
   let explicitSession: string | null = null
   let loaded = new Set<string>()
+  const deleting = new Set<string>()
   let savedAiFile: SavedAiSubtitle | null = null
   let pending: { choice: Choice; intent: number; deadline: number } | null = null
   let writes = Promise.resolve(), refreshPromise: Promise<void> | null = null
   let refreshSession: string | null = null
+  let sidecarRead: AbortController | undefined
+  let sidecarDirectory: string | undefined
+  const downloaded = new Map<string, { revision: string; file: string; output?: SubtitleOutput }>()
+  let cleanup = Promise.resolve()
   const ready = (async () => {
     try {
       if ((await fs.stat(deps.filename)).size > 8 * 1024 * 1024) throw new Error('字幕选择记录过大')
@@ -56,7 +67,12 @@ export function createSubtitleDiscovery(deps: Dependencies) {
   const tracks = (): Array<{ id: number; type: string; selected?: boolean; 'external-filename'?: string; title?: string; lang?: string }> => {
     try { return JSON.parse(deps.native.read()['track-list'] ?? '[]') } catch { return [] }
   }
-  const normalize = (file: string): string => process.platform === 'win32' ? path.resolve(file).toLowerCase() : path.resolve(file)
+  const isLocal = (source: PlaybackSource): boolean => source.mode === 'local' || source.mode === 'strm' && deps.localStrm?.enabled() === true
+  async function anchor(source: PlaybackSource): Promise<string> {
+    if (source.mode === 'local') return source.locator
+    if (source.mode === 'strm' && deps.localStrm?.enabled()) return deps.localStrm.anchor(source)
+    throw new Error('此资源的字幕文件位于服务端')
+  }
   const unique = (files: string[]): string[] => [...new Map(files.map(file => [normalize(file), file])).values()]
   async function fileError(file: string): Promise<string | null> {
     if (!path.isAbsolute(file) || !['.srt', '.ass'].includes(path.extname(file).toLowerCase())) return '仅支持本机 SRT / ASS 字幕文件'
@@ -68,14 +84,24 @@ export function createSubtitleDiscovery(deps: Dependencies) {
       return null
     } catch { return '文件不存在或无法读取' }
   }
-  async function files(source: PlaybackSource): Promise<SubtitleFilesSnapshot> {
-    if (closed || source.mode !== 'local') throw new Error('字幕文件管理目前仅支持本机资源')
+  async function fileRevision(source: PlaybackSource, file: string): Promise<string | undefined> {
+    const media = await anchor(source)
+    if (normalize(file) === normalize(media)) return undefined
+    const inspected = await inspectSubtitleOutput(file)
+    if (!inspected?.revision) return undefined
+    const actual = await fs.realpath(file)
+    return createHash('sha256').update(JSON.stringify([source.resumeKey, normalize(file), normalize(actual), inspected.revision,
+      ...(source.mode === 'strm' ? [normalize(media)] : [])])).digest('hex')
+  }
+  async function files(source: PlaybackSource, includeDeleteRevisions = true): Promise<SubtitleFilesSnapshot> {
+    if (closed || !isLocal(source)) throw new Error('字幕文件管理需要本机资源')
     await ready; await deps.validate(source)
+    const media = await anchor(source)
     let found: string[] = [], error = storageError
-    try { found = await discoverSubtitleFiles(source.locator) }
+    try { found = await discoverSubtitleFiles(media) }
     catch { error = error ?? '无法读取影片目录，请检查目录是否可访问' }
     const linked = entries[source.resumeKey]?.files ?? []
-    const linkedKeys = new Set(linked.map(normalize))
+    const linkedKeys = new Set(linked.map(file => normalize(file)))
     const candidates = unique([...linked, ...found])
     if (candidates.length > 128) error = error ?? '最多显示并加载 128 个字幕文件'
     const result: SubtitleFileView[] = []
@@ -84,17 +110,66 @@ export function createSubtitleDiscovery(deps: Dependencies) {
       let unavailable = await fileError(file)
       if (!unavailable && !isLinked) {
         try {
-          if (normalize(path.dirname(await fs.realpath(file))) !== normalize(path.dirname(source.locator))) unavailable = '字幕不在影片目录内'
+          if (normalize(path.dirname(await fs.realpath(file))) !== normalize(path.dirname(media))) unavailable = '字幕不在影片目录内'
         } catch { unavailable = '文件不存在或无法读取' }
       }
-      result.push({ path: file, name: path.basename(file), source: isLinked ? 'linked' : 'directory', available: !unavailable, error: unavailable })
+      const deleteRevision = includeDeleteRevisions && !unavailable ? await fileRevision(source, file).catch(() => undefined) : undefined
+      result.push({ path: file, deleteRevision, name: path.basename(file), source: isLinked ? 'linked' : 'directory', available: !unavailable, error: unavailable })
     }
     await deps.validate(source)
     if (closed) throw new Error('字幕管理已关闭')
     return { files: result, error }
   }
+  async function deleteFile(source: PlaybackSource, revision: string,
+    removeOutput: (file: string, remove: () => Promise<void>) => Promise<void>): Promise<void> {
+    const snapshot = await files(source)
+    const selected = snapshot.files.find(file => file.deleteRevision === revision)
+    if (!selected) throw new Error('字幕文件或影片资源已变化，请刷新列表后重新确认')
+    const filename = selected.path, key = normalize(filename)
+    if (deleting.has(key)) throw new Error('字幕文件正在删除')
+    deleting.add(key)
+    try {
+      await removeOutput(filename, async () => {
+        await deps.validate(source)
+        if (closed) throw new Error('字幕管理已关闭')
+        const current = await fileRevision(source, filename).catch(() => undefined)
+        if (current !== revision) throw new Error('字幕文件已变化，请刷新列表后重新确认')
+        if (closed) throw new Error('字幕管理已关闭')
+        await fs.unlink(filename)
+      })
+    } finally { deleting.delete(key) }
+  }
+  async function fileRemoved(filename: string): Promise<void> {
+    const key = normalize(filename)
+    await ready
+    let changed = false
+    for (const [resource, entry] of Object.entries(entries)) {
+      const files = entry.files.filter(file => normalize(file) !== key)
+      const clearChoice = entry.choice?.kind === 'file' && normalize(entry.choice.file) === key
+      if (files.length === entry.files.length && !clearChoice) continue
+      changed = true
+      if (!files.length && (!entry.choice || clearChoice)) delete entries[resource]
+      else entries[resource] = { files, choice: clearChoice ? undefined : entry.choice }
+    }
+    if (changed) await persist()
+    const playback = deps.playback()
+    if (!playback || closed || playback.phase === 'error' || !isLocal(deps.source(playback.sessionId))) return
+    if (pending?.choice.kind === 'file' && normalize(pending.choice.file) === key) pending = null
+    const selected = tracks().some(track => track.type === 'sub' && track.selected && track['external-filename']
+      && normalize(track['external-filename']) === key)
+    if (selected) { intent++; explicitSession = playback.sessionId }
+    loaded.delete(key)
+    if (savedAiFile && normalize(savedAiFile.file) === key) savedAiFile = null
+    try {
+      await deps.native.removeSubtitleFile?.(filename)
+      await refreshPromise
+      if (deps.playback()?.sessionId === playback.sessionId && !closed) await requestRefresh()
+    } catch {
+      if (deps.playback()?.sessionId === playback.sessionId && !closed) notice = '字幕文件已删除，重新打开影片可刷新字幕轨道'
+    }
+  }
   async function associateFiles(source: PlaybackSource, filenames: string[]): Promise<void> {
-    if (closed || source.mode !== 'local') throw new Error('字幕文件管理目前仅支持本机资源')
+    if (closed || !isLocal(source)) throw new Error('字幕文件管理需要本机资源')
     await ready
     if (storageError) throw new Error(storageError)
     const added = unique(filenames)
@@ -105,7 +180,9 @@ export function createSubtitleDiscovery(deps: Dependencies) {
     }
     // Recheck after file inspection/native selection; never attach to a changed resource.
     await deps.validate(source)
+    if (source.mode === 'strm') await anchor(source)
     if (closed) throw new Error('字幕管理已关闭')
+    if (added.some(file => deleting.has(normalize(file)))) throw new Error('字幕文件正在删除')
     const previous = entries[source.resumeKey]
     const combined = unique([...(previous?.files ?? []), ...added])
     if (combined.length > 128) throw new Error('每个影片资源最多关联 128 个字幕文件')
@@ -125,26 +202,78 @@ export function createSubtitleDiscovery(deps: Dependencies) {
     if (!playback || closed) return
     resetSession(playback.sessionId)
     const id = playback.sessionId, source = deps.source(id), epoch = intent
-    if (source.mode !== 'local') return
+    if (!isLocal(source) && !deps.readSidecars) return
     loading = true
-    const valid = (): boolean => !closed && deps.playback()?.sessionId === id
-    const snapshot = await files(source)
+    const controller = new AbortController()
+    sidecarRead = controller
+    const valid = (): boolean => !closed && !controller.signal.aborted && deps.playback()?.sessionId === id
+    const sidecars = isLocal(source) ? null : await deps.readSidecars!(source, AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]), downloaded)
+    if (!valid()) return
+    const snapshot = sidecars ? null : await files(source, false)
     const entry = entries[source.resumeKey]
-    const candidates = snapshot.files.filter(file => file.available).map(file => file.path)
-    const missing = snapshot.files.filter(file => !file.available).map(file => file.name)
+    const candidates = snapshot?.files.filter(file => file.available).map(file => file.path) ?? []
+    const missing = snapshot?.files.filter(file => !file.available).map(file => file.name) ?? []
+    let replacement: string | undefined
+    const seen = new Set<string>()
+    for (const track of sidecars ?? []) {
+      if (track.file) {
+        if (await fileError(track.file)) missing.push(track.name)
+        else candidates.push(track.file)
+        continue
+      }
+      const previous = downloaded.get(track.name)
+      if (track.error) { missing.push(track.name); continue }
+      seen.add(track.name)
+      if (previous?.revision === track.revision) { candidates.push(previous.file); continue }
+      if (track.content === undefined || !/^[^/\\:\p{Cc}]+\.(srt|ass)$/iu.test(track.name)) continue
+      if (!sidecarDirectory) {
+        const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-subtitles-'))
+        if (!valid()) { await fs.rmdir(directory); return }
+        sidecarDirectory = directory
+      }
+      const revision = createHash('sha256').update(track.revision).digest('hex')
+      const file = path.join(sidecarDirectory, revision, track.name)
+      await atomicWrite(file, track.content)
+      if (!valid()) return
+      if (previous) {
+        const detachedAi = await deps.sidecarRemoved?.(previous.file)
+        if (!valid()) return
+        if (!detachedAi && tracks().some(track => track.selected && track.type === 'sub' && track['external-filename'] &&
+            normalize(track['external-filename']) === normalize(previous.file))) replacement = file
+        await deps.native.removeSubtitleFile?.(previous.file)
+        if (!valid()) return
+        loaded.delete(normalize(previous.file))
+        await fs.rm(previous.file, { force: true })
+      }
+      downloaded.set(track.name, { revision: track.revision, file, output: track.output })
+      candidates.push(file)
+    }
+    if (sidecars) {
+      for (const [name, previous] of downloaded) {
+        if (seen.has(name) || !valid()) continue
+        await deps.sidecarRemoved?.(previous.file)
+        if (!valid()) return
+        await deps.native.removeSubtitleFile?.(previous.file)
+        if (!valid()) return
+        downloaded.delete(name)
+        loaded.delete(normalize(previous.file))
+        await fs.rm(previous.file, { force: true })
+      }
+    }
     for (const file of candidates) {
       if (!valid()) return
-      if (loaded.has(normalize(file))) continue
+      if (loaded.has(normalize(file)) || deleting.has(normalize(file))) continue
       try {
         await deps.validate(source)
         if (!valid()) return
-        deps.add(id, file, false); loaded.add(normalize(file))
+        if (deleting.has(normalize(file))) continue
+        deps.add(id, file, replacement === file && epoch === intent); loaded.add(normalize(file))
       } catch { missing.push(path.basename(file)) }
     }
     if (!valid()) return
     savedAiFile = findSavedAiFile(source, candidates)
-    notice = missing.length ? `部分字幕不可用：${missing.join('、')}` : snapshot.error
-    if (epoch !== intent || explicitSession === id) return
+    notice = missing.length ? `部分字幕不可用：${missing.join('、')}` : snapshot?.error ?? null
+    if (epoch !== intent || explicitSession === id || replacement) return
     // Only restore once. Explicit commands invalidate the pending selection.
     if (entry?.choice) pending = { choice: entry.choice, intent: epoch, deadline: Date.now() + 5000 }
     else if (!playback.tracks.some(track => track.type === 'sub' && track.selected)) {
@@ -161,21 +290,38 @@ export function createSubtitleDiscovery(deps: Dependencies) {
       })
     }
     refreshSession = id
-    refreshPromise = refresh().catch(cause => { notice = cause instanceof Error ? cause.message : '字幕发现失败' })
+    refreshPromise = refresh().catch(cause => {
+      if (!closed && deps.playback()?.sessionId === id) notice = cause instanceof Error ? cause.message : '字幕发现失败'
+    })
       .finally(() => { refreshPromise = null; refreshSession = null })
     return refreshPromise
   }
   function resetSession(id: string | null): void {
     if (session === id) return
+    sidecarRead?.abort()
+    if (sidecarDirectory) {
+      const directory = sidecarDirectory
+      cleanup = Promise.allSettled([cleanup, refreshPromise]).then(() => fs.rm(directory, { recursive: true, force: true })).catch(() => {})
+      sidecarDirectory = undefined
+    }
+    downloaded.clear()
     session = id; intent++; loading = false; loaded = new Set(); savedAiFile = null; pending = null; notice = null
   }
   function findSavedAiFile(source: PlaybackSource, candidates: string[]): SavedAiSubtitle | null {
-    const available = new Set(candidates.map(normalize))
+    const available = new Set(candidates.map(file => normalize(file)))
     for (const output of ['bilingual', 'japanese'] as const) {
-      const ass = subtitleOutputPath(source.locator, output)
+      const downloadedFile = [...downloaded.values()].find(track => track.output === output && available.has(normalize(track.file)))?.file
+      if (downloadedFile && loaded.has(normalize(downloadedFile)) && available.has(normalize(downloadedFile))) return { file: downloadedFile, output }
+      const ass = source.mode === 'local' ? subtitleOutputPath(source.locator, output) : null
+      if (!ass) {
+        const expected = source.mediaName ? subtitleOutputPath(source.mediaName, output) : null
+        const match = candidates.find(file => expected && (path.basename(file) === expected || path.basename(file) === expected.replace(/\.ass$/i, '.srt')) && loaded.has(normalize(file)))
+        if (match) return { file: match, output }
+        continue
+      }
       for (const file of [ass, ass.replace(/\.ass$/i, '.srt')]) {
         const key = normalize(file)
-        if (loaded.has(key) && available.has(key)) return { file, output }
+        if (!deleting.has(key) && loaded.has(key) && available.has(key)) return { file, output }
       }
     }
     return null
@@ -212,8 +358,9 @@ export function createSubtitleDiscovery(deps: Dependencies) {
     if (!playback || closed) return
     explicitSession = playback.sessionId
     const source = deps.source(playback.sessionId)
-    if (source.mode !== 'local') return
+    if (!isLocal(source)) return
     void ready.then(() => {
+      if (choice.kind === 'file' && deleting.has(normalize(choice.file))) return
       const previous = entries[source.resumeKey] ?? { files: [] }
       entries[source.resumeKey] = { files: unique([...previous.files, ...(added ? [added] : [])]).slice(-128), choice }
       void persist()
@@ -221,6 +368,22 @@ export function createSubtitleDiscovery(deps: Dependencies) {
   }
   return {
     refresh: requestRefresh,
+    async refreshSaved(id: string, filename?: string): Promise<void> {
+      await refreshPromise
+      if (closed || deps.playback()?.sessionId !== id) return
+      if (filename && loaded.has(normalize(filename))) {
+        const epoch = intent
+        const key = normalize(filename)
+        const detachedAi = await deps.sidecarRemoved?.(filename)
+        if (closed || deps.playback()?.sessionId !== id) return
+        const selected = !detachedAi && tracks().some(track => track.type === 'sub' && track.selected && track['external-filename']
+          && normalize(track['external-filename']) === key)
+        await deps.native.removeSubtitleFile?.(filename)
+        if (closed || deps.playback()?.sessionId !== id) return
+        deps.add(id, filename, selected && epoch === intent)
+      }
+      await requestRefresh()
+    },
     savedAiSubtitle,
     selectSavedAiSubtitle,
     restoreSavedAiSubtitle(id: string, selection: SavedAiSubtitleSelection): void {
@@ -232,6 +395,8 @@ export function createSubtitleDiscovery(deps: Dependencies) {
       deps.select(id, previous)
     },
     files,
+    deleteFile,
+    fileRemoved,
     associateFiles,
     associate: (source: PlaybackSource, file: string) => associateFiles(source, [file]),
     notice: () => notice ?? storageError,
@@ -247,7 +412,8 @@ export function createSubtitleDiscovery(deps: Dependencies) {
     tick(state: PlaybackSnapshot | null): void {
       if (closed) return
       resetSession(state?.sessionId ?? null)
-      if (!state || state.source !== 'local' || state.phase === 'opening' || state.phase === 'error') return
+      if (!state || state.phase === 'opening' || state.phase === 'error') return
+      if (!deps.readSidecars && !isLocal(deps.source(state.sessionId))) return
       if (!loading && !refreshPromise) { loading = true; void requestRefresh() }
       if (!pending || pending.intent !== intent) return
       const choice = pending.choice
@@ -257,6 +423,6 @@ export function createSubtitleDiscovery(deps: Dependencies) {
       if (choice.kind === 'off' || match) { pending = null; intent++; deps.select(state.sessionId, match?.id ?? null) }
       else if (Date.now() > pending.deadline) { pending = null; notice = '上次选择的字幕不可用，请重新选择' }
     },
-    async close(): Promise<void> { closed = true; await ready; await refreshPromise; await writes }
+    async close(): Promise<void> { closed = true; resetSession(null); await ready; await refreshPromise; await cleanup; await writes }
   }
 }

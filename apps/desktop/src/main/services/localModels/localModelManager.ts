@@ -4,12 +4,12 @@ import { createReadStream, existsSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { z } from 'zod'
-import { LOCAL_MODEL_DOWNLOAD_SOURCES, type LocalModelDownloadSource, LOCAL_MODEL_IDS, LOCAL_TRANSLATION_MODEL_IDS, type LocalModelId, type LocalModelSnapshot,
+import { isLocalTranslationModel, localModelGroup, LOCAL_MODEL_GROUPS, LOCAL_RECOGNITION_MODEL_IDS, LOCAL_MODEL_DOWNLOAD_SOURCES, type LocalModelDownloadSource, LOCAL_MODEL_IDS, LOCAL_TRANSLATION_MODEL_IDS, type LocalModelId, type LocalModelSnapshot,
   type LocalTranslationMode, type LocalTranslationModelId } from '@shared/desktop/localModels'
-import type { LocalModelRef, LocalModelUsage, LocalModelReadiness, LocalAccelerationPolicy, LocalGpuDevice, LocalExecutionStatus } from '@shared/desktop/localModels'
+import type { LocalModelRef, LocalModelUsage, LocalModelReadiness, LocalAccelerationPolicy, LocalGpuDevice, LocalExecutionStatus, LocalRecognitionModelId } from '@shared/desktop/localModels'
 import type { LocalModelGroup, LocalRuntimeComponent, LocalRuntimeEnvironment, LocalPreparationPlan, LocalDependencyCheck } from '@shared/desktop/localModels'
-import { createAiRuntimeInstaller, localModelRuntimeSupported } from './runtimeInstaller'
-import { AI_RUNTIME_PLATFORM_MESSAGE, currentAiRuntimeTarget } from './runtimeManifest'
+import { createAiRuntimeInstaller, localHaasRuntimeSupported, localModelRuntimeSupported, type AiRuntimePaths } from './runtimeInstaller'
+import { AI_RUNTIME_PLATFORM_MESSAGE, HAAS_RUNTIME_PLATFORM_MESSAGE, currentAiRuntimeTarget, haasRuntimeBackend } from './runtimeManifest'
 import { runtimeSupportsMetal } from './runtimeDistributionAssets'
 import { gpuRuntimeAssets } from './gpuManifest'
 import { localGpuTargetSupported, detectLocalGpuDevices, type LocalGpuRuntime } from './runtimeAcceleration'
@@ -21,12 +21,14 @@ import { measureLocalStorage } from './storageUsage'
 import { createLocalTextInference } from './textInference'
 import { createModelValidation } from './modelValidation'
 import { validateModelRuntime } from './validateModelRuntime'
+import { createHaasRecognizer, type RecognizeHaas } from './haasInference'
 type TextEngine = Pick<ReturnType<typeof createLocalTextInference>, 'translateText' | 'close'>
 import { DEFAULT_LOCAL_MODEL_VARIANTS, LOCAL_MODEL_DEFINITIONS, LOCAL_MODEL_VARIANTS, localModelAssets, localModelVariant } from './modelCatalog'
-const selectedSchema = z.object({ kotoba: z.string(), qwen3: z.string(), 'hy-mt2-7b': z.string() }).strict()
+const selectedSchema = z.object({ kotoba: z.string(), qwen3: z.string(), 'hy-mt2-7b': z.string(),
+  'hy-mt3-7b': z.string().optional(), 'haas-ja-v1.0': z.string().optional() }).strict()
 const translationRefSchema = z.object({ model: z.enum(LOCAL_TRANSLATION_MODEL_IDS), variant: z.string().min(1) }).strict()
 const usageSchema = z.object({
-  subtitleRecognition: z.object({ model: z.literal('kotoba'), variant: z.string().min(1) }).strict(),
+  subtitleRecognition: z.object({ model: z.enum(LOCAL_RECOGNITION_MODEL_IDS), variant: z.string().min(1) }).strict(),
   subtitleTranslation: translationRefSchema,
   textTranslation: translationRefSchema.extend({ mode: z.enum(['app-default', 'local']) }).strict()
 }).strict()
@@ -37,11 +39,12 @@ const configV1 = z.object({ version: z.literal(1), directory: z.string().min(1),
   downloadSource: z.enum(LOCAL_MODEL_DOWNLOAD_SOURCES), selected: selectedSchema,
   usage: usageSchema, revision: z.string().min(1) }).strict()
 const configSchema = z.discriminatedUnion('version', [configV1, configV1.extend({ version: z.literal(2), acceleration: accelerationSchema })])
-function defaultUsage(selected = DEFAULT_LOCAL_MODEL_VARIANTS): LocalModelUsage {
+function defaultUsage(selected: typeof DEFAULT_LOCAL_MODEL_VARIANTS, recognitionModel: LocalRecognitionModelId): LocalModelUsage {
+  const translation = { model: 'hy-mt3-7b' as const, variant: selected['hy-mt3-7b'] }
   return {
-    subtitleRecognition: { model: 'kotoba', variant: selected.kotoba },
-    subtitleTranslation: { model: 'hy-mt2-7b', variant: selected['hy-mt2-7b'] },
-    textTranslation: { mode: 'local', model: 'hy-mt2-7b', variant: selected['hy-mt2-7b'] }
+    subtitleRecognition: { model: recognitionModel, variant: selected[recognitionModel] },
+    subtitleTranslation: translation,
+    textTranslation: { ...translation, mode: 'local' }
   }
 }
 export async function localModelFileHash(file: string): Promise<string> {
@@ -70,10 +73,12 @@ export function createLocalModelManager(userData: string, options: {
   const locations = localAiDirectories(userData)
   const defaultDirectory = locations.store
   const configFile = path.join(userData, 'local-models.json')
+  const haasAvailable = localHaasRuntimeSupported()
+  const defaultRecognition = haasAvailable ? 'haas-ja-v1.0' : 'kotoba'
   let directory = defaultDirectory
   let downloadSource: LocalModelDownloadSource = 'official'
   let selected = { ...DEFAULT_LOCAL_MODEL_VARIANTS }
-  let usage = defaultUsage(selected)
+  let usage = defaultUsage(selected, defaultRecognition)
   // 0.8.0's translation used the application model and had no local-model file.
   // Desktop captures this before cloud bootstrap; direct compositions use their existing profile.
   usage.textTranslation.mode = options.initialTextTranslationMode
@@ -94,7 +99,8 @@ export function createLocalModelManager(userData: string, options: {
   let operation: LocalModelSnapshot['operation'] = null, activeModel: LocalModelId | null = null
   let activeVariant: string | null = null
   let downloadBytes = 0, downloadTotal = 0, downloadLabel: string | null = null, error: string | null = null
-  const componentDefinitions = runtimeComponentDefinitions(currentAiRuntimeTarget())
+  const groups = LOCAL_MODEL_GROUPS.filter(group => haasAvailable || group !== 'speech-experimental')
+  const componentDefinitions = runtimeComponentDefinitions(currentAiRuntimeTarget()).filter(item => groups.includes(item.component.group))
   let components: LocalRuntimeComponent[] = []
   let checkingDependencies = false
   const resumed = new Map<string, number>()
@@ -108,12 +114,15 @@ export function createLocalModelManager(userData: string, options: {
   let closed = false, idle: ReturnType<typeof setTimeout> | null = null
   let engine: TextEngine | null = null
   let engineVariant: string | null = null
+  let haasEngine: ReturnType<typeof createHaasRecognizer> | null = null
+  let haasIdle: ReturnType<typeof setTimeout> | undefined
+  let haasClosing: Promise<void> | undefined
   const counts = Object.fromEntries(LOCAL_MODEL_IDS.map(id => [id, 0])) as Record<LocalModelId, number>
   const installed = Object.fromEntries(LOCAL_MODEL_IDS.map(id => [id, false])) as Record<LocalModelId, boolean>
   const installedVariants = new Map<string, boolean>()
   const variantFiles = new Map<string, boolean>()
   const runtimeReady = (model: LocalModelId): boolean => {
-    const shared = components.filter(item => item.group === (model === 'kotoba' ? 'speech' : 'text') && (item.backend === 'cpu' || item.backend === 'common'))
+    const shared = components.filter(item => item.group === localModelGroup(model) && (item.backend === 'cpu' || item.backend === 'common'))
     return supported() && shared.length > 0 && shared.every(item => item.installed)
   }
   const variantCounts = new Map<string, number>()
@@ -121,6 +130,16 @@ export function createLocalModelManager(userData: string, options: {
   let subtitleLeaseInstaller: ReturnType<typeof createAiRuntimeInstaller> | null = null
   const listeners = new Set<() => void>()
   const supported = options.runtimeSupported ?? localModelRuntimeSupported
+  const modelIds = LOCAL_MODEL_IDS.filter(model => haasAvailable || model !== 'haas-ja-v1.0')
+  const variants = LOCAL_MODEL_VARIANTS.filter(variant => modelIds.includes(variant.model))
+  const requireModelPlatform = (model: LocalModelId): void => {
+    if (model === 'haas-ja-v1.0' && !haasAvailable) throw new Error(HAAS_RUNTIME_PLATFORM_MESSAGE)
+  }
+  const groupName = (group: LocalModelGroup): string => group === 'text' ? '文本' : group === 'speech' ? '语音' : 'Haas 语音'
+  const subtitleAssets = () => [...new Set([
+    ...LOCAL_MODEL_DEFINITIONS[usage.subtitleRecognition.model].runtimeAssets,
+    ...LOCAL_MODEL_DEFINITIONS[usage.subtitleTranslation.model].runtimeAssets
+  ])]
   const installer = (selection = selected, model = translationModel) => (options.installer ?? createAiRuntimeInstaller)(directory, options.download, localModelAssets(selection, model, undefined, downloadSource))
   const gpuInstaller = (backend: 'cuda' | 'vulkan') => (options.installer ?? createAiRuntimeInstaller)(directory, options.download,
     [...gpuRuntimeAssets(currentAiRuntimeTarget(), backend), ...localModelAssets(selected, translationModel).filter(asset => !asset.archive)])
@@ -128,7 +147,10 @@ export function createLocalModelManager(userData: string, options: {
     recognition: usage.subtitleRecognition.variant, translation: usage.subtitleTranslation.variant
   }) => {
     const epochs = { recognition: executionGeneration.get(refs.recognition), translation: executionGeneration.get(refs.translation) }
-    return { ...runtime.paths(), acceleration: {
+    const paths = runtime.paths()
+    return { ...paths, recognitionModel: usage.subtitleRecognition.model,
+      asrVersion: usage.subtitleRecognition.model === 'haas-ja-v1.0' ? paths.haas?.version ?? 'haas-unsupported' : paths.asrVersion,
+      acceleration: {
     policy: { ...accelerationPolicy }, devices: structuredClone(devices), runtimes: structuredClone(gpuRuntimes),
     status: (kind: 'recognition' | 'translation', value: LocalExecutionStatus): void => {
       if (!closed && (variantCounts.get(refs[kind]) ?? 0) > 0 && epochs[kind] === executionGeneration.get(refs[kind])) {
@@ -156,6 +178,12 @@ export function createLocalModelManager(userData: string, options: {
     ...(usage.subtitleTranslation.variant === variant ? ['AI 字幕 · 文本翻译'] : []),
     ...(usage.textTranslation.mode === 'local' && usage.textTranslation.variant === variant ? ['文本翻译'] : [])
   ]
+  const modelVisible = (model: LocalModelId): boolean => !LOCAL_MODEL_DEFINITIONS[model].obsolete
+    || Object.values(usage).some(ref => ref.model === model)
+    || variants.some(variant => variant.model === model && variantFiles.get(variant.id))
+  function requireVisibleModel(model: LocalModelId): void {
+    if (!modelVisible(model)) throw new Error('此过时模型仅对已有文件或用途绑定的配置开放')
+  }
   const variantReadiness = (model: LocalModelId, variant: string): LocalModelReadiness => !supported() ? 'unsupported'
     : !installedVariants.get(variant) ? 'missing-model' : !runtimeReady(model) ? 'missing-runtime' : 'ready'
   const sourceUrl = (url: string): string => downloadSource === 'hf-mirror' ? url.replace(/^https:\/\/huggingface\.co\//, 'https://hf-mirror.com/') : url
@@ -166,12 +194,16 @@ export function createLocalModelManager(userData: string, options: {
   }
   const detectionComplete = (): boolean => (process.platform !== 'linux' && devices.length > 0) || !!gpuRuntimes.vulkan?.translator || !localGpuTargetSupported()
   function environments(): LocalRuntimeEnvironment[] {
-    return (['speech', 'text'] as const).map(group => {
+    return groups.map(group => {
       const backend = runtimeBackend(group, accelerationPolicy, devices, components)
-      const shared = components.filter(item => item.group === group)
+      const metal = accelerationPolicy.mode === 'auto' && (group === 'speech-experimental' ? haasRuntimeBackend(currentAiRuntimeTarget()) === 'metal'
+        : runtimeSupportsMetal(currentAiRuntimeTarget(), group === 'speech' ? 'whisper' : 'translator'))
+      const shared = components.filter(item => item.group === group).map(item =>
+        item.id === 'ffmpeg-common' && components.some(component => component.id === 'speech-cpp' && (component.installed || component.hasFiles))
+          ? { ...item, shared: true } : item)
       const gpuItems = shared.filter(item => item.backend === backend)
       return { group, components: shared.map(item => ({ ...item, source: sourceUrl(item.source) })), cpuReady: supported() && shared.filter(item => item.backend === 'cpu' || item.backend === 'common').every(item => item.installed),
-        gpu: { backend: accelerationPolicy.mode === 'auto' && runtimeSupportsMetal(currentAiRuntimeTarget(), group === 'speech' ? 'whisper' : 'translator') ? 'metal' : backend,
+        gpu: { backend: metal ? 'metal' : backend,
           state: accelerationPolicy.mode === 'cpu' ? 'disabled' : !localGpuTargetSupported() || !shared.some(item => item.backend === 'cuda' || item.backend === 'vulkan') ? 'platform' : backend
             ? gpuItems.length > 0 && gpuItems.every(item => item.installed) ? 'ready' : 'missing'
             : detectionComplete() ? 'unavailable' : 'unchecked' },
@@ -186,17 +218,19 @@ export function createLocalModelManager(userData: string, options: {
         : missing.length ? `CPU 可用；待补齐：${missing.join('、')}` : `依赖检查通过 · ${value.backend.toUpperCase()}` }
   }
   const validation = createModelValidation({
-    targets: () => LOCAL_MODEL_VARIANTS.filter(ref => referenceLabels(ref.id).length && variantReadiness(ref.model, ref.id) === 'ready')
+    targets: () => variants.filter(ref => referenceLabels(ref.id).length && variantReadiness(ref.model, ref.id) === 'ready')
       .map(ref => ({ model: ref.model, variant: ref.id })),
-    available: () => started && !closed && !configInvalid && !operation && !Object.values(counts).some(Boolean),
+    available: () => started && !closed && !configInvalid && !operation && !haasEngine && !Object.values(counts).some(Boolean),
     validate: async (ref, signal) => {
-      await shutdownEngine(); signal.throwIfAborted()
+      await shutdownEngine()
+      await haasClosing
+      signal.throwIfAborted()
       return (options.validate ?? validateModelRuntime)(runtimePaths(installer({ ...selected, [ref.model]: ref.variant },
-        ref.model === 'kotoba' ? translationModel : ref.model)), ref.model, signal)
+        isLocalTranslationModel(ref.model) ? ref.model : translationModel)), ref.model, signal)
     },
     changed: () => publish()
   })
-  const subtitleSelection = (): typeof selected => ({ ...selected, kotoba: usage.subtitleRecognition.variant,
+  const subtitleSelection = (): typeof selected => ({ ...selected, [usage.subtitleRecognition.model]: usage.subtitleRecognition.variant,
     [usage.subtitleTranslation.model]: usage.subtitleTranslation.variant })
   const subtitleInstaller = (): ReturnType<typeof createAiRuntimeInstaller> => subtitleLeaseInstaller ?? installer(subtitleSelection(), usage.subtitleTranslation.model)
   const snapshotValue = (): LocalModelSnapshot => ({ revision, usage: structuredClone(usage), supported: supported(), directory, defaultDirectory, downloadSource,
@@ -205,8 +239,9 @@ export function createLocalModelManager(userData: string, options: {
     storage: storage && structuredClone(storage), operationError: error && operationError?.message === error ? structuredClone(operationError) : undefined,
     translation, translationModel, operation, activeModel, activeVariant, downloadBytes, downloadTotal, downloadLabel, downloadKind, error,
     configurationError: configInvalid ? '本地模型用途配置无法读取，请重新保存用途设置后重试' : null,
-    models: LOCAL_MODEL_IDS.map(id => ({ id,
+    models: modelIds.filter(modelVisible).map(id => ({ id,
       name: LOCAL_MODEL_DEFINITIONS[id].name,
+      ...(LOCAL_MODEL_DEFINITIONS[id].obsolete && { obsolete: true as const }),
       version: LOCAL_MODEL_DEFINITIONS[id].version,
       purpose: LOCAL_MODEL_DEFINITIONS[id].purpose,
       bytes: localModelVariant(id, selected[id]).asset.bytes,
@@ -219,7 +254,7 @@ export function createLocalModelManager(userData: string, options: {
         references: referenceLabels(variant.id), readiness: variantReadiness(id, variant.id), ready: variantReadiness(id, variant.id) === 'ready',
         runtimeReady: runtimeReady(id),
         preparation: plan([], [{ model: id, variant: variant.id }]),
-        dependencies: dependencies(plan([id === 'kotoba' ? 'speech' : 'text'])),
+        dependencies: dependencies(plan([localModelGroup(id)])),
         validation: !checkingDependencies && variantReadiness(id, variant.id) === 'ready' && referenceLabels(variant.id).length
           ? structuredClone(validation.get(variant.id) ?? { state: 'waiting',
             message: Object.values(counts).some(Boolean) ? '等待当前任务完成后验证' : '等待自动验证' }) : undefined,
@@ -229,8 +264,8 @@ export function createLocalModelManager(userData: string, options: {
   async function refresh(): Promise<void> {
     checkingDependencies = true; validation.invalidate(); publish()
     try {
-      for (const variant of LOCAL_MODEL_VARIANTS) {
-        const runtime = installer({ ...selected, [variant.model]: variant.id }, variant.model === 'kotoba' ? translationModel : variant.model)
+      for (const variant of variants) {
+        const runtime = installer({ ...selected, [variant.model]: variant.id }, isLocalTranslationModel(variant.model) ? variant.model : translationModel)
         const assetId = LOCAL_MODEL_DEFINITIONS[variant.model].assetId
         const present = await runtime.assetsInstalled([assetId])
         installedVariants.set(variant.id, present)
@@ -246,7 +281,7 @@ export function createLocalModelManager(userData: string, options: {
       }))
       resumed.clear()
       const assets = [...componentDefinitions.map(definition => ({ id: definition.component.id, asset: definition.asset })),
-        ...LOCAL_MODEL_VARIANTS.map(variant => ({ id: `model:${variant.id}`, asset: variant.asset }))]
+        ...variants.map(variant => ({ id: `model:${variant.id}`, asset: variant.asset }))]
       for (const { id, asset } of assets) if (asset) {
         const stat = await fs.lstat(modelDownloadFile(directory, asset)).catch(() => null)
         if (stat?.isFile() && !stat.isSymbolicLink() && stat.size <= asset.bytes) resumed.set(id, stat.size)
@@ -265,8 +300,9 @@ export function createLocalModelManager(userData: string, options: {
       downloadSource = config.downloadSource; revision = config.revision
       configVersion = config.version
       accelerationPolicy = config.version === 2 ? config.acceleration : { mode: 'auto' }
-      for (const id of LOCAL_MODEL_IDS) localModelVariant(id, config.selected[id])
-      selected = config.selected; usage = defaultUsage(selected)
+      const configuredSelection = { ...DEFAULT_LOCAL_MODEL_VARIANTS, ...config.selected }
+      for (const id of LOCAL_MODEL_IDS) localModelVariant(id, configuredSelection[id])
+      selected = configuredSelection; usage = defaultUsage(selected, defaultRecognition)
       for (const ref of Object.values(config.usage)) localModelVariant(ref.model, ref.variant)
       usage = config.usage
       translation = usage.textTranslation.mode; translationModel = usage.subtitleTranslation.model
@@ -302,6 +338,24 @@ export function createLocalModelManager(userData: string, options: {
     engineVariant = null
     await previous?.close()
   }
+  function shutdownHaas(): Promise<void> | undefined {
+    clearTimeout(haasIdle); haasIdle = undefined
+    const previous = haasEngine; haasEngine = null
+    if (previous) haasClosing = previous.close()
+    return haasClosing
+  }
+  function subtitlePaths(): AiRuntimePaths {
+    const paths = runtimePaths(subtitleInstaller())
+    if (paths.recognitionModel !== 'haas-ja-v1.0') return paths
+    const recognizeHaas: RecognizeHaas = async (wav, signal) => {
+      await haasClosing
+      signal.throwIfAborted()
+      if (closed || counts['haas-ja-v1.0'] === 0) throw new Error('Haas 语音识别任务已结束')
+      haasEngine ??= createHaasRecognizer(paths)
+      return haasEngine.recognize(wav, signal, true, paths.acceleration.status)
+    }
+    return { ...paths, recognizeHaas }
+  }
   async function acquire(models: LocalModelId[]): Promise<() => void> {
     await ready
     return acquireReady(models.map(model => ({ model, variant: selected[model] })))
@@ -315,10 +369,11 @@ export function createLocalModelManager(userData: string, options: {
     }
     const refs = [...new Map(requestedRefs.map(ref => [ref.variant, { ...ref }])).values()]
     const models = refs.map(ref => ref.model)
-    if (models.filter(id => id !== 'kotoba').length > 1) throw new Error('一次运行只能使用一个本地翻译模型')
+    if (models.filter(isLocalTranslationModel).length > 1) throw new Error('一次运行只能使用一个本地翻译模型')
     available()
     if (configInvalid) throw new Error('本地模型设置损坏，请重新选择模型设置')
     if (!supported()) throw new Error(AI_RUNTIME_PLATFORM_MESSAGE)
+    for (const ref of refs) requireModelPlatform(ref.model)
     for (const ref of refs) if (!installedVariants.get(ref.variant)) throw new Error('本地模型未安装，请到设置 → AI 模型 → 本地模型下载')
     for (const ref of refs) {
       if (!variantCounts.get(ref.variant) && !(engine && engineVariant === ref.variant && purposes.includes('textTranslation'))) {
@@ -326,6 +381,7 @@ export function createLocalModelManager(userData: string, options: {
         executionGeneration.set(ref.variant, (executionGeneration.get(ref.variant) ?? 0) + 1)
       }
       counts[ref.model]++; variantCounts.set(ref.variant, (variantCounts.get(ref.variant) ?? 0) + 1)
+      if (ref.model === 'haas-ja-v1.0') { clearTimeout(haasIdle); haasIdle = undefined }
     }
     for (const purpose of purposes) purposeCounts[purpose]++
     publish()
@@ -333,13 +389,16 @@ export function createLocalModelManager(userData: string, options: {
     const release = (): void => {
       if (released) return; released = true
       for (const ref of refs) { counts[ref.model]--; variantCounts.set(ref.variant, (variantCounts.get(ref.variant) ?? 1) - 1) }
+      if (haasEngine && counts['haas-ja-v1.0'] === 0 && !haasIdle) {
+        haasIdle = setTimeout(() => { void shutdownHaas()?.then(() => validation.schedule()) }, 120000); haasIdle.unref()
+      }
       for (const purpose of purposes) purposeCounts[purpose]--
       if (!purposeCounts.subtitleRecognition && !purposeCounts.subtitleTranslation) subtitleLeaseInstaller = null
       validation.schedule()
       publish()
     }
     try {
-      const model = models.find((id): id is LocalTranslationModelId => id !== 'kotoba') ?? translationModel
+      const model = models.find(isLocalTranslationModel) ?? translationModel
       const selection = { ...selected, ...Object.fromEntries(refs.map(ref => [ref.model, ref.variant])) }
       if (!await installer(selection, model).assetsInstalled([...new Set(models.flatMap(id => LOCAL_MODEL_DEFINITIONS[id].runtimeAssets))])) {
         throw new Error('本地模型运行库不完整，请到模型商店校验与修复当前精度')
@@ -356,7 +415,9 @@ export function createLocalModelManager(userData: string, options: {
     }, refs, signal, progress)
   }
   function requireBaseEnvironment(model: LocalModelId): void {
-    if (supported() && !runtimeReady(model)) throw new Error(`请先安装${model === 'kotoba' ? '语音' : '文本'}模型的基础运行环境；GPU 加速支持可选`)
+    requireModelPlatform(model)
+    requireVisibleModel(model)
+    if (supported() && !runtimeReady(model)) throw new Error(`请先安装${groupName(localModelGroup(model))}模型的基础运行环境；GPU 加速支持可选`)
   }
   async function runPreparation(createPlan: () => LocalPreparationPlan, refs: LocalModelRef[] = [], signal?: AbortSignal,
     progress?: (bytes: number, label: string) => void, kind: 'model' | 'acceleration' = 'model', retry?: NonNullable<LocalModelSnapshot['operationError']>['command']): Promise<void> {
@@ -365,7 +426,8 @@ export function createLocalModelManager(userData: string, options: {
     const groups = [...new Set(value.items.map(item => item.group))]
     const includesTranslation = groups.includes('text')
     // Translation families share executable/DLL files; repairs must exclude all active translators.
-    available([...(groups.includes('speech') ? ['kotoba' as const] : []), ...(includesTranslation ? LOCAL_TRANSLATION_MODEL_IDS : [])])
+    const sharesAudio = value.items.some(item => item.id === 'ffmpeg-common' || item.id === 'ffmpeg-experimental-common')
+    available(modelIds.filter(id => groups.includes(localModelGroup(id)) || sharesAudio && !isLocalTranslationModel(id)))
     operation = 'download'; downloadKind = kind; activeModel = refs.length === 1 ? refs[0].model : null; error = null; operationError = undefined; accelerationError = null
     activeVariant = refs.length === 1 ? refs[0].variant : null
     const abort = new AbortController(); controller = abort
@@ -376,15 +438,16 @@ export function createLocalModelManager(userData: string, options: {
     publish()
     let lastPublished = 0, completedNetwork = 0
     try {
-      // Windows keeps loaded executables/DLLs locked; retire even an idle translator before repair.
+      // Windows keeps loaded executables/DLLs locked; retire idle models before repair.
       if (includesTranslation) await shutdownEngine()
+      if (groups.includes('speech-experimental')) await shutdownHaas()
       await cleanModelTemporaryFiles(directory)
       for (const [index, item] of preparation.plan.items.entries()) {
         combined.throwIfAborted()
         const definition = componentDefinitions.find(entry => entry.component.id === item.id)
         const ref = refs.find(entry => item.id === `model:${entry.variant}`)
         const runtime = definition && (definition.component.backend === 'cuda' || definition.component.backend === 'vulkan')
-          ? gpuInstaller(definition.component.backend) : installer(selection, ref && ref.model !== 'kotoba' ? ref.model : translationModel)
+          ? gpuInstaller(definition.component.backend) : installer(selection, ref && isLocalTranslationModel(ref.model) ? ref.model : translationModel)
         const assetId = definition?.assetId ?? (ref ? LOCAL_MODEL_DEFINITIONS[ref.model].assetId : undefined)
         if (!assetId) throw new Error('准备清单包含未知组件')
         preparation.itemId = item.id; preparation.phase = 'checking'; downloadLabel = item.name; publish()
@@ -424,13 +487,16 @@ export function createLocalModelManager(userData: string, options: {
     }
   }
   async function remove(id: LocalModelId, requestedVariant?: string): Promise<void> {
+    requireModelPlatform(id)
     await ready; await validation.pause(); available()
+    requireVisibleModel(id)
     const variant = localModelVariant(id, requestedVariant ?? selected[id]).id
     if ((variantCounts.get(variant) ?? 0) > 0) throw new Error('模型正在使用，请先停止使用此模型的任务')
     operation = 'delete'; activeModel = id; activeVariant = variant; error = null; publish()
     try {
       if (variant === engineVariant) await shutdownEngine()
-      await installer({ ...selected, [id]: variant }, id === 'kotoba' ? translationModel : id).removeAsset(LOCAL_MODEL_DEFINITIONS[id].assetId)
+      if (id === 'haas-ja-v1.0' && variant === usage.subtitleRecognition.variant) await shutdownHaas()
+      await installer({ ...selected, [id]: variant }, isLocalTranslationModel(id) ? id : translationModel).removeAsset(LOCAL_MODEL_DEFINITIONS[id].assetId)
     } finally {
       try { await refresh() }
       finally { operation = null; validation.schedule(); activeModel = null; activeVariant = null; publish() }
@@ -438,7 +504,7 @@ export function createLocalModelManager(userData: string, options: {
   }
   async function removeRuntime(group: LocalModelGroup, target: 'cpu' | 'gpu'): Promise<void> {
     await ready; await validation.pause(); available([...LOCAL_MODEL_IDS])
-    if (!['speech', 'text'].includes(group) || !['cpu', 'gpu'].includes(target)) throw new Error('未知运行环境')
+    if (!groups.includes(group) || !['cpu', 'gpu'].includes(target)) throw new Error('未知运行环境')
     const definitions = componentDefinitions.filter(({ component }) => component.group === group
       && (target === 'cpu' ? component.backend === 'cpu' || component.backend === 'common' : component.backend === 'cuda' || component.backend === 'vulkan'))
     if (!definitions.length) throw new Error('没有可删除的运行环境')
@@ -447,23 +513,25 @@ export function createLocalModelManager(userData: string, options: {
     try {
       if (target === 'cpu') {
         let hasModels = false
-        const variants = LOCAL_MODEL_VARIANTS.filter(variant => (variant.model === 'kotoba') === (group === 'speech'))
-        for (const variant of variants) {
-          const runtime = installer({ ...selected, [variant.model]: variant.id }, variant.model === 'kotoba' ? translationModel : variant.model)
+        const groupVariants = variants.filter(variant => localModelGroup(variant.model) === group)
+        for (const variant of groupVariants) {
+          const runtime = installer({ ...selected, [variant.model]: variant.id }, isLocalTranslationModel(variant.model) ? variant.model : translationModel)
           const id = LOCAL_MODEL_DEFINITIONS[variant.model].assetId
           if (await runtime.assetsInstalled([id]) || await runtime.assetPresent(id)) { hasModels = true; break }
         }
         // Protect older revisions within the same model families without inspecting the other modality or VAD.
-        for (const family of new Set(variants.map(variant => variant.asset.model!.family))) {
+        for (const family of new Set(groupVariants.map(variant => variant.asset.model!.family))) {
           if (hasModels) break
           const remaining = await files(path.join(directory, 'models', family)).catch(cause => { if (cause.code !== 'ENOENT') throw cause; return [] })
           hasModels = remaining.length > 0
         }
-        const groupName = group === 'speech' ? '语音' : '文本'
-        if (hasModels) throw new Error(`请先删除所有${groupName}模型文件（包括未完成的模型下载），再删除${groupName}基础运行环境`)
+        if (hasModels) throw new Error(`请先删除所有${groupName(group)}模型文件（包括未完成的模型下载），再删除${groupName(group)}基础运行环境`)
       }
       await shutdownEngine()
+      if (group === 'speech-experimental') await shutdownHaas()
       for (const definition of definitions) {
+        if (definition.assetId === 'ffmpeg' && (group === 'speech-experimental'
+          || components.some(item => item.id === 'speech-cpp' && (item.hasFiles || item.installed)))) continue
         const backend = definition.component.backend
         await (backend === 'cuda' || backend === 'vulkan' ? gpuInstaller(backend) : installer()).removeAsset(definition.assetId)
       }
@@ -473,17 +541,20 @@ export function createLocalModelManager(userData: string, options: {
     }
   }
   async function selectVariant(id: LocalModelId, variant: string): Promise<void> {
+    requireModelPlatform(id)
     localModelVariant(id, variant)
     await ready; await validation.pause(); available([id])
     if (configInvalid) throw new Error('本地模型设置损坏，请重新选择翻译方式后重试')
+    requireVisibleModel(id)
     if (variant === selected[id]) return
     const next = { ...selected, [id]: variant }
     operation = 'configure'; error = null; publish()
     try {
-      if (!await installer(next, id === 'kotoba' ? translationModel : id).assetsInstalled([LOCAL_MODEL_DEFINITIONS[id].assetId])) throw new Error('请先下载所选精度的模型')
+      if (!await installer(next, isLocalTranslationModel(id) ? id : translationModel).assetsInstalled([LOCAL_MODEL_DEFINITIONS[id].assetId])) throw new Error('请先下载所选精度的模型')
       const nextUsage = structuredClone(usage)
       for (const ref of Object.values(nextUsage)) if (ref.model === id) ref.variant = variant
       if (nextUsage.textTranslation.variant !== usage.textTranslation.variant) await shutdownEngine()
+      if (nextUsage.subtitleRecognition.variant !== usage.subtitleRecognition.variant) await shutdownHaas()
       await save(directory, next, downloadSource, nextUsage); selected = next; usage = nextUsage
       await refresh()
     } finally { operation = null; validation.schedule(); publish() }
@@ -492,6 +563,7 @@ export function createLocalModelManager(userData: string, options: {
     if (!LOCAL_TRANSLATION_MODEL_IDS.includes(model)) throw new Error('未知的本地翻译模型')
     await ready; await validation.pause(); available([...LOCAL_TRANSLATION_MODEL_IDS])
     if (configInvalid) throw new Error('本地模型设置损坏，请重新选择翻译方式后重试')
+    requireVisibleModel(model)
     if (model === translationModel) return
     operation = 'configure'; error = null; publish()
     try {
@@ -508,14 +580,17 @@ export function createLocalModelManager(userData: string, options: {
     for (const ref of Object.values(nextUsage)) localModelVariant(ref.model, ref.variant)
     await ready; await validation.pause(); available()
     if (expectedRevision !== undefined && expectedRevision !== revision) throw new Error('模型用途设置已更新，请重新读取后再保存')
+    if (nextUsage.subtitleRecognition.model !== usage.subtitleRecognition.model) requireModelPlatform(nextUsage.subtitleRecognition.model)
     const changed = (Object.keys(purposeCounts) as Array<keyof LocalModelUsage>).filter(purpose =>
       JSON.stringify(nextUsage[purpose]) !== JSON.stringify(usage[purpose]))
+    for (const purpose of changed) requireVisibleModel(nextUsage[purpose].model)
     if (changed.some(purpose => purposeCounts[purpose] > 0)) throw new Error('该用途正在使用模型，请先停止 AI 字幕或等待文本翻译完成')
     if (!changed.length && !configInvalid) return
     operation = 'configure'; error = null; publish()
     try {
       if (changed.includes('textTranslation')) await shutdownEngine()
-      const nextSelected = { ...selected, kotoba: nextUsage.subtitleRecognition.variant,
+      if (changed.includes('subtitleRecognition')) await shutdownHaas()
+      const nextSelected = { ...selected, [nextUsage.subtitleRecognition.model]: nextUsage.subtitleRecognition.variant,
         [nextUsage.textTranslation.model]: nextUsage.textTranslation.variant,
         [nextUsage.subtitleTranslation.model]: nextUsage.subtitleTranslation.variant }
       await save(directory, nextSelected, downloadSource, nextUsage)
@@ -554,7 +629,7 @@ export function createLocalModelManager(userData: string, options: {
       }
       stage = path.join(next, `.javdex-models-${randomUUID()}`)
       await fs.mkdir(stage)
-      await shutdownEngine()
+      await Promise.all([shutdownEngine(), shutdownHaas()])
       const existing: string[] = []
       for (const entry of MODEL_STORE_ENTRIES) {
         const source = path.join(old, entry)
@@ -590,7 +665,9 @@ export function createLocalModelManager(userData: string, options: {
     }
   }
   async function exportModel(id: LocalModelId, destination: string, requestedVariant?: string): Promise<void> {
+    requireModelPlatform(id)
     await ready; await validation.pause(); available()
+    requireVisibleModel(id)
     const entry = localModelVariant(id, requestedVariant ?? selected[id]), variant = entry.id
     if (!installedVariants.get(variant)) throw new Error('请先下载模型')
     operation = 'export'; activeModel = id; activeVariant = variant; error = null; publish()
@@ -657,7 +734,7 @@ export function createLocalModelManager(userData: string, options: {
       if (expectedRevision !== undefined && revision !== expectedRevision) throw new Error('本地模型设置已更新，请重新读取后保存')
       operation = 'configure'; publish()
       try {
-        await shutdownEngine()
+        await Promise.all([shutdownEngine(), shutdownHaas()])
         await save(directory, selected, downloadSource, usage, policy, 2)
         accelerationPolicy = policy; accelerationError = null
         executionStatus.recognition = { backend: 'idle' }; executionStatus.translation = { backend: 'idle' }
@@ -674,15 +751,20 @@ export function createLocalModelManager(userData: string, options: {
       await ready; await validation.pause(); available([...LOCAL_MODEL_IDS])
       if (!localGpuTargetSupported() || process.arch !== 'x64') throw new Error('当前平台沿用已有 CPU／Metal 运行库')
       if (configInvalid) throw new Error('本地模型配置损坏，请先重新保存用途设置')
-      if (model) localModelVariant(model, requestedVariant ?? selected[model])
-      const groups: LocalModelGroup[] = model ? [model === 'kotoba' ? 'speech' : 'text'] : ['speech', 'text']
-      const task = runPreparation(() => plan(groups, [], true), [], undefined, undefined, 'acceleration', { action: 'prepare-acceleration', model, variant: requestedVariant }).catch(() => {}).finally(() => { if (pending === task) pending = null })
+      if (model) {
+        localModelVariant(model, requestedVariant ?? selected[model])
+        requireModelPlatform(model)
+        requireVisibleModel(model)
+      }
+      const targets: LocalModelGroup[] = model ? [localModelGroup(model)] : ['speech', 'text']
+      const task = runPreparation(() => plan(targets, [], true), [], undefined, undefined, 'acceleration', { action: 'prepare-acceleration', model, variant: requestedVariant }).catch(() => {}).finally(() => { if (pending === task) pending = null })
       pending = task
       await new Promise<void>(resolve => setImmediate(resolve))
     },
     async prepareRuntime(group: LocalModelGroup, target: 'auto' | 'cpu' | 'gpu'): Promise<void> {
       await ready; await validation.pause(); available()
       if (!supported()) throw new Error(AI_RUNTIME_PLATFORM_MESSAGE)
+      if (!groups.includes(group)) throw new Error('当前平台不支持此运行环境')
       if (configInvalid) throw new Error('本地模型配置损坏，请先重新保存用途设置')
       const task = runPreparation(() => plan([group], [], target === 'gpu', target === 'cpu'), [], undefined, undefined, 'acceleration', { action: 'prepare-runtime', group, target })
         .catch(() => {}).finally(() => { if (pending === task) pending = null })
@@ -722,9 +804,11 @@ export function createLocalModelManager(userData: string, options: {
       return usage.textTranslation.mode
     },
     async downloadUrl(id: LocalModelId, requestedVariant?: string): Promise<string> {
+      requireModelPlatform(id)
       await ready
+      requireVisibleModel(id)
       const entry = localModelVariant(id, requestedVariant ?? selected[id])
-      return localModelAssets({ ...selected, [id]: entry.id }, id === 'kotoba' ? translationModel : id, undefined, downloadSource)
+      return localModelAssets({ ...selected, [id]: entry.id }, isLocalTranslationModel(id) ? id : translationModel, undefined, downloadSource)
         .find(asset => asset.id === LOCAL_MODEL_DEFINITIONS[id].assetId)!.url
     },
     async importModel(id: LocalModelId, source: string, requestedVariant?: string): Promise<void> {
@@ -735,6 +819,7 @@ export function createLocalModelManager(userData: string, options: {
       operation = 'import'; activeModel = id; activeVariant = entry.id; error = null; publish()
       try {
         if (entry.id === engineVariant) await shutdownEngine()
+        if (id === 'haas-ja-v1.0' && entry.id === usage.subtitleRecognition.variant) await shutdownHaas()
         await ensureModelStore(directory)
         const destination = installer().modelFile(entry.asset)
         await ensureStorageDirectory(directory, path.dirname(destination))
@@ -765,7 +850,7 @@ export function createLocalModelManager(userData: string, options: {
       finally { operation = null; validation.schedule(); publish() }
     },
     async download(id: LocalModelId, variant?: string): Promise<void> {
-      await ready; await validation.pause(); available(id === 'kotoba' ? [id] : [...LOCAL_TRANSLATION_MODEL_IDS])
+      await ready; await validation.pause(); available(isLocalTranslationModel(id) ? [...LOCAL_TRANSLATION_MODEL_IDS] : [id])
       const entry = localModelVariant(id, variant ?? selected[id])
       requireBaseEnvironment(id)
       const task = installModels([id], undefined, undefined, { ...selected, [id]: entry.id }).catch(() => {}).finally(() => {
@@ -777,18 +862,18 @@ export function createLocalModelManager(userData: string, options: {
     },
     cancel(): void { controller?.abort() },
     subtitleRuntime(): ReturnType<typeof createAiRuntimeInstaller> {
-      return { get directory() { return subtitleInstaller().directory }, paths: () => runtimePaths(subtitleInstaller()),
+      return { get directory() { return subtitleInstaller().directory }, paths: subtitlePaths,
         modelFile: asset => subtitleInstaller().modelFile(asset),
-        installed: async () => { await ready; return subtitleInstaller().installed() },
+        installed: async () => { await ready; return subtitleInstaller().assetsInstalled(subtitleAssets()) },
         assetsInstalled: async ids => { await ready; return subtitleInstaller().assetsInstalled(ids) },
         assetPresent: async id => { await ready; return subtitleInstaller().assetPresent(id) },
         removeAsset: async id => {
-          if (id === 'kotoba') await remove('kotoba', usage.subtitleRecognition.variant)
+          if (id === LOCAL_MODEL_DEFINITIONS[usage.subtitleRecognition.model].assetId) await remove(usage.subtitleRecognition.model, usage.subtitleRecognition.variant)
           else if (id === 'translation-model') await remove(usage.subtitleTranslation.model, usage.subtitleTranslation.variant)
           else throw new Error('不支持删除单个组件，请在本地模型页删除整组运行环境')
         },
-        install: async (signal, progress) => { await ready; return installModels(['kotoba', usage.subtitleTranslation.model], signal, progress, subtitleSelection()) },
-        remove: async () => { await remove('kotoba', usage.subtitleRecognition.variant); await remove(usage.subtitleTranslation.model, usage.subtitleTranslation.variant) }
+        install: async (signal, progress) => { await ready; return installModels([usage.subtitleRecognition.model, usage.subtitleTranslation.model], signal, progress, subtitleSelection()) },
+        remove: async () => { await remove(usage.subtitleRecognition.model, usage.subtitleRecognition.variant); await remove(usage.subtitleTranslation.model, usage.subtitleTranslation.variant) }
       }
     },
     async close(): Promise<void> {
@@ -797,7 +882,7 @@ export function createLocalModelManager(userData: string, options: {
       // The caller may remove the profile after close. Drain startup filesystem
       // work too; startup failures remain observable through snapshot/mode.
       await ready.catch(() => {})
-      await pending; await shutdownEngine()
+      await pending; await Promise.all([shutdownEngine(), shutdownHaas()])
     }
   }
 }

@@ -67,7 +67,7 @@ export interface JellyfinMovie extends JellyfinMembership {
   tags?: string[]
   studios?: JellyfinName[]
   people?: (JellyfinName & { type: 'Actor' | 'Director' })[]
-  source?: { id: number; extension: string; duration: number | null; size: number | null }
+  source?: { id: number; extension: string; duration: number | null; size: number | null; strm?: boolean }
 }
 export interface JellyfinName { id: string; name: string; avatar?: string }
 export type JellyfinNamedKind = 'persons' | 'studios'
@@ -101,9 +101,10 @@ export type JellyfinCatalogRead = (request: JellyfinCatalogQuery, signal?: Abort
 
 const membershipTables = `FROM library_video_memberships m JOIN media_libraries l ON l.id = m.library_id
   JOIN videos v ON v.id = m.video_id`
+const playableResource = "(kind = 'local' OR (kind IN ('direct', 'web') AND strm_source_path IS NOT NULL AND root_id IS NOT NULL))"
 const visibleConditions = `WHERE m.is_hidden = 0 AND l.status = 'active' AND EXISTS (
     SELECT 1 FROM video_resources r
-    WHERE r.library_id = m.library_id AND r.video_id = m.video_id AND r.kind = 'local'
+    WHERE r.library_id = m.library_id AND r.video_id = m.video_id AND ${playableResource}
   )`
 const visibleLocal = `${membershipTables} ${visibleConditions}`
 const sampleCondition = "a.video_id = v.id AND a.type = 'sample' AND a.local_path IS NOT NULL AND trim(a.local_path) != ''"
@@ -192,12 +193,21 @@ export function readJellyfinMovie(db: Database.Database, membership: JellyfinMem
     .get(membership.libraryId, membership.videoId) as JellyfinMovie | undefined
 }
 function prepareJellyfinSource(db: Database.Database) {
-  return db.prepare<[number, number], { id: number; duration: number | null; size: number | null; locator: string }>(
-    `SELECT id, duration_seconds AS duration, size_bytes AS size, locator FROM video_resources
-    WHERE library_id = ? AND video_id = ? AND kind = 'local' ORDER BY is_primary DESC, id LIMIT 1`)
+  return db.prepare<[number, number], { id: number; duration: number | null; size: number | null; locator: string; strm: 0 | 1 }>(
+    `SELECT id, duration_seconds AS duration, size_bytes AS size, locator, kind <> 'local' AS strm FROM video_resources
+    WHERE library_id = ? AND video_id = ? AND ${playableResource} ORDER BY strm, is_primary DESC, id LIMIT 1`)
 }
 export function readJellyfinSource(db: Database.Database, membership: JellyfinMembership) {
   return prepareJellyfinSource(db).get(membership.libraryId, membership.videoId)
+}
+
+export function jellyfinSourceExtension(source: { locator: string; strm: number }): string {
+  if (!source.strm) return path.extname(source.locator).slice(1).toLowerCase()
+  try {
+    const extension = path.extname(new URL(source.locator).pathname).slice(1).toLowerCase()
+    if (/^(mp4|mkv|avi|wmv|mov|ts|m2ts|m4v|flv|webm)$/.test(extension)) return extension
+  } catch { /* Invalid targets are rejected when opening the source. */ }
+  return 'mp4'
 }
 
 export class JellyfinCatalogQueryReader {
@@ -412,9 +422,9 @@ export class JellyfinCatalogQueryReader {
         for (const item of items) {
           const source = sources.get(item.libraryId, item.videoId)
           if (!source) continue
-          const extension = path.extname(source.locator).slice(1).toLowerCase()
+          const extension = jellyfinSourceExtension(source)
           if (/^[a-z0-9]{2,8}$/.test(extension)) {
-            item.source = { id: source.id, extension, duration: source.duration, size: source.size }
+            item.source = { id: source.id, extension, duration: source.duration, size: source.size, ...(source.strm ? { strm: true } : {}) }
           }
         }
       }

@@ -440,6 +440,37 @@ describe('PlayerService', () => {
     assert.deepEqual(spawned, [['https://cdn.example/movie.mp4?token=origin']])
   })
 
+  it('passes scanned remote STRM URLs verbatim to the configured player, even without an extension', async () => {
+    const url = 'https://cdn.example/watch?token=a%2Fb&key=two'
+    let selected = resource({ kind: 'web', locator: url, strm_source_path: '/server/MOVIE.strm' })
+    let playerPath: string | null = '/usr/bin/mpv'
+    let preference: 'builtin' | 'external' = 'external'
+    const spawned: unknown[] = [], opened: string[] = []
+    const service = createPlayerService({
+      catalog: { mode: 'remote', queries: {
+        getVideo: async () => ({ resources: [selected] }), getResource: async () => selected
+      }, assets: { grantPlayback: async () => assert.fail('STRM does not require a Javdex play grant') } } as never,
+      readPlayerPreference: async () => preference,
+      readExternalPlayer: async () => ({ playerPath, useSystemPlayer: true }),
+      openExternal: async url => { opened.push(url) },
+      spawnPlayer: async (program, args) => { spawned.push({ program, args }); return { ok: true } }
+    })
+    assert.deepEqual(await service.playVideo(1, 7), { ok: true })
+    preference = 'builtin'
+    assert.deepEqual(await service.openResource(1, 3, 7, 'external'), { ok: true })
+    selected = { ...selected, kind: 'direct', locator: 'https://cdn.example/movie.mp4?token=origin' }
+    assert.deepEqual(await service.openResource(1, 3, 7, 'external'), { ok: true })
+    playerPath = null
+    const missing = await service.openResource(1, 3, 7, 'external')
+    assert.equal(missing.ok, false)
+    assert.match(missing.error!, /手动指定支持网络播放的外部播放器/)
+    assert.deepEqual(spawned, [url, url, selected.locator].map(locator => ({ program: '/usr/bin/mpv', args: [locator] })))
+    assert.deepEqual(opened, [])
+    selected = { ...selected, kind: 'web', strm_source_path: null, locator: url }
+    assert.deepEqual(await service.openResource(1, 3, 7, 'external'), { ok: true })
+    assert.deepEqual(opened, [url])
+  })
+
   it('refuses remote local-file playback until an absolute player path is set', async () => {
     const service = createPlayerService({
       catalog: {

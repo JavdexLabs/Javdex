@@ -19,8 +19,9 @@ export interface SubtitleChunk { index: number; translated: boolean; cues: Subti
 export function subtitleCacheKey(source: PlaybackSource, audioIdentity: string, asrVersion = AI_SUBTITLE_ASR_VERSION): string {
   // Grant URLs are intentionally excluded. Local replacement and catalog/server identity invalidate caches.
   // Exact default weights keep the original cache identity across the model-store upgrade.
-  const asrIdentity = asrVersion === AI_SUBTITLE_ASR_VERSION || asrVersion === LOCAL_MODEL_ASSETS.find(asset => asset.id === 'kotoba')!.sha256
-    ? AI_SUBTITLE_ASR_VERSION : [AI_SUBTITLE_ASR_VERSION, asrVersion]
+  const asrIdentity = asrVersion.startsWith('haas-') ? asrVersion
+    : asrVersion === AI_SUBTITLE_ASR_VERSION || asrVersion === LOCAL_MODEL_ASSETS.find(asset => asset.id === 'kotoba')!.sha256
+      ? AI_SUBTITLE_ASR_VERSION : [AI_SUBTITLE_ASR_VERSION, asrVersion]
   // resumeKey owns stable catalog/server/resource identity; identityKey also contains connection epochs.
   return createHash('sha256').update(JSON.stringify([source.resumeKey, source.revision, source.target,
     source.fileIdentity ?? source.resumeKey, audioIdentity, asrIdentity, 'ja'])).digest('hex')

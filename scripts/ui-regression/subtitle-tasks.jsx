@@ -9,18 +9,27 @@ window.subtitleCommands = []
 window.preparations = 0
 window.audioTracks = [{ index: 1, label: '日语音轨' }, { index: 2, label: '第二音轨' }]
 window.associations = []
+window.subtitleDeletions = []
+window.staleSubtitleDeletion = false
 window.cancelAssociation = false
 window.modelUnavailable = false
 const resource = { kind: 'local', library_id: 1, video_id: 2, id: 3, is_primary: true, display_locator: 'D:/Media/ABC-123.mp4', display_name: 'ABC-123.mp4' }
 let tasks = []
 let files = [
-  { path: 'D:/Media/ABC-123.zh.srt', name: 'ABC-123.zh.srt', source: 'directory', available: true, error: null },
-  { path: 'D:/Subtitles/手动收集/ABC-123.ja.ass', name: 'ABC-123.ja.ass', source: 'linked', available: true, error: null },
+  { path: 'D:/Media/ABC-123.zh.srt', name: 'ABC-123.zh.srt', source: 'directory', deleteRevision: 'a'.repeat(64), available: true, error: null },
+  { path: 'D:/Subtitles/手动收集/ABC-123.ja.ass', name: 'ABC-123.ja.ass', source: 'linked', deleteRevision: 'b'.repeat(64), available: true, error: null },
   { path: 'D:/Subtitles/旧目录/ABC-123.en.srt', name: 'ABC-123.en.srt', source: 'linked', available: false, error: '文件不存在或无法读取' }
 ]
 window.api = { playback: {
   subtitleTasks: async () => ({ tasks, error: null }),
   subtitleFiles: async () => ({ files, error: null }),
+  deleteSubtitleFile: async (target, revision) => {
+    if (window.staleSubtitleDeletion) throw new Error('字幕文件已变化，请刷新列表后重新确认')
+    window.subtitleDeletions.push({ target, revision })
+    if (!files.some(file => file.deleteRevision === revision)) throw new Error('未列出的文件')
+    files = files.filter(file => file.deleteRevision !== revision)
+    return { files, error: null }
+  },
   associateSubtitleFiles: async target => {
     window.associations.push(target)
     if (window.cancelAssociation) return null

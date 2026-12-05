@@ -14,7 +14,7 @@ function producer() {
     load() { calls.push('load'); if (failure) throw failure },
     command(value) { if (value.kind === 'seek') state['time-pos'] = value.seconds; if (value.kind === 'pause') state.pause = value.paused },
     read() { if (failure) throw failure; return { ...state } },
-    viewport() {}, render() {}, addSubtitle() {}, destroy() { calls.push('destroy'); state.alive = false }
+    viewport() {}, render() {}, addSubtitle(file) { calls.push(`add:${file}`) }, async removeSubtitleFile(file) { calls.push(`remove:${file}`) }, destroy() { calls.push('destroy'); state.alive = false }
   }
   return { native, calls, state, fail: (value?: Error) => { failure = value } }
 }
@@ -55,6 +55,20 @@ describe('shared playback modes', () => {
     const { engine, gpu, cpu } = fixture(); engine.create(); gpu.fail(graphicsPlaybackFailure('FRAME_RENDER_FAILED'))
     engine.load('/synthetic.mkv', { paused: false })
     assert.equal(cpu.calls.filter(value => value === 'load').length, 1); engine.destroy()
+  })
+  test('deleted sidecars are unloaded and omitted from graphics recovery', async () => {
+    const { engine, gpu, cpu } = fixture()
+    engine.create()
+    engine.load('/synthetic.mkv')
+    engine.addSubtitle('/keep.srt', false)
+    engine.addSubtitle('/delete.srt')
+    await engine.removeSubtitleFile!('/delete.srt')
+    assert.ok(gpu.calls.includes('remove:/delete.srt'))
+    gpu.fail(graphicsPlaybackFailure('FRAME_RENDER_FAILED'))
+    assert.equal(engine.read().playbackMode, 'cpu')
+    assert.ok(cpu.calls.includes('add:/keep.srt'))
+    assert.ok(!cpu.calls.includes('add:/delete.srt'))
+    engine.destroy()
   })
   test('structured page and media failures do not trigger graphics recovery', () => {
     const { engine, gpu, cpu } = fixture(); engine.create()

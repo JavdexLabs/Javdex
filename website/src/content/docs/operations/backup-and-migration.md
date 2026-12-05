@@ -21,7 +21,7 @@ Javdex 提供了平台无关、可验证的资料库备份与迁移机制（`pac
 | **本机密钥与连接凭据 (`*.secrets.json` / `.media_assets_key`)** | ❌ **不包含** | API Key、MetaTube Token、远程服务端证书指纹与本机图片加密主密钥均严格留在本机。目标端恢复图片时会按目标端自身的加密开关决定是否重新加密。 |
 | **本机续播进度与“最近播放”** | ❌ **不包含** | `playback-progress.json` 与最近播放列表仅属于当前电脑，不纳入资料库备份。 |
 | **桌面工作记录 (`desktop-work.db`) 与自定义插件** | ❌ **不包含** | Agent 会话草稿、批量元数据翻译任务及未应用译稿留在本机（需要保留时请备份桌面用户数据目录）；自定义刮削插件可通过 `.avscraper.json` 单独导出分享。 |
-| **本地 AI 模型 (`local-ai/`) 与 AI 字幕任务/缓存** | ❌ **不包含** | Kotoba Whisper、HY-MT2 / Qwen3 模型权重、`subtitle-tasks/` 检查点与 `ai-subtitle-cache/` 不随备份打包（已保存到影片目录的 `.ass`／`.srt` 文件留在影片旁）。 |
+| **本地 AI 模型 (`local-ai/`) 与 AI 字幕任务/缓存** | ❌ **不包含** | 本地语音和翻译模型权重、`subtitle-tasks/` 检查点与 `ai-subtitle-cache/` 不随备份打包（已保存到影片目录的 `.ass`／`.srt` 文件留在影片旁）。 |
 
 ---
 

@@ -1,4 +1,5 @@
 import { DIRECT_ID_BATCH_MAX } from '@shared/protocol/limits'
+import { MANAGE_SUBTITLE_MAX_BYTES, SUBTITLE_BASE64_MAX_CHARS } from '@shared/protocol/subtitles'
 import { z } from 'zod'
 import { applyMetadataTranslationResultSchema, translationTargetsResultSchema } from '@shared/metadataTranslation'
 import { playlistApplyImportResultSchema } from '@shared/playlistImportCommit'
@@ -47,7 +48,19 @@ export type CatalogResultSchemas = {
   [K in keyof CatalogOperationResults]?: import('zod').ZodType<CatalogOperationResults[K]>
 }
 
+const subtitleFileName = z.string().min(1).max(512).regex(/^[^/\\\p{Cc}]+$/u)
+const subtitleRevision = z.string().regex(/^[a-f0-9]{64}$/)
+const subtitleFile = z.object({ name: subtitleFileName, revision: subtitleRevision.nullable() }).strict()
 const complexResultSchemas: CatalogResultSchemas = {
+  'subtitles.inspect': z.object({ anchorRevision: subtitleRevision,
+    files: z.object({ bilingual: subtitleFile.optional(), japanese: subtitleFile.optional() }).strict() }).strict(),
+  'subtitles.read': z.object({ content: z.string().max(MANAGE_SUBTITLE_MAX_BYTES) }).strict(),
+  'subtitles.publish': z.object({ name: subtitleFileName }).strict(),
+  'subtitles.listFiles': z.object({ anchorRevision: subtitleRevision,
+    files: z.array(z.object({ name: subtitleFileName, revision: subtitleRevision, available: z.boolean() }).strict()).max(128) }).strict(),
+  'subtitles.readFile': z.object({ body: z.string().max(SUBTITLE_BASE64_MAX_CHARS).regex(/^[A-Za-z0-9+/]*={0,2}$/) }).strict(),
+  'subtitles.attachFile': z.object({ name: subtitleFileName }).strict(),
+  'subtitles.deleteFile': z.object({ name: subtitleFileName }).strict(),
   'videos.applyTranslation': applyMetadataTranslationResultSchema,
   'videos.translationTargets': translationTargetsResultSchema,
   'videos.sources': catalogVideoSourcePageSchema,

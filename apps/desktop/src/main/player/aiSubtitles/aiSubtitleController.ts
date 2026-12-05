@@ -66,8 +66,12 @@ export function createAiSubtitleController(deps: Dependencies) {
   const state: AiSubtitleSnapshot = { sessionId: null, supported: localModelRuntimeSupported(), installed: false,
     enabled: false, phase: 'idle', activeStart: null, recognizedSeconds: 0, translatedSeconds: 0,
     recognizedUntil: null, translatedUntil: null, duration: null, display: 'bilingual', fontSize: 42, error: null }
-  const background = deps.background ? createBackgroundSubtitleDisplay({ ...deps, jobs: deps.background, base: () => structuredClone(state) }) : null
-  const snapshot = (): AiSubtitleSnapshot => background?.snapshot() ?? structuredClone(state)
+  const background = deps.background ? createBackgroundSubtitleDisplay({ ...deps, jobs: deps.background,
+    base: () => structuredClone(state), changed: () => publish() }) : null
+  const snapshot = (): AiSubtitleSnapshot => {
+    if (state.enabled && state.sessionId === deps.playback()?.sessionId) return structuredClone(state)
+    return background?.snapshot() ?? structuredClone(state)
+  }
   const publish = (): void => deps.changed(snapshot())
   const markDisplayFailure = (stage: string, error?: unknown): void => {
     displayError = '字幕显示更新失败；播放不受影响，可重试字幕显示'
@@ -190,6 +194,7 @@ export function createAiSubtitleController(deps: Dependencies) {
     log.clear(); logSession = id
     log.write('开始 AI 字幕', { audioIndex: selected, translationModel: runtimePaths.translationModelId ?? 'qwen3' })
     const engine = (deps.inference ?? createOfflineSubtitleInference)(runtimePaths, workRoot, {
+      strmInput: source.mode === 'strm',
       log: (stage, value) => { if (task === generation && !generation.signal.aborted) log.write(stage, value) }
     })
     inference = engine
@@ -237,11 +242,34 @@ export function createAiSubtitleController(deps: Dependencies) {
   }
   return {
     snapshot,
-    selectionChanged: () => background?.selectionChanged(),
-    stop: async () => { await background?.stop(); await stop() },
+    selectionChanged: () => {
+      if (!state.enabled) intent++
+      background?.selectionChanged()
+    },
+    fileRemoved: (filename: string, jobs: string[]) => background?.fileRemoved(filename, jobs),
+    stop: async () => { await Promise.all([background?.stop(), stop()]) },
     async command(id: string, command: AiSubtitleCommand): Promise<AiSubtitleSnapshot> {
       current(id)
-      if (background && deps.source(id).mode === 'local') return background.command(id, command)
+      if (background) {
+        if (command.action === 'stop') {
+          await Promise.all([background.stop(), stop()])
+          return snapshot()
+        }
+        if (command.action === 'start') {
+          if (state.enabled && state.sessionId === id) return snapshot()
+          const request = ++intent
+          await initialization
+          if (request !== intent || closed || deps.playback()?.sessionId !== id) return snapshot()
+          const handled = await background.start(id)
+          if (!handled && request === intent && !closed && deps.playback()?.sessionId === id) await start(id)
+          return snapshot()
+        }
+        if (background.ownsSession(id) || logSession !== id) {
+          if (command.action === 'display') state.display = command.value
+          if (command.action === 'font-size') state.fontSize = command.value
+          return background.command(id, command)
+        }
+      }
       await initialization; current(id)
       if (command.action === 'view-log') {
         if (!deps.openLog) throw new Error('当前环境不支持查看日志')

@@ -7,6 +7,7 @@ interface Dependencies {
   validate(source: PlaybackSource): Promise<void>
   files(source: PlaybackSource): Promise<SubtitleFilesSnapshot>
   associate(source: PlaybackSource, files: string[]): Promise<void>
+  remove(source: PlaybackSource, revision: string): Promise<void>
   choose(): Promise<string[] | null>
   changed(source: PlaybackSource): void
 }
@@ -16,6 +17,11 @@ export function createSubtitleFileManagement(deps: Dependencies) {
   return {
     async list(target: PlaybackTarget): Promise<SubtitleFilesSnapshot> {
       return deps.files(await deps.resolve(target))
+    },
+    async remove(target: PlaybackTarget, revision: string): Promise<SubtitleFilesSnapshot> {
+      const source = await deps.resolve(target)
+      await deps.remove(source, revision)
+      return deps.files(source)
     },
     async add(target: PlaybackTarget): Promise<SubtitleFilesSnapshot | null> {
       const source = await deps.resolve(target)

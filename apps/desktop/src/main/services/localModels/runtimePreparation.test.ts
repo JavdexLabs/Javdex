@@ -50,7 +50,7 @@ test('base deletion checks only its own modality while GPU deletion retains a us
   try {
     await f.manager.prepareRuntime('speech', 'cpu'); await f.idle()
     await f.manager.prepareRuntime('text', 'gpu'); await f.idle()
-    await f.manager.download('hy-mt2-7b'); await f.idle()
+    await f.manager.download('hy-mt3-7b'); await f.idle()
     const before = await f.manager.snapshot()
     await assert.rejects(f.manager.removeRuntime('text', 'cpu'), /先删除所有文本模型文件/)
     assert.equal((await f.manager.snapshot()).operation, null)
@@ -58,26 +58,26 @@ test('base deletion checks only its own modality while GPU deletion retains a us
     const independent = await f.manager.snapshot()
     assert.equal(independent.environments!.find(item => item.group === 'speech')!.cpuReady, false)
     assert.equal(independent.environments!.find(item => item.group === 'text')!.cpuReady, true)
-    assert.ok(independent.models.find(item => item.id === 'hy-mt2-7b')!.installed)
+    assert.ok(independent.models.find(item => item.id === 'hy-mt3-7b')!.installed)
     await assert.rejects(f.manager.subtitleRuntime().removeAsset('ffmpeg'), /不支持删除单个组件/)
-    const release = await f.manager.acquire(['hy-mt2-7b'])
+    const release = await f.manager.acquire(['hy-mt3-7b'])
     try { await assert.rejects(f.manager.removeRuntime('text', 'gpu'), /正在使用/) }
     finally { release() }
     await f.manager.removeRuntime('text', 'gpu')
     let after = await f.manager.snapshot()
     assert.equal(after.environments!.find(item => item.group === 'text')!.cpuReady, true)
     assert.equal(after.environments!.find(item => item.group === 'text')!.gpu.state, 'missing')
-    const model = after.models.find(item => item.id === 'hy-mt2-7b')!
+    const model = after.models.find(item => item.id === 'hy-mt3-7b')!
     assert.equal(model.variants.find(item => item.id === model.selectedVariant)!.ready, true)
     assert.deepEqual(after.usage, before.usage)
     let checked = model.variants.find(item => item.id === model.selectedVariant)!
     for (let i = 0; i < 100 && checked.validation?.state !== 'passed'; i++) {
       await delay(10)
-      checked = (await f.manager.snapshot()).models.find(item => item.id === 'hy-mt2-7b')!.variants.find(item => item.id === model.selectedVariant)!
+      checked = (await f.manager.snapshot()).models.find(item => item.id === 'hy-mt3-7b')!.variants.find(item => item.id === model.selectedVariant)!
     }
     assert.equal(checked.validation?.state, 'passed')
     assert.equal(checked.validation?.execution?.backend, 'cpu')
-    await f.manager.remove('hy-mt2-7b')
+    await f.manager.remove('hy-mt3-7b')
     await f.manager.removeRuntime('text', 'cpu')
     after = await f.manager.snapshot()
     assert.ok(after.environments!.every(item => !item.cpuReady))
@@ -157,28 +157,28 @@ test('model downloads require the base environment and never install GPU compone
   const f = await fixture()
   try {
     const before = await f.manager.snapshot()
-    const initial = before.models.find(model => model.id === 'hy-mt2-7b')!.variants[0]
+    const initial = before.models.find(model => model.id === 'hy-mt3-7b')!.variants[0]
     assert.deepEqual(initial.preparation!.items.map(item => item.id), [`model:${initial.id}`])
-    await assert.rejects(f.manager.download('hy-mt2-7b'), /请先安装文本模型的基础运行环境/)
+    await assert.rejects(f.manager.download('hy-mt3-7b'), /请先安装文本模型的基础运行环境/)
     await assert.rejects(f.manager.subtitleRuntime().install(new AbortController().signal, () => {}), /请先安装.*基础运行环境/)
     assert.deepEqual(f.downloads, [])
     assert.equal((await f.manager.snapshot()).operation, null)
     await f.manager.prepareRuntime('text', 'cpu'); await f.idle()
-    const waitingForModel = (await f.manager.snapshot()).models.find(model => model.id === 'hy-mt2-7b')!.variants[0]
+    const waitingForModel = (await f.manager.snapshot()).models.find(model => model.id === 'hy-mt3-7b')!.variants[0]
     assert.equal(waitingForModel.installed, false)
     assert.equal(waitingForModel.dependencies!.state, 'cpu-fallback')
-    assert.ok(waitingForModel.dependencies!.missing.every(name => !name.includes('HY-MT2')))
+    assert.ok(waitingForModel.dependencies!.missing.every(name => !name.includes('Hy-MT3')))
     const importSource = path.join(f.root, 'import.gguf')
     await fs.writeFile(importSource, 'not a model')
-    await assert.rejects(f.manager.importModel('hy-mt2-7b', importSource), /文件大小与所选模型精度不匹配/)
+    await assert.rejects(f.manager.importModel('hy-mt3-7b', importSource), /文件大小与所选模型精度不匹配/)
     assert.deepEqual(f.downloads, ['translator-cpu'])
-    await f.manager.download('hy-mt2-7b'); await f.idle()
-    assert.deepEqual(f.downloads, ['translator-cpu', 'Hy-MT2-7B-Q4_K_M.gguf'])
+    await f.manager.download('hy-mt3-7b'); await f.idle()
+    assert.deepEqual(f.downloads, ['translator-cpu', 'Hy-MT3-7B-Q4_K_M.gguf'])
     let state = await f.manager.snapshot()
     assert.equal(state.downloadBytes, 10)
     assert.equal(state.downloadTotal, 10)
     assert.equal(state.environments!.find(item => item.group === 'text')!.gpu.state, 'missing')
-    assert.equal(state.models.find(model => model.id === 'hy-mt2-7b')!.variants[0].ready, true)
+    assert.equal(state.models.find(model => model.id === 'hy-mt3-7b')!.variants[0].ready, true)
     assert.equal(state.environments!.find(item => item.group === 'speech')!.cpuReady, false)
     await assert.rejects(f.manager.download('kotoba'), /请先安装语音模型的基础运行环境/)
     await f.manager.download('qwen3'); await f.idle()
@@ -204,7 +204,7 @@ test('shared environment preparation never downloads weights and GPU failure ret
     assert.equal(state.activeVariant, null, 'the failure target survives cleared active flags')
     assert.deepEqual(f.downloads, ['translator-cpu'])
     f.fail('')
-    await f.manager.prepareAcceleration('hy-mt2-7b', 'hy-mt2-7b-q4_k_m'); await f.idle()
+    await f.manager.prepareAcceleration('hy-mt3-7b', 'hy-mt3-7b-q4_k_m'); await f.idle()
     assert.deepEqual(f.downloads, ['translator-cpu', 'translator-cuda', 'cuda-cuda'])
     assert.equal((await f.manager.snapshot()).operationError, undefined)
     assert.ok((await f.manager.snapshot()).models.every(model => model.variants.every(variant => !variant.installed)))
@@ -214,22 +214,22 @@ test('a configuration save rechecks dependencies immediately and discards the pr
   const f = await fixture()
   try {
     await f.manager.prepareRuntime('text', 'gpu'); await f.idle()
-    await f.manager.download('hy-mt2-7b'); await f.idle()
+    await f.manager.download('hy-mt3-7b'); await f.idle()
     for (let i = 0; i < 100; i++) {
-      if ((await f.manager.snapshot()).models.find(model => model.id === 'hy-mt2-7b')!.variants[0].validation?.state === 'passed') break
+      if ((await f.manager.snapshot()).models.find(model => model.id === 'hy-mt3-7b')!.variants[0].validation?.state === 'passed') break
       await delay(10)
     }
     f.installed.delete('translator-cuda')
     const checks: boolean[] = [], unsubscribe = f.manager.onChanged(() => { void f.manager.snapshot().then(state => checks.push(state.checkingDependencies === true)) })
     await f.manager.setAcceleration({ mode: 'gpu', device: 'gpu' })
     unsubscribe()
-    let state = await f.manager.snapshot(), variant = state.models.find(model => model.id === 'hy-mt2-7b')!.variants[0]
+    let state = await f.manager.snapshot(), variant = state.models.find(model => model.id === 'hy-mt3-7b')!.variants[0]
     assert.ok(checks.includes(true))
     assert.equal(variant.dependencies!.state, 'cpu-fallback')
     assert.match(variant.dependencies!.message, /文本引擎 · CUDA/)
     assert.equal(variant.validation!.state, 'waiting')
     await f.manager.setAcceleration({ mode: 'cpu' })
-    state = await f.manager.snapshot(); variant = state.models.find(model => model.id === 'hy-mt2-7b')!.variants[0]
+    state = await f.manager.snapshot(); variant = state.models.find(model => model.id === 'hy-mt3-7b')!.variants[0]
     assert.equal(variant.dependencies!.state, 'ready')
     assert.equal(variant.preparation!.backend, 'cpu')
     assert.equal(variant.preparation!.downloadBytes, 0)

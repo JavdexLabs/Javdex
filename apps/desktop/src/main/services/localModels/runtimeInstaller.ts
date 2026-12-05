@@ -1,23 +1,29 @@
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
-import { createReadStream } from 'node:fs'
+import { createReadStream, existsSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { AI_RUNTIME_ASSET_IDS, AI_RUNTIME_PLATFORM_MESSAGE,
-  aiRuntimeAssets, aiRuntimeTargetSupported, currentAiRuntimeTarget, type AiRuntimeAsset, type AiRuntimeTarget } from './runtimeManifest'
+import { AI_RUNTIME_ASSET_IDS, AI_RUNTIME_PLATFORM_MESSAGE, HAAS_RUNTIME_PLATFORM_MESSAGE,
+  aiRuntimeAssets, aiRuntimeTargetSupported, currentAiRuntimeTarget, HAAS_RUNTIME_NOTICE, haasRuntimeBackend, haasRuntimeTargetSupported,
+  WINDOWS_HAAS_ENGINE_FILES, WINDOWS_HAAS_LOADER_FILES, WINDOWS_HAAS_SPLIT_ENGINE_SHA256, WINDOWS_WHISPER_VULKAN_ARCHIVE,
+  type HaasRuntimeBackend, type AiRuntimeAsset, type AiRuntimeTarget } from './runtimeManifest'
 import { runLocalModelProcess } from './processRunner'
 import { atomicWrite } from '../../utils/atomicWrite'
-import type { LocalTranslationModelId } from '@shared/desktop/localModels'
+import type { LocalRecognitionModelId, LocalTranslationModelId } from '@shared/desktop/localModels'
 import { localTranslationVersion } from './localTranslation'
-import { extractPosixRuntime, safeRuntimePath } from './runtimeArchive'
+import { extractPosixRuntime, extractSpeechExecutable, safeRuntimePath } from './runtimeArchive'
 import { ensureModelStore, ensureStorageDirectory, modelAssetDirectory, runtimeAssetDirectory, modelDownloadDirectory, modelDownloadFile, writeModelManifest } from './modelStorage'
 import { AI_RUNTIME_LICENSES } from './runtimeLicenses'
 import type { LocalRuntimeAcceleration } from './runtimeAcceleration'
+import type { RecognizeHaas } from './haasInference'
 import { runtimePackageExtractScript, verifyRuntimePackage } from './runtimePackage'
 
 export interface AiRuntimePaths {
   acceleration?: LocalRuntimeAcceleration
   whisper: string; translator: string; ffmpeg: string; ffprobe: string; kotoba: string; translationModel: string; vad: string
+  recognitionModel?: LocalRecognitionModelId
+  haas?: { executable: string; backend: HaasRuntimeBackend; loaderDirectory?: string; model: string; vad: string; version: string }
+  recognizeHaas?: RecognizeHaas
   asrVersion?: string
   translationVersion?: string
   translationModelId?: LocalTranslationModelId
@@ -45,6 +51,7 @@ function hostRuntimeVersion(): string | null | undefined {
 }
 const runtimeHostVersion = hostRuntimeVersion()
 export const localModelRuntimeSupported = (): boolean => aiRuntimeHostSupported(currentAiRuntimeTarget(), runtimeHostVersion)
+export const localHaasRuntimeSupported = (): boolean => haasRuntimeTargetSupported(currentAiRuntimeTarget(), runtimeHostVersion)
 async function hashFile(filename: string): Promise<string> {
   const hash = createHash('sha256')
   for await (const chunk of createReadStream(filename)) hash.update(chunk)
@@ -60,7 +67,9 @@ try {
     $total += $entry.Length
     if ($total -gt [long]$env:JAVDEX_AI_EXPANDED_LIMIT) { throw 'archive size limit' }
     $name = [IO.Path]::GetFileName($entry.FullName.Replace('\\','/'))
-    if ($name -notmatch '^(whisper-cli|llama-server|ffmpeg|ffprobe)\\.exe$|\\.dll$|^(LICENSE|COPYING|NOTICE)') { continue }
+    if ($env:JAVDEX_AI_HAAS_BUNDLE -eq '1') {
+      if ($entry.FullName -cne $name -or $name -cnotin @('speech.exe', 'speech.dll', 'vulkan-1.dll', 'LICENSE-vulkan-loader.txt', 'LICENSE-vulkan-headers-LICENSE', 'LICENSE-speech.txt', 'LICENSE-ggml.txt', 'SOURCE.json')) { throw 'unexpected Haas archive entry' }
+    } elseif ($name -notmatch '^(whisper-cli|llama-server|ffmpeg|ffprobe|speech)\\.exe$|\\.dll$|^(LICENSE|COPYING|NOTICE)') { continue }
     if ($entry.FullName -match '(^|[/\\\\])\\.\\.([/\\\\]|$)' -or ($entry.ExternalAttributes -shr 16 -band 61440) -eq 40960) { throw 'unsafe archive entry' }
     $target = [IO.Path]::Combine($env:JAVDEX_AI_DIRECTORY, $name)
     if ([IO.File]::Exists($target)) { throw 'duplicate archive entry' }
@@ -69,6 +78,9 @@ try {
 } finally { $archive.Dispose() }`
 
 interface RuntimeFile { name: string; sha256: string; bytes?: number }
+function matchesHaasFiles(files: RuntimeFile[], expected: Record<string, string>): boolean {
+  return Object.entries(expected).every(([name, sha256]) => files.some(file => file.name === name && file.sha256 === sha256))
+}
 async function runtimeFiles(directory: string, relative = ''): Promise<RuntimeFile[]> {
   const result: RuntimeFile[] = []
   for (const entry of await fs.readdir(path.join(directory, relative), { withFileTypes: true })) {
@@ -86,6 +98,9 @@ export function createAiRuntimeInstaller(root: string, download: typeof fetch = 
   const target = options.target ?? currentAiRuntimeTarget()
   const assets = manifest ?? aiRuntimeAssets(target)
   const windows = target.platform === 'win32', targetId = `${target.platform}-${target.arch}`
+  const speechEngine = assets.find(asset => asset.id === 'speech-cpp')
+  const windowsHaas = windows && target.arch === 'x64' && !!speechEngine
+  const legacyHaasLoaderDirectory = runtimeAssetDirectory(root, 'speech-loader', target)
   const supported = (): boolean => options.target ? aiRuntimeTargetSupported(target) : localModelRuntimeSupported()
   const directory = root
   const toolDirectory = (id: AiRuntimeAsset['id']): string => runtimeAssetDirectory(root, id, target, assets.find(asset => asset.id === id)?.backend)
@@ -93,13 +108,22 @@ export function createAiRuntimeInstaller(root: string, download: typeof fetch = 
   const modelFile = (asset: AiRuntimeAsset): string => path.join(assetDirectory(asset), asset.filename)
   const requiredTools = (id: AiRuntimeAsset['id']): string[] => {
     if (assets.find(asset => asset.id === id)?.runtimePackage) return ['whisper-cli.exe', 'vulkan-1.dll']
+    if (id === 'speech-cpp') return windows ? [...Object.keys(WINDOWS_HAAS_ENGINE_FILES), ...Object.keys(WINDOWS_HAAS_LOADER_FILES)] : ['speech']
     if (id === 'cuda') return windows ? ['cudart64_12.dll', 'cublas64_12.dll', 'cublasLt64_12.dll'] : ['libcudart.so.12', 'libcublas.so.12', 'libcublasLt.so.12']
     const names = id === 'ffmpeg' ? ['ffmpeg', 'ffprobe'] : [id === 'whisper' ? 'whisper-cli' : 'llama-server']
     return names.map(name => windows ? `${name}.exe` : target.platform === 'linux' && id === 'ffmpeg' ? `bin/${name}` : name)
   }
   const toolPath = (id: AiRuntimeAsset['id'], index = 0): string => path.join(toolDirectory(id), requiredTools(id)[index])
   const identity = (id: AiRuntimeAsset['id']): string | undefined => assets.find(asset => asset.id === id && asset.archive)?.sha256
+  const haasModel = assets.find(asset => asset.id === 'haas')
+  const haasVad = assets.find(asset => asset.id === 'haas-vad')
+  const speechBackend = (options.target ? haasRuntimeTargetSupported(target) : localHaasRuntimeSupported()) ? haasRuntimeBackend(target) : undefined
   const paths = (): AiRuntimePaths => ({
+    ...(haasModel && haasVad && speechEngine && speechBackend && { haas: {
+      executable: toolPath('speech-cpp'), backend: speechBackend, model: modelFile(haasModel), vad: modelFile(haasVad),
+      ...(windowsHaas && !existsSync(path.join(toolDirectory('speech-cpp'), 'vulkan-1.dll')) && { loaderDirectory: legacyHaasLoaderDirectory }),
+      version: ['haas-v1-vad15', haasModel.sha256, haasVad.sha256,
+        ...(windowsHaas ? [WINDOWS_HAAS_SPLIT_ENGINE_SHA256, WINDOWS_WHISPER_VULKAN_ARCHIVE.sha256] : [speechEngine.sha256])].join(':') } }),
     whisper: toolPath('whisper'), translator: toolPath('translator'), ffmpeg: toolPath('ffmpeg'), ffprobe: toolPath('ffmpeg', 1),
     kotoba: modelFile(assets.find(asset => asset.id === 'kotoba')!),
     translationModel: modelFile(assets.find(asset => asset.id === 'translation-model')!),
@@ -109,9 +133,23 @@ export function createAiRuntimeInstaller(root: string, download: typeof fetch = 
     translationVersion: localTranslationVersion(assets.find(asset => asset.id === 'translation-model')!.translationModelId ?? 'qwen3',
       assets.find(asset => asset.id === 'translation-model')!.sha256)
   })
+  async function legacyHaasLoaderInstalled(fullHash: boolean): Promise<boolean> {
+    const base = legacyHaasLoaderDirectory
+    if (!(await fs.lstat(base)).isDirectory()) return false
+    const marker = JSON.parse(await fs.readFile(path.join(base, 'asset.json'), 'utf8'))
+    if (marker.sha256 !== WINDOWS_WHISPER_VULKAN_ARCHIVE.sha256 || marker.target !== targetId
+      || !Array.isArray(marker.files) || marker.files.length !== Object.keys(WINDOWS_HAAS_LOADER_FILES).length
+      || !matchesHaasFiles(marker.files, WINDOWS_HAAS_LOADER_FILES)) return false
+    for (const entry of marker.files as RuntimeFile[]) {
+      const filename = path.join(base, entry.name), stat = await fs.lstat(filename)
+      if (!stat.isFile() || stat.size !== entry.bytes || fullHash && await hashFile(filename) !== entry.sha256) return false
+    }
+    return true
+  }
   async function validTools(id: AiRuntimeAsset['id'], fullHash = false): Promise<boolean> {
     try {
       if (!supported() || !identity(id)) return false
+      if (id === 'speech-cpp' && !speechBackend) return false
       const base = toolDirectory(id)
       if (!(await fs.lstat(base)).isDirectory()) return false
       const marker = JSON.parse(await fs.readFile(path.join(base, 'asset.json'), 'utf8'))
@@ -125,7 +163,9 @@ export function createAiRuntimeInstaller(root: string, download: typeof fetch = 
         && asset?.url === `https://github.com/JavdexLabs/javdex-runtime/releases/download/whisper-b5130-r2/whisper-b5130-r2-${targetId}.tar.gz`
         && asset?.legacyInstalledIdentity === `whisper-b5130-ffmpeg-8.1.3-v1:${targetId}:whisper`
         && marker.sha256 === asset.legacyInstalledIdentity
-      const legacy = legacyVulkan || legacyMac
+      const legacyHaas = id === 'speech-cpp' && windowsHaas && asset?.legacyInstalledIdentity === WINDOWS_HAAS_SPLIT_ENGINE_SHA256
+        && marker.sha256 === WINDOWS_HAAS_SPLIT_ENGINE_SHA256
+      const legacy = legacyVulkan || legacyMac || legacyHaas
       if ((!legacy && marker.sha256 !== identity(id)) || (marker.target && marker.target !== targetId)
         || !Array.isArray(marker.files) || !marker.files.length || marker.files.length > 5000) return false
       const names = new Set<string>()
@@ -136,8 +176,10 @@ export function createAiRuntimeInstaller(root: string, download: typeof fetch = 
         for (let i = 1; i < parts.length; i++) if (!(await fs.lstat(path.join(base, ...parts.slice(0, i)))).isDirectory()) return false
         const filename = path.join(base, entry.name), stat = await fs.lstat(filename)
         if (!stat.isFile() || (entry.bytes !== undefined && stat.size !== entry.bytes)) return false
-        if ((fullHash || legacy) && await hashFile(filename) !== entry.sha256) return false
+        if ((fullHash || legacyVulkan || legacyMac) && await hashFile(filename) !== entry.sha256) return false
       }
+      if (legacyHaas) return !existsSync(path.join(base, 'vulkan-1.dll'))
+        && matchesHaasFiles(marker.files, WINDOWS_HAAS_ENGINE_FILES) && await legacyHaasLoaderInstalled(fullHash)
       for (const name of requiredTools(id)) {
         // Cross-target inventories can be inspected on Windows, where stat has no POSIX executable bits.
         if (!names.has(name) || (!windows && id !== 'cuda' && process.platform !== 'win32' && !((await fs.stat(path.join(base, name))).mode & 0o111))) return false
@@ -174,6 +216,11 @@ export function createAiRuntimeInstaller(root: string, download: typeof fetch = 
       if ((id === 'whisper' || id === 'translator') && !assets.find(asset => asset.id === id)?.runtimePackage) {
         await fs.writeFile(path.join(staging, 'LICENSE.txt'), AI_RUNTIME_LICENSES[id === 'whisper' ? 'Whisper-MIT.txt' : 'Llama-MIT.txt'])
       }
+      if (id === 'speech-cpp') {
+        await fs.writeFile(path.join(staging, 'LICENSE.txt'), AI_RUNTIME_LICENSES['Speech-MIT.txt'])
+        await fs.writeFile(path.join(staging, 'LICENSE-ggml.txt'), AI_RUNTIME_LICENSES['Whisper-MIT.txt'])
+        await fs.writeFile(path.join(staging, 'NOTICE.txt'), HAAS_RUNTIME_NOTICE)
+      }
       if (assets.find(asset => asset.id === id)?.backend === 'cuda') {
         await fs.writeFile(path.join(staging, 'NOTICE-CUDA.txt'), `NVIDIA CUDA Runtime / cuBLAS components are not covered by the engine MIT license.\nLicense: https://docs.nvidia.com/cuda/archive/${windows ? '12.4.0' : '12.8.1'}/eula/index.html\nSource: pinned distribution in runtimeDistributions.json.\n`)
       }
@@ -182,6 +229,9 @@ export function createAiRuntimeInstaller(root: string, download: typeof fetch = 
         if (!windows && id !== 'cuda') await fs.chmod(path.join(staging, name), 0o755)
       }
       const files = await runtimeFiles(staging)
+      if (id === 'speech-cpp' && windowsHaas && !matchesHaasFiles(files, { ...WINDOWS_HAAS_ENGINE_FILES, ...WINDOWS_HAAS_LOADER_FILES })) {
+        throw new Error('Haas 运行库文件校验失败')
+      }
       await atomicWrite(path.join(staging, 'asset.json'), JSON.stringify({ sha256: identity(id), target: targetId, files }))
       const previous = await fs.rename(destination, backup).then(() => true, error => {
         if (error.code === 'ENOENT') return false
@@ -194,7 +244,8 @@ export function createAiRuntimeInstaller(root: string, download: typeof fetch = 
   }
   async function install(signal: AbortSignal, progress: (bytes: number, label: string) => void,
     ids: readonly AiRuntimeAsset['id'][] = AI_RUNTIME_ASSET_IDS, onEvent?: (event: RuntimeInstallEvent) => void): Promise<void> {
-    if (!supported() && ids.some(id => ['whisper', 'translator', 'ffmpeg', 'cuda'].includes(id))) throw new Error(AI_RUNTIME_PLATFORM_MESSAGE)
+    if (!speechBackend && ids.some(id => ['haas', 'haas-vad', 'speech-cpp'].includes(id))) throw new Error(HAAS_RUNTIME_PLATFORM_MESSAGE)
+    if (!supported() && ids.some(id => ['whisper', 'translator', 'ffmpeg', 'cuda', 'speech-cpp'].includes(id))) throw new Error(AI_RUNTIME_PLATFORM_MESSAGE)
     await ensureModelStore(root)
     let completed = 0
     for (const id of new Set(ids)) {
@@ -250,8 +301,10 @@ export function createAiRuntimeInstaller(root: string, download: typeof fetch = 
             || !Number.isSafeInteger(asset.expandedBytes) || asset.expandedBytes! <= 0 || asset.expandedBytes! > 256 * 1024 ** 2)) throw new Error('运行库发行包与目标不匹配')
           if (windows) await runLocalModelProcess('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', asset.runtimePackage ? runtimePackageExtractScript : extractScript], {
             signal, env: { ...process.env, JAVDEX_AI_ARCHIVE: partial, JAVDEX_AI_DIRECTORY: expanded,
-              JAVDEX_AI_EXPANDED_LIMIT: String(asset.expandedBytes ?? 1024 ** 3) }
+              JAVDEX_AI_EXPANDED_LIMIT: String(asset.expandedBytes ?? 1024 ** 3),
+              JAVDEX_AI_HAAS_BUNDLE: asset.id === 'speech-cpp' && windowsHaas ? '1' : '0' }
           })
+          else if (id === 'speech-cpp') await extractSpeechExecutable(partial, expanded, signal, asset.expandedBytes!)
           else {
             if (!asset.archivePrefix) throw new Error('运行库资源与当前平台不匹配')
             await extractPosixRuntime(partial, expanded, asset.archivePrefix, signal, asset.expandedBytes)

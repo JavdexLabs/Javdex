@@ -51,6 +51,84 @@ async function fixture() {
     cleanup: async () => { await jobs.close(); await fs.rm(root, { recursive: true, force: true }) } }
 }
 
+test('single remote STRM generation uses the checkpoint queue and retains results when a saved file is deleted', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-remote-strm-queue-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const source: PlaybackSource = { title: 'STRM', mediaName: 'MOVIE.strm', target: { libraryId: 1, videoId: 2, resourceId: 3 },
+    mode: 'strm', locator: 'https://media.invalid/get?signature=private', identityKey: 'remote', revision: '1', resumeKey: 'strm-v1' }
+  const audioReads: string[] = [], publications: string[] = []
+  let disconnected = false, anchorRevision = 'a'.repeat(64)
+  let state = ''
+  const tasks = createSubtitleTasks({ root, cacheRoot: path.join(root, 'cache'), resolve: async () => {
+    if (disconnected) throw new Error('服务端已断开')
+    return source
+  }, validate: async () => {},
+    storage: {
+      inspect: async () => ({ files: {}, anchorRevision }),
+      readSaved: async () => [],
+      publishRemote: async (_source, output, anchor, content) => {
+        assert.equal(output, 'bilingual')
+        assert.equal(anchor, 'a'.repeat(64))
+        publications.push(content)
+        return { name: 'MOVIE.zh-ja.ai.ass' }
+      }
+    },
+    runtime: { installed: async () => true, paths: () => ({ asrVersion: 'asr', translationVersion: 'translate' }) as AiRuntimePaths },
+    acquireRuntime: async () => () => {},
+    inference: ((_paths, _work, options) => {
+      assert.equal(options?.strmInput, true)
+      return {
+        probe: async (url: string) => { audioReads.push(url); return { index: 1, identity: 'audio' } },
+        recognize: async (url: string, _index: number, start: number, end: number) => {
+          audioReads.push(url)
+          return [{ start, end, japanese: '日本語' }]
+        },
+        translate: async cues => cues.map(cue => ({ ...cue, chinese: '中文' })),
+        close: async () => {}, translateText: async () => ''
+      }
+    }) as typeof createOfflineSubtitleInference
+  })
+  tasks.subscribe(() => { void tasks.snapshot().then(snapshot => { state = snapshot.tasks[0]?.status ?? '' }) })
+  try {
+    tasks.observe(true, null, 0)
+    const start = (audio = 1, current = () => true) => tasks.startForPlayback(source, audio, 4, current)
+    await assert.rejects(start(1, () => false), /播放会话或音轨已变化/)
+    assert.equal((await tasks.snapshot()).tasks.length, 0)
+    const [id, repeated] = await Promise.all([start(), start()])
+    assert.ok(id)
+    assert.equal(repeated, id)
+    await tasks.action(id, 'pause')
+    assert.equal(await start(), id)
+    assert.deepEqual((await tasks.snapshot()).tasks.map(task => [task.id, task.status]), [[id, 'paused']])
+    anchorRevision = 'b'.repeat(64)
+    const changed = await start()
+    assert.ok(changed && changed !== id)
+    await tasks.action(changed, 'remove')
+    anchorRevision = 'a'.repeat(64)
+    assert.deepEqual((await tasks.snapshot()).tasks.map(task => [task.id, task.status]), [[id, 'paused']])
+    await tasks.action(id, 'resume')
+    tasks.observe(false, null, 0)
+    await until(() => state === 'completed')
+    assert.deepEqual(audioReads, [source.locator, source.locator])
+    assert.match(publications[0], /日本語.*中文|中文.*日本語/)
+    await tasks.deleteRemoteFile(source, 'MOVIE.zh-ja.ai.ass', async () => {})
+    assert.equal((await tasks.snapshot()).tasks[0].status, 'awaiting-save')
+    assert.equal(await start(), id)
+    tasks.observe(true, null, 0)
+    const japanese = await tasks.enqueue(source, 2, 4, 'japanese')
+    assert.equal(await start(2), japanese)
+    assert.equal(tasks.state(japanese)?.job.status, 'queued')
+    await tasks.action(japanese, 'remove')
+    tasks.observe(false, null, 0)
+    disconnected = true
+    const filename = path.join(root, 'export.ass')
+    await tasks.action(id, 'retry-save', { filename, replace: true })
+    assert.equal(await fs.readFile(filename, 'utf8'), publications[0])
+    assert.equal((await tasks.snapshot()).tasks[0].status, 'completed')
+  } finally { await tasks.close() }
+  assert.doesNotMatch(await fs.readFile(path.join(root, 'tasks.json'), 'utf8'), /signature|media\.invalid/)
+})
+
 test('batch joins the device queue exactly once, respects user pauses and never replaces an existing sidecar', async () => {
   const f = await fixture()
   try {
@@ -266,7 +344,8 @@ test('the player reuses the saved sidecar after clearing task history and restor
 
     for (const installed of [false, true]) {
       modelsInstalled = installed
-      const enabled = await display.command(sessionId, { action: 'start' })
+      await display.start(sessionId)
+      const enabled: AiSubtitleSnapshot = display.snapshot()!
       assert.equal(enabled.enabled, true)
       assert.equal(enabled.taskId, undefined)
       assert.deepEqual(enabled.savedSubtitle, { output: 'bilingual', active: true })
@@ -283,7 +362,8 @@ test('the player reuses the saved sidecar after clearing task history and restor
     await discovery.refresh()
     display.tick(playback())
     assert.equal(display.snapshot()?.sessionId, sessionId)
-    assert.deepEqual((await display.command(sessionId, { action: 'start' })).savedSubtitle, { output: 'japanese', active: true })
+    await display.start(sessionId)
+    assert.deepEqual(display.snapshot()?.savedSubtitle, { output: 'japanese', active: true })
     display.selectionChanged()
     selected = 1
     assert.equal(display.snapshot()?.enabled, false)
@@ -310,6 +390,24 @@ test('a byte-identical existing sidecar stays user-owned and save retry reuses r
     await fs.writeFile(filename, 'user edited')
     await assert.rejects(f.jobs.action(id, 'delete-output'), /外部修改/)
     assert.equal(await fs.readFile(filename, 'utf8'), 'user edited')
+  } finally { await f.cleanup() }
+})
+
+test('deleting a file from the subtitle list preserves its AI task and allows resaving after restart', async () => {
+  const f = await fixture()
+  try {
+    const filename = subtitleOutputPath(f.source.locator, 'japanese')
+    const id = await f.jobs.enqueue(f.source, 1, 15, 'japanese')
+    await until(() => f.jobs.state(id)?.job.status === 'completed' && f.leases() === 0)
+    const original = await fs.readFile(filename, 'utf8')
+    await f.jobs.deleteFile(filename, () => fs.unlink(filename))
+    await assert.rejects(fs.stat(filename), { code: 'ENOENT' })
+    await f.restart()
+    assert.equal(f.jobs.state(id)?.job.status, 'awaiting-save')
+    assert.equal(f.jobs.state(id)?.job.outputName, null)
+    await f.jobs.action(id, 'retry-save')
+    assert.equal(f.recognizes(), 1)
+    assert.equal(await fs.readFile(filename, 'utf8'), original)
   } finally { await f.cleanup() }
 })
 
@@ -409,7 +507,7 @@ test('closing the playback subscriber keeps generation running without late subt
     changed: () => {}, exportFile: async () => {} })
   try {
     f.waitRecognition(async signal => { await delay(30, undefined, { signal }) })
-    await display.command('one', { action: 'start' })
+    await display.start('one')
     const id = display.snapshot()!.taskId!
     await until(() => f.recognizes() === 1)
     playback = null; await display.stop()
@@ -420,24 +518,26 @@ test('closing the playback subscriber keeps generation running without late subt
   } finally { await display.close(); await f.cleanup() }
 })
 
-test('a manual subtitle choice cancels a pending AI attachment without cancelling its queued work', async () => {
+test('a manual subtitle choice cancels a pending AI request before it creates or attaches a task', async () => {
   const f = await fixture()
   let resolve!: () => void
   const blocked = new Promise<void>(done => { resolve = done })
   let entered = false, updates = 0
-  const jobs = { ...f.jobs, enqueue: async (...args: Parameters<typeof f.jobs.enqueue>) => { entered = true; await blocked; return f.jobs.enqueue(...args) } }
+  const jobs = { ...f.jobs, startForPlayback: async (...args: Parameters<typeof f.jobs.startForPlayback>) => {
+    entered = true; await blocked; return f.jobs.startForPlayback(...args)
+  } }
   const playback = { sessionId: 'one', seekable: true, duration: 30, position: 0, phase: 'playing', paused: false, tracks: [] } as unknown as PlaybackSnapshot
   const native = { selectedAudioStream: () => 1, updateGeneratedSubtitle: async () => { updates++ } } as unknown as NativePlayback
   const display = createBackgroundSubtitleDisplay({ jobs, root: f.root, native, playback: () => playback,
     source: () => f.source, base: () => ({ installed: true, phase: 'idle', sessionId: null, enabled: false }) as AiSubtitleSnapshot,
     changed: () => {}, exportFile: async () => {} })
   try {
-    const starting = display.command('one', { action: 'start' })
+    const starting = display.start('one')
     await until(() => entered)
     display.selectionChanged(); resolve(); await starting
     assert.equal(display.snapshot()?.enabled, false)
     assert.equal(updates, 0)
-    assert.equal((await f.jobs.snapshot()).tasks.length, 1)
+    assert.equal((await f.jobs.snapshot()).tasks.length, 0)
   } finally { resolve(); await display.close(); await f.cleanup() }
 })
 
@@ -455,7 +555,7 @@ test('removing an attached paused task clears its display and restores the previ
     changed: () => {}, exportFile: async () => {} })
   try {
     f.waitRecognition(signal => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true })))
-    await display.command('one', { action: 'start' })
+    await display.start('one')
     const id = display.snapshot()!.taskId!
     await until(() => f.recognizes() === 1 && selected)
     await f.jobs.action(id, 'pause')

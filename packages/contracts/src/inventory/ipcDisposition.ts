@@ -418,6 +418,7 @@ export const IPC_DISPOSITION = {
   SUBTITLE_TASKS_COMMAND: desktop('Persistent local subtitle task lifecycle and native save dialogs'),
   SUBTITLE_FILES_LIST: desktop('Authorized local resource subtitle associations and sidecar availability'),
   SUBTITLE_FILES_ADD: desktop('Native subtitle picker and persistent device-local resource associations'),
+  SUBTITLE_FILES_DELETE: desktop('Remove a revision-bound local subtitle file and refresh associations'),
   PLAYBACK_SUBTITLE_REFRESH: desktop('Session-bound local subtitle discovery'),
   PLAYBACK_AI_SUBTITLE_COMMAND: desktop('Validated session-scoped offline subtitle lifecycle and display'),
   PLAYBACK_AI_SUBTITLE_CHANGED: event('Offline subtitle setup and generation progress'),

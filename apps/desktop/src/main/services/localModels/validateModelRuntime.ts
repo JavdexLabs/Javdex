@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { isLocalTranslationModel } from '@shared/desktop/localModels'
+import { createHaasRecognizer } from './haasInference'
 import type { LocalExecutionStatus, LocalModelId } from '@shared/desktop/localModels'
 import type { AiRuntimePaths } from './runtimeInstaller'
 import { createLocalTextInference } from './textInference'
@@ -14,7 +16,7 @@ export async function validateModelRuntime(paths: AiRuntimePaths, model: LocalMo
     status: (_kind: unknown, value: LocalExecutionStatus) => { result = value } } }
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(120000)])
   bounded.throwIfAborted()
-  if (model !== 'kotoba') {
+  if (isLocalTranslationModel(model)) {
     const inference = createLocalTextInference(probe)
     try { await inference.translateText('こんにちは。', bounded); return result }
     finally { await inference.close() }
@@ -30,6 +32,14 @@ export async function validateModelRuntime(paths: AiRuntimePaths, model: LocalMo
     for (let index = 0; index < samples; index++) wav.writeInt16LE(Math.round(200 * Math.sin(index * Math.PI / 40)), 44 + index * 2)
     const input = path.join(directory, 'probe.wav'), output = path.join(directory, 'probe')
     await fs.writeFile(input, wav)
+    if (model === 'haas-ja-v1.0') {
+      const recognizer = createHaasRecognizer(probe)
+      try {
+        await recognizer.recognize(input, bounded, false)
+        await recognizer.recognize(input, bounded)
+        return result
+      } finally { await recognizer.close() }
+    }
     // No VAD: the short probe must actually execute the encoder/decoder.
     const args = ['-m', paths.kotoba, '-f', input, '-l', 'ja', '-t', '2', '-mc', '0', '-ojf', '-of', output]
     const execution = await selectLocalExecution(paths.whisper, paths.kotoba, 'recognition', probe.acceleration)

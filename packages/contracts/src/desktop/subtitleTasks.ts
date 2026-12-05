@@ -24,16 +24,19 @@ export interface SubtitleTaskView {
   translatedSeconds: number
   error: string | null
   outputName: string | null
+  canDeleteOutput?: boolean
 }
 export interface SubtitleTasksSnapshot { tasks: SubtitleTaskView[]; error: string | null }
 export interface SubtitleFileView {
   path: string
   name: string
   source: 'directory' | 'linked'
+  /** Resource-bound revision for deletion of a listed regular file. */
+  deleteRevision?: string
   available: boolean
   error: string | null
 }
-export interface SubtitleFilesSnapshot { files: SubtitleFileView[]; error: string | null }
+export interface SubtitleFilesSnapshot { files: SubtitleFileView[]; error: string | null; serverSide?: boolean; readOnly?: boolean }
 export interface SubtitlePreparation {
   duration: number | null
   error: string | null

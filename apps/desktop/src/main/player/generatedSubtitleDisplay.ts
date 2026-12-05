@@ -2,8 +2,9 @@ import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { NativePlayback, NativePlaybackState } from './nativePlayback'
 import type { PlaybackHostBridge } from './playbackHostFactory'
+import { externalSubtitleTrackIds, normalizeSubtitlePath } from './aiSubtitles/subtitleFiles'
 
-type SubtitleDisplay = Pick<NativePlayback, 'addSubtitle' | 'updateGeneratedSubtitle' | 'removeGeneratedSubtitle' | 'generatedSubtitleSelected'
+type SubtitleDisplay = Pick<NativePlayback, 'addSubtitle' | 'removeSubtitleFile' | 'updateGeneratedSubtitle' | 'removeGeneratedSubtitle' | 'generatedSubtitleSelected'
   | 'subtitleCommandErrors' | 'generatedSubtitleCommandErrors' | 'selectedAudioStream'>
 /** Generated subtitles own a logical selection and asynchronous acknowledgements,
  * independently of resource transport, presentation and the playback engine. */
@@ -41,8 +42,7 @@ export function createGeneratedSubtitleDisplay(platform = process.platform) {
     } catch { return [] }
   }
   const matchesGenerated = (file: string): boolean => {
-    const normalize = (filename: string): string => platform === 'win32' ? path.resolve(filename).toLowerCase() : path.resolve(filename)
-    return generated !== null && normalize(generated.file) === normalize(file)
+    return generated !== null && normalizeSubtitlePath(generated.file, platform) === normalizeSubtitlePath(file, platform)
   }
   const overlay = (operation: 'update' | 'visible' | 'clear', document = '', visible = false): number => {
     if (!alive || !bridge?.generatedSubtitles || bridge.inspect().generatedSubtitleOverlayVersion !== 1)
@@ -82,6 +82,14 @@ export function createGeneratedSubtitleDisplay(platform = process.platform) {
     addSubtitle(file, select = true): void {
       if (select) { subtitleSelectionRevision++; if (generated) generated.ownsSelection = false; showGenerated(false) }
       command(['sub-add', file, select ? 'select' : 'auto', path.basename(file)])
+    },
+    async removeSubtitleFile(file): Promise<void> {
+      const epoch = generation
+      const find = () => externalSubtitleTrackIds(bridge?.inspect()['track-list'], file, platform)
+      const matching = find()
+      if (!matching.length) return
+      for (const id of matching) command(['sub-remove', String(id)])
+      await subtitleState(epoch, () => find().length === 0)
     },
     async updateGeneratedSubtitle(file, select, signal, document): Promise<void> {
       const epoch = generation

@@ -1,10 +1,12 @@
 import path from 'node:path'
 import type { AiSubtitleCommand, AiSubtitleSnapshot } from '@shared/desktop/aiSubtitles'
 import type { PlaybackSnapshot } from '@shared/desktop/playback'
+import { isStructuredError } from '@shared/protocol/errors'
 import type { PlaybackSource } from '../playbackSource'
 import type { NativePlayback } from '../nativePlayback'
 import type { SubtitleTasks } from './subtitleTasks'
 import { renderSubtitleAss, renderSubtitleSrt } from './subtitleDocument'
+import { normalizeSubtitlePath } from './subtitleFiles'
 import { createSubtitleLog } from './subtitleLog'
 import type { createSubtitleDiscovery } from '../subtitleDiscovery'
 
@@ -19,7 +21,7 @@ interface Dependencies {
   playback(): PlaybackSnapshot | null
   source(id: string): PlaybackSource
   base(): AiSubtitleSnapshot
-  changed(state: AiSubtitleSnapshot): void
+  changed(): void
   exportFile(content: { ass: string; srt: string }): Promise<void>
   openLog?(content: string): Promise<void>
 }
@@ -27,18 +29,22 @@ interface Dependencies {
 export function createBackgroundSubtitleDisplay(deps: Dependencies) {
   let attached: { session: string; job: string; audio: number; file: string; previous: number | null; controller: AbortController } | null = null
   let saved: { session: string; selection: Awaited<ReturnType<SavedSubtitleFiles['selectSavedAiSubtitle']>> } | null = null
-  let pendingSelection: AbortController | null = null
+  let pendingSelection: { file: string; controller: AbortController } | null = null
   let savedAvailability: { session: string; output: NonNullable<AiSubtitleSnapshot['savedSubtitle']>['output'] } | null = null
-  let selectedSession: string | null = null, revision = 0, closed = false
+  let starting: { session: string; audio?: number } | null = null
+  let selectedSession: string | null = null, closed = false
   let display: AiSubtitleSnapshot['display'] = 'bilingual', fontSize = 42
   let first = false, document = '', rendering: Promise<void> | null = null, displayError: string | null = null
+  let detaching: Promise<void> | null = null
   let remoteBusy = false
+  const ownsSession = (id: string): boolean => starting?.session === id || attached?.session === id || saved?.session === id
   const snapshot = (): AiSubtitleSnapshot => {
-    const id = deps.playback()?.sessionId
+    const playback = deps.playback(), id = playback?.sessionId
     const state = deps.base(), value = attached && attached.session === id ? deps.jobs.state(attached.job) : null
     const activeFile = saved && saved.session === id ? saved.selection : null
     const availability = activeFile ?? (savedAvailability?.session === id ? savedAvailability : null)
-    return { ...state, sessionId: id && (selectedSession === id || availability) ? id : null, enabled: !!value || !!activeFile, display, fontSize,
+    return { ...state, sessionId: id && (selectedSession === id || availability) ? id : null, enabled: !!value || !!activeFile,
+      display, fontSize,
       ...(availability ? { savedSubtitle: { output: availability.output, active: !!activeFile } } : {}),
       ...(activeFile ? { phase: 'ready' as const, error: null } : {}),
       ...(value ? { taskId: value.job.id, taskStatus: value.job.status, duration: value.job.duration,
@@ -57,7 +63,10 @@ export function createBackgroundSubtitleDisplay(deps: Dependencies) {
       await deps.native.updateGeneratedSubtitle?.(owner.file, first, owner.controller.signal, body)
       if (attached === owner && !owner.controller.signal.aborted) { document = body; first = false }
     })().catch(cause => {
-      if (attached === owner && !owner.controller.signal.aborted) displayError = cause instanceof Error ? cause.message : '字幕显示失败'
+      if (attached === owner && !owner.controller.signal.aborted) {
+        displayError = cause instanceof Error ? cause.message : '字幕显示失败'
+        deps.changed()
+      }
     }).finally(() => { rendering = null; if (attached === owner && !displayError) render() })
   }
   function observe(): void {
@@ -68,78 +77,108 @@ export function createBackgroundSubtitleDisplay(deps: Dependencies) {
   const changed = (): void => {
     if (closed) return
     if (attached && !deps.jobs.state(attached.job)) { void detach(); return }
-    if (selectedSession) { render(); deps.changed(snapshot()) }
+    if (selectedSession) { render(); deps.changed() }
   }
   const unsubscribe = deps.jobs.subscribe(changed)
-  async function detach(invalidate = true): Promise<void> {
-    if (invalidate) revision++
-    pendingSelection?.abort(); pendingSelection = null
+  function detach(invalidate = true): Promise<void> {
+    if (invalidate) starting = null
+    if (detaching) return detaching
+    pendingSelection?.controller.abort(); pendingSelection = null
     const priorSaved = saved; saved = null
-    if (priorSaved) deps.savedFiles?.restoreSavedAiSubtitle(priorSaved.session, priorSaved.selection)
     const old = attached; attached = null; old?.controller.abort()
-    await rendering
-    if (old && deps.playback()?.sessionId === old.session) {
-      try { await deps.native.removeGeneratedSubtitle?.(old.file, old.previous) } catch { /* Session teardown may already remove the overlay. */ }
+    detaching = (async () => {
+      if (priorSaved) deps.savedFiles?.restoreSavedAiSubtitle(priorSaved.session, priorSaved.selection)
+      await rendering
+      if (old && deps.playback()?.sessionId === old.session) {
+        try { await deps.native.removeGeneratedSubtitle?.(old.file, old.previous) } catch { /* Session teardown may already remove the overlay. */ }
+      }
+      document = ''; displayError = null; observe(); changed()
+    })().finally(() => { detaching = null })
+    return detaching
+  }
+  // Older business packages without subtitle storage still support live inference.
+  async function start(id: string): Promise<boolean> {
+    if (closed || deps.playback()?.sessionId !== id) throw new Error('播放会话已变化')
+    if (attached?.session === id || saved?.session === id) return true
+    const request: NonNullable<typeof starting> = { session: id }
+    starting = request; selectedSession = id
+    const current = (): boolean => starting === request && !closed
+      && deps.playback()?.sessionId === id && deps.playback()?.phase !== 'error'
+      && (request.audio == null || deps.native.selectedAudioStream?.() === request.audio)
+    const selectSaved = async (): Promise<boolean> => {
+      const files = deps.savedFiles
+      await files?.refresh()
+      if (!current()) return true
+      const file = files?.savedAiSubtitle(id)
+      savedAvailability = file ? { session: id, output: file.output } : null
+      if (!file || !files) return false
+      const controller = new AbortController()
+      pendingSelection = { file: file.file, controller }
+      try {
+        const selection = await files.selectSavedAiSubtitle(id, file, controller.signal)
+        if (current()) { saved = { session: id, selection }; changed() }
+      } finally {
+        if (pendingSelection?.controller === controller) pendingSelection = null
+      }
+      return true
     }
-    document = ''; displayError = null; observe(); changed()
+    try {
+      await detach(false)
+      if (!current()) return true
+      if (await selectSaved()) return true
+      const playback = deps.playback()
+      if (!current() || !playback) return true
+      const source = deps.source(id)
+      const duration = playback.seekable ? playback.duration : null
+      const audio = deps.native.selectedAudioStream?.()
+      if (!deps.base().installed) throw new Error('请先下载离线字幕模型与运行库')
+      if (duration == null) throw new Error('请等待影片加载完成')
+      if (audio == null) throw new Error('请选择影片内的音轨')
+      request.audio = audio
+      const job = await deps.jobs.startForPlayback(source, audio, duration, current)
+      if (!current()) return true
+      if (!job) {
+        if (await selectSaved()) return true
+        throw new Error('无法加载已保存的字幕，请在字幕管理中刷新后重试')
+      }
+      attached = { session: id, job, audio, file: path.join(deps.root, job, 'display.ass'),
+        previous: deps.playback()?.tracks.find(track => track.type === 'sub' && track.selected)?.id ?? null, controller: new AbortController() }
+      first = true; document = ''; displayError = null; observe(); changed()
+      return true
+    } catch (error) {
+      if (!current()) return true
+      if (isStructuredError(error) && error.code === 'UNSUPPORTED_CAPABILITY') return false
+      throw error
+    } finally {
+      if (starting === request) starting = null
+    }
   }
   return {
     selectionChanged(): void {
-      revision++; first = false; pendingSelection?.abort()
+      starting = null; first = false; pendingSelection?.controller.abort()
       if (saved) { saved = null; changed() }
+      if (attached) void detach()
     },
+    ownsSession,
+    start,
     snapshot: (): AiSubtitleSnapshot | null => {
-      const id = deps.playback()?.sessionId
+      const playback = deps.playback(), id = playback?.sessionId
       return id && (selectedSession === id || savedAvailability?.session === id) ? snapshot() : null
     },
     stop: detach,
+    async fileRemoved(filename: string, jobs: string[]): Promise<boolean> {
+      const key = normalizeSubtitlePath(filename)
+      const owned = Boolean(saved && normalizeSubtitlePath(saved.selection.file) === key
+        || pendingSelection && normalizeSubtitlePath(pendingSelection.file) === key
+        || attached && jobs.includes(attached.job))
+      if (owned) await detach()
+      return owned
+    },
     async command(id: string, command: AiSubtitleCommand): Promise<AiSubtitleSnapshot> {
       const playback = deps.playback()
       if (closed || playback?.sessionId !== id) throw new Error('播放会话已变化')
       selectedSession = id
-      if (command.action === 'start') {
-        if (attached?.session === id || saved?.session === id) return snapshot()
-        const request = ++revision
-        await detach(false)
-        const current = (): boolean => request === revision && !closed && deps.playback()?.sessionId === id
-        if (!current()) return snapshot()
-        const files = deps.savedFiles
-        await files?.refresh()
-        if (!current()) return snapshot()
-        const file = files?.savedAiSubtitle(id)
-        if (files) savedAvailability = file ? { session: id, output: file.output } : null
-        const source = deps.source(id)
-        const duration = playback.seekable ? playback.duration : null
-        const audio = duration != null && (!file || deps.base().installed) ? deps.native.selectedAudioStream?.() : null
-        let job: string | null = null
-        if (file && files) {
-          if (audio != null && duration != null) {
-            // A saved file remains useful if its task or intermediate data has been removed.
-            job = await deps.jobs.reuseForPlayback(source, audio, duration).catch(() => null)
-          }
-          if (!current()) return snapshot()
-          if (!job) {
-            const controller = new AbortController()
-            pendingSelection = controller
-            try {
-              const selection = await files.selectSavedAiSubtitle(id, file, controller.signal)
-              if (current()) { saved = { session: id, selection }; changed() }
-            } catch (error) {
-              if (current()) throw error
-            } finally {
-              if (pendingSelection === controller) pendingSelection = null
-            }
-            return snapshot()
-          }
-        }
-        if (duration == null) throw new Error('请等待影片加载完成')
-        if (audio == null) throw new Error('请选择影片内的音轨')
-        job ??= await deps.jobs.enqueue(source, audio, duration)
-        if (!current()) return snapshot()
-        attached = { session: id, job, audio, file: path.join(deps.root, job, 'display.ass'),
-          previous: playback.tracks.find(track => track.type === 'sub' && track.selected)?.id ?? null, controller: new AbortController() }
-        first = true; document = ''; displayError = null; observe(); changed()
-      } else if (command.action === 'stop') await detach()
+      if (command.action === 'stop') await detach()
       else if (command.action === 'display') { display = command.value; changed() }
       else if (command.action === 'font-size') { fontSize = command.value; changed() }
       else if (command.action === 'retry' && attached) {
@@ -163,11 +202,12 @@ export function createBackgroundSubtitleDisplay(deps: Dependencies) {
       if (attached && (playback?.sessionId !== attached.session || playback.phase === 'error')) void detach()
       else if (attached && deps.native.selectedAudioStream?.() != null && deps.native.selectedAudioStream() !== attached.audio) void detach()
       if (saved && (playback?.sessionId !== saved.session || playback.phase === 'error')) void detach()
-      const candidate = playback?.source === 'local' && playback.phase !== 'error' ? deps.savedFiles?.savedAiSubtitle(playback.sessionId) : null
+      const candidate = playback && playback.phase !== 'error'
+        ? deps.savedFiles?.savedAiSubtitle(playback.sessionId) : null
       const availability = candidate && playback ? { session: playback.sessionId, output: candidate.output } : null
       if (availability?.session !== savedAvailability?.session || availability?.output !== savedAvailability?.output) {
         savedAvailability = availability
-        if (playback?.source === 'local') deps.changed(snapshot())
+        deps.changed()
       }
       observe()
     },

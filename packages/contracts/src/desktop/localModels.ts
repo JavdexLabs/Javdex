@@ -1,5 +1,7 @@
-export const LOCAL_TRANSLATION_MODEL_IDS = ['qwen3', 'hy-mt2-7b'] as const
-export const LOCAL_MODEL_IDS = ['qwen3', 'kotoba', 'hy-mt2-7b'] as const
+export const LOCAL_TRANSLATION_MODEL_IDS = ['qwen3', 'hy-mt2-7b', 'hy-mt3-7b'] as const
+export const LOCAL_RECOGNITION_MODEL_IDS = ['kotoba', 'haas-ja-v1.0'] as const
+export const LOCAL_MODEL_IDS = ['qwen3', 'kotoba', 'hy-mt2-7b', 'hy-mt3-7b', 'haas-ja-v1.0'] as const
+export type LocalRecognitionModelId = typeof LOCAL_RECOGNITION_MODEL_IDS[number]
 export type LocalTranslationModelId = typeof LOCAL_TRANSLATION_MODEL_IDS[number]
 export type LocalModelId = typeof LOCAL_MODEL_IDS[number]
 export const LOCAL_MODEL_DOWNLOAD_SOURCES = ['official', 'hf-mirror'] as const
@@ -28,10 +30,20 @@ export interface LocalAccelerationSnapshot {
   /** False when Vulkan enumeration still needs its probe component. */
   detectionComplete?: boolean
 }
-export type LocalModelGroup = 'speech' | 'text'
+export const LOCAL_MODEL_GROUPS = ['speech', 'speech-experimental', 'text'] as const
+export type LocalModelGroup = typeof LOCAL_MODEL_GROUPS[number]
+export function localModelGroup(model: LocalModelId): LocalModelGroup {
+  if (model === 'haas-ja-v1.0') return 'speech-experimental'
+  return model === 'kotoba' ? 'speech' : 'text'
+}
+export function isLocalTranslationModel(model: LocalModelId): model is LocalTranslationModelId {
+  return LOCAL_TRANSLATION_MODEL_IDS.some(id => id === model)
+}
 export interface LocalRuntimeComponent {
   /** Includes incomplete downloads and damaged installations that can be removed. */
   hasFiles?: boolean
+  /** A shared component can be prepared here but is retained when this environment is removed. */
+  shared?: boolean
   id: string
   group: LocalModelGroup
   name: string
@@ -72,7 +84,7 @@ export interface LocalDependencyCheck {
 }
 export interface LocalModelRef { model: LocalModelId; variant: string }
 export interface LocalModelUsage {
-  subtitleRecognition: LocalModelRef & { model: 'kotoba' }
+  subtitleRecognition: LocalModelRef & { model: LocalRecognitionModelId }
   subtitleTranslation: LocalModelRef & { model: LocalTranslationModelId }
   textTranslation: LocalModelRef & { model: LocalTranslationModelId; mode: LocalTranslationMode }
 }
@@ -119,6 +131,7 @@ export interface LocalModelVariantView {
 export interface LocalModelView {
   id: LocalModelId
   name: string
+  obsolete?: true
   purpose: string
   bytes: number
   installed: boolean

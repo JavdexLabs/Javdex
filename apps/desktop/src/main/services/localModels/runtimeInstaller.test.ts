@@ -5,12 +5,16 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { createAiRuntimeInstaller, type RuntimeInstallEvent } from './runtimeInstaller'
-import { LOCAL_MODEL_ASSETS, aiRuntimeAssets, type AiRuntimeAsset } from './runtimeManifest'
+import { LOCAL_MODEL_ASSETS, aiRuntimeAssets, WINDOWS_HAAS_ENGINE_FILES, WINDOWS_HAAS_LOADER_FILES,
+  WINDOWS_HAAS_SPLIT_ENGINE_SHA256, WINDOWS_WHISPER_VULKAN_ARCHIVE, type AiRuntimeAsset } from './runtimeManifest'
 import { modelAssetDirectory, modelDownloadFile, runtimeAssetDirectory } from './modelStorage'
 import { runtimeTar } from './runtimeArchiveFixtures'
 import { gpuRuntimeAssets } from './gpuManifest'
+import { localModelAssets } from './modelCatalog'
 
 const contents = Buffer.from('model fixture data')
+// A ZIP with a regular `speech` entry and the upstream-style libspeech symlink.
+const speechZip = Buffer.from('UEsDBBQAAAAIAAAAIQC3HYjACAAAAAYAAAAGAAAAc3BlZWNoy0ssySxLBQBQSwMEFAAAAAAAAAAhAGCqUBUOAAAADgAAAAwAAABsaWJzcGVlY2guc29saWJzcGVlY2guc28uNFBLAQIUAxQAAAAIAAAAIQC3HYjACAAAAAYAAAAGAAAAAAAAAAAAAADtgQAAAABzcGVlY2hQSwECFAMUAAAAAAAAACEAYKpQFQ4AAAAOAAAADAAAAAAAAAAAAAAA/6EsAAAAbGlic3BlZWNoLnNvUEsFBgAAAAACAAIAbgAAAGQAAAAAAA==', 'base64')
 function asset(filename: string): AiRuntimeAsset {
   return { ...LOCAL_MODEL_ASSETS.find(item => item.id === 'translation-model')!,
     model: { ...LOCAL_MODEL_ASSETS.find(item => item.id === 'translation-model')!.model!, precision: filename.replace('.gguf', '') }, id: 'translation-model', label: 'Fixture', filename, bytes: contents.length,
@@ -19,6 +23,50 @@ function asset(filename: string): AiRuntimeAsset {
 function assets(filename: string): AiRuntimeAsset[] {
   return LOCAL_MODEL_ASSETS.map(item => item.id === 'translation-model' ? asset(filename) : item)
 }
+
+test('POSIX Haas installs only the pinned executable, without any ZIP symlink or Windows loader', async t => {
+  const parent = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-haas-posix-'))
+  t.after(() => fs.rm(parent, { recursive: true, force: true }))
+  for (const [platform, arch, backend] of [['darwin', 'arm64', 'metal'], ['linux', 'x64', 'cpu']] as const) {
+    const target = { platform, arch }, root = path.join(parent, platform)
+    const manifest = localModelAssets({}, 'qwen3', target).map(entry => entry.id === 'speech-cpp'
+      ? { ...entry, sha256: createHash('sha256').update(speechZip).digest('hex'), bytes: speechZip.byteLength } : entry)
+    const installer = createAiRuntimeInstaller(root, async () => new Response(new Uint8Array(speechZip)), manifest, { target })
+    await installer.install(new AbortController().signal, () => {}, ['speech-cpp'])
+    const haas = installer.paths().haas!
+    assert.equal(haas.backend, backend)
+    assert.equal(haas.loaderDirectory, undefined)
+    assert.equal(await fs.readFile(haas.executable, 'utf8'), 'native')
+    assert.deepEqual((await fs.readdir(path.dirname(haas.executable))).sort(), ['LICENSE-ggml.txt', 'LICENSE.txt', 'NOTICE.txt', 'asset.json', 'speech'])
+    assert.equal(await installer.assetsInstalled(['speech-cpp']), true)
+  }
+})
+
+test('Windows Haas recognizes a complete split install with the original subtitle identity', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-haas-split-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const target = { platform: 'win32', arch: 'x64' }
+  const manifest = localModelAssets({}, 'qwen3', target)
+  const engine = runtimeAssetDirectory(root, 'speech-cpp', target)
+  const loader = runtimeAssetDirectory(root, 'speech-loader', target)
+  for (const [directory, hashes, identity] of [[engine, WINDOWS_HAAS_ENGINE_FILES, WINDOWS_HAAS_SPLIT_ENGINE_SHA256],
+    [loader, WINDOWS_HAAS_LOADER_FILES, WINDOWS_WHISPER_VULKAN_ARCHIVE.sha256]] as const) {
+    await fs.mkdir(directory, { recursive: true })
+    const files = Object.entries(hashes).map(([name, sha256]) => ({ name, sha256, bytes: 7 }))
+    for (const { name } of files) await fs.writeFile(path.join(directory, name), 'fixture')
+    await fs.writeFile(path.join(directory, 'asset.json'), JSON.stringify({ target: 'win32-x64', sha256: identity, files }))
+  }
+  const installer = createAiRuntimeInstaller(root, undefined, manifest, { target })
+  const haas = installer.paths().haas!
+  assert.equal(await installer.assetsInstalled(['speech-cpp']), true)
+  assert.equal(haas.loaderDirectory, loader)
+  assert.ok(haas.version.endsWith(`${WINDOWS_HAAS_SPLIT_ENGINE_SHA256}:${WINDOWS_WHISPER_VULKAN_ARCHIVE.sha256}`))
+  await fs.writeFile(path.join(engine, 'vulkan-1.dll'), 'fixture')
+  assert.equal(await installer.assetsInstalled(['speech-cpp']), false, 'a legacy install must use the original verified loader directory')
+  await fs.unlink(path.join(engine, 'vulkan-1.dll'))
+  await fs.unlink(path.join(loader, 'vulkan-1.dll'))
+  assert.equal(await installer.assetsInstalled(['speech-cpp']), false)
+})
 
 test('inventory rejects file ancestors instead of treating their missing descendants as uninstalled', async t => {
   const parent = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-inventory-ancestor-'))
@@ -173,17 +221,23 @@ test('HY portable assets preserve family and cache identity, shared Qwen weights
   try {
     const qwen = createAiRuntimeInstaller(root, async () => new Response(contents), assets('qwen-fixture.gguf'))
     await qwen.install(new AbortController().signal, () => {}, ['translation-model'])
-    const hyAssets = assets('hy-fixture.gguf').map(item => item.id === 'translation-model' ? { ...item, model: { ...item.model!, family: 'hy-mt2-7b', publisher: 'tencent' }, translationModelId: 'hy-mt2-7b' as const } : item)
-    const hy = createAiRuntimeInstaller(root, async () => new Response(contents), hyAssets)
-    await hy.install(new AbortController().signal, () => {}, ['translation-model'])
-    assert.equal(hy.paths().translationModelId, 'hy-mt2-7b')
-    assert.notEqual(hy.paths().translationVersion, qwen.paths().translationVersion)
-    assert.match(hy.paths().translationVersion!, /^hy-mt2-7b-llama-b11435-prompt-v1:/)
-    assert.match(await fs.readFile(path.join(path.dirname(hy.paths().translationModel), 'NOTICE.txt'), 'utf8'), /Copyright \(C\) 2026 Tencent/)
-    assert.match(await fs.readFile(path.join(path.dirname(hy.paths().translationModel), 'LICENSE.txt'), 'utf8'), /Apache License/)
-    await hy.removeAsset('translation-model')
-    assert.equal(await qwen.assetsInstalled(['translation-model']), true)
-    assert.equal(await hy.assetsInstalled(['translation-model']), false)
+    for (const family of ['hy-mt2-7b', 'hy-mt3-7b'] as const) {
+      const hyAssets = assets('hy-fixture.gguf').map(item => item.id === 'translation-model'
+        ? { ...item, model: { ...item.model!, family, publisher: 'tencent' }, translationModelId: family } : item)
+      const hy = createAiRuntimeInstaller(root, async () => new Response(contents), hyAssets)
+      await hy.install(new AbortController().signal, () => {}, ['translation-model'])
+      assert.equal(hy.paths().translationModelId, family)
+      assert.notEqual(hy.paths().translationVersion, qwen.paths().translationVersion)
+      assert.ok(hy.paths().translationVersion!.startsWith(`${family}-llama-b11435-prompt-v1:`))
+      const modelDirectory = path.dirname(hy.paths().translationModel)
+      const notice = await fs.readFile(path.join(modelDirectory, 'NOTICE.txt'), 'utf8')
+      assert.match(notice, /Copyright \(C\) 2026 Tencent/)
+      assert.ok(notice.toLowerCase().includes(family + '-gguf'))
+      assert.match(await fs.readFile(path.join(modelDirectory, 'LICENSE.txt'), 'utf8'), /Apache License/)
+      await hy.removeAsset('translation-model')
+      assert.equal(await qwen.assetsInstalled(['translation-model']), true)
+      assert.equal(await hy.assetsInstalled(['translation-model']), false)
+    }
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 

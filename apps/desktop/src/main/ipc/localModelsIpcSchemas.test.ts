@@ -15,6 +15,8 @@ test('local model commands reject renderer-selected paths, URLs and arbitrary mo
   assert.equal(schema.safeParse([{ action: 'download', model: 'kotoba', variant: 'kotoba-f16' }]).success, true)
   assert.equal(schema.safeParse([{ action: 'download', model: 'hy-mt2-7b', variant: 'hy-mt2-7b-q6_k' }]).success, true)
   assert.equal(schema.safeParse([{ action: 'translation-model', model: 'hy-mt2-7b' }]).success, true)
+  assert.equal(schema.safeParse([{ action: 'download', model: 'hy-mt3-7b', variant: 'hy-mt3-7b-q4_k_m' }]).success, true)
+  assert.equal(schema.safeParse([{ action: 'translation-model', model: 'hy-mt3-7b' }]).success, true)
   assert.equal(schema.safeParse([{ action: 'translation-model', model: 'index-translate-9b' }]).success, false)
   assert.equal(schema.safeParse([{ action: 'download', model: 'index-translate-9b', variant: 'index-translate-9b-f16' }]).success, false)
   assert.equal(schema.safeParse([{ action: 'download-source', source: 'hf-mirror' }]).success, true)
@@ -37,6 +39,7 @@ test('local model commands reject renderer-selected paths, URLs and arbitrary mo
     { action: 'translation-model', model: 'hy-mt2-7b', variant: 'hy-mt2-7b-q8_0' },
     { action: 'select', model: 'hy-mt2-7b', variant: 'qwen3-q4_k_m' },
     { action: 'download', model: 'hy-mt2-7b', variant: 'hy-mt2-7b-1.25bit' },
+    { action: 'download', model: 'hy-mt3-7b', variant: 'hy-mt3-7b-q8_0' },
     { action: 'translation-model', model: 'index-translate-2b' },
     { action: 'translation-model', model: 'index-echo-9b' },
     { action: 'select', model: 'index-translate-9b', variant: 'index-translate-9b-mmproj-q8_0' },

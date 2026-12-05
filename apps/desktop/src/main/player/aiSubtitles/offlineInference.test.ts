@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { EventEmitter } from 'node:events'
+import { EventEmitter, once } from 'node:events'
+import { createServer } from 'node:http'
 import type { ChildProcess, spawn, SpawnOptions } from 'node:child_process'
 import type { LocalTranslationModelId } from '@shared/desktop/localModels'
 import { createOfflineSubtitleInference } from './offlineInference'
@@ -84,7 +85,83 @@ test('recognition never retries corrupt models or user cancellation on CPU', { s
   }
 })
 
-for (const model of ['qwen3', 'hy-mt2-7b'] as const) {
+test('STRM subtitle tools use scoped byte ranges without passing the signed URL to FFmpeg', async t => {
+  const received: Array<string | undefined> = []
+  const server = createServer((request, response) => {
+    if (request.url === '/redirect') { response.writeHead(307, { location: '/media?signature=fixture' }).end(); return }
+    if (request.url !== '/media?signature=fixture') { response.writeHead(401).end(); return }
+    received.push(request.headers.range)
+    if (request.headers.range === 'bytes=1-1') {
+      response.writeHead(206, { 'content-range': 'bytes 1-1/6', 'content-length': '1' }).end('a'); return
+    }
+    response.writeHead(206, { 'content-range': 'bytes 2-5/6', 'accept-ranges': 'bytes', 'content-length': '4' }).end('wave')
+  })
+  const listening = once(server, 'listening')
+  server.listen(0, '127.0.0.1')
+  await listening
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  t.after(() => { server.close(); server.closeAllConnections() })
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-strm-audio-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const locator = `http://127.0.0.1:${address.port}/redirect`
+  const handles: string[] = []
+  const inference = createOfflineSubtitleInference({ ...createAiRuntimeInstaller(root).paths(), ffprobe: '/probe', ffmpeg: '/extract',
+    recognitionModel: 'haas-ja-v1.0',
+    recognizeHaas: async wav => {
+      assert.equal(await fs.readFile(wav, 'utf8'), 'wave')
+      return [{ start: 4, end: 5, text: 'こんにちは' }]
+    }
+  }, path.join(root, 'work'), { strmInput: true, run: async (executable, args, options) => {
+    const input = executable === '/probe' ? args.at(-1)! : args[args.indexOf('-i') + 1]
+    handles.push(input)
+    assert.deepEqual(args.slice(0, 2), ['-protocol_whitelist', 'http,tcp'])
+    assert.ok(!args.some(arg => arg.includes('signature') || arg === locator))
+    assert.equal((await fetch(input, { headers: { origin: 'https://fixture.invalid' } })).status, 403)
+    const response = await fetch(input, { headers: { range: 'bytes=2-5' }, signal: options?.signal })
+    assert.equal(response.status, 206)
+    assert.equal(response.headers.get('content-range'), 'bytes 2-5/6')
+    const bytes = await response.text()
+    if (executable === '/probe') return JSON.stringify({ streams: [{ index: 1, codec_type: 'audio' }] })
+    assert.equal(args[args.indexOf('-ss') + 1], '57')
+    await fs.writeFile(args.at(-1)!, bytes)
+    return ''
+  } })
+  try {
+    const signal = new AbortController().signal
+    assert.equal((await inference.probe(locator, 1, signal)).index, 1)
+    assert.deepEqual(await inference.recognize(locator, 1, 60, 90, signal), [{ start: 61, end: 62, japanese: 'こんにちは' }])
+    assert.deepEqual(received, ['bytes=1-1', 'bytes=2-5', 'bytes=2-5'])
+    for (const handle of handles) await assert.rejects(fetch(handle))
+  } finally { await inference.close() }
+})
+
+test('Haas uses the shared runtime, preserves chunk-relative times and drops out-of-chunk cues', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-haas-chunk-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const inputs: string[] = []
+  const inference = createOfflineSubtitleInference({ ...createAiRuntimeInstaller(root).paths(), ffmpeg: '/extract',
+    recognitionModel: 'haas-ja-v1.0',
+    recognizeHaas: async (wav, signal) => {
+      signal.throwIfAborted()
+      inputs.push(await fs.readFile(wav, 'utf8'))
+      return [{ start: 0.5, end: 1, text: '前の区間' }, { start: 4, end: 5, text: 'こんにちは' }]
+    }
+  }, path.join(root, 'work'), { run: async (executable, args) => {
+    assert.equal(executable, '/extract')
+    await fs.writeFile(args.at(-1)!, 'wav')
+    return ''
+  } })
+  try {
+    const signal = new AbortController().signal
+    assert.deepEqual(await inference.recognize('/media', 1, 60, 90, signal), [{ start: 61, end: 62, japanese: 'こんにちは' }])
+    await inference.recognize('/media', 1, 90, 120, signal)
+    assert.deepEqual(inputs, ['wav', 'wav'])
+    assert.deepEqual(await fs.readdir(path.join(root, 'work')), [])
+  } finally { await inference.close() }
+})
+
+for (const model of ['qwen3', 'hy-mt2-7b', 'hy-mt3-7b'] as const) {
   test(`${model} serializes owned offline text and subtitle requests with its own model policy`, async () => {
     const f = fixture(model)
     try {
@@ -109,10 +186,10 @@ for (const model of ['qwen3', 'hy-mt2-7b'] as const) {
       assert.deepEqual(f.requests.map(request => request.body.max_tokens), [1536, 768])
       for (const { body } of f.requests) {
         assert.equal(body.stream, false)
-        assert.equal(body.top_p, model === 'hy-mt2-7b' ? 0.6 : 0.8)
+        assert.equal(body.top_p, model === 'qwen3' ? 0.8 : 0.6)
         assert.equal(body.temperature, 0.7)
-        assert.equal(body.chat_template_kwargs === undefined, model === 'hy-mt2-7b')
-        assert.deepEqual(body.stop, model === 'hy-mt2-7b' ? ['<|eos|>', '<|extra_5|>'] : undefined)
+        assert.equal(body.chat_template_kwargs === undefined, model !== 'qwen3')
+        assert.deepEqual(body.stop, model === 'qwen3' ? undefined : ['<|eos|>', '<|extra_5|>'])
         assert.equal((body.messages as Array<{ role: string }>)[0].role, 'user')
       }
       const message = (f.requests[1].body.messages as Array<{ content: string }>)[0].content

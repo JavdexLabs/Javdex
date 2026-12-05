@@ -42,7 +42,7 @@ test('an explicitly saved local preference wins over the presence of older cloud
   const first = createLocalModelManager(root, options)
   try {
     const { usage } = await first.snapshot()
-    await first.setUsage({ ...usage, textTranslation: { ...usage.textTranslation, variant: 'hy-mt2-7b-q6_k' } })
+    await first.setUsage({ ...usage, textTranslation: { ...usage.textTranslation, model: 'qwen3', variant: 'qwen3-q6_k' } })
   } finally { await first.close() }
   const saved = await fs.readFile(path.join(root, 'local-models.json'), 'utf8')
   await fs.writeFile(path.join(root, 'ai-configuration.json'), oldModelSettings)
@@ -52,3 +52,34 @@ test('an explicitly saved local preference wins over the presence of older cloud
     assert.equal(await fs.readFile(path.join(root, 'local-models.json'), 'utf8'), saved)
   } finally { await second.close() }
 })
+
+for (const version of [1, 2]) {
+  test(`version ${version} model config keeps saved Hy-MT2 bindings when Hy-MT3 is added`, async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-model-previous-hy-'))
+    t.after(() => fs.rm(root, { recursive: true, force: true }))
+    const file = path.join(root, 'local-models.json')
+    const usage = {
+      subtitleRecognition: { model: 'kotoba', variant: 'kotoba-q5_0' },
+      subtitleTranslation: { model: 'hy-mt2-7b', variant: 'hy-mt2-7b-q6_k' },
+      textTranslation: { mode: 'local', model: 'hy-mt2-7b', variant: 'hy-mt2-7b-q8_0' }
+    }
+    const stored = JSON.stringify({
+      version, revision: 'previous-installation', directory: path.join(root, 'models'), downloadSource: 'official',
+      selected: { kotoba: 'kotoba-q5_0', qwen3: 'qwen3-q4_k_m', 'hy-mt2-7b': 'hy-mt2-7b-q6_k' }, usage,
+      ...(version === 2 && { acceleration: { mode: 'cpu' } })
+    })
+    await fs.writeFile(file, stored)
+    const manager = createLocalModelManager(root, options)
+    try {
+      const snapshot = await manager.snapshot()
+      assert.equal(snapshot.configurationError, null)
+      assert.deepEqual(snapshot.usage, usage)
+      assert.equal(snapshot.models.find(model => model.id === 'hy-mt3-7b')?.selectedVariant, 'hy-mt3-7b-q4_k_m')
+      const obsolete = snapshot.models.find(model => model.id === 'hy-mt2-7b')
+      assert.equal(obsolete?.obsolete, true)
+      assert.equal(obsolete?.variants.some(variant => variant.installed), false)
+      assert.match(await manager.downloadUrl('hy-mt2-7b', 'hy-mt2-7b-q6_k'), /HY-MT2-7B-Q6_K\.gguf$/)
+      assert.equal(await fs.readFile(file, 'utf8'), stored)
+    } finally { await manager.close() }
+  })
+}

@@ -367,6 +367,35 @@ test('Jellyfin accepts the Filmly query token only for authenticated original st
   assert.equal((await request(signedIn)).status, 401)
 })
 
+test('Jellyfin exposes a managed STRM sidecar and redirects original playback only after authentication', async t => {
+  const f = await fixture(t)
+  const strm = path.join(f.libraryPath, 'managed.strm')
+  const locator = 'https://media.invalid/extensionless?signature=fixture'
+  fs.writeFileSync(strm, locator)
+  const { videoId, fileId } = insertTestVideoWithFile(f.db, { code: 'MANAGED-STRM', filePath: strm,
+    rootId: (f.db.prepare('SELECT id FROM media_library_roots WHERE library_id=1').get() as { id: number }).id })
+  f.db.prepare("UPDATE video_resources SET kind='web', locator=?, strm_source_path=? WHERE id=?").run(locator, strm, fileId)
+  const content = '[Script Info]\nTitle: STRM generated subtitles\n'
+  fs.writeFileSync(path.join(f.libraryPath, 'managed.zh-ja.ai.ass'), content)
+  const { request, login } = await f.launch()
+  const { authorization } = await login()
+  const id = makeJellyfinId('catalog-test', 'movie', 1, videoId)
+  const info = await request(`/Items/${id}/PlaybackInfo`, authorization)
+  assert.equal(info.status, 200, await info.clone().text())
+  const { MediaSources: [source] } = await jsonAs<{ MediaSources: Array<{ Id: string; Path: string; MediaStreams: Array<{ DeliveryUrl: string }> }> }>(info)
+  assert.equal(source.MediaStreams.length, 1)
+  assert.equal((await request(source.Path, undefined, { redirect: 'manual' })).status, 401)
+  const stream = await request(source.Path, authorization, { redirect: 'manual', headers: { Range: 'bytes=1-2' } })
+  assert.equal(stream.status, 307)
+  assert.equal(stream.headers.get('location'), locator)
+  const subtitle = await request(source.MediaStreams[0].DeliveryUrl)
+  assert.equal(subtitle.status, 200)
+  assert.equal(await subtitle.text(), content)
+  const subtitlePath = source.MediaStreams[0].DeliveryUrl.split('?')[0]
+  assert.equal((await request(subtitlePath.replace(source.Id, '1'.repeat(32)), authorization)).status, 404)
+  assert.equal((await request(source.MediaStreams[0].DeliveryUrl, authorization, { method: 'PUT', body: 'replace' })).status, 405)
+})
+
 test('Jellyfin serves only the visible selected source subtitles, with or without credentials', async t => {
   const f = await fixture(t)
   const { request, login, origin } = await f.launch()

@@ -61,7 +61,7 @@ test('batch preview and commit use scoped identities, recheck files and tracks, 
   const selected = await preview(1, 12)
   assert.equal(selected.suggestedAudio, 2)
   assert.equal((await preview(1, 99)).resourceId, null)
-  assert.match((await preview(3)).error ?? '', /本地视频/)
+  assert.match((await preview(3)).error ?? '', /没有可生成字幕/)
   const primary = await preview(2)
   assert.equal(primary.resourceId, 20)
   const first = { videoId: 1, resourceId: 12, signature: selected.signature, audioIndex: 2 }
@@ -88,6 +88,6 @@ test('batch preview and commit use scoped identities, recheck files and tracks, 
   backend.generation++
   await assert.rejects(preview(2), /已切换/)
   backend.mode = 'remote'
-  await assert.rejects(service.start(), /本机资料库/)
+  assert.notEqual(await service.start(), ctx)
   assert.equal(leases, 0)
 })

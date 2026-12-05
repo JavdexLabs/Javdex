@@ -86,6 +86,15 @@ export async function selectLocalExecution(executable: string, model: string, en
     if (process.platform === 'linux') env.LD_LIBRARY_PATH = [path.dirname(tool), path.join(path.dirname(tool), 'lib'), runtime.libraryDirectory, path.join(runtime.libraryDirectory, 'lib')].join(path.delimiter)
     else env.PATH = `${runtime.libraryDirectory}${path.delimiter}${original}`
   }
+  const reservation = await reserveLocalGpu(model, engine, selected)
+  if (!reservation) return fallback('可用显存预算不足，已使用 CPU')
+  return { executable: tool, backend: selected.backend, device: selected, env,
+    args: engine === 'recognition' ? ['--device', '0']
+      : ['--device', selected.backend === 'cuda' ? 'CUDA0' : 'Vulkan0', '--log-verbosity', '4', '--split-mode', 'none', '--gpu-layers', 'auto', '--fit', 'on', '--fit-target', String(2048 + reservation.used), '--fit-ctx', '8192'],
+    release: reservation.release
+  }
+}
+export async function reserveLocalGpu(model: string, engine: LocalEngine, selected: LocalGpuDevice): Promise<{ used: number; release: () => void } | null> {
   // Independent tasks share a conservative budget; native fitting/OOM handling remains authoritative.
   const modelMiB = (await fs.stat(model)).size / 1024 ** 2
   const required = Math.ceil(modelMiB * (engine === 'recognition' ? 3 : 1.4) + 1024)
@@ -96,14 +105,16 @@ export async function selectLocalExecution(executable: string, model: string, en
   const memoryMiB = selected.integrated ? Math.min(selected.memoryMiB, os.freemem() / 1024 ** 2 / 2) : selected.memoryMiB
   const available = memoryMiB - 2048 - used
   const claim = engine === 'translation' ? Math.min(required, available) : required
-  if (available < 2048 || claim > available) return fallback('可用显存预算不足，已使用 CPU')
+  if (available < 2048 || claim > available) return null
   reservations.set(memoryKey, used + claim)
   let released = false
-  return { executable: tool, backend: selected.backend, device: selected, env,
-    args: engine === 'recognition' ? ['--device', '0']
-      : ['--device', selected.backend === 'cuda' ? 'CUDA0' : 'Vulkan0', '--log-verbosity', '4', '--split-mode', 'none', '--gpu-layers', 'auto', '--fit', 'on', '--fit-target', String(2048 + used), '--fit-ctx', '8192'],
-    release: () => { if (!released) { released = true; reservations.set(memoryKey, Math.max(0, (reservations.get(memoryKey) ?? 0) - claim)) } }
-  }
+  return { used, release: () => {
+    if (released) return
+    released = true
+    const remaining = Math.max(0, (reservations.get(memoryKey) ?? 0) - claim)
+    if (remaining) reservations.set(memoryKey, remaining)
+    else reservations.delete(memoryKey)
+  } }
 }
 export function executionUsesGpu(execution?: LocalExecution): boolean {
   return !!execution && ['metal', 'cuda', 'vulkan'].includes(execution.backend)

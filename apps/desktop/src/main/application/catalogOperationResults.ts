@@ -469,6 +469,13 @@ export interface CatalogOperationResults {
   'uploads.create': UploadCreateResult
   'uploads.inspect': UploadInspectResult
   'play.grant': PlayGrant
+  'subtitles.inspect': import('@shared/protocol/subtitles').SubtitleSidecars
+  'subtitles.read': { content: string }
+  'subtitles.publish': { name: string }
+  'subtitles.listFiles': import('@shared/protocol/subtitles').ListManagedSubtitles
+  'subtitles.readFile': { body: string }
+  'subtitles.attachFile': { name: string }
+  'subtitles.deleteFile': { name: string }
   'backup.control': import('@shared/protocol/backup').BackupResponse
 }
 export interface CatalogBrowserStatus {

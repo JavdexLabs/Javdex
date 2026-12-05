@@ -51,6 +51,7 @@ import type { ExpectedVersions } from '@shared/protocol/versions'
 import { SERVER_APP_VERSION } from './appVersion'
 import { CATALOG_NOT_HANDLED, dispatchCatalogManage, projectRemoteVideoDetail } from './manageCatalogHandlers'
 import { readManageBrowserEnabled } from './manageBrowser'
+import { attachManagedSubtitle, deleteManagedSubtitle, inspectManageSubtitles, listManagedSubtitles, publishManageSubtitle, readManageSubtitle, readManagedSubtitle } from './manageSubtitles'
 
 interface ManageEnvelope {
   serverId?: string
@@ -301,6 +302,30 @@ export function dispatchManageOperation(context: ManageHttpContext, database?: D
         locatorRevision: string
       }
       return grantCatalogPlayback(input, { deviceId: auth.claimId }, catalogDb(database))
+    }
+    if (operation === 'subtitles.inspect') {
+      return inspectManageSubtitles(envelope.input as Parameters<typeof inspectManageSubtitles>[0], catalogDb(database))
+    }
+    if (operation === 'subtitles.read') {
+      return readManageSubtitle(envelope.input as Parameters<typeof readManageSubtitle>[0], catalogDb(database))
+    }
+    if (operation === 'subtitles.listFiles') {
+      return listManagedSubtitles(envelope.input as Parameters<typeof listManagedSubtitles>[0], catalogDb(database))
+    }
+    if (operation === 'subtitles.readFile') {
+      return readManagedSubtitle(envelope.input as Parameters<typeof readManagedSubtitle>[0], catalogDb(database))
+    }
+    if (operation === 'subtitles.publish' || operation === 'subtitles.attachFile' || operation === 'subtitles.deleteFile') {
+      const authorize = (): void => {
+        requireBearer(context, { serverId: envelope.serverId!, catalogId: envelope.catalogId!, writerEpoch: auth.epoch })
+      }
+      if (operation === 'subtitles.attachFile') {
+        return attachManagedSubtitle(envelope.input as Parameters<typeof attachManagedSubtitle>[0], catalogDb(database), authorize)
+      }
+      if (operation === 'subtitles.deleteFile') {
+        return deleteManagedSubtitle(envelope.input as Parameters<typeof deleteManagedSubtitle>[0], catalogDb(database), authorize)
+      }
+      return publishManageSubtitle(envelope.input as Parameters<typeof publishManageSubtitle>[0], catalogDb(database), authorize)
     }
     if (operation === 'uploads.create') {
       const mutation = requireMutation(envelope)

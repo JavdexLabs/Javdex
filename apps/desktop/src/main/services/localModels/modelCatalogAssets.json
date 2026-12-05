@@ -80,5 +80,37 @@
         "size": 7981928896
       }
     ]
+  },
+  {
+    "model": "hy-mt3-7b",
+    "repoId": "tencent/Hy-MT3-7B-GGUF",
+    "revision": "4447cb3fa166b0a9b7219fe942a7fa979ac46423",
+    "assets": [
+      {
+        "precision": "Q4_K_M",
+        "rfilename": "Hy-MT3-7B-Q4_K_M.gguf",
+        "sha256": "e08a5098918c6615e1a84fbe714637237bfdc832e17761bdde4bb65878eb17c9",
+        "size": 5145531232
+      }
+    ]
+  },
+  {
+    "model": "haas-ja-v1.0",
+    "repoId": "sakasegawa/Haas-ja-v1.0-GGUF",
+    "revision": "8cd7a68b89e6e602a8dbad980d0e048cdd998169",
+    "assets": [
+      {
+        "precision": "Q4_K",
+        "rfilename": "Haas-616M-ja-v1.0-Q4_K.gguf",
+        "sha256": "d24d53f29b75214a933ff482b0de1217e0a800f4118cca39ad6cf03609a89d6f",
+        "size": 351901216
+      },
+      {
+        "precision": "Q8_0",
+        "rfilename": "Haas-616M-ja-v1.0-Q8_0.gguf",
+        "sha256": "cd5f60b2f1c411404b83fca4a65e3ce30a26d9e951b6a346529e65f22758afeb",
+        "size": 656381472
+      }
+    ]
   }
 ]

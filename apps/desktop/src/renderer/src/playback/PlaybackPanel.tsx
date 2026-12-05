@@ -39,7 +39,7 @@ export default function PlaybackPanel(): JSX.Element | null {
   const navigate = useNavigate()
   const [view, setView] = useState<PlaybackViewState>({ snapshot: null, activation: null })
   const state = view.snapshot
-  const aiSubtitles = useAiSubtitles(state?.source === 'strm' ? null : state?.sessionId ?? null)
+  const aiSubtitles = useAiSubtitles(state?.sessionId ?? null)
   const [seekDraft, setSeekDraft] = useState<number | null>(null)
   const seekDraftRef = useRef<number | null>(null)
   const pendingSeekRef = useRef<{ sessionId: string; seconds: number } | null>(null)
@@ -216,7 +216,7 @@ export default function PlaybackPanel(): JSX.Element | null {
       if (!detail || detail.activeLibraryId !== libraryId) throw new Error('Video no longer belongs to this library')
       setVideoTitle({ sessionId, label: [detail.code?.trim(), detail.title?.trim()].filter(Boolean).join(' ') })
       const items = detail.resources.filter(resource => resource.library_id === libraryId && resource.video_id === videoId
-        && (resource.kind === 'local' || source !== 'remote' && isHttpStrmResource(resource)))
+        && (resource.kind === 'local' || isHttpStrmResource(resource)))
         .map(resource => ({ id: resource.id, label: resource.display_name?.trim()
           || (resource.kind === 'local' ? resource.display_locator.split(/[\\/]/).pop() : resource.display_locator) || '当前资源' }))
       setSources({ sessionId, items, error: null })
@@ -441,11 +441,11 @@ export default function PlaybackPanel(): JSX.Element | null {
           </SelectControl></label>}
           </div>
           <div className={styles.optionBody} role="tabpanel" id={`${settingsId}-subtitle`} aria-labelledby={`${settingsId}-subtitle-tab`} hidden={optionTab !== 'subtitle'}>
-          {state.source !== 'strm' && <AiSubtitleSettings playback={state} onOpenModels={openSubtitleModels} controller={aiSubtitles} />}
+          <AiSubtitleSettings playback={state} onOpenModels={openSubtitleModels} controller={aiSubtitles} />
           <label>字幕{trackSelect('sub')}</label>
           {state.subtitleNotice && <p className={styles.note} role="status">{state.subtitleNotice}</p>}
-          {state.source === 'local' && <Button size="sm" onClick={() => void api.playback.refreshSubtitles(state.sessionId)
-            .then(notice => { if (notice) toast.show(notice, 'error') }).catch(error => toast.show((error as Error).message, 'error'))}>刷新同目录字幕</Button>}
+          <Button size="sm" onClick={() => void api.playback.refreshSubtitles(state.sessionId)
+            .then(notice => { if (notice) toast.show(notice, 'error') }).catch(error => toast.show((error as Error).message, 'error'))}>刷新同目录字幕</Button>
           <Button size="sm" onClick={() => void api.playback.subtitle(state.sessionId).catch(error => toast.show((error as Error).message, 'error'))}>选择本机外挂字幕</Button>
           <label>字幕字号<SelectControl aria-label="字幕字号" value={state.subtitleSize ?? ''}
             disabled={disabled || !sizeSupported || state.subtitleSize == null}
@@ -536,10 +536,10 @@ export default function PlaybackPanel(): JSX.Element | null {
               onChange={event => changeVolume(state.sessionId, Number(event.target.value))} aria-valuetext={`${volume}%`} />
             <span className={styles.volumeValue}>{volume}%</span>
           </div>
-          {!docked && <><span className={styles.spacer} />{state.source !== 'strm' && <>
+          {!docked && <><span className={styles.spacer} />
             <AiSubtitleToggle key={`${state.sessionId}-${state.presentation}`} playback={state} controller={aiSubtitles} onOpenModels={openSubtitleModels}
               focusPlayback={() => video.current?.focus({ preventScroll: true })} /><span className={styles.separator} />
-          </>}<div className={styles.quickControls} data-playback-seek-shortcuts>{speedSelect(true)}</div>
+            <div className={styles.quickControls} data-playback-seek-shortcuts>{speedSelect(true)}</div>
             <span className={styles.separator} /><IconButton ref={settingsToggle} size="control" icon={<SlidersHorizontal size={18} />} label="播放设置" aria-expanded={options} aria-controls={settingsId} aria-pressed={options} onClick={() => presentationHistory.setOptions(!options)} /></>}
           <IconButton size="control" icon={docked ? <PanelTop size={18} /> : fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
             label={docked ? '恢复展开' : fullscreen ? '退出全屏' : '全屏'} disabled={waitingResume && !docked}

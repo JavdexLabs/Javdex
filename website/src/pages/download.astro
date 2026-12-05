@@ -17,7 +17,7 @@ const deployUrl = version ? `https://github.com/${site.repository}/tree/${releas
 ---
 <StarlightPage frontmatter={{ title: '下载 Javdex', description: '选择实际正式 Release 提供的安装包与升级文件。', template: 'splash', editUrl: false }}>
   <p class="download-version">当前正式版 <strong data-release-version>{release.version}</strong>{release.publishedAt && <span> · {new Date(release.publishedAt).toISOString().slice(0, 10)}</span>}</p>
-  {!release.available && <p class="version-notice">当前为离线或未核实下载清单，按钮会打开 GitHub 正式 Release，不表示 0.9.0 已发布。</p>}
+  {!release.available && <p class="version-notice">当前为离线或未核实下载清单，按钮会打开 GitHub 正式 Release，不表示 {site.contentVersion} 已发布。</p>}
   <div class="download-platforms not-content">
     {platforms.map(platform => <section class="download-platform" aria-label={platform.name}>
       <h2><img src={sitePath(`assets/platforms/${platform.icon}.svg`)} alt="" width="23" height="23" />{platform.name}</h2>

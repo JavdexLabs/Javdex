@@ -16,8 +16,9 @@ Javdex 采用 **多媒体库（Media Libraries）** 设计，每个媒体库记�
   - `auto_scan_enabled`：是否在应用启动或服务端运行时自动定时扫描。
   - `auto_scan_interval_minutes`：后台定时扫描间隔（默认 `1440` 分钟，即每天一次）。
   - `min_import_duration_minutes`：正片最小时长门槛（默认 `30` 分钟）。
-  - `auto_merge_same_code_resources`：同一番号多文件是否自动合并为同一影片条目（默认为 `1` 自动合并；关闭时若检测到重复番号将推送至待办中心人工选择）。
+  - `auto_merge_same_code_resources`：同一番号多文件是否自动合并为同一影片条目（默认为 `1` 自动合并；关闭时若检测到重复番号将推送至「任务中心 → 待确认」人工选择）。
   - `auto_import_local_nfo`：扫描时若同目录存在 `.nfo` 是否自动解析入库（默认开启）。
+  - `use_filename_as_code`：是否直接以去掉扩展名的完整文件名作为新资源的番号导入（默认 `0` 关闭，Schema 22 新增）。
   - `default_video_scraper`：该库专用的默认刮削插件（未指定时继承全局默认插件）。
   - `include_in_home_discovery`：该库的影片是否纳入首页的“随机发现”与近期推荐中。
 
@@ -83,10 +84,10 @@ flowchart TD
   ParentMatch -->|匹配成功| NormCode
   ParentMatch -->|未匹配| AuditUnrec
   NormCode --> CheckNfo{"同目录存在 .nfo<br/>且番号不一致?"}
-  CheckNfo -->|是| PendingId["挂起至待办: pending-identity"]
+  CheckNfo -->|是| PendingId["挂起至待确认: pending-identity"]
   CheckNfo -->|否| CheckDup{"同番号存在多资源冲突?"}
   CheckDup -->|自动合并开启或唯一| Imported["正式入库: imported / already-managed"]
-  CheckDup -->|需人工确认| PendingScan["挂起至待办: pending-confirmation"]
+  CheckDup -->|需人工确认| PendingScan["挂起至待确认: pending-confirmation"]
 ```
 
 ### 1. 前置文件名噪音清洗（`cleanFilename`）
@@ -136,16 +137,18 @@ flowchart TD
 
 ## 扫描审计报告、离线盘保护与 `.javdex-trash`
 
-1. **单调状态机审计表（Scan Audit）**：
+1. **统一扫描任务记录与审计（Scan Audit）**：
+   - 手动扫描与定时自动扫描共用任务记录，统一呈现在 **「任务中心 → 扫描」** 中；在远程服务端模式下，桌面端也可查看和取消正在运行的自动扫描、查看实际清理数量，以及因配置问题无法启动时的明确原因。自动扫描遇到临时目录读取错误后会继续检查其余条目。
    - 每次扫描均在数据库创建 `library_scan_runs` 记录，所有发现的文件通过触发器保护的状态机（`collecting` -> `sealed` -> `published`）记录最终去向：
      - `imported`：成功新建入库。
      - `already-managed`：库内已存在，文件无变动。
-     - `pending-confirmation`：同一番号存在冲突，挂起至待办。
-     - `pending-identity`：文件名与 NFO 番号冲突，挂起至待办。
+     - `pending-confirmation`：同一番号存在冲突，挂起至「任务中心 → 待确认」。
+     - `pending-identity`：文件名与 NFO 番号冲突，挂起至「任务中心 → 待确认」。
      - `short-video`：时长小于门槛被跳过。
      - `excluded-keyword`：命中排除关键词被跳过。
-     - `unrecognized`：未识别出合规番号。
-2. **挂载盘离线保护机制（Offline Root Guard）**：
+     - `unrecognized`：未识别出合规番号（可在结果中点击「使用文件名」快速填入后手动导入）。
+2. **挂载盘离线保护与多库清理（Offline Root Guard）**：
    - 若扫描时某个媒体库根目录所在的移动硬盘未插入、或 NAS 网络共享无法访问，扫描器会将其标记为 `skippedOfflineRoots`，**绝不静默删除库内的既有视频记录**，避免盘符掉线导致资料库被意外清空。
+   - 当一部同时归属多个媒体库的影片在当前库中的最后一个本地资源已被扫描确认移除时，即使本次只扫描了部分目录或存在其他离线目录，系统也会自动将其移出该库的成员列表；已被置顶或仍被清单引用的影片条目继续保留。
 3. **两阶段本地文件删除账本（`.javdex-trash`）**：
-   - 当你在界面上选择“彻底删除影片及本地文件”时，系统不会执行危险的立即硬删除，而是先将文件安全移入媒体库根目录下的 `.javdex-trash/<id>-<basename>`，并在数据库 `pending_local_file_deletions` 记录两阶段状态（`prepared -> committed`），防范误操作和 IO 异常。
+   - 当你在界面上选择“彻底删除影片及本地文件”时，影片详情会先明确提示删除影响范围，随后将文件安全移入媒体库根目录下的 `.javdex-trash/<id>-<basename>`，并在数据库 `pending_local_file_deletions` 记录两阶段状态（`prepared -> committed`），防范误操作和 IO 异常。

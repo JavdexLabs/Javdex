@@ -17,7 +17,7 @@ Javdex 的元数据刮削能力建立在完全开放、沙箱隔离的插件体�
   "schemaVersion": 1,
   "kind": "video",
   "name": "JavDB",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "从 JavDB 抓取影片详情、演员、评分与样张",
   "author": "Javdex",
   "homepage": "https://javdb.com",
@@ -79,7 +79,7 @@ module.exports = async function (ctx) {
 | :--- | :--- | :--- |
 | **`ctx.kind`** | 通用 | `'video'` 或 `'actress'`。 |
 | **`ctx.pluginName`** | 通用 | 当前插件名称。 |
-| **`ctx.proxyUrl`** | 通用 | 用户在“设置 -> 网络”中配置的代理地址（若未配置则为 `undefined`）。 |
+| **`ctx.proxyUrl`** | 通用 | 「设置 → 网络 → 代理」中解析出的「刮削与配套图片」代理地址（直连或系统无代理时为 `undefined`）。 |
 | **`ctx.input`** | 通用 | 影片插件为 `{ code: string }`；演员插件为 `{ mainName: string, aliases: string[] }`。 |
 | **`ctx.cheerio`** | 通用 | 注入的 `cheerio/slim` 实例，用于解析 HTML DOM。 |
 | **`ctx.fetchPage(url, options?)`** | 通用 | 通过受控刮削浏览器拉取渲染后的页面 HTML。支持 `{ readySelector?: string, timeoutMs?: number, settleWhenText?: RegExp }`。 |

@@ -1,9 +1,9 @@
 ---
 title: 路径、配置与环境变量速查
-description: Javdex 各平台真实存储路径、userData 与 /program 文件字典、server.json 配置规范、环境变量全表及 SQLite Schema v21（48 张表）全景参考。
+description: Javdex 各平台真实存储路径、userData 与 /program 文件字典、server.json 配置规范、环境变量全表及 SQLite Schema v22 全景参考。
 ---
 
-本手册完全基于 Javdex `0.9.0` 源码整理，汇总了各操作系统的真实数据路径、目录文件拓扑、`/config/server.json` 字段合同、全部 `process.env` 环境变量以及 SQLite Schema v21 的 48 张数据表。
+本手册基于 Javdex `0.9.4` 源码整理，汇总了各操作系统的真实数据路径、目录文件拓扑、`/config/server.json` 字段合同、全部 `process.env` 环境变量以及 SQLite Schema v22 数据表结构。
 
 ---
 
@@ -26,12 +26,12 @@ description: Javdex 各平台真实存储路径、userData 与 /program 文件�
 
 | 文件 / 子目录 | 用途与技术说明 | 加密与安全保护 | 是否纳入 `.javdex-backup` |
 | :--- | :--- | :--- | :---: |
-| `library.db` (`-wal`, `-shm`) | 主资料库 SQLite 数据库（Schema v21，WAL 并发模式）。 | 明文 SQLite | ✅ 是（净化后） |
-| `desktop-work.db` (`-wal`, `-shm`) | 桌面端专属 Agent 运行会话、工具账本与采集草稿数据库（10 张 `agent_*` 表）。 | 明文 SQLite | ❌ 否 |
+| `library.db` (`-wal`, `-shm`) | 主资料库 SQLite 数据库（Schema v22，WAL 并发模式）。 | 明文 SQLite | ✅ 是（净化后） |
+| `desktop-work.db` (`-wal`, `-shm`) | 桌面端专属工作数据库：包含 Agent 运行会话与采集草稿（10 张 `agent_*` 表），以及批量元数据翻译任务、待审译稿与刮削自动翻译确认记录（6 张翻译任务表）。 | 明文 SQLite | ❌ 否 |
 | `media_assets/` | 受管图片根目录：含 `covers/`、`samples/`、`avatars/`、`avatar_sources/`、`actress_gallery/`、`playlists/`、`classifications/` 以及多尺寸缩略图缓存 `.javdex-derived-images/v1/`（上限 `512 MiB`）。 | 可选 AES-256-GCM（开启后文件后缀为 `.javdexenc`） | ✅ 仅正式引用图片（导出时还原为明文） |
 | `.media_assets_key` | 开启图片磁盘加密时生成的 32 字节 AES-256-GCM 主密钥文件。 | 本机文件权限（`0o600`） | ❌ 否 |
 | `settings.json` | 全局应用配置（默认刮削源、组合刮削器字段映射、请求延迟等）。 | 明文 JSON | ❌ 否 |
-| `this-computer.json` | 当前电脑专属配置（本地/远程模式、局域网 Web 开关、7 项防窥遮罩、托盘驻留、播放器偏好、AI 字幕开关）。 | 明文 JSON | ❌ 否 |
+| `this-computer.json` | 当前电脑专属配置（本地/远程模式、按功能分流代理、局域网 Web 开关、7 项防窥遮罩、托盘驻留、卡片大小与分页偏好、播放器模式与 AI 字幕开关）。 | 明文 JSON | ❌ 否 |
 | `startup-password.json` | 桌面应用锁的密码校验值及重试状态。 | 随机盐与 scrypt 哈希、本机文件权限（`0o600`） | ❌ 否 |
 | `ai-configuration.json` | 模型管理 Schema v4 配置（云端服务商列表、工作负载模型指派、本地模型目录与加速后端配置）。 | 明文 JSON | ❌ 否 |
 | `ai-configuration.secrets.json` | 云端大模型服务商的 API Key 密文存储。 | Electron `safeStorage` | ❌ 否 |
@@ -39,7 +39,8 @@ description: Javdex 各平台真实存储路径、userData 与 /program 文件�
 | `writer-secrets.json` / `server-update-secrets.bin` | 远程资料库写入凭据与服务端更新配对元数据。 | Electron `safeStorage` | ❌ 否 |
 | `server-certificates.bin` | 远程服务端 TOFU 首次信任固定的 TLS 自签名证书 SHA-256 指纹库。 | Electron `safeStorage` | ❌ 否 |
 | `playback-progress.json` | 本机视频续播进度记录（上限 `5000` 条，播放满 `5s` 记录，距结尾 `30s` 内自动清除）。 | 明文 JSON | ❌ 否 |
-| `ai-subtitle-cache/<64hex>/` | 实时生成的 AI 日中字幕 30 秒分片缓存（`<chunkIndex>.json`）。 | 明文 JSON | ❌ 否 |
+| `subtitle-tasks/` | 本机后台 AI 字幕任务的 30 秒分段识别与翻译检查点。 | 明文文件 | ❌ 否 |
+| `ai-subtitle-cache/<64hex>/` | 远程播放期间实时生成的 AI 日中字幕 30 秒分片缓存（`<chunkIndex>.json`）。 | 明文 JSON | ❌ 否 |
 | `scraper_plugins/{video,actress}/` | 用户导入或通过 Agent 创建的自定义刮削插件（`plugin.json` + `index.cjs`）。 | 明文代码 | ❌ 否（用 `.avscraper.json` 导出） |
 | `scraper_resource_cache/` | 插件 `ctx.fetchBuffer` 持久化 HTTP 缓存（如 Gfriends `Filetree.json`）。 | 明文缓存 | ❌ 否 |
 | `Partitions/scraper/` | 独立刮削辅助浏览器的 Chromium Cookie 与登录会话存储分区。 | Chromium 分区 | ❌ 否 |
@@ -50,7 +51,7 @@ description: Javdex 各平台真实存储路径、userData 与 /program 文件�
 /program/
 ├── .javdex-program                 # 托管程序卷身份标记文件
 ├── releases/
-│   └── 0.9.0/                      # 当前或已准备的业务版本生产闭包 (index.js, web/, node_modules/, release.json)
+│   └── 0.9.4/                      # 当前或已准备的业务版本生产闭包 (index.js, web/, node_modules/, release.json 含只读路由清单)
 └── state/
     ├── active.json                 # 当前激活的业务版本指针
     ├── current.json                # 当前或最近一次更新任务状态账本
@@ -147,16 +148,16 @@ description: Javdex 各平台真实存储路径、userData 与 /program 文件�
 
 ---
 
-## SQLite 数据库 Schema v21 表结构概览（共 48 张表）
+## SQLite 数据库 Schema v22 表结构概览
 
-依据 `packages/library/src/db/schema.ts`，Javdex 的 48 张持久化表（另有 10 张 `desktop-work.db` Agent 表与 8 张内存 `TEMP` 表）按七大业务领域组织：
+依据 `packages/library/src/db/schema.ts` 与 `apps/desktop/src/main/services/metadataTranslationStore.ts`，核心持久化表（`library.db`、`desktop-work.db` 以及 8 张内存 `TEMP` 表）按七大业务领域组织：
 
 | 业务领域 | 表数量 | 精确表名清单 |
 | :--- | :---: | :--- |
-| **1. 分类实体域** | 11 张 | `organizations`（片商/发行商，支持父子层级）、`organization_names`、`organization_name_ownership`、`organization_roles`（`maker`/`publisher`）、`organization_links`；`directors`、`director_names`、`director_links`；`series`（支持归属组织与父子系列）、`series_names`、`series_name_ownership`、`series_links`（注：含系列名所有权共 12 项分类表结构）。 |
-| **2. 媒体库与影片目录域** | 13 张 | `media_libraries`、`media_library_configs`、`media_library_roots`、`videos`（含 `(publisher_organization_id, upper(trim(code)), release_date)` 唯一业务身份索引）、`library_video_memberships`、`video_lifecycle_operations`、`video_resources`（含单主资源唯一索引 `idx_video_resources_single_primary`）、`pending_local_file_deletions`（`.javdex-trash` 两阶段删除账本）、`video_sources`、`video_external_stats`、`video_assets`、`tags`、`video_tag`。 |
-| **3. 演员与名称所有权域** | 9 张 | `actresses`、`video_actress`、`actress_names`、`actress_name_ownership`（`normalized_name` 全局唯一主键）、`pending_actress_name_claims`、`pending_actress_scrapes`、`pending_actress_scrape_conflicts`、`pending_actress_scrape_resources`、`actress_tags`、`actress_tag`、`actress_gallery_assets`。 |
+| **1. 分类实体域** | 12 张 | `organizations`（片商/发行商，支持父子层级）、`organization_names`、`organization_name_ownership`、`organization_roles`（`maker`/`publisher`）、`organization_links`；`directors`、`director_names`、`director_links`；`series`（支持归属组织与父子系列）、`series_names`、`series_name_ownership`、`series_links`。 |
+| **2. 媒体库与影片目录域** | 13 张 | `media_libraries`、`media_library_configs`（Schema 22 新增 `use_filename_as_code`）、`media_library_roots`、`videos`（含 `(publisher_organization_id, upper(trim(code)), release_date)` 唯一业务身份索引）、`library_video_memberships`、`video_lifecycle_operations`、`video_resources`（含单主资源唯一索引 `idx_video_resources_single_primary`）、`pending_local_file_deletions`（`.javdex-trash` 两阶段删除账本）、`video_sources`、`video_external_stats`、`video_assets`、`tags`、`video_tag`。 |
+| **3. 演员与名称所有权域** | 11 张 | `actresses`、`video_actress`、`actress_names`、`actress_name_ownership`（`normalized_name` 全局唯一主键）、`pending_actress_name_claims`、`pending_actress_scrapes`、`pending_actress_scrape_conflicts`、`pending_actress_scrape_resources`、`actress_tags`、`actress_tag`、`actress_gallery_assets`。 |
 | **4. 播放列表与外链域** | 5 张 | `playlists`（含内置 `'我喜欢'`/`favorites` 与 `'稍后观看'`/`watch_later`）、`playlist_video`、`video_links`、`actress_links`、`playlist_links`。 |
-| **5. 待办中心与扫描审计域** | 11 张 | `pending_scan_groups`、`pending_scan_resources`、`pending_resource_identities`、`pending_video_scrapes`、`pending_video_scrape_sources`、`pending_video_scrape_candidates`、`pending_video_scrape_resources`、`library_scan_runs`、`media_library_scan_state`、`library_unrecognized_files`、`library_root_cleanup_jobs`、`library_scan_audit_manifests`、`library_scan_audit_entries`（触发器保护单调状态机）。 |
-| **6. 远程协议与多设备授权域** | 11 张 | `catalog_identity`、`catalog_writer_credentials`（Schema 21 多可信设备表）、`catalog_one_time_tokens`、`catalog_writer_claims`、`catalog_operation_receipts`、`catalog_image_uploads`、`catalog_image_file_jobs`、`catalog_tasks`、`catalog_maintenance_plans`、`catalog_settings`、`catalog_root_markers`。 |
-| **7. 桌面 Agent 工作台域 (`desktop-work.db`)** | 10 张 | `agent_runs`、`agent_resource_cleanup`、`agent_operations`、`agent_product_journal`、`agent_execution_history`、`agent_tool_ledger`、`agent_approvals`、`agent_artifacts`、`agent_metadata_drafts`、`agent_metadata_draft_resources`。 |
+| **5. 任务中心待确认与扫描审计域** | 13 张 | `pending_scan_groups`、`pending_scan_resources`、`pending_resource_identities`、`pending_video_scrapes`、`pending_video_scrape_sources`、`pending_video_scrape_candidates`、`pending_video_scrape_resources`、`library_scan_runs`、`media_library_scan_state`、`library_unrecognized_files`、`library_root_cleanup_jobs`、`library_scan_audit_manifests`、`library_scan_audit_entries`（触发器保护单调状态机）。 |
+| **6. 远程协议与多设备授权域** | 11 张 | `catalog_identity`、`catalog_writer_credentials`（多可信设备表）、`catalog_one_time_tokens`、`catalog_writer_claims`、`catalog_operation_receipts`、`catalog_image_uploads`、`catalog_image_file_jobs`、`catalog_tasks`、`catalog_maintenance_plans`、`catalog_settings`、`catalog_root_markers`。 |
+| **7. 桌面工作台与批量翻译域 (`desktop-work.db`)** | 16 张 | Agent 工作台（10 张）：`agent_runs`、`agent_resource_cleanup`、`agent_operations`、`agent_product_journal`、`agent_execution_history`、`agent_tool_ledger`、`agent_approvals`、`agent_artifacts`、`agent_metadata_drafts`、`agent_metadata_draft_resources`；批量元数据翻译（6 张）：`scrape_translation_requests`、`scrape_translation_confirmations`、`metadata_translation_batches`、`metadata_translation_films`、`metadata_translation_items`、`metadata_translation_intents`。 |

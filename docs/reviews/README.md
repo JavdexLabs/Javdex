@@ -6,6 +6,10 @@
 
 [Infuse Direct Mode 实机验收](jellyfin-infuse-direct-mode.md)记录桌面本地模式、独立服务端和 Jellyfin 对照实例的真机状态。
 
+## 0.9.4 正式发布
+
+0.9.4 于 2026-12-05 正式发布。记录包括以 0.9.3 为基线的两轴检视、原卷升级、完整发布 CI、公开附件及下载入口。[发布审计](v0.9.4-release-audit.md)
+
 ## 0.9.4 Beta
 
 0.9.4-beta.1 于 2026-11-28 发布。记录涵盖以 0.9.3 为基线的检视、schema 21 升级与备份回退验收、发布 CI 及公开附件核对。[发布审计](v0.9.4-beta.1-release-audit.md)

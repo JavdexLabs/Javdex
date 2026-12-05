@@ -15,13 +15,13 @@ Javdex 提供了平台无关、可验证的资料库备份与迁移机制（`pac
 | :--- | :---: | :--- |
 | **主资料库 (`catalog/library.db`)** | ✅ **包含** | 使用 SQLite `VACUUM INTO` 生成一致性快照，**自动剥离**远程设备授权凭证（`catalog_writer_credentials` 等）、待办冲突队列（`pending_*`）、进行中的扫描任务以及临时导入账本。 |
 | **正式关联图片 (`images/<subdir>/<sha256>.<ext>`)** | ✅ **包含** | 仅打包被影片、演员、分类或清单正式引用的图片（`covers`、`samples`、`avatars`、`avatar_sources`、`actress_gallery`、`playlists`、`classifications`）。**若源端开启了 AES-256-GCM 图片加密，导出时会自动解密还原为明文图片**，并以内容 SHA-256 重命名去重。 |
-| **归档校验清单 (`manifest.json`)** | ✅ **包含** | 记录源平台、应用版本、Schema 版本（`21`）、各媒体库名称与根目录列表、影片/演员/清单统计计数，以及 `library.db` 和每张图片的精确字节数与 SHA-256 哈希。 |
+| **归档校验清单 (`manifest.json`)** | ✅ **包含** | 记录源平台、应用版本、Schema 版本（`22`）、各媒体库名称与根目录列表、影片/演员/清单统计计数，以及 `library.db` 和每张图片的精确字节数与 SHA-256 哈希。 |
 | **原始视频文件与 `.strm` 文件** | ❌ **不包含** | 庞大的视频实体文件留在原磁盘中；备份仅保存数据库中的相对路径与根目录映射关系。 |
 | **应用与本机配置 (`settings.json` / `this-computer.json`)** | ❌ **不包含** | 刮削规则、代理设置、播放器偏好、防窥开关等本机设置不随资料库备份迁移。 |
 | **本机密钥与连接凭据 (`*.secrets.json` / `.media_assets_key`)** | ❌ **不包含** | API Key、MetaTube Token、远程服务端证书指纹与本机图片加密主密钥均严格留在本机。目标端恢复图片时会按目标端自身的加密开关决定是否重新加密。 |
 | **本机续播进度与“最近播放”** | ❌ **不包含** | `playback-progress.json` 与最近播放列表仅属于当前电脑，不纳入资料库备份。 |
-| **Agent 工作台记录 (`desktop-work.db`) 与自定义插件** | ❌ **不包含** | Agent 会话草稿留在本机；自定义刮削插件可通过 `.avscraper.json` 单独导出分享。 |
-| **本地 AI 模型 (`local-ai/`) 与 AI 字幕缓存** | ❌ **不包含** | Kotoba Whisper、HY-MT2 / Qwen3 模型权重与 `ai-subtitle-cache/` 不随备份打包。 |
+| **桌面工作记录 (`desktop-work.db`) 与自定义插件** | ❌ **不包含** | Agent 会话草稿、批量元数据翻译任务及未应用译稿留在本机（需要保留时请备份桌面用户数据目录）；自定义刮削插件可通过 `.avscraper.json` 单独导出分享。 |
+| **本地 AI 模型 (`local-ai/`) 与 AI 字幕任务/缓存** | ❌ **不包含** | Kotoba Whisper、HY-MT2 / Qwen3 模型权重、`subtitle-tasks/` 检查点与 `ai-subtitle-cache/` 不随备份打包（已保存到影片目录的 `.ass`／`.srt` 文件留在影片旁）。 |
 
 ---
 
@@ -59,7 +59,7 @@ flowchart LR
 
 ### 1. 第一步：归档完整性预检 (`inspect`)
 - 恢复引擎在解压阶段会严格检查：归档条目数上限、单文件与总解压体积上限（防止压缩炸弹）、拒绝任何符号链接或路径穿越，并对 `catalog/library.db` 及每一张图片逐字节比对 `manifest.json` 中的 SHA-256 哈希。
-- 若备份包来自旧版本（但 Schema $\le 21$），恢复引擎会在隔离临时库中自动执行 Schema 迁移并验证外键完整性。
+- 若备份包来自旧版本（但 Schema $\le 22$），恢复引擎会在隔离临时库中自动执行 Schema 迁移并验证外键完整性。
 
 ### 2. 第二步：为每个媒体库配置根目录映射 (`rootMappings`)
 备份包中记录了源端每个媒体库的原始根目录路径（例如 Windows 上的 `D:\Movies\JAV` 或 NAS 上的 `/media/movies`）。在恢复向导中，你可以为每个原根目录指定三种转换策略之一：

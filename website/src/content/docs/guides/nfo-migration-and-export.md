@@ -64,6 +64,10 @@ Javdex 的 NFO 解析器（`packages/library/src/nfo/nfoArtifactCodec.ts`）内�
 | **`plex-nfo-1.43.1+`** | **Plex NFO Agent** | `<stem>-poster.jpg` | 仅允许特定类型 | 适配 Plex 1.43.1+ 命名约定 | 不包含横版 thumb 避免冲突 |
 | **`infuse-current`** | **Infuse** | **`<stem>.jpg`** | 极简输出 | 纯净标签列表，精准适配 Apple 生态海报格式 | 不包含 thumb |
 
+:::tip[Infuse / 网易爆米花用户也可直接免导出接入]
+如果你主要通过 **Infuse（Direct Mode）** 或 **网易爆米花（Filmly）** 等支持 Jellyfin 协议的播放器观影，开启 Javdex 网页服务后即可直接通过内置的只读 Jellyfin API 连接浏览（自动呈现竖版海报、演员头像与同目录外挂／AI 字幕），无需反复导出 NFO。详见 [局域网网页与 Jellyfin 播放器接入](/Javdex/guides/lan-web-access/#兼容-jellyfin-协议的第三方播放器接入)。
+:::
+
 ---
 
 ## 横版封面 2:3 智能裁切与写出规范

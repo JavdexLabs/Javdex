@@ -5,26 +5,26 @@ description: 详解 Javdex 独立服务端容器部署、三卷模型（/data、
 
 将 Javdex 部署在 NAS（群晖、威联通、Unraid、TrueNAS、极空间、绿联）或常开的家用 Linux 服务器上，可以让服务器 24 小时在后台持续监控文件夹并提供局域网访问，电脑无需整天开机。
 
-`0.9.0` 版本引入了全新的**容器内托管管理器架构**，只需单个 Docker 容器即可提供完整服务与无缝热升级。
+`0.9.x` 版本采用**容器内托管管理器架构**，只需单个 Docker 容器即可提供完整服务、网页与 Jellyfin 只读接入以及应用内托管升级。`0.9.4` 镜像已将托管运行环境升级至 **版本 2**。
 
 ---
 
 ## 容器架构与三卷模型
 
-Javdex 官方镜像（`ghcr.io/javdexlabs/javdex-server:0.9.0`）内部采用双层进程设计，并严格依赖三个独立的数据卷挂载：
+Javdex 官方镜像（`ghcr.io/javdexlabs/javdex-server:0.9.4`）内部采用双层进程设计，并严格依赖三个独立的数据卷挂载：
 
 ```mermaid
 flowchart TB
-  subgraph DockerContainer["Docker 容器 (ghcr.io/javdexlabs/javdex-server:0.9.0)"]
+  subgraph DockerContainer["Docker 容器 (ghcr.io/javdexlabs/javdex-server:0.9.4 · 运行环境 v2)"]
     direction TB
     Manager["/opt/javdex-manager (UID 0: root 守护网关)<br/>监听外部 8096 单端口 · TLS/HTTP 双协议分流"]
-    Business["/program/releases/0.9.0/ (UID 1000: 业务子进程)<br/>监听回环 127.0.0.1:8098 · SQLite 业务读写"]
+    Business["/program/releases/0.9.4/ (UID 1000: 业务子进程)<br/>监听回环 127.0.0.1:8098 · SQLite 业务读写"]
     Manager -->|setpriv 降权启动与进程守护| Business
   end
 
   subgraph HostVolumes["宿主机数据卷挂载 (Volumes)"]
     DataVol["/data 卷 (持久化数据)<br/>library.db, media_assets, instance.lock<br/>⚠️ 必须为本地文件系统 (严禁 NFS/SMB/FUSE)"]
-    ProgVol["/program 卷 (托管程序卷)<br/>.javdex-program, TLS证书, release闭包<br/>⚠️ 0.9.0 必须挂载独立持久卷"]
+    ProgVol["/program 卷 (托管程序卷)<br/>.javdex-program, TLS证书, release闭包<br/>⚠️ 0.9.x 必须挂载独立持久卷"]
     MediaVol["/media 卷 (影片资源目录)<br/>挂载你的电影文件夹 (:rw 读写权限)"]
     ConfigVol["/config/server.json (只读配置文件)"]
   end
@@ -69,7 +69,7 @@ Javdex 在服务端底层使用 SQLite WAL 高性能并发模式。网络文件�
 ```yaml
 services:
   javdex:
-    image: ghcr.io/javdexlabs/javdex-server:0.9.1
+    image: ghcr.io/javdexlabs/javdex-server:0.9.4
     container_name: javdex-server
     restart: unless-stopped
     stop_grace_period: 150s # 预留充裕时间让容器优雅停服保存数据库
@@ -78,7 +78,7 @@ services:
     volumes:
       # 1. 核心数据卷（必须位于本地存储池，严禁 NFS/SMB）
       - ./data:/data
-      # 2. 0.9.0 全新程序管理卷（存放业务程序闭包与 TLS 证书）
+      # 2. 托管程序管理卷（存放业务程序闭包与 TLS 证书）
       - ./program:/program
       # 3. 配置文件目录
       - ./config:/config:ro
@@ -142,7 +142,7 @@ docker logs -f javdex-server
 正常情况下，你会看到守护管理器顺利接管、TLS 自签名证书自动生成并输出类似日志：
 ```text
 [manager] Listening on 0.0.0.0:8096 (Dual TLS/HTTP Gateway)
-[business] Database initialized at /data/library.db (Schema 21)
+[business] Database initialized at /data/library.db (Schema 22)
 [business] Server ready.
 ```
 
@@ -152,7 +152,7 @@ docker logs -f javdex-server
   ```bash
   curl -k https://192.168.1.100:8096/runtime/v1/info
   ```
-  应返回包含 `{"format":1,"runtimeId":"node22-bookworm-v1"}` 的 JSON 响应。
+  应返回包含 `{"format":1,"environmentVersion":2,"runtimeId":"node22-bookworm-v1"}` 及当前平台架构的 JSON 响应。
 - **存活探针**：
   ```bash
   curl http://192.168.1.100:8096/live

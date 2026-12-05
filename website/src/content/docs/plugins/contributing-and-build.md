@@ -14,15 +14,14 @@ Javdex 使用 `npm workspaces` 管理多包单体仓库，所有构建与检查�
 ```text
 Javdex/
 ├── apps/
-│   ├── desktop/            # Electron 桌面客户端 (src/main 主进程 + src/preload + src/renderer + src/mcp)
-│   ├── server/             # 独立 Node.js 服务端宿主与 /opt/javdex-manager 容器托管更新器
+│   ├── desktop/            # Electron 桌面客户端 (src/main 含 bundled-plugins + src/preload + src/renderer + src/mcp)
+│   ├── server/             # 独立 Node.js 服务端宿主与 /opt/javdex-manager 容器托管更新器 (运行环境 v2)
 │   └── web/                # 局域网只读 Web 浏览端 (桌面端与独立服务端共用静态产物)
 ├── packages/
-│   ├── contracts/          # 跨端共享純类型、协议 Schema 与纯函数 (browser / manage / desktop / protocol)
-│   ├── library/            # 核心资料库引擎：SQLite Schema v21、扫描器、番号解析、NFO 编解码、备份恢复
-│   ├── http/               # 局域网 HTTP/HTTPS 路由服务、自签名证书固定请求客户端与更新包协议
+│   ├── contracts/          # 跨端共享纯类型、协议 Schema 与纯函数 (browser / manage / desktop / protocol)
+│   ├── library/            # 核心资料库引擎：SQLite Schema v22、扫描器、番号解析、NFO 编解码、备份恢复
+│   ├── http/               # 局域网 HTTP/HTTPS 与只读 Jellyfin API 服务、自签名证书固定客户端与更新包协议
 │   └── ui/                 # 桌面端与 Web 端共用的基础 UI 组件 (Checkbox 等)
-├── bundled-plugins/        # 随应用捆绑分发的官方刮削插件 (video/{JavDB,JavLibrary,MetaTube}, actress/{Xslist,Gfriends})
 ├── website/                # Astro Starlight 官方文档站与下载中心独立工作区 (@javdex/website)
 ├── build/                  # 打包目标矩阵 (packaging.targets.json) 与平台图标资源
 └── scripts/                # 架构门禁检查、原生模块构建、打包与冒烟测试脚本

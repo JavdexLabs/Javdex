@@ -31,8 +31,8 @@ const deployUrl = version ? `https://github.com/${site.repository}/tree/${releas
   <p><a href={sitePath('getting-started/installation/')}>安装与首次启动说明</a> · <a href={sitePath('operations/upgrade-and-compatibility/')}>已有资料先阅读升级指南</a> · <a href={release.releaseUrl}>发布说明与全部文件</a></p>
   <aside class="download-note">安装包尚未进行商业代码签名，系统可能显示发布者或安全提示。只从本项目 Release 下载；许可与平台要求以对应版本的随包文件和发布说明为准。</aside>
   <section class="download-server" aria-labelledby="server-download">
-    <h2 id="server-download">服务端</h2>
-    <p>首次部署使用 Docker 镜像与同版本配置；升级文件只用于已具备托管更新能力的部署，不是 Docker 镜像归档。</p>
+    <h2 id="server-download">服务端（可选）</h2>
+    <p><strong>普通桌面用户无需部署服务端</strong>，直接安装上方对应系统的桌面端即可在本地完整使用。仅在需要将资料库部署到 NAS 或常开服务器（后台持续扫描、多台电脑共同管理）时，才需要配置 Docker 服务端；下方升级文件仅用于已具备托管更新能力的部署，不是 Docker 镜像归档。</p>
     {image && <Code code={`docker pull ${image}`} lang="bash" />}
     <p><a href={sitePath('server/deploy/')}>部署步骤与权限要求</a> · <a href={deployUrl}>对应正式版部署示例</a></p>
     {hasManagedUpdate ? <><p>后续离线更新选择与服务器架构一致的单个 <code>.javdex-update</code> 文件。停服前先完成配对并核对备份。</p><div class="download-extras">{['serverAmd64', 'serverArm64'].map(key => <a href={release.extras[key].url}>{extraLabels[key]} ↓<small>{size(release.extras[key].size)}</small></a>)}</div></> : <p>此正式 Release 没有本站所述的单文件托管升级包。请遵循该版本发布说明；旧部署首次采用新版前先阅读<a href={sitePath('operations/upgrade-and-compatibility/')}>升级指南</a>。</p>}

@@ -352,14 +352,6 @@
   min-width: 0;
 }
 
-.playerButtons {
-  --workspace-button-min-height: var(--control-h-md);
-
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--settings-gap-sm, 8px);
-}
-
 .playerRows {
   display: grid;
   min-width: 0;
@@ -446,8 +438,9 @@
   gap: var(--settings-gap-sm, 8px);
 }
 
-.playerPickButton,
-.defaultPlayerButton {
+.playerPickButton {
+  --workspace-button-min-height: var(--control-h-md);
+
   flex-shrink: 0;
   gap: var(--settings-gap-sm, 8px);
   white-space: nowrap;
@@ -545,8 +538,7 @@
   }
 
   .connectionRow,
-  .playerRow,
-  .playerInputRow {
+  .playerRow {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -574,18 +566,6 @@
   .playerMaintenanceRow {
     flex-wrap: wrap;
   }
-}
-
-.playerBusyIcon {
-  animation: player-busy-rotation 1s linear infinite;
-}
-
-@keyframes player-busy-rotation {
-  to { transform: rotate(360deg); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .playerBusyIcon { animation: none; }
 }
 
 .connectionCard {

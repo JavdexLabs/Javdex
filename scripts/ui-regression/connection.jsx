@@ -19,7 +19,7 @@ const snapshot = () => ({ protocolVersion: 1, paired, connection: paired ? conne
 window.api = {
   thisComputer: { get: async () => settings, update: async patch => ({ settings: settings = { ...settings, ...patch }, restartRequired: false }),
     probe: async () => new Promise(resolve => { window.finishConnectionProbe = () => resolve({ status: 'reachable', message: '完整连接诊断：' + '较长中文信息'.repeat(80), serverVersion: '0.9.0-beta.5', ...connection }) }),
-    pickPlayer: async () => null, detectPlayer: async () => ({ status: 'unavailable', message: 'synthetic fixture' }), restart: async () => {} },
+    pickPlayer: async () => null, restart: async () => {} },
   serverUpdate: { control: async command => {
     if (command.action === 'forgetConnection') { paired = false; window.connectionForgets++ }
     return snapshot()

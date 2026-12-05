@@ -40,7 +40,7 @@ describe('desktop session IPC', () => {
     assert.ok(['chromium', 'system', 'fallback'].includes(result.source))
     await assert.rejects(async () => read({} as IpcMainInvokeEvent, 'untrusted command'), (error: unknown) => isStructuredError(error) && error.code === 'INVALID_INPUT')
   })
-  it('requires a nonblank program path when saving external playback and permits unrelated legacy updates', async () => {
+  it('requires a nonblank program path in manual mode and permits unrelated legacy updates', async () => {
     tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-player-required-'))
     const settings = createThisComputerSettingsStore(thisComputerSettingsPath(tempRoot))
     const backend = createUnconfiguredRemoteBackend()
@@ -49,7 +49,7 @@ describe('desktop session IPC', () => {
     registerDesktopSessionHandlers({ getWindow: () => null }, { backend, settings }, adapter)
     const update = (patch: Parameters<typeof settings.write>[0]) => handlers.get(IPC.THIS_COMPUTER_UPDATE)!({} as IpcMainInvokeEvent, patch)
     for (const playerPath of [undefined, null, '', '   ']) {
-      await assert.rejects(async () => update({ playerPreference: 'external', ...(playerPath === undefined ? {} : { playerPath }) }),
+      await assert.rejects(async () => update({ playerPreference: 'external', useSystemPlayer: false, ...(playerPath === undefined ? {} : { playerPath }) }),
         (error: unknown) => isStructuredError(error) && error.code === 'INVALID_INPUT')
       assert.equal((await settings.read()).playerPreference, 'builtin')
     }
@@ -58,7 +58,7 @@ describe('desktop session IPC', () => {
     await assert.rejects(async () => update({ playerPath: null }),
       (error: unknown) => isStructuredError(error) && error.code === 'INVALID_INPUT')
     assert.equal((await settings.read()).playerPath, '/usr/bin/mpv')
-    await update({ playerPreference: 'builtin', playerPath: null })
+    await update({ playerPreference: 'builtin', playerPath: null, useSystemPlayer: false })
     assert.equal((await settings.read()).playerPath, null)
     // Existing external/system-association settings remain readable; connection changes are independent.
     await settings.write({ playerPreference: 'external', playerPath: null })
@@ -66,6 +66,35 @@ describe('desktop session IPC', () => {
     assert.equal((await settings.read()).playerPreference, 'external')
     await assert.rejects(async () => update({ playerPreference: 'external' }),
       (error: unknown) => isStructuredError(error) && error.code === 'INVALID_INPUT')
+  })
+  it('keeps the manual path for system mode and requires a program for remote external playback', async () => {
+    tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-system-player-'))
+    const settings = createThisComputerSettingsStore(thisComputerSettingsPath(tempRoot))
+    const backend = createUnconfiguredRemoteBackend()
+    const handlers = new Map<IpcChannel, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>()
+    const adapter = createTypedIpcAdapter<AppIpcContract>(appIpcSchemas, (channel, handler) => handlers.set(channel, handler))
+    registerDesktopSessionHandlers({ getWindow: () => null }, { backend, settings }, adapter)
+    const update = (patch: Parameters<typeof settings.write>[0]) => handlers.get(IPC.THIS_COMPUTER_UPDATE)!({} as IpcMainInvokeEvent, patch)
+
+    const program = 'D:\\PotPlayer\\PotPlayerMini64.exe'
+    await settings.write({ playerPreference: 'external', playerPath: program })
+    await update({ useSystemPlayer: true })
+    const saved = await createThisComputerSettingsStore(thisComputerSettingsPath(tempRoot)).read()
+    assert.equal(saved.playerPath, program)
+    assert.equal(saved.useSystemPlayer, true)
+    assert.equal(saved.playerPreference, 'external')
+    await update({ mode: 'remote', remoteBaseUrl: 'https://library.example' })
+    await assert.rejects(async () => update({ playerPreference: 'external', playerPath: null, useSystemPlayer: true }),
+      (error: unknown) => isStructuredError(error) && error.code === 'INVALID_INPUT')
+    await update({ playerPreference: 'external' })
+    assert.equal((await settings.read()).useSystemPlayer, true)
+    await update({ mode: 'local' })
+    await update({ useSystemPlayer: false })
+    const manual = await settings.read()
+    assert.equal(manual.useSystemPlayer, false)
+    assert.equal(manual.playerPath, program)
+    await update({ playerPath: null, useSystemPlayer: true })
+    assert.equal((await settings.read()).playerPath, null)
   })
   it('broadcasts backend authentication changes without waiting for a settings request', () => {
     tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-session-events-'))

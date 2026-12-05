@@ -143,6 +143,19 @@ function fixture(platform: 'darwin' | 'win32' | 'linux', software = false,
     release: (): void => { held = false; for (const value of waiting.splice(0)) complete(value.args, value.generated) } }
 }
 
+test('verifies TLS for network streams, including HTTP redirects, and leaves local loads unchanged', t => {
+  const { native, commands } = fixture('win32', true)
+  t.after(() => native.destroy())
+  native.load('https://fixture.invalid/direct?signature=example')
+  native.load('http://fixture.invalid/redirect')
+  native.load('C:\\Fixture\\video.mp4')
+  assert.deepEqual(commands.filter(args => args[0] === 'loadfile'), [
+    ['loadfile', 'https://fixture.invalid/direct?signature=example', 'replace', '-1', 'tls-verify=yes'],
+    ['loadfile', 'http://fixture.invalid/redirect', 'replace', '-1', 'tls-verify=yes'],
+    ['loadfile', 'C:\\Fixture\\video.mp4', 'replace']
+  ])
+})
+
 for (const platform of ['win32', 'darwin', 'linux'] as const)
   for (const destroyFailure of [false, true]) test(`${platform}: partial GPU creation is cleaned before CPU recovery (cleanup throws: ${destroyFailure})`, t => {
     const gpu = fixture(platform, false, { deferCreate: true, createFailure: true, destroyFailure })

@@ -150,6 +150,37 @@ test('ownership and archive checks run before granting or probing any locator', 
   assert.equal(f.grants.length, 0)
 })
 
+test('STRM resolves the stored URL without an original-file grant and isolates resume after a rescan', async () => {
+  const url = 'https://video.invalid/play?token=secret&video=1'
+  const f = fixture(url)
+  f.patch({ kind: 'web', strm_source_path: '/library/TEST-001.strm' })
+  const source = await f.resolver.resolve(target)
+  assert.equal(source.locator, url)
+  assert.equal(source.mode, 'strm')
+  assert.equal(source.fileIdentity, undefined)
+  assert.match(source.resumeKey, /^[a-f\d]{64}$/)
+  await f.resolver.validate(source)
+  f.patch({ locator: 'https://video.invalid/play?token=other&video=2' })
+  await assert.rejects(f.resolver.validate(source), { code: 'identity' })
+  assert.notEqual((await f.resolver.resolve(target)).resumeKey, source.resumeKey)
+  f.resolver.release(source)
+  assert.deepEqual(f.grants, [])
+  assert.deepEqual(f.released, [])
+})
+
+test('STRM playback rejects non-HTTP and embedded credentials and stays local to the desktop catalog', async () => {
+  const f = fixture('file:///outside.mp4')
+  f.patch({ kind: 'direct', strm_source_path: '/library/TEST-001.strm' })
+  await assert.rejects(f.resolver.resolve(target), { code: 'strmUrl' })
+  f.patch({ locator: 'http://user:secret@video.invalid/file.mp4' })
+  await assert.rejects(f.resolver.resolve(target), error =>
+    error instanceof PlaybackFailure && error.code === 'strmUrl' && !error.message.includes('secret'))
+  const remote = fixture('https://video.invalid/play', 'remote')
+  remote.patch({ kind: 'direct', strm_source_path: '/library/TEST-001.strm' })
+  await assert.rejects(remote.resolver.resolve(target), { code: 'unsupported' })
+  assert.deepEqual(remote.grants, [])
+})
+
 test('remote playback remains valid when another device revocation advances only the shared epoch', async () => {
   const f = fixture('/server/movie.mkv', 'remote')
   const source = await f.resolver.resolve(target)

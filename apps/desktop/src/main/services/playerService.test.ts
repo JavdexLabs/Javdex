@@ -64,7 +64,8 @@ describe('PlayerService', () => {
     let started = 0
     const service = createPlayerService({
       getMediaLibrary: () => ({ status: 'active' }) as never, getVideoResourceInLibrary: () => file,
-      readPlayerPreference: async () => 'builtin', readPlayerPath: async () => '/Applications/Player.app',
+      readPlayerPreference: async () => 'builtin',
+      readExternalPlayer: async () => ({ playerPath: '/Applications/Player.app' }),
       openBuiltin: async () => ({ ok: false, error: 'Native unavailable' }), fileExists: () => true,
       spawnPlayer: async (program, args) => { spawned.push({ program, args }); return { ok: true } },
       externalStarted: async () => { started++ }
@@ -111,27 +112,81 @@ describe('PlayerService', () => {
     assert.deepEqual(revealed, [local.locator])
   })
 
-  it('opens a STRM target externally but reveals its local source file', async () => {
+  it('uses the system for every local file until manual mode is selected', async t => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-external-player-'))
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+    const settings = createThisComputerSettingsStore(thisComputerSettingsPath(directory))
+    const playerPath = '/video/player'
+    await settings.write({ playerPath, useSystemPlayer: true, playerPreference: 'external' })
+    const files = [
+      resource({ id: 3, kind: 'local', locator: '/library/ABC-123.mp4' }),
+      resource({ id: 4, kind: 'local', locator: '/library/ABC-123.mkv' })
+    ]
     const opened: string[] = []
+    const spawned: unknown[] = []
+    const service = createPlayerService({
+      getMediaLibrary: () => ({ status: 'active' }) as never,
+      getVideoResourceInLibrary: (_libraryId, resourceId) => files.find(file => file.id === resourceId) ?? null,
+      readExternalPlayer: () => settings.read(),
+      fileExists: () => true,
+      openPath: async filePath => { opened.push(filePath); return '' },
+      spawnPlayer: async (program, args) => { spawned.push({ program, args }); return { ok: true } }
+    })
+
+    for (const file of files) assert.deepEqual(await service.openResource(1, file.id), { ok: true })
+    assert.deepEqual(opened, files.map(file => file.locator))
+    assert.deepEqual(spawned, [])
+
+    await settings.write({ useSystemPlayer: false })
+    for (const file of files) assert.deepEqual(await service.openResource(1, file.id), { ok: true })
+    assert.deepEqual(opened, files.map(file => file.locator))
+    assert.deepEqual(spawned, files.map(file => ({ program: playerPath, args: [file.locator] })))
+
+    await settings.write({ playerPath: null })
+    assert.deepEqual(await service.openResource(1, files[0].id), {
+      ok: false, error: '请在此电脑设置中指定外部播放器程序'
+    })
+    assert.equal(opened.length, files.length)
+    assert.equal(spawned.length, files.length)
+  })
+
+  it('routes STRM streams to the chosen player and reveals only the source file', async () => {
+    const builtin: unknown[] = []
+    const spawned: unknown[] = []
     const revealed: string[] = []
+    let useSystemPlayer = true
+    let playerPreference: 'builtin' | 'external' = 'builtin'
     const strm = resource({
-      kind: 'direct',
-      locator: 'https://cdn.example/movie.mp4?token=secret',
+      kind: 'web',
+      locator: 'https://cdn.example/play?token=secret&format=original',
       strm_source_path: '/library/ABC-001.strm'
     })
     const service = createPlayerService({
       getMediaLibrary: () => ({ status: 'active' }) as never,
+      getVideoById: () => ({ id: 7 }) as never,
+      getPrimaryVideoResource: () => strm,
       getVideoResourceInLibrary: () => strm,
+      readPlayerPreference: async () => playerPreference,
+      readExternalPlayer: async () => ({ playerPath: '/video/player', useSystemPlayer }),
       fileExists: (filePath) => filePath === strm.strm_source_path,
-      openExternal: async (target) => {
-        opened.push(target)
-      },
+      openBuiltin: async (target) => { builtin.push(target); return { ok: true } },
+      spawnPlayer: async (program, args) => { spawned.push({ program, args }); return { ok: true } },
+      openExternal: async () => { assert.fail('HTTP STRM must not fall back to the browser') },
       showItemInFolder: (filePath) => revealed.push(filePath)
     })
 
+    assert.deepEqual(await service.playVideo(strm.library_id, strm.video_id), { ok: true })
     assert.deepEqual(await service.openResource(strm.library_id, strm.id), { ok: true })
+    assert.deepEqual(builtin, Array(2).fill({ libraryId: strm.library_id, videoId: strm.video_id, resourceId: strm.id }))
+    assert.deepEqual(await service.openResource(strm.library_id, strm.id, strm.video_id, 'external'), {
+      ok: false, error: 'STRM 需要使用内置播放器，或手动指定支持网络播放的外部播放器'
+    })
+    assert.deepEqual(spawned, [])
+    useSystemPlayer = false
+    playerPreference = 'external'
+    assert.deepEqual(await service.playVideo(strm.library_id, strm.video_id), { ok: true })
+    assert.deepEqual(spawned, [{ program: '/video/player', args: [strm.locator] }])
     assert.deepEqual(service.revealResource(strm.library_id, strm.id), { ok: true })
-    assert.deepEqual(opened, [strm.locator])
     assert.deepEqual(revealed, [strm.strm_source_path])
   })
 
@@ -174,7 +229,7 @@ describe('PlayerService', () => {
     const service = createPlayerService({
       getMediaLibrary: () => ({ status: 'active' }) as never,
       getVideoResourceInLibrary: () =>
-        resource({ kind: 'magnet', locator: 'magnet:?xt=urn:btih:abcdef1234567890' }),
+        resource({ kind: 'magnet', locator: 'magnet:?xt=urn:btih:abcdef1234567890', strm_source_path: '/library/magnet.strm' }),
       openExternal: async (url) => {
         opened.push(url)
       }
@@ -338,7 +393,7 @@ describe('PlayerService', () => {
           })
         }
       } as never,
-      readPlayerPath: async () => '/usr/bin/mpv',
+      readExternalPlayer: async () => ({ playerPath: '/usr/bin/mpv', useSystemPlayer: true }),
       spawnPlayer: async (program, args) => {
         spawned.push({ program, args })
         return succeed ? { ok: true } : { ok: false, error: 'launch failed' }
@@ -374,7 +429,7 @@ describe('PlayerService', () => {
           }
         }
       } as never,
-      readPlayerPath: async () => '/usr/bin/mpv',
+      readExternalPlayer: async () => ({ playerPath: '/usr/bin/mpv' }),
       spawnPlayer: async (_program, args) => {
         spawned.push(args)
         return { ok: true }
@@ -405,7 +460,7 @@ describe('PlayerService', () => {
           }
         }
       } as never,
-      readPlayerPath: async () => null
+      readExternalPlayer: async () => ({ playerPath: null, useSystemPlayer: true })
     })
     assert.deepEqual(await service.openResource(1, 3, 7), {
       ok: false,

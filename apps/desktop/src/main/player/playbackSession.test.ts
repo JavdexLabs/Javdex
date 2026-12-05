@@ -65,6 +65,20 @@ test('the latest open wins while graphics readiness is pending', async () => {
   assert.equal(f.resolves(), 1); assert.equal(f.loads.length, 1)
   assert.deepEqual(f.session.snapshot()!.target, newer)
 })
+
+test('STRM loads the complete URL in the native owner without exposing it in playback state', async () => {
+  const f = fixture()
+  const locator = 'https://video.invalid/play?token=private'
+  f.resolve(async input => ({ target: input, title: 'STRM', mode: 'strm', locator,
+    identityKey: 'catalog', revision: 'revision', resumeKey: 'resume-key' }))
+  assert.equal(await f.session.open(target), true)
+  assert.deepEqual(f.loads, [locator])
+  assert.equal(f.session.snapshot()?.source, 'strm')
+  f.raw({ error: `Cannot read ${locator}`, errorKind: 'format' })
+  f.session.tick()
+  assert.match(f.session.snapshot()!.error!, /无法读取 STRM 视频流/)
+  assert.doesNotMatch(JSON.stringify(f.events), /video\.invalid|token=private/)
+})
 test('track projection retains bounded container channel hints and never external filenames', async () => {
   const f = fixture()
   await f.session.open(target)

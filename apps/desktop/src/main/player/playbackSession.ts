@@ -282,7 +282,12 @@ export function createPlaybackSession(deps: Dependencies) {
       const previousPhase = state.phase
       const raw = deps.native.read()
       if (!raw.alive) { fail(new PlaybackFailure('native').message); return }
-      if (raw.error) { fail(new PlaybackFailure(raw.errorKind ?? 'load').message); return }
+      if (raw.error) {
+        const reason = raw.errorKind ?? 'load'
+        const strmLoadFailed = activeSource.mode === 'strm' && (reason === 'load' || reason === 'format' || reason === 'streams')
+        fail(new PlaybackFailure(strmLoadFailed ? 'strmLoad' : reason).message)
+        return
+      }
       // A replacement decoder can report loadedFiles=0 until its load replies.
       // Give that one backend transition a fresh deadline, not the old movie's.
       if (raw.playbackMode === 'cpu' && raw.playbackFallback && state.info.playbackMode !== 'cpu') openedAt = now()

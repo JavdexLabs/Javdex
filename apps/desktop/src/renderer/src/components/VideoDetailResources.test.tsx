@@ -149,6 +149,7 @@ describe('video detail resource actions', () => {
     assert.match(output, /STRM 托管/)
     assert.match(output, /cdn\.example \/ TEST-001\.mp4/)
     assert.match(output, /\/library\/TEST-001\.strm/)
+    assert.ok(actionLabels().includes('播放 STRM'))
 
     act(() => {
       renderer?.root.findByProps({ 'aria-label': '更多' }).props.onClick()
@@ -157,6 +158,25 @@ describe('video detail resource actions', () => {
     assert.match(menu, /在文件夹中显示/)
     assert.match(menu, /删除 STRM 源文件/)
     assert.doesNotMatch(menu, /编辑 STRM 文本|打开 STRM 文本/)
+  })
+
+  it('offers both player overrides for an extensionless STRM resource', () => {
+    const target = resource({ strm_source_path: '/library/TEST-001.strm' })
+    const played: unknown[] = []
+    act(() => {
+      renderer = TestRenderer.create(<VideoDetailSecondaryMeta video={video([target])}
+        onAddResource={() => undefined}
+        onBuiltinResource={id => played.push({ id, builtin: true })}
+        onOpenResource={(id, player) => played.push({ id, player })} />)
+    })
+    const click = (label: string) => act(() => renderer!.root.findAllByType('button').find(button =>
+      button.props['aria-label'] === label || button.children.includes(label))!.props.onClick())
+    click('播放 STRM')
+    click('更多')
+    click('使用内置播放器打开')
+    click('更多')
+    click('使用外部播放器打开')
+    assert.deepEqual(played, [{ id: target.id, player: undefined }, { id: target.id, builtin: true }, { id: target.id, player: 'external' }])
   })
 
   it('exposes the cross-library move command for both links and root-managed resources', () => {

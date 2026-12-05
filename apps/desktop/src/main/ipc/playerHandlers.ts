@@ -16,7 +16,7 @@ export function registerPlayerHandlers(
 ): void {
   const service = createPlayerService({
     catalog: backend,
-    readPlayerPath: async () => (await settings.read()).playerPath,
+    readExternalPlayer: () => settings.read(),
     readPlayerPreference: async () => (await settings.read()).playerPreference,
     openBuiltin,
     externalStarted: async (videoId, current) => {

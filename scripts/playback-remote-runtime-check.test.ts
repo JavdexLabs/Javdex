@@ -24,8 +24,7 @@ test('the actual desktop runtime reopens the same unified HTTPS authorization wi
     playerPreference: 'builtin', resumePlayback: false })
   for (let attempt = 0; attempt < 2; attempt++) {
     const runtime = await createDesktopRuntime(root, version, { credentials, connectionStore: store,
-      verifyCertificate: async fingerprint => { assert.equal(fingerprint, pairing.certificateSha256) },
-      detectDefaultPlayer: async () => ({ status: 'unavailable', message: 'isolated fixture' }) })
+      verifyCertificate: async fingerprint => { assert.equal(fingerprint, pairing.certificateSha256) } })
     try {
       assert.equal(runtime.openedCatalog, false)
       assert.equal(runtime.backend.session().state, 'available')

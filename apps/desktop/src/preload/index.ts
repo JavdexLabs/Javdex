@@ -327,8 +327,7 @@ const api = {
     update: (patch: ThisComputerSettingsPatch) => invokeApp(IPC.THIS_COMPUTER_UPDATE, patch),
     probe: (baseUrl: string) => invokeApp(IPC.THIS_COMPUTER_PROBE, baseUrl),
     restart: () => invokeApp(IPC.THIS_COMPUTER_RESTART),
-    pickPlayer: (currentPath: string | null) => invokeApp(IPC.THIS_COMPUTER_PICK_PLAYER, currentPath),
-    detectPlayer: () => invokeApp(IPC.THIS_COMPUTER_DETECT_PLAYER)
+    pickPlayer: (currentPath: string | null) => invokeApp(IPC.THIS_COMPUTER_PICK_PLAYER, currentPath)
   },
   settings: {
     get: () => invokeApp(IPC.SETTINGS_GET),

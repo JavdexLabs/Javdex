@@ -86,8 +86,7 @@ async function fixture() {
     return `http://127.0.0.1:${port}`
   }
   const runtime = async () => {
-    const result = await createDesktopRuntime(root, version, { credentials, connectionStore, verifyCertificate: async () => {},
-      detectDefaultPlayer: async () => ({ status: 'unavailable', message: 'isolated test' }) })
+    const result = await createDesktopRuntime(root, version, { credentials, connectionStore, verifyCertificate: async () => {} })
     cleanup.push(() => result.dispose())
     return result
   }

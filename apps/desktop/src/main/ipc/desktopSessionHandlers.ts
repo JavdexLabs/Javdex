@@ -11,7 +11,6 @@ import type { CatalogBackend } from '../application/catalogBackend'
 import type { DesktopSettingsStore } from '../application/desktopPorts'
 import { appCommandAdapter, appEventAdapter } from './appContractAdapter'
 import type { IpcContext } from './shared'
-import { detectDefaultPlayer } from '../desktop/defaultPlayerService'
 import { readPointerTiming } from '../desktop/pointerTiming'
 import { readServerPin } from '../desktop/serverConnectionStore'
 import { assertRemoteBaseUrl } from '../desktop/remoteConnectionUrl'
@@ -151,7 +150,6 @@ export function registerDesktopSessionHandlers(
   adapter.register(IPC.THIS_COMPUTER_GET, () => ports.settings.read())
 
   adapter.register(IPC.THIS_COMPUTER_PICK_PLAYER, (currentPath) => pickPlayer(currentPath))
-  adapter.register(IPC.THIS_COMPUTER_DETECT_PLAYER, () => detectDefaultPlayer())
 
   adapter.register(IPC.THIS_COMPUTER_PROBE, (baseUrl) => actions.probe(baseUrl))
 
@@ -159,14 +157,17 @@ export function registerDesktopSessionHandlers(
 
   adapter.register(IPC.THIS_COMPUTER_UPDATE, async (patch: ThisComputerSettingsPatch) => {
     const current = await ports.settings.read()
-    if (patch.playerPreference !== undefined || patch.playerPath !== undefined) {
+    const mode = patch.mode ?? current.mode
+    if (patch.playerPreference !== undefined || patch.playerPath !== undefined || patch.useSystemPlayer !== undefined) {
       const preference = patch.playerPreference ?? current.playerPreference
       const playerPath = patch.playerPath !== undefined ? patch.playerPath : current.playerPath
-      if (preference === 'external' && !playerPath?.trim()) {
-        throw structuredError('INVALID_INPUT', '请选择或输入外部播放器的程序路径后再保存。')
+      const useSystemPlayer = patch.useSystemPlayer ?? current.useSystemPlayer ?? !current.playerPath
+      if (preference === 'external' && !playerPath?.trim() && (mode === 'remote' || !useSystemPlayer)) {
+        throw structuredError('INVALID_INPUT', mode === 'remote'
+          ? '远程影片请选择支持网络播放的播放器程序。'
+          : '请选择或输入外部播放器的程序路径后再保存。')
       }
     }
-    const mode = patch.mode ?? current.mode
     const remoteBaseUrl =
       patch.remoteBaseUrl !== undefined ? patch.remoteBaseUrl : current.remoteBaseUrl
     // A saved 0.8.0 HTTP connection may await its server upgrade. Other local

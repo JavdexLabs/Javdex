@@ -462,6 +462,23 @@ test('options offer only files belonging to the playing video and open an explic
   assert.deepEqual(opened, [{ ...target, resourceId: 4 }])
 })
 
+test('offers STRM alongside local files while keeping file-only subtitle actions off the stream', async () => {
+  getDetail = async () => {
+    const video = detail()
+    return { ...video, resources: [...video.resources, {
+      ...video.resources[0], id: 8, kind: 'web', strm_source_path: '/library/movie.strm', display_name: 'STRM'
+    }] }
+  }
+  await mount()
+  await act(async () => changed({ ...snapshot(), source: 'strm' }))
+  await options()
+  assert.deepEqual(React.Children.toArray(source().props.children).map(child => (child as React.ReactElement).props.value), [3, 4, 8])
+  assert.match(renderedText(renderer!.root), /STRM 视频流/)
+  assert.equal(renderer!.root.findAllByProps({ 'aria-label': '离线 AI 日中字幕' }).length, 0)
+  await act(async () => source().props.onChange({ target: { value: '8' } }))
+  assert.deepEqual(opened, [{ ...target, resourceId: 8 }])
+})
+
 test('progress arrows after a pointer seek accumulate pending targets and never change pause intent', async () => {
   await mount()
   const slider = () => renderer!.root.findAllByType('input').find(node => node.props['aria-label'] === '播放进度')!

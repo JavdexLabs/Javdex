@@ -43,7 +43,7 @@ export interface PlaybackSnapshot {
   sessionId: string
   target: PlaybackTarget
   title: string
-  source: 'local' | 'remote'
+  source: 'local' | 'remote' | 'strm'
   presentation: PlaybackPresentation
   presentationRevision: number
   phase: 'opening' | 'playing' | 'paused' | 'buffering' | 'ended' | 'error'

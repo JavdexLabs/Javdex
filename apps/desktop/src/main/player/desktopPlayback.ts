@@ -54,6 +54,12 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     gpuUnavailableReason: () => app.isHardwareAccelerationEnabled() ? 'GPU_INITIALIZATION_FAILED' : 'GPU_DISABLED'
   }, process.platform === 'darwin' ? 'darwin' : process.platform === 'win32' ? 'win32' : 'linux')
   const resolver = createPlaybackSourceResolver(backend)
+  const resolveSubtitleFileSource = async (target: PlaybackTarget) => {
+    if (backend.mode !== 'local') throw new Error('此字幕功能需要本机视频文件')
+    const source = await resolver.resolve(target)
+    if (source.mode !== 'local') throw new Error('此字幕功能需要本机视频文件')
+    return source
+  }
   const volume = createPlaybackVolume(settings)
   let recordingEnabled = false
   const progress = createPlaybackResumeStore(path.join(app.getPath('userData'), 'playback-progress.json'), () => recordingEnabled)
@@ -145,10 +151,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     native, playback: session.snapshot, source: session.aiSubtitleSource, validate: resolver.validate,
     add: session.addSubtitle, select: (id, track) => session.control(id, { kind: 'track', type: 'sub', id: track }) })
   const subtitleTasks = createSubtitleTasks({ root: path.join(app.getPath('userData'), 'subtitle-tasks'), cacheRoot: path.join(aiPaths.cache, 'cache'),
-    resolve: async target => {
-      if (backend.mode !== 'local') throw new Error('后台字幕任务目前仅支持本机资源')
-      return resolver.resolve(target)
-    }, validate: resolver.validate,
+    resolve: resolveSubtitleFileSource, validate: resolver.validate,
     runtime: getLocalModels().subtitleRuntime(), acquireRuntime: () => getLocalModels().acquireSubtitleRuntime(),
     saved: (source, filename) => {
       void subtitleDiscovery.associate(source, filename).then(() => {
@@ -238,6 +241,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   appCommandAdapter.register(IPC.PLAYBACK_SNAPSHOT, () => ({ revision: observationRevision, snapshot: session.snapshot() }))
   appCommandAdapter.register(IPC.PLAYBACK_AI_SUBTITLE_SNAPSHOT, aiSubtitles.snapshot)
   appCommandAdapter.register(IPC.PLAYBACK_AI_SUBTITLE_COMMAND, (id, command) => {
+    if (session.snapshot()?.source === 'strm') throw new Error('AI 字幕暂不支持 STRM 视频流')
     if (command.action === 'start' || command.action === 'retry') subtitleDiscovery.suppressSelection()
     return aiSubtitles.command(id, command)
   })
@@ -248,10 +252,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   appCommandAdapter.register(IPC.SUBTITLE_BATCH_PREVIEW, batch.preview)
   appCommandAdapter.register(IPC.SUBTITLE_BATCH_SUBMIT, batch.submit)
   const subtitleFiles = createSubtitleFileManagement({
-    resolve: async target => {
-      if (backend.mode !== 'local') throw new Error('字幕文件管理目前仅支持本机资源')
-      return resolver.resolve(target)
-    },
+    resolve: resolveSubtitleFileSource,
     validate: resolver.validate, files: subtitleDiscovery.files, associate: subtitleDiscovery.associateFiles,
     choose: async () => {
       const window = getWindow()
@@ -268,8 +269,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   appCommandAdapter.register(IPC.SUBTITLE_FILES_LIST, subtitleFiles.list)
   appCommandAdapter.register(IPC.SUBTITLE_FILES_ADD, subtitleFiles.add)
   const prepareSubtitles = async (target: PlaybackTarget) => {
-    if (backend.mode !== 'local') throw new Error('后台字幕任务目前仅支持本机资源')
-    const source = await resolver.resolve(target)
+    const source = await resolveSubtitleFileSource(target)
     const subtitles = (await discoverSubtitleFiles(source.locator)).map(file => path.basename(file))
     let release: (() => void) | undefined
     try {

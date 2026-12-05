@@ -62,7 +62,6 @@ export const IPC = {
   THIS_COMPUTER_PROBE: 'thisComputer:probe',
   THIS_COMPUTER_RESTART: 'thisComputer:restart',
   THIS_COMPUTER_PICK_PLAYER: 'thisComputer:pickPlayer',
-  THIS_COMPUTER_DETECT_PLAYER: 'thisComputer:detectPlayer',
   WRITER_CLAIM: 'writer:claim',
 
   // One-shot foreground NFO export

@@ -182,7 +182,6 @@ export interface AppIpcContract {
   [IPC.THIS_COMPUTER_PROBE]: { args: [baseUrl: string]; result: RemoteConnectionProbeResult }
   [IPC.THIS_COMPUTER_RESTART]: { args: []; result: void }
   [IPC.THIS_COMPUTER_PICK_PLAYER]: { args: [currentPath: string | null]; result: string | null }
-  [IPC.THIS_COMPUTER_DETECT_PLAYER]: { args: []; result: import('./desktop/settings').DefaultPlayerDetectionResult }
   [IPC.WRITER_CLAIM]: {
     args: [input: DesktopWriterClaimRequest]
     result: DesktopWriterClaimResult

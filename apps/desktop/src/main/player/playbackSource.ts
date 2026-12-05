@@ -6,12 +6,14 @@ import type { PlaybackTarget } from '@shared/desktop/playback'
 import type { CatalogBackend } from '../application/catalogBackend'
 import { playbackResumeKey } from './playbackResumeStore'
 import type { VideoResource } from '@shared/videoTypes'
+import { isHttpStrmResource } from '@shared/videoResourceLinks'
 import { PlaybackFailure } from './playbackFailure'
+import { strmPlaybackUrl } from './strmPlayback'
 
 export interface PlaybackSource {
   target: PlaybackTarget
   title: string
-  mode: 'local' | 'remote'
+  mode: 'local' | 'remote' | 'strm'
   /** Main-only; never spread this object into IPC state. */
   locator: string
   identityKey: string
@@ -60,16 +62,17 @@ export function createPlaybackSourceResolver(backend: CatalogBackend) {
     const library = await backend.libraries.get({ libraryId: target.libraryId })
     if (!library || library.status !== 'active') throw new PlaybackFailure('library')
     const resource = await backend.queries.getResource(target)
-    if (!resource || resource.video_id !== target.videoId || resource.library_id !== target.libraryId) {
+    if (!resource || resource.id !== target.resourceId || resource.video_id !== target.videoId || resource.library_id !== target.libraryId) {
       throw new PlaybackFailure('resource')
     }
-    if (resource.kind !== 'local') throw new PlaybackFailure('unsupported')
+    const strm = backend.mode === 'local' && isHttpStrmResource(resource)
+    if (resource.kind !== 'local' && !strm) throw new PlaybackFailure('unsupported')
     if (identityKey !== playbackCatalogKey(backend)) throw new PlaybackFailure('identity')
-    return { resource, identityKey }
+    return { resource, identityKey, strm }
   }
   return {
     async resolve(target: PlaybackTarget): Promise<PlaybackSource> {
-      const { resource, identityKey } = await inspect(target)
+      const { resource, identityKey, strm } = await inspect(target)
       const revision = resource.locatorRevision ?? resourceLocatorRevision(resource)
       let locator: string
       let fileIdentity: string | undefined
@@ -86,23 +89,29 @@ export function createPlaybackSourceResolver(backend: CatalogBackend) {
           throw error instanceof PlaybackFailure ? error : new PlaybackFailure('grant')
         }
         locator = grant.playbackHandle
+      } else if (strm) {
+        locator = strmPlaybackUrl(resource.locator)
       } else {
         const checked = inspectFile(resource)
         locator = checked.locator; fileIdentity = checked.fileIdentity
       }
       if (identityKey !== playbackCatalogKey(backend)) throw new PlaybackFailure('identity')
-      return { target, title: resource.display_name || '影片播放', mode: backend.mode, locator, identityKey, revision,
+      return { target, title: resource.display_name || '影片播放', mode: strm ? 'strm' : backend.mode, locator, identityKey, revision,
         resumeKey: playbackResumeKey(backend.identity, target.resourceId, fileIdentity ? JSON.stringify([revision, fileIdentity]) : revision), fileIdentity }
     },
     release(source: PlaybackSource): void {
       if (source.mode === 'remote') backend.releasePlayback?.(source.locator)
     },
     async validate(source: PlaybackSource): Promise<void> {
-      const { resource, identityKey } = await inspect(source.target)
-      if (identityKey !== source.identityKey || (resource.locatorRevision ?? resourceLocatorRevision(resource)) !== source.revision) {
+      const { resource, identityKey, strm } = await inspect(source.target)
+      if (identityKey !== source.identityKey || (strm ? 'strm' : backend.mode) !== source.mode ||
+        (resource.locatorRevision ?? resourceLocatorRevision(resource)) !== source.revision) {
         throw new PlaybackFailure('identity')
       }
-      if (backend.mode === 'local' && inspectFile(resource).fileIdentity !== source.fileIdentity) {
+      if (source.mode === 'strm' && strmPlaybackUrl(resource.locator) !== source.locator) {
+        throw new PlaybackFailure('identity')
+      }
+      if (source.mode === 'local' && inspectFile(resource).fileIdentity !== source.fileIdentity) {
         throw new PlaybackFailure('identity')
       }
     }

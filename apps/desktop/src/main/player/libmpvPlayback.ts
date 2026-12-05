@@ -23,7 +23,9 @@ export function createLibmpvPlayback(getWindow: () => BrowserWindow | null, back
       subtitles.loaded()
       command(['set', 'pause', 'yes'])
       command(['set', 'speed', '1'])
-      command(['loadfile', locator, 'replace'])
+      // Older bundled libmpv builds need an explicit TLS policy, including for HTTP redirects.
+      const networkOptions = /^https?:\/\//i.test(locator) ? ['-1', 'tls-verify=yes'] : []
+      command(['loadfile', locator, 'replace', ...networkOptions])
       command(['set', 'pause', options?.paused ? 'yes' : 'no'])
     },
     command(control: PlaybackControl): void {

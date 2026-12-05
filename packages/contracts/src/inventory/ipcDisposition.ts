@@ -146,7 +146,6 @@ export const IPC_DISPOSITION = {
   THIS_COMPUTER_PROBE: desktop('Read-only handshake against the unsaved server URL'),
   THIS_COMPUTER_RESTART: desktop('Relaunch after persisting a connection change'),
   THIS_COMPUTER_PICK_PLAYER: desktop('Native program picker for this computer'),
-  THIS_COMPUTER_DETECT_PLAYER: desktop('Read default video application on this computer'),
   WRITER_CLAIM: workflow('writer.claim', 'writer.claim', [], 'Renderer sends one-time token only; main stores the writer secret'),
   NFO_EXPORT_GET_OPTIONS: query('nfo.getOptions', ['C']),
   NFO_EXPORT_UPDATE_PREFERENCES: mutate('nfo.updatePreferences', ['C']),

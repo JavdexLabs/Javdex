@@ -8,6 +8,7 @@ import type {
   VideoResourceDetail
 } from '@shared/videoTypes'
 import { VIDEO_BATCH_SCRAPE_STATUS_OPTIONS } from '@shared/videoScrapeTypes'
+import { isHttpStrmResource } from '@shared/videoResourceLinks'
 import MetaLink from './MetaLink'
 import DetailIconButton from './DetailIconButton'
 import { DetailMenuAnchor, DetailMenuItem, DetailMenuPanel, DetailMenuSeparator } from './DetailMenu'
@@ -373,6 +374,7 @@ function VideoLocalResourceRow({
 function VideoLinkResourceRow({
   resource,
   onOpenResource,
+  onBuiltinResource,
   onRevealResource,
   onReadResourceLocator,
   onEditResource,
@@ -382,7 +384,8 @@ function VideoLinkResourceRow({
   onRemoveResource
 }: {
   resource: VideoResourceDetail
-  onOpenResource?: (resourceId: number) => void
+  onOpenResource?: (resourceId: number, player?: 'external') => void
+  onBuiltinResource?: (resourceId: number) => void
   onRevealResource?: (resourceId: number) => void
   onReadResourceLocator?: (resourceId: number) => Promise<string | null>
   onEditResource?: (resource: VideoResourceDetail) => void
@@ -395,11 +398,13 @@ function VideoLinkResourceRow({
   const menuRef = useRef<HTMLDivElement>(null)
   const [fullLink, setFullLink] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const { session } = useDesktopSession()
   const kind = VIDEO_RESOURCE_KIND_LABELS[resource.kind]
   const masked = resource.display_locator
   const title = resource.display_name?.trim() || masked
   const isPrimary = Boolean(resource.is_primary)
   const isStrm = Boolean(resource.strm_source_path)
+  const playableStrm = session.mode === 'local' && isHttpStrmResource(resource)
 
   const copyFullLink = async (): Promise<void> => {
     const locator = fullLink ?? (await onReadResourceLocator?.(resource.id))
@@ -465,8 +470,8 @@ function VideoLinkResourceRow({
         />
         <DetailIconButton
           className={styles.resourceAction}
-          icon={<ExternalLink {...UI_ICON} />}
-          label={`打开${kind}`}
+          icon={playableStrm ? <Play {...UI_ICON} /> : <ExternalLink {...UI_ICON} />}
+          label={playableStrm ? '播放 STRM' : `打开${kind}`}
           onClick={() => onOpenResource?.(resource.id)}
         />
         <DetailMenuAnchor ref={menuRef}>
@@ -480,6 +485,16 @@ function VideoLinkResourceRow({
           />
           {menuOpen ? (
             <DetailMenuPanel>
+              {playableStrm && <>
+                {onBuiltinResource && <DetailMenuItem onClick={() => {
+                  setMenuOpen(false)
+                  onBuiltinResource(resource.id)
+                }}>使用内置播放器打开</DetailMenuItem>}
+                {onOpenResource && <DetailMenuItem onClick={() => {
+                  setMenuOpen(false)
+                  onOpenResource(resource.id, 'external')
+                }}>使用外部播放器打开</DetailMenuItem>}
+              </>}
               <DetailMenuItem
                 onClick={() => {
                   setMenuOpen(false)
@@ -671,6 +686,7 @@ export function VideoDetailSecondaryMeta({
                   key={resource.id}
                   resource={resource}
                   onOpenResource={onOpenResource}
+                  onBuiltinResource={onBuiltinResource}
                   onRevealResource={onRevealResource}
                   onReadResourceLocator={onReadResourceLocator}
                   onEditResource={onEditResource}

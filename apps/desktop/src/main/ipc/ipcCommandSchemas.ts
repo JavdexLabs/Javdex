@@ -749,6 +749,7 @@ export const appIpcSchemas = {
         mode: z.enum(['local', 'remote']).optional(),
         remoteBaseUrl: z.string().max(2048).nullable().optional(),
         playerPath: z.string().max(4096).nullable().optional(),
+        useSystemPlayer: z.boolean().optional(),
         playerPreference: z.enum(['external', 'builtin']).optional(),
         playbackRenderMode: z.enum(['auto', 'gpu', 'cpu']).optional(),
         resumePlayback: z.boolean().optional()
@@ -758,7 +759,6 @@ export const appIpcSchemas = {
   [IPC.THIS_COMPUTER_PROBE]: z.tuple([z.string().min(1).max(2048)]),
   [IPC.THIS_COMPUTER_RESTART]: noArgs,
   [IPC.THIS_COMPUTER_PICK_PLAYER]: z.tuple([z.string().max(4096).nullable()]),
-  [IPC.THIS_COMPUTER_DETECT_PLAYER]: z.tuple([]),
   [IPC.WRITER_CLAIM]: z.tuple([
     z
       .object({

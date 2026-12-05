@@ -9,7 +9,6 @@ import {
 } from '@library/db/libraryScanRepo'
 import { recoverCatalogMaintenance } from '@library/catalog/catalogMaintenanceRecover'
 import type { CatalogBackend } from '../application/catalogBackend'
-import type { DefaultPlayerDetectionResult } from '@shared/desktop/settings'
 import {
   configureAgentRunDatabase,
   clearAgentRunDatabase
@@ -22,7 +21,6 @@ import {
   createThisComputerSettingsStore,
   thisComputerSettingsPath
 } from '../desktop/thisComputerSettingsStore'
-import { initializePlayerSettings } from '../desktop/initializePlayerSettings'
 import {
   loadOrCreateLocalCatalogIdentity,
   localCatalogIdentityPath
@@ -52,7 +50,6 @@ export interface CreateDesktopRuntimeOptions {
   local?: Omit<Partial<LocalCatalogBackendDependencies>, 'identity'>
   credentials?: DesktopCredentialStore
   verifyCertificate?: VerifyServerCertificate
-  detectDefaultPlayer?: () => Promise<DefaultPlayerDetectionResult>
   connectionStore?: ReturnType<typeof createServerConnectionStore>
 }
 
@@ -80,7 +77,6 @@ export async function createDesktopRuntime(
   options: CreateDesktopRuntimeOptions = {}
 ): Promise<DesktopRuntime> {
   const settings = createThisComputerSettingsStore(thisComputerSettingsPath(userDataPath))
-  await initializePlayerSettings(settings, options.detectDefaultPlayer)
   const workStore = openDesktopWorkStore(workStorePath(userDataPath))
   const snapshot = await settings.read()
   const mode = snapshot.mode

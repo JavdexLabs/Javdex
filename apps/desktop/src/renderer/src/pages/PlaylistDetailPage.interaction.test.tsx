@@ -118,6 +118,18 @@ afterEach(async () => {
   delete (fakeApi as Partial<ElectronApi>).recentPlayback
 })
 
+it('shows filtered and full counts only on the visible playlist detail', async () => {
+  await mount('/playlists/1?resources=local')
+  await resolveRequest(0, { ...page(1), filteredTotal: 8 })
+  const titles = () => renderer!.root.findAllByProps({ 'data-detail-title': true })
+  assert.equal(titles().length, 1)
+  assert.match(text(titles()[0]), /Playlist 1匹配 8 \/ 共 120 部/)
+  await act(async () => navigate('/playlists/1/1000?resources=local'))
+  assert.equal(titles().length, 0)
+  await act(async () => navigate(-1))
+  assert.match(text(titles()[0]), /匹配 8 \/ 共 120 部/)
+})
+
 it('uses device-only history for the virtual list and confirms clear without catalog writes', async () => {
   let clears = 0, removes = 0
   Object.assign(fakeApi, { recentPlayback: {

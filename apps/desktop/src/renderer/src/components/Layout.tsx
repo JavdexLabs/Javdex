@@ -2,7 +2,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { resolveMediaSrc } from '../api'
 import { getDetailPosterScope } from '../listView/detailPosterScope'
-import { navigateBackFromVideoDetail } from '../listView/listNavigation'
+import { getDetailBackFallback } from '../listView/listNavigation'
 import { clearListScrollForPrimaryNav } from '../listView/listViewMemory'
 import {
   primaryListRoot,
@@ -10,7 +10,8 @@ import {
   resolvePrimaryNavTarget,
   syncPrimaryNavigationMemory
 } from '../listView/primaryNavigationMemory'
-import WindowTitleBar, { readSidebarHidden, WindowTitleHost } from './WindowTitleBar'
+import WindowTitleBar, { readSidebarHidden } from './WindowTitleBar'
+import { WindowTitleHost } from './DetailPane'
 import AssetCryptoOverlay from './AssetCryptoOverlay'
 import AppBackgroundLayer from './AppBackgroundLayer'
 import { useAppBackground } from './AppBackgroundContext'
@@ -172,7 +173,6 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
   const { privacyMode } = useTheme()
   const facetActive = NAV_FACETS.some((n) => location.pathname.startsWith(n.to))
   const detailScope = getDetailPosterScope(location.pathname)
-  const isVideoDetail = detailScope?.startsWith('video:')
   const background = getBackground(detailScope)
   const privacyHidesBackground =
     privacyMode.privacyModeEnabled &&
@@ -245,16 +245,14 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
         <WindowTitleBar
           title={windowTitle(location.pathname, detailScope)}
           titleHostRef={setTitleHost}
-          onBackFallback={isVideoDetail
-            ? () => navigateBackFromVideoDetail(navigate, location, undefined, { replace: true })
-            : undefined}
+          onBackFallback={getDetailBackFallback(navigate, location, detailScope)}
           sidebarHidden={sidebarHidden}
           onSidebarChange={setSidebarHidden}
           onSearch={openGlobalSearch}
         />
         <main className={styles.content} ref={mainRef} tabIndex={-1}>
           <DesktopSessionOverlay />
-          <WindowTitleHost.Provider value={isVideoDetail ? titleHost : null}>
+          <WindowTitleHost.Provider value={titleHost}>
             {children}
           </WindowTitleHost.Provider>
         </main>

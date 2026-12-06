@@ -1,5 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Outlet, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom'
 import { Bot, ListPlus, Pencil, Play, SearchCheck, SearchX } from 'lucide-react'
@@ -76,7 +75,6 @@ import DirectorScrapeChoiceModal from '../components/DirectorScrapeChoiceModal'
 import Button from '../components/Button'
 import { mediaLibraryVideoDetailPath } from '../listView/mediaLibraryRoutes'
 import VideoLibraryMembershipBadges from '../components/VideoLibraryMembershipBadges'
-import { WindowTitleHost } from '../components/WindowTitleBar'
 import VideoDeleteImpact from '../components/VideoDeleteImpact'
 import ScrapeStatusBadge, { PendingScrapeBadge } from '../components/ScrapeStatusBadge'
 import titleStyles from '../components/DetailTitle.module.css'
@@ -119,7 +117,6 @@ export default function DetailPage(): JSX.Element {
   const videoId = Number(videoIdParam ?? id)
   const navigate = useNavigate()
   const location = useLocation()
-  const titleHost = useContext(WindowTitleHost)
   const libraryActressStack = useMatch(ROUTE_MATCH.libraryActressStack)
   const organizationActressStack = useMatch(ROUTE_MATCH.organizationActressStack)
   const directorActressStack = useMatch(ROUTE_MATCH.directorActressStack)
@@ -677,15 +674,16 @@ export default function DetailPage(): JSX.Element {
   const missingFileTitle = removal?.reason === 'playback-missing' ? '找不到视频文件，无法播放'
     : removal?.reason === 'reveal-missing' ? '找不到文件，无法定位' : undefined
   return (
-    <DetailPane stacked={actressStackOpen}>
-      {titleHost && video.id === videoId && createPortal(
+    <DetailPane
+      stacked={actressStackOpen}
+      titleAccessory={video.id === videoId && (
         <VideoLibraryMembershipBadges
           activeLibraryId={video.activeLibraryId}
           libraries={video.libraries}
           onSelectLibrary={(libraryId) => navigate(mediaLibraryVideoDetailPath(libraryId, videoId))}
-        />,
-        titleHost
+        />
       )}
+    >
       <DetailScrollBody>
         <article className={styles.hero}>
           <div className={titleStyles.heading}>

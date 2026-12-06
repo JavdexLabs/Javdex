@@ -196,8 +196,8 @@ export function buildActressProfileSubtitle(actress: Omit<ActressMetadata, 'gall
   return unique.length > 0 ? unique.join(' · ') : null
 }
 
-export function buildActressProfileStats(actress: Omit<ActressMetadata, 'gallery'>, videoCount: number | null): string[] {
-  const stats: string[] = [videoCount === null ? '作品数读取中…' : `${videoCount} 部`]
+export function buildActressProfileStats(actress: Omit<ActressMetadata, 'gallery'>): string[] {
+  const stats: string[] = []
   if (actress.height_cm != null) stats.push(`${actress.height_cm} cm`)
   if (!isBlank(actress.birth_date)) {
     const age = computeAge(actress.birth_date!.trim())

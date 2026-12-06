@@ -33,7 +33,7 @@
   height: var(--toolbar-control-h, var(--control-h-md));
   flex-shrink: 0;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--toolbar-control-radius, var(--radius-md));
   background: var(--surface-control);
   overflow: hidden;
 }

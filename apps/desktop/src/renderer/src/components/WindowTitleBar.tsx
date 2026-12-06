@@ -1,4 +1,4 @@
-import { createContext, useEffect, useRef, useSyncExternalStore, type Ref } from 'react'
+import { useEffect, useRef, useSyncExternalStore, type Ref } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Moon, PanelLeft, Search, Sun } from 'lucide-react'
 import { interactionLayers } from '../interaction/interactionLayers'
@@ -10,8 +10,6 @@ import { useToast } from './Toast'
 import styles from './WindowTitleBar.module.css'
 
 const SIDEBAR_KEY = 'desktop.sidebarHidden'
-
-export const WindowTitleHost = createContext<HTMLDivElement | null>(null)
 
 export function readSidebarHidden(): boolean {
   try {

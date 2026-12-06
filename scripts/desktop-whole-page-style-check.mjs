@@ -119,9 +119,14 @@ try {
         else if (state === 'empty') await scope.getByText(surface.empty, { exact: false }).first().waitFor()
         else if (surface.loading) await scope.getByText(surface.loading, { exact: false }).first().waitFor()
         else await scope.getByRole('status').first().waitFor()
+        const info = titleBar.locator('[data-detail-title]')
+        const back = titleBar.getByRole('button', { name: '后退', exact: true })
+        if (surface.detail) {
+          assert.equal(await page.locator('[data-detail-pane]').getByRole('button', { name: '返回', exact: true }).count(), 0)
+          assert.ok(await back.isEnabled())
+          assert.equal(await info.count(), !videoDetail && state === 'ready' ? 1 : 0, 'only the visible detail contributes its context')
+        }
         if (videoDetail) {
-          assert.equal(await scope.getByRole('button', { name: '返回', exact: true }).count(), 0)
-          assert.ok(await titleBar.getByRole('button', { name: '后退' }).isEnabled())
           assert.equal(await membership.count(), state === 'ready' ? 1 : 0)
           if (state === 'ready') {
             assert.ok(await membership.isVisible())
@@ -130,8 +135,44 @@ try {
         } else if (surface.detail) {
           assert.equal(await membership.count(), 0, 'a nested page must not show the covered video library')
         }
-        if (surface.detail && state === 'ready' && surface.method !== 'videos.get') {
+        if (surface.detail && state === 'ready' && !videoDetail) {
           await scope.getByText('FIX-001', { exact: true }).first().waitFor()
+          await info.getByText(surface.ready, { exact: true }).waitFor()
+          await info.getByText(surface.scenario === 'stack-actress' ? '共 10 部' : '共 48 部', { exact: true }).waitFor()
+          assert.ok(await info.evaluate(el => el.scrollWidth <= el.clientWidth), id + ': title controls must fit')
+          if (surface.name === 'playlistDetail') {
+            const filter = info.getByRole('button', { name: '资源筛选', exact: true })
+            if (width === 1000) {
+              // Exercise the reduced title area beside native window controls on the right.
+              await titleBar.evaluate(el => el.style.setProperty('--window-safe-end', '148px'))
+              await filter.getByText('资源筛选', { exact: true }).waitFor({ state: 'hidden' })
+              assert.ok((await filter.boundingBox()).width <= 40)
+              assert.ok(await info.evaluate(el => el.scrollWidth <= el.clientWidth))
+            }
+            await filter.click()
+            const dialog = page.getByRole('dialog', { name: '清单影片资源筛选' })
+            await dialog.getByRole('checkbox').first().click()
+            await dialog.getByRole('checkbox', { checked: true }).first().waitFor()
+            await dialog.getByRole('button', { name: '完成' }).click()
+            await info.getByText('匹配 48 / 共 48 部').waitFor()
+            assert.ok(await info.evaluate(el => el.scrollWidth <= el.clientWidth))
+            await titleBar.evaluate(el => el.style.removeProperty('--window-safe-end'))
+            await info.getByText('资源筛选 · 1', { exact: true }).waitFor()
+            await info.getByRole('button', { name: '资源筛选 · 1' }).click()
+            await dialog.getByRole('button', { name: '重置' }).click()
+            await dialog.getByRole('button', { name: '完成' }).click()
+            await info.getByText('共 48 部', { exact: true }).waitFor()
+            await info.getByRole('button', { name: '发行', exact: true }).click()
+            await info.getByRole('button', { name: '发行', pressed: true }).waitFor()
+            await info.getByRole('button', { name: '加入', exact: true }).click()
+            await info.getByText('共 48 部', { exact: true }).waitFor()
+          }
+          if (surface.name === 'seriesDetail') {
+            await info.getByRole('button', { name: '发布时间降序' }).click()
+            await info.getByRole('button', { name: '发布时间升序' }).click()
+            await info.getByRole('button', { name: '发布时间降序' }).waitFor()
+            await info.getByText('共 48 部', { exact: true }).waitFor()
+          }
         }
         await page.screenshot({ path: path.join(output, `${id}.png`), caret: 'hide' })
         // Keep the independently discovered error-contract mismatch red-capable;
@@ -214,9 +255,6 @@ try {
         }
         if (surface.detail && state === 'ready') {
           if (surface.depth > 1) await page.locator('[data-detail-pane]').nth(surface.depth - 2).evaluate(el => { el.dataset.fixtureParentRetained = 'true' })
-          const back = videoDetail
-            ? titleBar.getByRole('button', { name: '后退', exact: true })
-            : scope.getByRole('button', { name: '返回', exact: true })
           await back.focus()
           await page.keyboard.press('Tab')
           await page.keyboard.press('Shift+Tab')
@@ -264,15 +302,16 @@ try {
           }
           await page.screenshot({ path: path.join(output, `${id}-returned.png`), caret: 'hide' })
           assert.equal(await page.evaluate(() => location.hash.split('?')[0]), `#${surface.back}`)
-          if (surface.name === 'videoDetail') {
+          if (!surface.depth) {
             // Direct entry replaced the orphan detail. A normal visit must retain forward history.
+            const context = videoDetail ? membership : info
             assert.ok(await back.isDisabled())
             await page.evaluate(route => window.fixtureNavigate(route), surface.route)
-            await membership.waitFor()
+            await context.waitFor()
             await back.click()
-            await membership.waitFor({ state: 'detached' })
+            await context.waitFor({ state: 'detached' })
             await titleBar.getByRole('button', { name: '前进', exact: true }).click()
-            await membership.waitFor()
+            await context.waitFor()
             assert.equal(await page.evaluate(() => location.hash), `#${surface.route}`)
           }
         }

@@ -1021,7 +1021,7 @@ function DetailPaneFixture() {
 }
 function DetailScrollFixture() {
   return <div data-scroll-host style={{ display: 'flex', height: 440 }}>
-    <DetailScrollBody onBack={() => {}}>
+    <DetailScrollBody>
       <EmptyState variant="compact" title="详情空状态" />
       <EmptyState variant="gallery" title="样张空状态" />
     </DetailScrollBody>
@@ -1041,7 +1041,7 @@ function ActressProfileMetaFixture() {
 function ActressHeaderFixture() {
   const [tab, setTab] = useState('videos')
   return <div data-actress-header-host style={{ display: 'flex', height: 640 }}>
-    <DetailScrollBody onBack={() => {}}>
+    <DetailScrollBody>
       <div className={actressDetailStyles.layout}>
         <div className={actressDetailStyles.header} data-actress-header>
           <div className={actressDetailStyles.avatarFrame} data-preview="true" role="button" tabIndex={0} aria-label="查看原图：示例演员">

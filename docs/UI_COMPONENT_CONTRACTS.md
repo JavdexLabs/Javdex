@@ -8,7 +8,8 @@
 - `WindowTitleBar` 位于 `main` 之前，持有窗口拖动区、侧栏开关、浏览历史和快捷操作。系统按钮由 Electron 保留，覆盖窗口上沿的控件通过 `--window-safe-start`、`--window-safe-end` 避让。拖动区与按钮组显式使用 `app-region` 的字面值，模态层出现时关闭背景拖动。
 - `WorkspaceNavigation` 提供设置和任务中心的分类导航。路由链接由调用方提供，当前项用 `data-active` 和 `aria-current` 表达。操作插槽独立于横向滚动区。
 - `ListPage`：列表面的根容器，内部通常包含 `PageHeader` 和 `ListSurface`。
-- `DetailPane`：详情面的根容器；嵌套详情打开时传 `stacked`，由组件隐藏底层交互。
+- `DetailPane` 是详情面的根容器。通过 `titleAccessory` 向窗口顶栏提交当前详情信息，只有最上层可见。打开嵌套详情时传 `stacked`，保留父页状态并撤下父页的顶栏内容。
+- `DetailTitleInfo` 负责实体名称、计数和右侧筛选或排序控件。名称可截断，操作区使用 `app-region: no-drag`。详情正文不重复放置返回按钮。
 - `DetailPaneOverlay`：详情内的下一层覆盖详情，与 `DetailPane` 配合使用。
 - `ScrollViewport`：页面滚动边界。自带滚动视口的虚拟列表或固定高度内容使用 `variant="fill"`，普通详情使用 `variant="scroll"`。`PageContent` 负责默认内容留白，`ScrollRegion` 承载滚动区和浮动回顶按钮。
 - `ClassificationDetailSurface`：导演、系列、机构详情共用的滚动内容间距与关联影片标题；外层仍使用 `ListPage`，不叠加旧的 `organization-detail-page` 类。

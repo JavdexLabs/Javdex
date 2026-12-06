@@ -1,7 +1,5 @@
-import PageHeader from '../components/PageHeader'
 import ListPage from '../components/ListPage'
-import DetailPane, { DetailPaneOverlay } from '../components/DetailPane'
-import ResultCount from '../components/ResultCount'
+import DetailPane, { DetailPaneOverlay, DetailTitleInfo } from '../components/DetailPane'
 import ContinuousPosterGrid from '../components/ContinuousPosterGrid'
 import { useCallback, useMemo, useState } from 'react'
 import { Inbox, Pencil, SearchX } from 'lucide-react'
@@ -24,11 +22,9 @@ import type { VideoQuery } from '@shared/videoTypes'
 import { api, assetUrl } from '../api'
 import { expectedClassificationVersion } from '@shared/protocol/versions'
 import { FACET_LABEL } from '../facet'
-import BackButton from '../components/BackButton'
 import ClassificationImageModal from '../components/ClassificationImageModal'
 import EmptyState from '../components/EmptyState'
 import ListSurface from '../components/ListSurface'
-import ListToolbar from '../components/ListToolbar'
 import OrganizationEditModal from '../components/OrganizationEditModal'
 import OrganizationDeleteModal from '../components/OrganizationDeleteModal'
 import OrganizationMergeModal from '../components/OrganizationMergeModal'
@@ -219,19 +215,13 @@ export default function OrganizationDetailPage(): JSX.Element {
       : null
 
   return (
-    <DetailPane stacked={videoStackOpen}>
+    <DetailPane
+      stacked={videoStackOpen}
+      titleAccessory={
+        <DetailTitleInfo name={organization.mainName} total={videoPage.known ? total : null} />
+      }
+    >
       <ListPage>
-        <PageHeader>
-          <ListToolbar
-            leading={<BackButton variant="inline" onClick={() => navigateToFacetList(navigate, location, role)} />}
-            resultCount={
-              <ResultCount width="media" aria-live="polite">
-                共 {total} 部
-              </ResultCount>
-            }
-          />
-        </PageHeader>
-
         <ClassificationDetailSurface
           scrollRef={scrollRef}
           showScrollToTop={showScrollToTop}

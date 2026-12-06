@@ -1708,16 +1708,12 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       const actions = await detail.getByRole('toolbar', { name: '清单操作' }).boundingBox()
       const heading = await title.boundingBox()
       assert.ok(actions.y + actions.height - heading.y < 70, 'playlist actions stay with the identity block')
-      const sectionTitle = detail.getByText('影片', { exact: true })
-      assert.equal(await sectionTitle.evaluate(el => getComputedStyle(el).marginTop), '0px')
-      assert.equal(await sectionTitle.evaluate(el => {
-        const probe = document.createElement('span')
-        probe.style.color = 'var(--text-primary)'
-        document.body.append(probe)
-        const matches = getComputedStyle(el).color === getComputedStyle(probe).color
-        probe.remove()
-        return matches
-      }), true)
+      const info = page.locator('[data-detail-title]')
+      await info.getByText('视觉验收清单', { exact: true }).waitFor()
+      await info.getByText('共 0 部', { exact: true }).waitFor()
+      await info.getByRole('button', { name: '资源筛选', exact: true }).waitFor()
+      assert.equal(await detail.getByRole('button', { name: '返回', exact: true }).count(), 0)
+      assert.ok(await info.evaluate(el => el.scrollWidth <= el.clientWidth))
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}.png`) })
       assert.deepEqual(errors, [])

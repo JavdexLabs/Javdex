@@ -32,7 +32,7 @@ import ActressProfileMeta, {
   canMarkActressScrapeSuccess
 } from '../components/ActressProfileMeta'
 import DetailScrollBody from '../components/DetailScrollBody'
-import DetailPane, { DetailPaneOverlay } from '../components/DetailPane'
+import DetailPane, { DetailPaneOverlay, DetailTitleInfo } from '../components/DetailPane'
 import ImagePreviewLightbox from '../components/ImagePreviewLightbox'
 import { useHistoryBackedImagePreviewState } from '../components/ImagePreviewOverlayContext'
 import DetailActionBar from '../components/DetailActionBar'
@@ -272,10 +272,6 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
     [actress]
   )
 
-  const handleBack = useCallback((): void => {
-    navigateBackFromActressDetail(navigate, location)
-  }, [location, navigate])
-
   const videoOverlay = videoStackOpen ? (
     <DetailPaneOverlay>
       <Outlet />
@@ -285,7 +281,7 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
   if (loading || (actress !== null && actress.id !== actressId)) {
     return (
       <DetailPane stacked={videoStackOpen}>
-        <DetailScrollBody scrollRef={scrollRef} onBack={handleBack}>
+        <DetailScrollBody scrollRef={scrollRef}>
           <EmptyState loading />
         </DetailScrollBody>
         {videoOverlay}
@@ -295,7 +291,7 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
   if (!actress) {
     return (
       <DetailPane stacked={videoStackOpen}>
-        <DetailScrollBody scrollRef={scrollRef} onBack={handleBack}>
+        <DetailScrollBody scrollRef={scrollRef}>
           <EmptyState
             icon={<SearchX {...UI_ICON} aria-hidden />}
             title="未找到该演员"
@@ -310,7 +306,7 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
   const avatar = assetUrl(actress.avatar_path, 640)
   const avatarPreview = assetUrl(actress.avatar_source_path) ?? assetUrl(actress.avatar_path)
   const profileSubtitle = buildActressProfileSubtitle(actress)
-  const profileStats = buildActressProfileStats(actress, videoTotal)
+  const profileStats = buildActressProfileStats(actress)
 
   const onAvatarKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
     if (!avatarPreview || !avatarPreviewEnabled || e.defaultPrevented) return
@@ -386,8 +382,13 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
   )
 
   return (
-    <DetailPane stacked={videoStackOpen}>
-      <DetailScrollBody scrollRef={scrollRef} onBack={handleBack}>
+    <DetailPane
+      stacked={videoStackOpen}
+      titleAccessory={
+        <DetailTitleInfo name={actress.main_name} total={videoTotal} photoCount={actress.display_gallery_count} />
+      }
+    >
+      <DetailScrollBody scrollRef={scrollRef}>
       <div className={styles.layout}>
         <div className={styles.header}>
           <div

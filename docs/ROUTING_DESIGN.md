@@ -92,7 +92,8 @@
 业务代码不应直接拼复杂路径。优先使用 helper：
 
 - `navigateToVideoDetail`: 从当前上下文打开影片详情。
-- `navigateBackFromVideoDetail` 用于结束影片操作后返回所属列表或父详情。桌面影片详情统一使用窗口顶栏的后退与前进，优先按真实历史逐项浏览。直接打开且没有上一项时，后退通过该 helper 以 `replace` 回到父级，保留列表筛选，避免把刚离开的影片再次压入历史。
+- 桌面详情页共用窗口顶栏的后退和前进，优先按真实历史逐项浏览。直接打开且没有上一项时，`getDetailBackFallback` 通过对应的导航函数以 `replace` 回到父详情或所属列表，避免反复进入刚离开的详情。
+- 从嵌套演员返回影片时仅清除该演员的 `actressVideoOffset`。离开顶层详情时清除关联作品位置和详情专属筛选或排序，保留父列表搜索和分页位置。
 - `navigateToActressFromVideoDetail`: 在影片详情中打开演员详情。
 - `navigateToOrganizationDetail` / `navigateToDirectorDetail` / `navigateToSeriesDetail`: 打开稳定分类实体详情。
 - `navigateToVideoListSurface`: 回到当前媒体库列表；没有库作用域时回首页。
@@ -120,7 +121,7 @@
 3. 用 `ListDetailShell` 包裹列表面。
 4. 列表筛选进入 URL query。
 5. 列表滚动使用作用域化 memory key。
-6. 返回按钮调用对应 navigation helper。
+6. 为没有历史记录的直接入口补充顶栏后退目标和返回参数测试。
 7. 详情嵌套时使用 `DetailPane stacked` 和 `DetailPaneOverlay`，不恢复旧全局样式类。
 
 同一个页面组件可同时出现在父层和末层时，其角色由路由声明确定，不能只按整条 location 推断。`ActressDetailPage` 的影片子路由显式传 `fromVideo`，读取 `actressId`；演员列表父路由不传此值，读取自身 `id` 并继续渲染影片 Outlet。待确认直接演员入口没有 `id`，使用该入口的 `actressId`。嵌套 `useParams` 会包含后代参数，不能让末层演员 ID 覆盖父演员身份。

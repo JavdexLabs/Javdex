@@ -2,13 +2,28 @@
   min-width: 0;
 }
 
+.filter {
+  gap: var(--form-label-gap);
+}
+
+@container detail-title (max-width: 460px) {
+  .filterLabel {
+    display: none;
+  }
+
+  button.filter {
+    width: var(--toolbar-control-h);
+    padding-inline: 0;
+  }
+}
+
 .head {
   display: grid;
   grid-template-columns: 164px minmax(0, 1fr);
   gap: 18px;
   align-items: start;
-  margin-bottom: 10px;
-  padding: 14px 0 18px;
+  margin-bottom: var(--card-area-pad-top);
+  padding-bottom: var(--card-area-pad-top);
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -67,47 +82,8 @@
   cursor: pointer;
 }
 
-.sectionHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 18px 0 12px;
-}
-
-.sectionTitle {
-  flex: 1;
-  margin: 0;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border);
-  color: var(--text-primary);
-  font-size: 15px;
-  font-weight: 700;
-}
-
-.sectionControls {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-shrink: 1;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
-}
-
 @media (width <= 760px) {
-  .sectionHead {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .sectionControls {
-    justify-content: space-between;
-    width: 100%;
-  }
-
   .head {
     grid-template-columns: 1fr;
   }
-
 }

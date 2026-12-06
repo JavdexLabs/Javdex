@@ -110,12 +110,26 @@ try {
           await page.waitForFunction(method => window.fixtureCalls.some(call => call.name === method), surface.method)
         }
         const scope = surface.detail ? page.locator('[data-detail-pane]').last() : page
+        const titleBar = page.getByRole('group', { name: '窗口工具栏', exact: true })
+        const videoDetail = surface.method === 'videos.get'
+        const membership = titleBar.getByRole('group', { name: /^当前媒体库：/ })
         if (surface.depth) await page.waitForFunction(depth => document.querySelectorAll('[data-detail-pane]').length === depth, surface.depth)
         if (state === 'ready') await scope.getByText(surface.ready, { exact: false }).first().waitFor()
         else if (state === 'error') await scope.getByText(surface.error, { exact: false }).first().waitFor()
         else if (state === 'empty') await scope.getByText(surface.empty, { exact: false }).first().waitFor()
         else if (surface.loading) await scope.getByText(surface.loading, { exact: false }).first().waitFor()
         else await scope.getByRole('status').first().waitFor()
+        if (videoDetail) {
+          assert.equal(await scope.getByRole('button', { name: '返回', exact: true }).count(), 0)
+          assert.ok(await titleBar.getByRole('button', { name: '后退' }).isEnabled())
+          assert.equal(await membership.count(), state === 'ready' ? 1 : 0)
+          if (state === 'ready') {
+            assert.ok(await membership.isVisible())
+            assert.equal(await membership.getByRole('button').count(), 0, 'a single library is informational')
+          }
+        } else if (surface.detail) {
+          assert.equal(await membership.count(), 0, 'a nested page must not show the covered video library')
+        }
         if (surface.detail && state === 'ready' && surface.method !== 'videos.get') {
           await scope.getByText('FIX-001', { exact: true }).first().waitFor()
         }
@@ -200,7 +214,9 @@ try {
         }
         if (surface.detail && state === 'ready') {
           if (surface.depth > 1) await page.locator('[data-detail-pane]').nth(surface.depth - 2).evaluate(el => { el.dataset.fixtureParentRetained = 'true' })
-          const back = scope.getByRole('button', { name: '返回', exact: true })
+          const back = videoDetail
+            ? titleBar.getByRole('button', { name: '后退', exact: true })
+            : scope.getByRole('button', { name: '返回', exact: true })
           await back.focus()
           await page.keyboard.press('Tab')
           await page.keyboard.press('Shift+Tab')
@@ -239,6 +255,7 @@ try {
           await back.click()
           await page.waitForFunction(route => location.hash.split('?')[0] === `#${route}`, surface.back)
           await page.waitForFunction(depth => document.querySelectorAll('[data-detail-pane]').length === depth, (surface.depth ?? 1) - 1)
+          if (videoDetail) assert.equal(await membership.count(), 0)
           if (surface.depth > 1) assert.equal(await page.locator('[data-detail-pane]').last().getAttribute('data-fixture-parent-retained'), 'true', `${id}: parent must stay mounted`)
           if (surface.backQuery) {
             const query = await page.evaluate(() => Object.fromEntries(new URLSearchParams(location.hash.split('?')[1])))
@@ -247,6 +264,17 @@ try {
           }
           await page.screenshot({ path: path.join(output, `${id}-returned.png`), caret: 'hide' })
           assert.equal(await page.evaluate(() => location.hash.split('?')[0]), `#${surface.back}`)
+          if (surface.name === 'videoDetail') {
+            // Direct entry replaced the orphan detail. A normal visit must retain forward history.
+            assert.ok(await back.isDisabled())
+            await page.evaluate(route => window.fixtureNavigate(route), surface.route)
+            await membership.waitFor()
+            await back.click()
+            await membership.waitFor({ state: 'detached' })
+            await titleBar.getByRole('button', { name: '前进', exact: true }).click()
+            await membership.waitFor()
+            assert.equal(await page.evaluate(() => location.hash), `#${surface.route}`)
+          }
         }
         if ((surface.pending || surface.name === 'pluginDev') && state === 'ready') {
           // Exercise only local presentation state. No confirmation, Agent run,

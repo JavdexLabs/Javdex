@@ -51,6 +51,7 @@ type SelectControlProps = Omit<
   displayLabel?: string
   variant?: 'default' | 'filter'
   buttonClassName?: string
+  menuMinWidth?: number
   onChange?: (event: ChangeEvent<HTMLSelectElement>) => void
 }
 
@@ -93,6 +94,7 @@ export default function SelectControl({
   displayLabel,
   variant = 'default',
   buttonClassName,
+  menuMinWidth = 132,
   'aria-label': ariaLabel,
   'aria-describedby': ariaDescribedBy
 }: SelectControlProps): JSX.Element {
@@ -144,7 +146,7 @@ export default function SelectControl({
       const viewportHeight = window.innerHeight
       const edgeGap = 8
       const menuGap = 5
-      const menuWidth = Math.max(rect.width, 132)
+      const menuWidth = Math.min(viewportWidth - edgeGap * 2, Math.max(rect.width, menuMinWidth))
       const left = Math.min(
         Math.max(edgeGap, rect.left),
         Math.max(edgeGap, viewportWidth - menuWidth - edgeGap)
@@ -180,7 +182,7 @@ export default function SelectControl({
       window.removeEventListener('resize', updateMenuPosition)
       window.removeEventListener('scroll', updateMenuPosition, true)
     }
-  }, [open, visibleOptions.length])
+  }, [open, visibleOptions.length, menuMinWidth])
 
   const selectValue = (nextValue: string): void => {
     const option = visibleOptions.find((item) => item.value === nextValue)

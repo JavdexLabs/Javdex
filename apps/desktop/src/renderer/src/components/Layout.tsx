@@ -2,6 +2,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { resolveMediaSrc } from '../api'
 import { getDetailPosterScope } from '../listView/detailPosterScope'
+import { navigateBackFromVideoDetail } from '../listView/listNavigation'
 import { clearListScrollForPrimaryNav } from '../listView/listViewMemory'
 import {
   primaryListRoot,
@@ -9,7 +10,7 @@ import {
   resolvePrimaryNavTarget,
   syncPrimaryNavigationMemory
 } from '../listView/primaryNavigationMemory'
-import WindowTitleBar, { readSidebarHidden } from './WindowTitleBar'
+import WindowTitleBar, { readSidebarHidden, WindowTitleHost } from './WindowTitleBar'
 import AssetCryptoOverlay from './AssetCryptoOverlay'
 import AppBackgroundLayer from './AppBackgroundLayer'
 import { useAppBackground } from './AppBackgroundContext'
@@ -163,6 +164,7 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
   const location = useLocation()
   const navigate = useNavigate()
   const mainRef = useRef<HTMLElement>(null)
+  const [titleHost, setTitleHost] = useState<HTMLDivElement | null>(null)
   const [sidebarHidden, setSidebarHidden] = useState(readSidebarHidden)
   const { requestLeave } = usePluginDevLeaveGuard()
   const { getBackground } = useAppBackground()
@@ -170,6 +172,7 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
   const { privacyMode } = useTheme()
   const facetActive = NAV_FACETS.some((n) => location.pathname.startsWith(n.to))
   const detailScope = getDetailPosterScope(location.pathname)
+  const isVideoDetail = detailScope?.startsWith('video:')
   const background = getBackground(detailScope)
   const privacyHidesBackground =
     privacyMode.privacyModeEnabled &&
@@ -241,13 +244,19 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
       <div className={styles.workspace}>
         <WindowTitleBar
           title={windowTitle(location.pathname, detailScope)}
+          titleHostRef={setTitleHost}
+          onBackFallback={isVideoDetail
+            ? () => navigateBackFromVideoDetail(navigate, location, undefined, { replace: true })
+            : undefined}
           sidebarHidden={sidebarHidden}
           onSidebarChange={setSidebarHidden}
           onSearch={openGlobalSearch}
         />
         <main className={styles.content} ref={mainRef} tabIndex={-1}>
           <DesktopSessionOverlay />
-          {children}
+          <WindowTitleHost.Provider value={isVideoDetail ? titleHost : null}>
+            {children}
+          </WindowTitleHost.Provider>
         </main>
         <PlaybackPanel />
       </div>

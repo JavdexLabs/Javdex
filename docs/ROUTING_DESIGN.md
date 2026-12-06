@@ -92,7 +92,7 @@
 业务代码不应直接拼复杂路径。优先使用 helper：
 
 - `navigateToVideoDetail`: 从当前上下文打开影片详情。
-- `navigateBackFromVideoDetail`: 关闭影片详情并回到原列表面。
+- `navigateBackFromVideoDetail` 用于结束影片操作后返回所属列表或父详情。桌面影片详情统一使用窗口顶栏的后退与前进，优先按真实历史逐项浏览。直接打开且没有上一项时，后退通过该 helper 以 `replace` 回到父级，保留列表筛选，避免把刚离开的影片再次压入历史。
 - `navigateToActressFromVideoDetail`: 在影片详情中打开演员详情。
 - `navigateToOrganizationDetail` / `navigateToDirectorDetail` / `navigateToSeriesDetail`: 打开稳定分类实体详情。
 - `navigateToVideoListSurface`: 回到当前媒体库列表；没有库作用域时回首页。

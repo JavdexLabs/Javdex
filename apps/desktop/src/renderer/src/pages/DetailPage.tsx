@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Outlet, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom'
 import { Bot, ListPlus, Pencil, Play, SearchCheck, SearchX } from 'lucide-react'
@@ -75,6 +76,7 @@ import DirectorScrapeChoiceModal from '../components/DirectorScrapeChoiceModal'
 import Button from '../components/Button'
 import { mediaLibraryVideoDetailPath } from '../listView/mediaLibraryRoutes'
 import VideoLibraryMembershipBadges from '../components/VideoLibraryMembershipBadges'
+import { WindowTitleHost } from '../components/WindowTitleBar'
 import VideoDeleteImpact from '../components/VideoDeleteImpact'
 import ScrapeStatusBadge, { PendingScrapeBadge } from '../components/ScrapeStatusBadge'
 import titleStyles from '../components/DetailTitle.module.css'
@@ -117,6 +119,7 @@ export default function DetailPage(): JSX.Element {
   const videoId = Number(videoIdParam ?? id)
   const navigate = useNavigate()
   const location = useLocation()
+  const titleHost = useContext(WindowTitleHost)
   const libraryActressStack = useMatch(ROUTE_MATCH.libraryActressStack)
   const organizationActressStack = useMatch(ROUTE_MATCH.organizationActressStack)
   const directorActressStack = useMatch(ROUTE_MATCH.directorActressStack)
@@ -644,7 +647,7 @@ export default function DetailPage(): JSX.Element {
   if (loading) {
     return (
       <DetailPane stacked={actressStackOpen}>
-        <DetailScrollBody onBack={() => navigateBackFromVideoDetail(navigate, location)}>
+        <DetailScrollBody>
           <EmptyState loading />
         </DetailScrollBody>
       </DetailPane>
@@ -653,7 +656,7 @@ export default function DetailPage(): JSX.Element {
   if (!video) {
     return (
       <DetailPane stacked={actressStackOpen}>
-        <DetailScrollBody onBack={() => navigateBackFromVideoDetail(navigate, location)}>
+        <DetailScrollBody>
           <EmptyState
             icon={<SearchX {...UI_ICON} aria-hidden />}
             title={loadError ? '读取影片失败' : '未找到该影片'}
@@ -675,18 +678,15 @@ export default function DetailPage(): JSX.Element {
     : removal?.reason === 'reveal-missing' ? '找不到文件，无法定位' : undefined
   return (
     <DetailPane stacked={actressStackOpen}>
-      <DetailScrollBody
-        onBack={() => navigateBackFromVideoDetail(navigate, location)}
-        headerContext={
-          <VideoLibraryMembershipBadges
-            activeLibraryId={video.activeLibraryId}
-            libraries={video.libraries}
-            onSelectLibrary={(libraryId) =>
-              navigate(mediaLibraryVideoDetailPath(libraryId, videoId))
-            }
-          />
-        }
-      >
+      {titleHost && video.id === videoId && createPortal(
+        <VideoLibraryMembershipBadges
+          activeLibraryId={video.activeLibraryId}
+          libraries={video.libraries}
+          onSelectLibrary={(libraryId) => navigate(mediaLibraryVideoDetailPath(libraryId, videoId))}
+        />,
+        titleHost
+      )}
+      <DetailScrollBody>
         <article className={styles.hero}>
           <div className={titleStyles.heading}>
             <div className={titleStyles.identity}>

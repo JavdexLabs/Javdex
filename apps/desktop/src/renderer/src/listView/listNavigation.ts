@@ -210,112 +210,56 @@ export function navigateToActressWork(
 export function navigateBackFromVideoDetail(
   navigate: NavigateFunction,
   location: Location,
-  patch?: Record<string, string | null | undefined>
+  patch?: Record<string, string | null | undefined>,
+  options?: { replace?: boolean }
 ): void {
   const returnToSettings = (location.state as { returnToSettings?: unknown } | null)
     ?.returnToSettings
   if (typeof returnToSettings === 'string' && returnToSettings.startsWith('/settings/')) {
     navigate(returnToSettings, {
+      ...options,
       state: { libraryFocus: 'scan-audit' },
       preventScrollReset: true
     })
     return
   }
+  const search = new URLSearchParams(location.search)
+  const goToParent = (pathname: string, params = search): void => {
+    const nextSearch = patch ? patchSearchParams(params, patch) : params
+    navigate({ pathname, search: nextSearch.toString() }, options)
+  }
   const mediaLibrary = parseMediaLibraryVideoPath(location.pathname)
   if (mediaLibrary) {
-    const nextSearch = patch
-      ? patchSearchParams(stripVideoDetailSearchParams(new URLSearchParams(location.search)), patch)
-      : stripVideoDetailSearchParams(new URLSearchParams(location.search))
-    navigate({ pathname: mediaLibraryPath(mediaLibrary.libraryId), search: nextSearch.toString() })
-    return
+    return goToParent(mediaLibraryPath(mediaLibrary.libraryId), stripVideoDetailSearchParams(search))
   }
-  const home = parseHomeVideoPath(location.pathname)
-  if (home) {
-    const nextSearch = patch
-      ? patchSearchParams(stripVideoDetailSearchParams(new URLSearchParams(location.search)), patch)
-      : stripVideoDetailSearchParams(new URLSearchParams(location.search))
-    navigate({ pathname: ROUTE_PATH.home, search: nextSearch.toString() })
-    return
+  if (parseHomeVideoPath(location.pathname)) {
+    return goToParent(ROUTE_PATH.home, stripVideoDetailSearchParams(search))
   }
-  const search = parseSearchVideoPath(location.pathname)
-  if (search) {
-    const nextSearch = patch
-      ? patchSearchParams(stripVideoDetailSearchParams(new URLSearchParams(location.search)), patch)
-      : stripVideoDetailSearchParams(new URLSearchParams(location.search))
-    navigate({ pathname: ROUTE_PATH.search, search: nextSearch.toString() })
-    return
+  if (parseSearchVideoPath(location.pathname)) {
+    return goToParent(ROUTE_PATH.search, stripVideoDetailSearchParams(search))
   }
   const pending = parsePendingVideoPath(location.pathname)
-  if (pending?.videoId != null) {
-    const nextSearch = patch
-      ? patchSearchParams(new URLSearchParams(location.search), patch)
-      : new URLSearchParams(location.search)
-    navigate({
-      pathname: ROUTE_PATH.pending,
-      search: nextSearch.toString()
-    })
-    return
-  }
+  if (pending?.videoId != null) return goToParent(ROUTE_PATH.pending)
   const series = parseSeriesPath(location.pathname)
-  if (series?.videoId != null) {
-    const nextSearch = patch
-      ? patchSearchParams(new URLSearchParams(location.search), patch)
-      : new URLSearchParams(location.search)
-    navigate({
-      pathname: seriesDetailPath(series.seriesId),
-      search: nextSearch.toString()
-    })
-    return
-  }
+  if (series?.videoId != null) return goToParent(seriesDetailPath(series.seriesId))
   const director = parseDirectorPath(location.pathname)
-  if (director?.videoId != null) {
-    const nextSearch = patch
-      ? patchSearchParams(new URLSearchParams(location.search), patch)
-      : new URLSearchParams(location.search)
-    navigate({
-      pathname: directorDetailPath(director.directorId),
-      search: nextSearch.toString()
-    })
-    return
-  }
+  if (director?.videoId != null) return goToParent(directorDetailPath(director.directorId))
   const organization = parseOrganizationPath(location.pathname)
   if (organization?.videoId != null) {
-    const nextSearch = patch
-      ? patchSearchParams(new URLSearchParams(location.search), patch)
-      : new URLSearchParams(location.search)
-    navigate({
-      pathname: organizationDetailPath(organization.role, organization.organizationId),
-      search: nextSearch.toString()
-    })
-    return
+    return goToParent(organizationDetailPath(organization.role, organization.organizationId))
   }
   const playlist = parsePlaylistVideoPath(location.pathname)
-  if (playlist?.videoId != null) {
-    const nextSearch = patch
-      ? patchSearchParams(new URLSearchParams(location.search), patch)
-      : new URLSearchParams(location.search)
-    navigate({
-      pathname: playlistDetailPath(playlist.playlistId),
-      search: nextSearch.toString()
-    })
-    return
-  }
+  if (playlist?.videoId != null) return goToParent(playlistDetailPath(playlist.playlistId))
   const actress = parseActressVideoPath(location.pathname)
   if (actress?.videoId != null) {
-    if (patch == null && location.state?.actressWorkBack === true) {
+    // A direct entry has no previous history item, even if a restored state still names one.
+    if (!options?.replace && patch == null && location.state?.actressWorkBack === true) {
       navigate(-1)
       return
     }
-    const nextSearch = patch
-      ? patchSearchParams(new URLSearchParams(location.search), patch)
-      : new URLSearchParams(location.search)
-    navigate({
-      pathname: actressDetailPath(actress.actressId),
-      search: nextSearch.toString()
-    })
-    return
+    return goToParent(actressDetailPath(actress.actressId))
   }
-  navigateToVideoListSurface(navigate, location, patch)
+  navigateToVideoListSurface(navigate, location, patch, options)
 }
 
 /** Return to the scoped media-library list, or home when no library scope is available. */

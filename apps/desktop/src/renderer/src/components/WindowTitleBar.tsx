@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { createContext, useEffect, useRef, useSyncExternalStore, type Ref } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Moon, PanelLeft, Search, Sun } from 'lucide-react'
 import { interactionLayers } from '../interaction/interactionLayers'
@@ -10,6 +10,8 @@ import { useToast } from './Toast'
 import styles from './WindowTitleBar.module.css'
 
 const SIDEBAR_KEY = 'desktop.sidebarHidden'
+
+export const WindowTitleHost = createContext<HTMLDivElement | null>(null)
 
 export function readSidebarHidden(): boolean {
   try {
@@ -32,13 +34,15 @@ function subscribeHistory(listener: () => void): () => void {
 
 interface WindowTitleBarProps {
   title: string
+  titleHostRef: Ref<HTMLDivElement>
+  onBackFallback?: () => void
   sidebarHidden: boolean
   onSidebarChange: (hidden: boolean) => void
   onSearch: () => void
 }
 
 export default function WindowTitleBar({
-  title, sidebarHidden, onSidebarChange, onSearch
+  title, titleHostRef, onBackFallback, sidebarHidden, onSidebarChange, onSearch
 }: WindowTitleBarProps): JSX.Element {
   const navigate = useNavigate()
   const { appearance, setAppearance } = useTheme()
@@ -95,11 +99,15 @@ export default function WindowTitleBar({
       </div>
       <div className={styles.cluster} role="group" aria-label="浏览历史">
         <IconButton size="control" icon={<ChevronLeft {...UI_ICON} />} label="后退"
-          title={mac ? '后退（⌘[）' : '后退（Alt+←）'} disabled={!canGoBack} onClick={() => navigate(-1)} />
+          title={!canGoBack && onBackFallback ? '返回上一级' : mac ? '后退（⌘[）' : '后退（Alt+←）'}
+          disabled={!canGoBack && !onBackFallback} onClick={canGoBack ? () => navigate(-1) : onBackFallback} />
         <IconButton size="control" icon={<ChevronRight {...UI_ICON} />} label="前进"
           title={mac ? '前进（⌘]）' : '前进（Alt+→）'} disabled={!canGoForward} onClick={() => navigate(1)} />
       </div>
-      <span className={styles.title}>{title === '首页' && !showBrand ? 'Javdex' : title}</span>
+      <div className={styles.heading}>
+        <span className={styles.title}>{title === '首页' && !showBrand ? 'Javdex' : title}</span>
+        <div ref={titleHostRef} className={styles.accessory} />
+      </div>
       <div className={styles.cluster} role="group" aria-label="窗口快捷操作">
         <IconButton size="control" icon={<Search {...UI_ICON} />} label="全局搜索"
           title={mac ? '全局搜索（⌘K）' : '全局搜索（Ctrl+K）'} onClick={onSearch} />

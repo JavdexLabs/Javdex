@@ -156,6 +156,13 @@ function catalog(items, query = {}, extra = {}, readState = catalogState) {
     offset, limit, readRevision: 'fixture-1', ...extra }
 }
 const definitions = {
+  desktop: { pointerTiming: async () => ({ doubleClickMs: 500, source: 'chromium' }) },
+  metadataTranslation: { onApplied: subscribe, list: async () => ({ attention: 0 }) },
+  playback: { observation: async () => ({ snapshot: null, revision: 0 }), onChanged: subscribe,
+    onAiSubtitleChanged: subscribe, subtitleTasks: async () => ({ tasks: [], error: null }) },
+  recentPlayback: { onChanged: subscribe, metadata: async () => ({ id: 0, name: '最近播放',
+    local_kind: 'recently_played', system_kind: null, video_count: 0, contains_video: false,
+    description: null, cover_path: null, preview_cover_path: null, links: [], created_at: '', updated_at: null }) },
   home: { load: async input => ({ seed: input.seed, recent: videos.slice(0, 12), discovery: videos.slice(12, 24),
     libraries: [{ ...library, membershipCount: 48, resourceCount: 48, pendingScanResourceCount: 0,
       unrecognizedFileCount: 0, lastScanStatus: null, lastScanStartedAt: null, lastScanFinishedAt: null,
@@ -177,7 +184,7 @@ const definitions = {
   videos: { list: async (_scope, query) => catalog(videos, query), years: async () => [2026],
     get: async (_scope, id) => detail({ ...videoDetail, id, resources: videoDetail.resources.map(resource => ({ ...resource, video_id: id })) },
       scenario === 'stack-video' && id === 2 ? state : catalogState) },
-  playlists: { listPage: async query => catalog(playlists, query, { hasExactName: false }),
+  playlists: { onWatchLaterRemoved: subscribe, listPage: async query => catalog(playlists, query, { hasExactName: false }),
     metadata: async () => detail({ id: 1, generation: 1, revision: 1,
       name: '样式验收清单详情：较长中文名称', description: '用于检查真实清单详情与连续影片列表。',
       preview_cover_path: null, cover_path: null, links: [], created_at: '2026-09-30', updated_at: null }),
@@ -196,6 +203,8 @@ const definitions = {
       }))),
     galleryPage: async (_id, query) => catalog([], query) },
   scrape: { countPending: async () => pendingScenario ? scrapeQueue.length : 0,
+    one: async () => { throw new Error('Write command is not allowed: scrape.one') },
+    onBatchProgress: subscribe, onRematchBatchProgress: subscribe,
     pagePending: async query => catalog(pendingScenario ? scrapeQueue : [], query, {}, pendingScenario ? 'ready' : catalogState),
     getPending: async () => detail(pendingScrape),
     listPlugins: async () => [], listPluginDetails: async () => [], onVideoBatchProgress: subscribe,
@@ -237,7 +246,7 @@ function strictApi(object, prefix = '') {
     if (typeof key !== 'string') return Reflect.get(target, key)
     const name = prefix ? `${prefix}.${key}` : key
     if (!(key in target)) {
-      if (name === 'desktop') return undefined // Production supports older local preload sessions.
+      if (name === 'desktop.getSession') return undefined // Production supports older local preload sessions.
       window.fixtureUnexpected.push(name)
       throw new Error(`Unimplemented fixture API: ${name}`)
     }

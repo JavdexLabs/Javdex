@@ -486,6 +486,20 @@ describe('primary navigation memory', () => {
 })
 
 describe('navigation helpers', () => {
+  it('replaces a directly opened video with its parent when the window has no back history', () => {
+    const calls: unknown[] = []
+    const navigate = ((...args: unknown[]) => { calls.push(args) }) as NavigateFunction
+    const direct: Location = { pathname: '/search/video/9', search: '?q=hero&lib=7', state: null, hash: '', key: 'default' }
+    navigateBackFromVideoDetail(navigate, direct, undefined, { replace: true })
+    navigateBackFromVideoDetail(navigate, {
+      ...direct, pathname: '/actresses/4/9', search: '?relatedVideoOffset=60', state: { actressWorkBack: true }
+    }, undefined, { replace: true })
+    assert.deepEqual(calls, [
+      [{ pathname: '/search', search: 'q=hero' }, { replace: true }],
+      [{ pathname: '/actresses/4', search: 'relatedVideoOffset=60' }, { replace: true }]
+    ])
+  })
+
   it('removes playlist-detail resource filters when returning to the playlist list', () => {
     const destinations: unknown[] = []
     const navigate = ((to: unknown) => {

@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import React from 'react'
 import TestRenderer from 'react-test-renderer'
 import type { MediaLibraryBadge } from '@shared/catalogTypes'
+import SelectControl from './SelectControl'
 import VideoLibraryMembershipBadges from './VideoLibraryMembershipBadges'
 
 Object.defineProperty(globalThis, 'React', {
@@ -15,6 +16,15 @@ function library(libraryId: number, name: string): MediaLibraryBadge {
 }
 
 describe('VideoLibraryMembershipBadges', () => {
+  it('shows a single membership without a redundant tab stop', () => {
+    const renderer = TestRenderer.create(
+      <VideoLibraryMembershipBadges activeLibraryId={1} libraries={[library(1, '主库')]} onSelectLibrary={() => {}} />
+    )
+    assert.deepEqual(renderer.root.findByProps({ title: '当前媒体库：主库' }).children, ['主库'])
+    assert.equal(renderer.root.findAllByType('button').length, 0)
+    renderer.unmount()
+  })
+
   it('puts the active resource scope first and names the other memberships accessibly', () => {
     const renderer = TestRenderer.create(
       <VideoLibraryMembershipBadges
@@ -27,10 +37,10 @@ describe('VideoLibraryMembershipBadges', () => {
     const root = renderer.root.findByProps({
       'aria-label': '当前媒体库：收藏库；其它媒体库：主库、离线库'
     })
-    const badges = root.findAll((node) => node.props['data-library-id'] != null)
-    assert.equal(badges[0]?.props.title, '收藏库（当前资源）')
-    assert.equal(badges[0]?.props['data-current'], true)
-    assert.equal(badges[1]?.props.title, '主库')
+    const picker = root.findByType(SelectControl)
+    assert.equal(picker.props.value, 2)
+    assert.equal(picker.props.displayLabel, '收藏库')
+    assert.deepEqual(React.Children.map(picker.props.children, option => option.props.children), ['收藏库', '主库', '离线库'])
     renderer.unmount()
   })
 
@@ -50,14 +60,11 @@ describe('VideoLibraryMembershipBadges', () => {
       />
     )
 
-    const badges = renderer.root.findAll((node) => node.props['data-library-id'] != null)
-    assert.equal(badges.length, 5)
-    assert.equal(badges[0]?.props.title, '四（当前资源）')
-    badges[0].props.onClick()
-    badges[4].props.onClick()
+    const picker = renderer.root.findByType(SelectControl)
+    assert.deepEqual(React.Children.map(picker.props.children, option => option.props.value), [4, 1, 2, 3, 5])
+    picker.props.onChange({ target: { value: '4' } })
+    picker.props.onChange({ target: { value: '5' } })
     assert.deepEqual(selected, [5])
-    assert.equal(badges[0].props['aria-pressed'], true)
-    assert.equal(badges[4].type, 'button')
     renderer.unmount()
   })
 })

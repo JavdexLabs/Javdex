@@ -1,4 +1,5 @@
 import ScrollViewport from '../ScrollViewport'
+import WorkspaceNavigation from '../WorkspaceNavigation'
 import { useLayoutEffect, useRef, type KeyboardEventHandler, type ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
 import {
@@ -50,13 +51,12 @@ export default function SettingsWorkspaceShell({
   return (
     <ScrollViewport variant="fill">
       <div data-page-content className={`${styles.root} ${styles.overviewPage}`}>
-        <nav className={styles.groupTabs} aria-label="设置分类">
+        <WorkspaceNavigation label="设置分类">
           {SETTINGS_GROUPS.map((group) => (
             <NavLink
               draggable={false}
               key={group.id}
               to={hrefForGroup?.(group) ?? settingsPath(group.id)}
-              className={styles.groupTab}
               data-active={activeGroup.id === group.id}
               aria-current={activeGroup.id === group.id ? 'page' : undefined}
               onClick={(event) => {
@@ -76,7 +76,7 @@ export default function SettingsWorkspaceShell({
               {group.label}
             </NavLink>
           ))}
-        </nav>
+        </WorkspaceNavigation>
 
         {shellOwnsTabs && activeGroup.tabs.length > 1 ? (
           <SettingsTabBar

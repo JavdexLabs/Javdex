@@ -6,15 +6,21 @@
   gap: 12px 16px;
 }
 
+/* Keep the scope and its search field together when the commands wrap. */
+.root[data-leading-search] {
+  flex-wrap: wrap;
+}
+
+.root[data-leading-search] > :is(.searchWrap, input) {
+  flex-basis: 160px;
+}
+
 .searchWrap {
   position: relative;
   min-width: 160px;
   max-width: min(760px, 100%);
   flex: 1 1 auto;
 }
-
-
-
 
 .title {
   min-width: 0;

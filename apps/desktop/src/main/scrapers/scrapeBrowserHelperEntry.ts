@@ -128,7 +128,7 @@ export async function startScrapeBrowserHelper(): Promise<void> {
     const controller = new AbortController()
     requests.set(frame.id, controller)
     try {
-      runtime.toolbarPalette = frame.palette
+      runtime.setToolbarPalette(frame.palette)
       const payload = frame.payload
       let value: unknown
       switch (frame.command) {

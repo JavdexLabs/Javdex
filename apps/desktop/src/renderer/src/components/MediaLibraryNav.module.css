@@ -1,7 +1,7 @@
 .group {
-  margin: 8px 0 14px;
-  padding: 4px;
-  border: 1px solid var(--border-subtle);
+  margin: 8px 0 var(--nav-section-gap, 14px);
+  padding: var(--nav-section-padding, 4px);
+  border: var(--nav-section-border-width, 1px) solid var(--border-subtle);
   border-radius: var(--radius-sheet, var(--radius-md));
   background: var(--surface-sidebar-group, color-mix(in srgb, var(--surface-control) 72%, transparent));
   transition:
@@ -16,7 +16,7 @@
 
 .list {
   max-height: min(32vh, 288px);
-  padding-right: 2px;
+  padding-right: var(--nav-list-pad, 2px);
   overflow: hidden auto;
   scrollbar-gutter: stable;
 }
@@ -27,7 +27,7 @@
   justify-content: space-between;
   min-width: 0;
   min-height: var(--control-h-sm);
-  padding: 0 2px 2px 8px;
+  padding: 0 2px 2px var(--nav-item-padding, 8px);
 }
 
 .groupTitle {
@@ -52,8 +52,8 @@
 
 .list .item {
   min-width: 0;
-  height: var(--control-h-md);
-  padding-inline: 8px;
+  height: var(--nav-row-height, var(--control-h-md));
+  padding-inline: var(--nav-item-padding, 8px);
   margin-bottom: 2px;
   border-radius: var(--radius-nav, var(--radius-sm));
 }

@@ -6,6 +6,10 @@
 }
 
 .root {
+  --sidebar-width: 210px;
+  --sidebar-space: calc(var(--sidebar-width) + var(--chrome-inset, 0px));
+  --window-bar-height: 56px;
+
   position: relative;
   display: flex;
   flex: 1;
@@ -18,10 +22,18 @@
   user-select: none;
 }
 
+.root[data-sidebar-hidden] {
+  --sidebar-space: 0px;
+}
+
+.sidebar[hidden] {
+  display: none;
+}
+
 .sidebar {
   position: relative;
   z-index: 1;
-  width: 210px;
+  width: var(--sidebar-width);
   flex-shrink: 0;
   margin: var(--chrome-inset, 0) 0 var(--chrome-inset, 0) var(--chrome-inset, 0);
   border-radius: var(--rail-radius, 0);
@@ -31,13 +43,21 @@
   border-right: 1px solid var(--rail-divider, var(--border-subtle));
   display: flex;
   flex-direction: column;
-  padding: 14px 12px 18px;
+  padding: calc(var(--window-bar-height) - var(--chrome-inset, 0px) + 6px) 12px 12px;
+  transition: opacity var(--motion-fast), translate var(--motion-med);
+}
+
+@starting-style {
+  .sidebar {
+    translate: -12px 0;
+    opacity: 0;
+  }
 }
 
 .skipToContent {
   position: absolute;
   z-index: 2;
-  inset-block-start: var(--form-field-gap);
+  inset-block-start: var(--window-bar-height);
   inset-inline-start: var(--form-field-gap);
   min-height: var(--control-h-md);
   padding-inline: var(--control-pad-x);
@@ -51,7 +71,7 @@
   clip-path: inset(50%);
 }
 
-.root[data-background='true'] .sidebar {
+.root[data-background='true'] > .sidebar {
   --surface-sidebar-group: transparent;
 
   background: var(--surface-popover, color-mix(in srgb, var(--surface-panel) 68%, transparent));
@@ -68,7 +88,7 @@
 .spacer {
   flex: 0 0 auto;
   min-height: 12px;
-  margin-bottom: 8px;
+  margin: 0 var(--nav-divider-inset, 0) 8px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -91,7 +111,7 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-muted);
-  padding: 8px 14px 6px;
+  padding: 8px var(--nav-item-padding, 14px) 6px;
 }
 
 .group[data-active='true'] .groupLabel {
@@ -145,7 +165,7 @@
   outline-offset: 2px;
 }
 
-.main {
+.workspace {
   position: relative;
   z-index: 1;
   flex: 1;
@@ -155,7 +175,7 @@
   background: var(--workspace-background, var(--surface-base));
 }
 
-.root[data-background='true'] .main {
+.root[data-background='true'] > .workspace {
   background: var(--surface-photo-veil, color-mix(in srgb, var(--surface-base) 42%, transparent));
 }
 
@@ -202,8 +222,11 @@
 }
 
 @media (width <= 1120px) {
+  .root {
+    --sidebar-width: 176px;
+  }
+
   .sidebar {
-    width: 176px;
     padding-inline: 10px;
   }
 

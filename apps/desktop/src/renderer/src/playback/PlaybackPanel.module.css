@@ -40,7 +40,8 @@
   display: flex;
   align-items: center;
   gap: var(--playback-gap);
-  padding: var(--form-label-gap) var(--form-section-gap);
+  padding-block: var(--form-label-gap);
+  padding-inline: calc(var(--form-section-gap) + var(--window-safe-start)) calc(var(--form-section-gap) + var(--window-safe-end));
   flex-shrink: 0;
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -50,6 +51,10 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
+}
+
+.root[data-presentation='expanded']:where(:not([inert])) > :where(.header) > .heading {
+  app-region: drag;
 }
 
 .title {

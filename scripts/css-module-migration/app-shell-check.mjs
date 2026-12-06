@@ -25,23 +25,74 @@ export async function checkAppShell({ page, name, width, theme, output }) {
     await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}${suffix}.png`), caret: 'hide' })
   }
   const metrics = await page.locator('aside').evaluate(el => {
-    const brand = el.querySelector('[aria-label="Javdex"] > span')
+    const brand = document.querySelector('header [aria-label="Javdex"] > span')
     const home = el.querySelector('nav a')
     const currentLibrary = el.querySelector('[aria-label="媒体库列表"] a')
     const tasks = el.querySelector('a[href="/tasks"]')
     const css = node => getComputedStyle(node)
-    return { sidebar: el.getBoundingClientRect().width, brand: css(brand).fontSize,
+    return { sidebar: el.getBoundingClientRect().width, brand: brand ? css(brand).fontSize : null,
       homeGap: css(home).gap, homePadding: css(home).padding, libraryPadding: css(currentLibrary).padding,
       libraryHeight: css(currentLibrary).height, tasksPadding: css(tasks).padding,
       bottom: el.querySelector('a[href="/settings"]')?.getBoundingClientRect().bottom }
   })
   assert.equal(metrics.sidebar, width > 1120 ? 210 : 176)
-  assert.equal(metrics.brand, width > 1120 ? '26px' : '22px')
+  assert.equal(metrics.brand, await page.evaluate(() => navigator.platform.includes('Mac')) ? null : '17px')
   assert.ok(metrics.bottom <= page.viewportSize().height, 'sidebar maintenance stays within the viewport')
   assert.equal(metrics.libraryPadding, '0px 8px')
   assert.equal(metrics.tasksPadding, width > 1120 ? '0px 44px 0px 14px' : '0px 44px 0px 10px')
   assert.equal(await nav.getByRole('link', { name: '已归档' }).count(), 0)
+  const bar = page.getByRole('group', { name: '窗口工具栏', exact: true })
+  const toggle = bar.locator('[aria-controls="desktop-sidebar"]')
+  const sidebar = page.locator('#desktop-sidebar')
+  const content = page.locator('[data-fixture-content]')
+  const shortcut = await page.evaluate(() => navigator.platform.includes('Mac') ? 'Control+Meta+s' : 'Control+Shift+s')
+  assert.equal((await bar.boundingBox()).width, width)
+  assert.ok((await toggle.boundingBox()).width >= 32)
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
+  assert.equal(await bar.getByText('影片详情', { exact: true }).count(), 1)
+  const checkWindowInsets = async () => {
+    const fits = await bar.evaluate(async el => {
+      const buttons = [...el.querySelectorAll('button')]
+      try {
+        // Chrome's headless fixtures don't expose the native desktop overlay.
+        for (const [start, end] of [[110, 0], [0, 144]]) {
+          el.style.setProperty('--window-safe-start', start + 'px')
+          el.style.setProperty('--window-safe-end', end + 'px')
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          for (const button of buttons) {
+            const rect = button.getBoundingClientRect()
+            if (rect.left < start || rect.right > innerWidth - end) return false
+          }
+        }
+        return true
+      } finally {
+        el.style.removeProperty('--window-safe-start')
+        el.style.removeProperty('--window-safe-end')
+      }
+    })
+    assert.ok(fits, 'title bar actions avoid left and right native control areas')
+  }
+  if (width >= 1000) await checkWindowInsets()
   await snapshot('')
+  await page.getByRole('button', { name: '跳到内容' }).press('Enter')
+  assert.equal(await page.locator('main').evaluate(el => el === document.activeElement), true)
+  assert.equal(await bar.evaluate(el => el.closest('main') === null), true)
+  await content.evaluate(el => { el.scrollTop = 160 })
+  await library.focus()
+  await page.keyboard.press(shortcut)
+  await sidebar.waitFor({ state: 'hidden' })
+  assert.equal(await toggle.evaluate(el => el === document.activeElement), true)
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+  assert.equal(await toggle.getAttribute('aria-label'), '显示侧栏')
+  assert.equal(await page.evaluate(() => localStorage.getItem('desktop.sidebarHidden')), 'true')
+  await snapshot('-hidden')
+  assert.equal((await content.boundingBox()).width, width)
+  assert.equal(await content.evaluate(el => el.scrollTop), 160)
+  await toggle.click()
+  await sidebar.waitFor()
+  assert.equal(await content.evaluate(el => el.scrollTop), 160)
+  assert.equal(await route.innerText(), '/libraries/3/video/1?q=ABC')
+  await content.evaluate(el => { el.scrollTop = 0 })
   await library.focus()
   await library.press('Enter')
   await route.getByText('/libraries/3?q=ABC', { exact: true }).waitFor()
@@ -84,11 +135,26 @@ export async function checkAppShell({ page, name, width, theme, output }) {
   await background.waitFor()
   await page.evaluate(() => window.fixtureShell.background.clearBackground('video:1'))
   await background.waitFor({ state: 'detached' })
+  await page.evaluate(() => window.fixtureShell.appearance('glass', 'day'))
+  await bar.getByRole('button', { name: '切换到夜晚配色' }).click()
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'glass-night')
+  await toggle.click()
+  await snapshot('-glass-hidden')
+  assert.equal((await content.boundingBox()).width, width)
+  if (width >= 1000) await checkWindowInsets()
+  await page.reload()
+  await sidebar.waitFor({ state: 'attached' })
+  await bar.waitFor()
+  assert.equal(await sidebar.isVisible(), false)
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+  await toggle.click()
   await nav.getByRole('button', { name: '新建媒体库' }).click()
   const dialog = page.getByRole('dialog', { name: '新建媒体库' })
   await dialog.waitFor()
   assert.equal(await dialog.evaluate(el => el.closest('aside') == null), true)
   await snapshot('-create')
+  await page.keyboard.press(shortcut)
+  assert.equal(await sidebar.isVisible(), true)
   for (const tone of ['day', 'night']) {
     await page.evaluate(tone => window.fixtureShell.appearance('glass', tone), tone)
     await snapshot(`-create-glass-${tone}`)

@@ -21,8 +21,12 @@ describe('scrape browser helper banner', () => {
     assert.match(buildHelperToolbarHtml('preLogin', '', 'warm'), /<html lang="zh-CN">/)
   })
 
-  it('renders an empty document for the hidden toolbar', () => {
-    assert.match(buildHelperToolbarHtml('none'), /^<!doctype html><body><\/body>$/)
+  it('keeps only a draggable title when no action is required', () => {
+    const html = buildHelperToolbarHtml('none', '', 'glass-night')
+    assert.match(html, /元数据刮削 · 浏览器/)
+    assert.match(html, /app-region: drag/)
+    assert.match(html, /env\(titlebar-area-width/)
+    assert.doesNotMatch(html, /<nav|javdex-helper-action:/)
   })
 
   it('continues after login confirmation while the homepage navigation is still pending', async () => {

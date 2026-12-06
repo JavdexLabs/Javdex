@@ -35,7 +35,8 @@ import { libraryCurator } from './services/libraryCuratorAgent/libraryCurator'
 import { agentMetadataCollection } from './services/agentMetadata/agentMetadataCollection'
 import { resolveMainWindowAssetPaths } from './mainWindowPaths'
 import { bootstrapLegacyMediaLibrary } from './services/legacyMediaLibraryBootstrap'
-import { getSettings, updateSettings } from './settings/settingsStore'
+import { windowChrome } from './desktop/windowChrome'
+import { getSettings, readDesktopPalette, updateSettings } from './settings/settingsStore'
 import { nfoExportTaskController } from './nfo/export/nfoExportTaskController'
 import { bindNfoExportWindowGuard } from './nfo/export/nfoExportWindowGuard'
 import { createDesktopRuntime, type DesktopRuntime } from './bootstrap/createDesktopRuntime'
@@ -118,7 +119,7 @@ function createWindow(rendererEntryUrl = resolveRendererEntryUrl()): void {
     height: 880,
     minWidth: 1000,
     minHeight: 640,
-    backgroundColor: '#101014',
+    ...windowChrome(readDesktopPalette()),
     show: false,
     autoHideMenuBar: true,
     title: APP_DISPLAY_NAME,

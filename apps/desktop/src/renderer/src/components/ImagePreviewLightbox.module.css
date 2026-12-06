@@ -45,7 +45,7 @@
   align-items: center;
   gap: 8px;
   min-height: 56px;
-  padding: 10px 12px;
+  padding: 10px calc(12px + var(--window-safe-end)) 10px calc(12px + var(--window-safe-start));
   background: linear-gradient(
     to bottom,
     color-mix(in srgb, var(--surface-base) 42%, transparent) 0%,

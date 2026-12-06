@@ -43,7 +43,8 @@ export default function ListToolbar({
   ) : null
 
   return (
-    <div className={styles.root} data-navigation-only={(!search && !hasTitle) || undefined}>
+    <div className={styles.root} data-navigation-only={(!search && !hasTitle) || undefined}
+      data-leading-search={(leading != null && search != null) || undefined}>
       {leading}
       {search ? (
         search.endAdornment ? (

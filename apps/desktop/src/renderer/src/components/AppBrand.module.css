@@ -34,3 +34,16 @@
     font-size: 22px;
   }
 }
+
+.root[data-compact] {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.root[data-compact] > .wordmark {
+  font-size: 17px;
+  letter-spacing: -0.025em;
+  text-transform: none;
+}

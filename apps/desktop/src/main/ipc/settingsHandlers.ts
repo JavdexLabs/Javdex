@@ -1,3 +1,5 @@
+import { desktopPalette } from '@shared/desktop/appearance'
+import { syncWindowChrome } from '../desktop/windowChrome'
 import { setCloseToTrayEnabled } from '../appTray'
 import { webAccess } from '../web/webAccess'
 import { clipboard, dialog, shell } from 'electron'
@@ -212,14 +214,18 @@ export function registerSettingsHandlers(ctx: IpcContext, backend: CatalogBacken
     ) {
       throw new Error(`演员刮削插件「${safePatch.defaultActressScraper}」不可用`)
     }
-    const previousCloseToTray = getSettings().closeToTray
+    const previous = getSettings()
     if (safePatch.closeToTray !== undefined) setCloseToTrayEnabled(safePatch.closeToTray)
+    let next: AppSettings
     try {
-      return toSettingsSnapshot(updateSettings(safePatch))
+      next = updateSettings(safePatch)
     } catch (error) {
-      if (safePatch.closeToTray !== undefined) setCloseToTrayEnabled(previousCloseToTray)
+      if (safePatch.closeToTray !== undefined) setCloseToTrayEnabled(previous.closeToTray)
       throw error
     }
+    const palette = desktopPalette(next)
+    if (desktopPalette(previous) !== palette) syncWindowChrome(ctx.getWindow(), palette)
+    return toSettingsSnapshot(next)
   })
 
   appCommandAdapter.register(IPC.SETTINGS_PICK_FOLDER, async (): Promise<string[]> => {

@@ -106,9 +106,13 @@
 }
 
 :root {
+  /* Electron excludes the native buttons from the available title bar rectangle. */
+  --window-safe-start: env(titlebar-area-x, 0px);
+  --window-safe-end: max(0px, calc(100vw - env(titlebar-area-width, 100vw) - var(--window-safe-start)));
   --layer-overlay: 900;
   --layer-step: 100;
   --layer-toast: 2000;
+
   /* Semantic UI tokens. Theme blocks define raw palette values; components use these roles. */
   --surface-base: var(--bg-0);
   --surface-progress-track: var(--bg-3);

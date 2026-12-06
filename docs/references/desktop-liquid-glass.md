@@ -10,6 +10,11 @@
 | 常规玻璃（Regular）会调节背景亮度，适合侧栏和文字较多的浮层。高透明玻璃（Clear）主要用于照片和视频，亮背景可能需要压暗。[HIG · Materials](https://developer.apple.com/design/human-interface-guidelines/materials#Liquid-Glass) | 白天与夜晚都给长文本提供稳定衬底。播放和预览的白色控件保留局部暗衬，在亮帧和暗帧上分别核对。 |
 | 着色可用来突出主要操作。自定义颜色要在浅色、深色、增强对比度和不同图片背景上检查。[HIG · Color](https://developer.apple.com/design/human-interface-guidelines/color)、[WWDC25 · Meet Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/) | 使用中性底色，强调色集中在主要动作、当前选择和焦点。白天与夜晚分别选择文本、强调色和强调底上的前景色，避免整套反相。 |
 
+## 窗口与侧栏
+
+- Apple 在 [WWDC25 的 AppKit 设计讲解](https://developer.apple.com/videos/play/wwdc2025/310/)中展示了浮动侧栏、相关操作共用玻璃衬底以及无底色的信息标题。Javdex 采用这套层次，把后退和前进放在一起，让当前页面标题直接落在窗口画布上。侧栏开关在两种布局中始终可见。
+- [Electron 的自定义标题栏](https://www.electronjs.org/docs/latest/tutorial/custom-title-bar)可以保留系统窗口控件，并向渲染层提供可用的标题栏区域。[拖动区域说明](https://www.electronjs.org/docs/latest/tutorial/custom-window-interactions)指出拖动区会忽略指针事件。Javdex 对按钮组显式声明 `app-region: no-drag`，打开模态时停用背后的拖动区域，按系统实际报告的左右边界布置控件。
+
 ## 可读性与操作
 
 以下用 WCAG 2.2 作为桌面设计的可测基准。它们不代表已完成整机无障碍验收。

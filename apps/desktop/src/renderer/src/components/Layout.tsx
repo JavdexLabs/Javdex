@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router-dom'
-import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { resolveMediaSrc } from '../api'
 import { getDetailPosterScope } from '../listView/detailPosterScope'
 import { clearListScrollForPrimaryNav } from '../listView/listViewMemory'
@@ -9,7 +9,7 @@ import {
   resolvePrimaryNavTarget,
   syncPrimaryNavigationMemory
 } from '../listView/primaryNavigationMemory'
-import AppBrand from './AppBrand'
+import WindowTitleBar, { readSidebarHidden } from './WindowTitleBar'
 import AssetCryptoOverlay from './AssetCryptoOverlay'
 import AppBackgroundLayer from './AppBackgroundLayer'
 import { useAppBackground } from './AppBackgroundContext'
@@ -55,6 +55,20 @@ const NAV_BOTTOM: NavItem[] = [
 
 function isPluginDevPath(pathname: string): boolean {
   return pathname === ROUTE_PATH.settingsPluginDev
+}
+
+function windowTitle(pathname: string, scope: string | null): string {
+  if (scope?.startsWith('video:')) return '影片详情'
+  if (scope?.startsWith('actress:')) return '演员详情'
+  if (isPluginDevPath(pathname)) return '插件开发'
+  if (pathname.startsWith(ROUTE_PATH.settings)) return '设置'
+  const root = primaryListRoot(pathname)
+  if (root === ROUTE_PATH.pending) return '待确认'
+  if (root === ROUTE_PATH.search) return '全局搜索'
+  if (root === ROUTE_PATH.playlists && pathname !== root) return '清单详情'
+  const item = [...NAV_MAIN, ...NAV_FACETS, ...NAV_BOTTOM].find(item => item.to === root)
+  if (item) return pathname === root ? item.label : `${item.label}详情`
+  return root ? '媒体库' : 'Javdex'
 }
 
 function NavItems({
@@ -149,12 +163,14 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
   const location = useLocation()
   const navigate = useNavigate()
   const mainRef = useRef<HTMLElement>(null)
+  const [sidebarHidden, setSidebarHidden] = useState(readSidebarHidden)
   const { requestLeave } = usePluginDevLeaveGuard()
   const { getBackground } = useAppBackground()
   const { isOpen: imagePreviewOpen } = useImagePreviewOverlay()
   const { privacyMode } = useTheme()
   const facetActive = NAV_FACETS.some((n) => location.pathname.startsWith(n.to))
-  const background = getBackground(getDetailPosterScope(location.pathname))
+  const detailScope = getDetailPosterScope(location.pathname)
+  const background = getBackground(detailScope)
   const privacyHidesBackground =
     privacyMode.privacyModeEnabled &&
     privacyMode.privacyModeScopes.includes('globalBackground')
@@ -170,24 +186,28 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
     syncPrimaryNavigationMemory(location.pathname, location.search)
   }, [location.pathname, location.search])
 
+  const openGlobalSearch = useCallback((): void => {
+    const go = (): void => {
+      if (location.pathname !== ROUTE_PATH.home) navigate(ROUTE_PATH.home)
+      queueHomeGlobalSearchFocus(document, window.requestAnimationFrame.bind(window))
+    }
+    if (isPluginDevPath(location.pathname)) requestLeave(go)
+    else go()
+  }, [location.pathname, navigate, requestLeave])
+
   useEffect(() => {
     const handleGlobalSearchShortcut = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.isComposing || interactionLayers.hasModal() || !isGlobalSearchShortcut(event)) return
       event.preventDefault()
-      const go = (): void => {
-        if (location.pathname !== ROUTE_PATH.home) navigate(ROUTE_PATH.home)
-        queueHomeGlobalSearchFocus(document, window.requestAnimationFrame.bind(window))
-      }
-      if (isPluginDevPath(location.pathname)) requestLeave(go)
-      else go()
+      openGlobalSearch()
     }
     window.addEventListener('keydown', handleGlobalSearchShortcut)
     return () => window.removeEventListener('keydown', handleGlobalSearchShortcut)
-  }, [location.pathname, navigate, requestLeave])
+  }, [openGlobalSearch])
 
   return (
     <div className={styles.shell}>
-    <div className={styles.root} data-background={hasBackgroundLayer || undefined}>
+    <div className={styles.root} data-background={hasBackgroundLayer || undefined} data-sidebar-hidden={sidebarHidden || undefined}>
       <button className={styles.skipToContent} type="button" onClick={() => mainRef.current?.focus()}>
         跳到内容
       </button>
@@ -197,8 +217,7 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
           src={backgroundSrc}
         />
       )}
-      <aside className={styles.sidebar}>
-        <AppBrand />
+      <aside id="desktop-sidebar" className={styles.sidebar} hidden={sidebarHidden} aria-label="主侧栏">
         <nav className={styles.nav}>
           <div className={styles.browseNav}>
             <NavItems items={NAV_MAIN.slice(0, 1)} />
@@ -219,11 +238,19 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
           />
         </nav>
       </aside>
-      <main className={styles.main} ref={mainRef} tabIndex={-1}>
-        <DesktopSessionOverlay />
-        <div className={styles.content}>{children}</div>
+      <div className={styles.workspace}>
+        <WindowTitleBar
+          title={windowTitle(location.pathname, detailScope)}
+          sidebarHidden={sidebarHidden}
+          onSidebarChange={setSidebarHidden}
+          onSearch={openGlobalSearch}
+        />
+        <main className={styles.content} ref={mainRef} tabIndex={-1}>
+          <DesktopSessionOverlay />
+          {children}
+        </main>
         <PlaybackPanel />
-      </main>
+      </div>
       <AssetCryptoOverlay />
     </div>
     </div>

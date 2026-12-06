@@ -4,7 +4,9 @@
 
 ## Layout Surfaces
 
-- `Layout`：全局桌面壳，包含侧边导航、主内容区和全局覆盖层；样式归入 `Layout.module.css`，不输出旧 `app-shell` 类。背景状态通过自身 data 属性选择，背景表面仍以语义变量传递给页面。
+- `Layout`：全局桌面壳，包含窗口顶栏、侧边导航、主内容区和全局覆盖层；样式归入 `Layout.module.css`，不输出旧 `app-shell` 类。背景状态通过自身 data 属性选择，背景表面仍以语义变量传递给页面。
+- `WindowTitleBar` 位于 `main` 之前，持有窗口拖动区、侧栏开关、浏览历史和快捷操作。系统按钮由 Electron 保留，覆盖窗口上沿的控件通过 `--window-safe-start`、`--window-safe-end` 避让。拖动区与按钮组显式使用 `app-region` 的字面值，模态层出现时关闭背景拖动。
+- `WorkspaceNavigation` 提供设置和任务中心的分类导航。路由链接由调用方提供，当前项用 `data-active` 和 `aria-current` 表达。操作插槽独立于横向滚动区。
 - `ListPage`：列表面的根容器，内部通常包含 `PageHeader` 和 `ListSurface`。
 - `DetailPane`：详情面的根容器；嵌套详情打开时传 `stacked`，由组件隐藏底层交互。
 - `DetailPaneOverlay`：详情内的下一层覆盖详情，与 `DetailPane` 配合使用。
@@ -260,7 +262,7 @@ EmptyState 的图标、标题和说明由自身 Module 管理；特殊说明布�
 
 ### 侧栏与窄窗刮削字段
 
-`Layout` 的浏览导航中段独立滚动，品牌及底部待确认／设置入口不随中段被挤出视口；保留焦点留白和滚动槽。媒体库原有内部列表滚动契约保持不变。
+`Layout` 保持侧栏挂载，中段独立滚动，底部任务中心与设置固定。媒体库列表保留自己的滚动区。隐藏侧栏前，若焦点仍在其中，先将焦点交给顶栏开关。开关通过 `aria-controls` 和 `aria-expanded` 关联侧栏。本机用 `desktop.sidebarHidden` 记忆选择，存储不可用时仍可在当前窗口切换。切换不重建页面或改写查询条件。
 
 `ScrapeFieldsModal` 在 760px 以下改为纵向自然高度内容，任务配置区不参与压缩，由共享 Modal 正文承担滚动，操作栏保持可达。鼠标验收必须实际点击写入字段，不得以强制点击或键盘操作替代遮挡检查。
 

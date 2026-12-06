@@ -3,6 +3,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { APP_DISPLAY_NAME } from '@shared/appIdentity'
 import { STARTUP_PASSWORD_MAX_LENGTH, STARTUP_UNLOCK_IPC } from '@shared/desktop/startupPassword'
+import { windowChrome } from '../desktop/windowChrome'
 import { resolveWindowIcon } from '../appIcon'
 import { readDesktopPalette } from '../settings/settingsStore'
 import type { StartupPassword } from './startupPassword'
@@ -56,6 +57,7 @@ export function createStartupUnlockWindow(password: StartupPassword, lifecycle: 
       if (!password.isLocked) return
       const icon = resolveWindowIcon()
       const window = new BrowserWindow({
+        ...windowChrome(readDesktopPalette(), 'unlock'),
         width: 416,
         height: 280,
         minWidth: 340,

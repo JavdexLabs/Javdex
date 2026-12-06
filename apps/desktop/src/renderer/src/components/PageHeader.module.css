@@ -3,7 +3,7 @@
 
   --toolbar-control-h: var(--control-h-md);
 
-  margin: var(--chrome-inset, 0) var(--chrome-inset, 0) 0;
+  margin: 0 var(--chrome-inset, 0) 0;
   padding: var(--chrome-padding, 16px 24px 12px);
   border-radius: var(--radius-sheet, 0);
   border-bottom: 1px solid var(--page-header-border, var(--border-subtle));

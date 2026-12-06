@@ -1,0 +1,77 @@
+// Use the built desktop renderer. A normal browser ignores Electron's drag rectangles.
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { _electron as electron } from 'playwright-core'
+
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-window-chrome-'))
+const env = { ...process.env, JAVDEX_TEST_USER_DATA: profile }
+delete env.ELECTRON_RUN_AS_NODE
+delete env.ELECTRON_RENDERER_URL
+fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({
+  theme: 'warm', appearanceMode: 'glass', glassTone: 'day'
+}))
+
+let application
+try {
+  application = await electron.launch({ args: ['.'], env })
+  const page = await application.firstWindow()
+  const win = await application.browserWindow(page)
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.setDefaultTimeout(10_000)
+  const bar = page.locator('header[aria-label="窗口工具栏"]')
+  const button = name => bar.getByRole('button', { name, exact: true })
+  const sidebar = page.locator('#desktop-sidebar')
+  const drag = () => bar.evaluate(el => getComputedStyle(el).getPropertyValue('app-region'))
+  const checkBounds = async () => {
+    const { available, buttons, width, totalWidth } = await bar.evaluate(el => ({
+      available: navigator.windowControlsOverlay.getTitlebarAreaRect().toJSON(),
+      buttons: [...el.querySelectorAll('button')].map(b => b.getBoundingClientRect().toJSON()),
+      width: el.getBoundingClientRect().width,
+      totalWidth: innerWidth
+    }))
+    assert.equal(width, totalWidth)
+    assert.ok(available.width > 0)
+    for (const rect of buttons) {
+      assert.ok(rect.left >= available.left && rect.right <= available.right, 'Avoid the native window controls')
+    }
+    assert.equal(await drag(), 'drag')
+    assert.equal(await bar.locator('[aria-controls="desktop-sidebar"]').evaluate(el =>
+      getComputedStyle(el).getPropertyValue('app-region')), 'no-drag')
+  }
+
+  await button('切换到夜晚配色').waitFor()
+  await win.evaluate(w => w.setContentSize(1000, 640))
+  await page.waitForFunction(() => innerWidth === 1000)
+  await checkBounds()
+  await sidebar.getByRole('link', { name: '演员', exact: true }).click()
+  await page.waitForURL(/#\/actresses/)
+  await button('隐藏侧栏').click()
+  await sidebar.waitFor({ state: 'hidden' })
+  await checkBounds()
+  await button('后退').click()
+  await page.waitForFunction(() => !location.hash || location.hash === '#/')
+  await button('前进').click()
+  await page.waitForURL(/#\/actresses/)
+  await button('切换到夜晚配色').click()
+  await page.waitForFunction(async () => (await window.api.settings.get()).glassTone === 'night')
+  await page.reload()
+  await button('切换到白天配色').waitFor()
+  await button('显示侧栏').click()
+  await sidebar.getByRole('button', { name: '新建媒体库' }).click()
+  const modal = page.getByRole('dialog', { name: '新建媒体库' })
+  await modal.waitFor()
+  assert.equal(await drag(), 'no-drag')
+  await page.keyboard.press('Escape')
+  await modal.waitFor({ state: 'hidden' })
+  await button('全局搜索').click()
+  await page.waitForFunction(() => document.activeElement?.id === 'home-global-search')
+  await checkBounds()
+  assert.deepEqual(errors, [])
+  console.log('Desktop window chrome smoke passed on', process.platform)
+} finally {
+  await application?.close()
+  fs.rmSync(profile, { recursive: true, force: true })
+}

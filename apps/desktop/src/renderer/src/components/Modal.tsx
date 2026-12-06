@@ -9,7 +9,7 @@ import styles from './Modal.module.css'
 export type ModalSize = 'compact' | 'sm' | 'md' | 'lg' | 'xl'
 export type ModalChrome = 'form' | 'shellless'
 export type ModalBodyOverflow = 'auto' | 'hidden'
-export type ModalLayout = 'content' | 'form'
+export type ModalLayout = 'content' | 'form' | 'compact-form'
 
 interface Props {
   title: string
@@ -110,7 +110,8 @@ export default function Modal({
     styles.root,
     shellless ? '' : styles.form,
     shellless ? '' : styles[size],
-    layout === 'form' ? styles.formLayout : '',
+    layout !== 'content' ? styles.formLayout : '',
+    layout === 'compact-form' ? styles.compactFormLayout : '',
     className
   ]
     .filter(Boolean)

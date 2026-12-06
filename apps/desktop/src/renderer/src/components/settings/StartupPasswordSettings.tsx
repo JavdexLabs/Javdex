@@ -56,7 +56,7 @@ function PasswordForm({ action, onSave, onCancel }: {
   return (
     <Modal
       title={actionText[action]}
-      layout="form"
+      layout="compact-form"
       busy={busy}
       onCancel={onCancel}
       actions={<>

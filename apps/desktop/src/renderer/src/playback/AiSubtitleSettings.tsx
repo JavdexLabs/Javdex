@@ -12,7 +12,7 @@ import SubtitleTasksButton from './SubtitleTasksButton'
 export default function AiSubtitleSettings({ playback, onOpenModels, controller }: {
   playback: PlaybackSnapshot
   controller?: AiSubtitleController
-  onOpenModels: (sessionId: string) => Promise<void>
+  onOpenModels: (sessionId: string, tab?: 'usage' | 'local') => Promise<void>
 }): JSX.Element {
   const { state: models } = useLocalModels()
   const fallback = useAiSubtitles(controller ? null : playback.sessionId)
@@ -27,11 +27,11 @@ export default function AiSubtitleSettings({ playback, onOpenModels, controller 
     setBusy(false); setError(null)
     return () => { counter.revision++ }
   }, [playback.sessionId])
-  async function openModels(): Promise<void> {
+  async function openModels(tab: 'usage' | 'local' = 'usage'): Promise<void> {
     const revision = ++request.current.revision
     setBusy(true); setError(null)
     try {
-      await onOpenModels(playback.sessionId)
+      await onOpenModels(playback.sessionId, tab)
     } catch { if (revision === request.current.revision) setError('无法打开模型设置，请先收起播放器后打开设置') }
     finally { if (revision === request.current.revision) setBusy(false) }
   }
@@ -64,7 +64,7 @@ export default function AiSubtitleSettings({ playback, onOpenModels, controller 
     <p className={styles.note}>音频与字幕文本留在本机。</p>
     <p className={styles.note}>首次生成需要等待，可先暂停预生成；识别与译文可能有误。</p>
     <div className={styles.actions}>
-      <SubtitleTasksButton target={playback.target} label="字幕管理" />
+      <SubtitleTasksButton target={playback.target} label="字幕管理" onOpenLocalModels={() => void openModels('local')} />
       <Button size="sm" disabled={busy} onClick={() => void openModels()}>字幕模型设置</Button>
       <Button size="sm" disabled={busy} onClick={() => void execute({ action: 'view-log' })}>查看日志</Button>
     </div>

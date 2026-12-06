@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Check, Eraser, Pause, Play, Trash2 } from 'lucide-react'
+import { Check, Eraser, Languages, Pause, Play, Trash2 } from 'lucide-react'
 import { TRANSLATION_PAGE_SIZE, type TranslationBulkOperation, type TranslationFilmRef, type TranslationVideoView, type TranslationDraftRef, type TranslationFieldSelection, type TranslationFieldView, type TranslationReviewFilter } from '@shared/desktop/metadataTranslationTasks'
 import { api } from '../api'
 import Button from '../components/Button'
@@ -224,8 +224,9 @@ export default function TranslationTasks({ filter, onFilterChange }: {
           onSelectAll={onSelectAll} onToggle={toggle} onEdit={onEdit} />
         {query.data.total > TRANSLATION_PAGE_SIZE && <ListPagination label="翻译结果分页" page={page} pageSize={TRANSLATION_PAGE_SIZE}
           total={query.data.total} onPageChange={onPageChange} />}
-      </> : <EmptyState title={emptyTitles[filter]}>
-        {filter === 'active' && !query.data.counts.attention && !query.data.counts.finished && '在媒体库多选影片后，点击「翻译元数据」。'}
+      </> : <EmptyState variant="compact" icon={<Languages size={24} aria-hidden />} title={emptyTitles[filter]}
+        description={filter === 'active' && !query.data.counts.attention && !query.data.counts.finished
+          ? '在媒体库多选影片后，点击「翻译元数据」。' : undefined}>
         {filter === 'active' && query.data.counts.attention > 0 &&
           <Button size="sm" onClick={() => changeFilter('attention')}>查看需处理任务</Button>}
         {filter === 'active' && !query.data.counts.attention && query.data.counts.finished > 0 &&

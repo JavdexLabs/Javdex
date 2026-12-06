@@ -24,6 +24,9 @@ import { validateModelRuntime } from './validateModelRuntime'
 import { createHaasRecognizer, type RecognizeHaas } from './haasInference'
 type TextEngine = Pick<ReturnType<typeof createLocalTextInference>, 'translateText' | 'close'>
 import { DEFAULT_LOCAL_MODEL_VARIANTS, LOCAL_MODEL_DEFINITIONS, LOCAL_MODEL_VARIANTS, localModelAssets, localModelVariant } from './modelCatalog'
+
+export class LocalModelSetupRequired extends Error {}
+
 const selectedSchema = z.object({ kotoba: z.string(), qwen3: z.string(), 'hy-mt2-7b': z.string(),
   'hy-mt3-7b': z.string().optional(), 'haas-ja-v1.0': z.string().optional() }).strict()
 const translationRefSchema = z.object({ model: z.enum(LOCAL_TRANSLATION_MODEL_IDS), variant: z.string().min(1) }).strict()
@@ -374,7 +377,9 @@ export function createLocalModelManager(userData: string, options: {
     if (configInvalid) throw new Error('本地模型设置损坏，请重新选择模型设置')
     if (!supported()) throw new Error(AI_RUNTIME_PLATFORM_MESSAGE)
     for (const ref of refs) requireModelPlatform(ref.model)
-    for (const ref of refs) if (!installedVariants.get(ref.variant)) throw new Error('本地模型未安装，请到设置 → AI 模型 → 本地模型下载')
+    for (const ref of refs) if (!installedVariants.get(ref.variant)) {
+      throw new LocalModelSetupRequired('本地模型未安装，请前往「AI 服务 → 本地模型」下载。')
+    }
     for (const ref of refs) {
       if (!variantCounts.get(ref.variant) && !(engine && engineVariant === ref.variant && purposes.includes('textTranslation'))) {
         variantExecution.delete(ref.variant)
@@ -401,7 +406,7 @@ export function createLocalModelManager(userData: string, options: {
       const model = models.find(isLocalTranslationModel) ?? translationModel
       const selection = { ...selected, ...Object.fromEntries(refs.map(ref => [ref.model, ref.variant])) }
       if (!await installer(selection, model).assetsInstalled([...new Set(models.flatMap(id => LOCAL_MODEL_DEFINITIONS[id].runtimeAssets))])) {
-        throw new Error('本地模型运行库不完整，请到模型商店校验与修复当前精度')
+        throw new LocalModelSetupRequired('本地模型运行环境不完整，请前往「AI 服务 → 本地模型」检查与修复。')
       }
       if (closed) throw new Error('本地模型管理已关闭')
       return release

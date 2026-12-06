@@ -324,7 +324,6 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
     <DetailActionBar
       ariaLabel="演员操作"
       variant="inline"
-      className={styles.stickyActions}
       actions={[
         {
           key: 'edit',
@@ -416,9 +415,12 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
             />
           </div>
           <div className={styles.head}>
-            <h1 className={`${titleStyles.title} ${styles.title}`}>
-              <ActressName name={actress.main_name} gender={actress.gender} />
-            </h1>
+            <div className={titleStyles.heading}>
+              <h1 className={`${titleStyles.title} ${titleStyles.identity}`}>
+                <ActressName name={actress.main_name} gender={actress.gender} />
+              </h1>
+              {profileActions}
+            </div>
             {profileSubtitle && <p className={styles.subtitle}>{profileSubtitle}</p>}
             {profileStats.length > 0 && (
               <div className={styles.stats} aria-label="概要">
@@ -430,7 +432,6 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
               </div>
             )}
           </div>
-          <div className={styles.actions}>{profileActions}</div>
         </div>
 
         <ActressProfileMeta actress={actress} />

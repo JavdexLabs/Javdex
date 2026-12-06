@@ -90,7 +90,7 @@ export default function SettingsWorkspaceShell({
         ) : null}
         <div className={styles.scrollRegion} ref={scrollRegion} data-settings-scroll-region
           onScroll={(event) => scrollPositions.current.set(pageKey, event.currentTarget.scrollTop)}>
-          <main
+          <div
             id="settings-main-panel"
             className={styles.content}
             role="region"
@@ -117,7 +117,7 @@ export default function SettingsWorkspaceShell({
             >
               {children}
             </section>
-          </main>
+          </div>
         </div>
       </div>
     </ScrollViewport>

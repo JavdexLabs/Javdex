@@ -19,6 +19,7 @@ import type {
 import { api } from '../../api'
 import { settingsPath } from '../../settings/settingsRoutes'
 import IconButton from '../IconButton'
+import Button from '../Button'
 import ConfirmModal from '../ConfirmModal'
 import { useToast } from '../Toast'
 import { UI_ICON_MD } from '../iconDefaults'
@@ -986,7 +987,7 @@ export default function PluginDevPanel({
           ? 'fail'
           : agentStatus === 'cancelled'
             ? 'cancelled'
-            : undefined
+            : llmReady ? undefined : 'waiting'
 
   return (
     <WorkbenchShell className={`${styles.shell}${presentation === 'settings' ? ` ${styles.shellSettings}` : ''}`}>
@@ -1039,13 +1040,15 @@ export default function PluginDevPanel({
             </button>
           </div>
           <WorkbenchStatusPill className={styles.statusPill} data-status={statusTone}>
-            {agentStatusLabel(agentStatus, agentStep, currentArtifactReady)}
+            {agentStatus || llmReady
+              ? agentStatusLabel(agentStatus, agentStep, currentArtifactReady)
+              : '需配置模型'}
           </WorkbenchStatusPill>
         </div>
         <div className={styles.toolbarActions}>
-          <PluginSourceBadge source="user">
-            {activeLlmModelLabel || '未配置模型'}
-          </PluginSourceBadge>
+          {llmReady && activeLlmModelLabel && (
+            <PluginSourceBadge source="user">{activeLlmModelLabel}</PluginSourceBadge>
+          )}
           <span className={styles.codeActionSlot}>
             {code.trim().length > 0 ? (
               <IconButton
@@ -1059,13 +1062,9 @@ export default function PluginDevPanel({
               <span className={styles.toolbarIconPlaceholder} aria-hidden="true" />
             )}
           </span>
-          <IconButton
-            className={styles.toolbarIconButton}
-            icon={<Settings {...UI_ICON_MD} />}
-            label="连接设置"
-            disabled={busy !== null}
-            onClick={openConnectionModal}
-          />
+          <Button size="sm" variant={llmReady ? 'ghost' : 'default'} disabled={busy !== null} onClick={openConnectionModal}>
+            <Settings {...UI_ICON_MD} aria-hidden />连接设置
+          </Button>
         </div>
       </WorkbenchToolbar>
 

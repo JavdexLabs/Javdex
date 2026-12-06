@@ -38,6 +38,7 @@ export default function ListMaintenanceBanner({
       <div className={styles.actions}>
         <Button
           type="button"
+          variant="ghost"
           size="sm"
           disabled={secondaryDisabled}
           onClick={onSecondary}
@@ -46,7 +47,6 @@ export default function ListMaintenanceBanner({
         </Button>
         <Button
           type="button"
-          variant="primary"
           size="sm"
           disabled={primaryDisabled}
           title={primaryDisabled ? primaryDisabledReason : undefined}

@@ -68,7 +68,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 12px max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left));
+    padding: 8px max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left));
     border-bottom: 1px solid var(--border-subtle);
     font-size: 14px;
     color: var(--text-secondary);

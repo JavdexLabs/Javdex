@@ -32,6 +32,9 @@
   top: auto;
   flex-wrap: nowrap;
   margin-top: 0;
+  border-color: var(--border-subtle);
+  background: var(--surface-panel);
+  box-shadow: none;
 }
 
 .primary {

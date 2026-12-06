@@ -36,7 +36,9 @@ test('Web card preserves native anchor props and thumbnail failure fallback', ()
     assert.deepEqual(renderer!.root.findByType('p').findAllByType('span').map(span => span.children.join('')), ['2026', '10 分钟', '★ 4.5'])
     act(() => { renderer!.root.findByType('img').props.onError() })
     assert.equal(renderer!.root.findAllByType('img').length, 0)
-    assert.equal(renderer!.root.findAllByType('span').filter(span => span.children[0] === film.code).length, 2)
+    assert.equal(renderer!.root.findAllByType('span').filter(span => span.children[0] === film.code).length, 1)
+    act(() => { renderer!.update(<WebVideoCard video={{ ...film, cover: '/new-cover' }} />) })
+    assert.match(renderer!.root.findByType('img').props.src, /new-cover/)
   } finally { act(() => renderer!.unmount()) }
 })
 

@@ -20,8 +20,7 @@
   line-height: 1.2;
 }
 
-.pageSubtitle,
-.sectionDescription {
+.pageSubtitle {
   color: var(--text-muted);
   font-size: 12px;
 }
@@ -55,7 +54,7 @@
 
 .sectionHeader {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   min-height: var(--control-h-md);
   margin-bottom: 12px;
@@ -65,11 +64,6 @@
 .sectionTitle {
   font-size: 15px;
   line-height: 1.3;
-}
-
-.sectionDescription {
-  margin: 3px 0 0;
-  line-height: 1.4;
 }
 
 .posterGrid {

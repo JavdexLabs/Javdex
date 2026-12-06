@@ -857,7 +857,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
                   }
                 />
 
-                <CoverSizeSwitch variant="toolbar" />
+                <CoverSizeSwitch variant="select" className={styles.coverSize} />
 
                 <Button
                   type="button"
@@ -897,7 +897,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
             detail={
               videoBatchActive
                 ? '影片批量刮削任务进行中，任务范围可在设置的任务详情中查看。'
-                : '可筛选查看后，为当前媒体库批量补齐元数据与封面。'
+                : '可为当前媒体库批量补齐元数据与封面。'
             }
             secondaryLabel="查看未刮削"
             primaryLabel={videoBatchActive ? '刮削进行中…' : '一键刮削'}

@@ -15,7 +15,7 @@ export default function WebLibraryShell({ username, onLogout, onSkip, search, co
       onSkip()
     }}>跳到内容</a>
     <header className={styles.header} data-navigation-region="header">
-      <WebBrand href={route('/browse')} description="本地媒体库" />
+      <WebBrand href={route('/browse')} />
       {search}
       <WebButton className={styles.logout} data-web-logout onClick={onLogout} aria-label={`${username}，退出登录`}>
         <LogOut aria-hidden="true" /><span>退出</span>
@@ -25,7 +25,7 @@ export default function WebLibraryShell({ username, onLogout, onSkip, search, co
     {navigation}
     <main id="main-content" className={styles.main} data-navigation-region="content">
       {children}
-      <footer className={styles.footer}>Javdex · 你的收藏，尽在此处。<span>局域网 · 只读</span></footer>
+      <footer className={styles.footer}>局域网 · 只读</footer>
     </main>
   </div>
 }

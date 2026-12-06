@@ -80,6 +80,7 @@ export default function PendingScanPane({
   const newGroupKeys = Array.from({ length: group.resources.length }, (_, index) => String(index + 1))
   const assigned = group.resources.filter((resource) => assignments[resource.id]).length
   const summary = summarizePendingScanAssignments(group.resources, assignments, primaryByGroup)
+  const newVideoCount = summary.filter(({ key }) => pendingScanTargetFromValue(key)?.kind === 'new').length
 
   const resolve = async (): Promise<void> => {
     if (!complete || busy) return
@@ -116,7 +117,9 @@ export default function PendingScanPane({
               ? `${group.resources.length} 条资源将归入 ${summary.length} 部影片`
               : `还有 ${group.resources.length - assigned} 条资源未分配`
           }
-          scope="将资源添加到所选影片，源文件保留在原位置"
+          scope={complete
+            ? `新建 ${newVideoCount} 部，归入 ${summary.length - newVideoCount} 部现有影片。源文件保留在原位置。`
+            : '分配后可核对新建影片、现有归属与主资源。'}
         >
           <Button variant="primary" disabled={!complete || busy} onClick={() => void resolve()}>
             {busy ? '提交中…' : '确认全部分配'}

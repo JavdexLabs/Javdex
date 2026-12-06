@@ -129,6 +129,12 @@ try {
     await dialog.getByRole('button', { name: '关闭', exact: true }).click()
     await dialog.waitFor({ state: 'detached' })
     assert.equal(await resourceMenu.evaluate(element => element === document.activeElement), true)
+    await resourceMenu.click()
+    await page.getByRole('menuitem', { name: '字幕管理', exact: true }).click()
+    await dialog.getByRole('button', { name: 'AI 生成', exact: true }).click()
+    await dialog.getByRole('link', { name: '前往本地模型', exact: true }).click()
+    await page.getByRole('heading', { name: '本地模型', exact: true }).waitFor()
+    assert.equal(await dialog.count(), 0)
     assert.deepEqual(errors, [])
     await page.close()
   }

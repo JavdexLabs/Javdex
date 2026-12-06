@@ -14,6 +14,7 @@
 }
 
 .image {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -39,11 +40,11 @@
   scale: var(--privacy-image-scale);
 }
 
-.image[data-kind='director'] {
+.image[data-kind='director']:not([data-fallback-image]) {
   aspect-ratio: 3 / 4;
 }
 
-.image[data-kind='director'] img,
+.image[data-kind='director']:where(:not([data-fallback-image])) img,
 .image[data-kind='series'] img {
   object-fit: cover;
 }
@@ -57,15 +58,6 @@
   color: var(--text-accent);
   font-size: 11px;
   font-weight: 600;
-}
-
-.title {
-  margin: 0;
-  overflow-wrap: anywhere;
-  color: var(--text-primary);
-  font-size: 22px;
-  line-height: 1.25;
-  user-select: text;
 }
 
 .meta,

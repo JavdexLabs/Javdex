@@ -137,7 +137,7 @@ try {
       // navigation can reuse the mounted detail and intentionally not refetch it.
       await page.goto(base)
       await page.reload()
-      await page.getByRole('heading', { name: '发现你的收藏', exact: true }).waitFor()
+      await page.getByRole('heading', { name: '发现', exact: true }).waitFor()
       mode = state
       const loaded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/videos/17')
       await page.goto(`${base}/#/browse/video/17`)

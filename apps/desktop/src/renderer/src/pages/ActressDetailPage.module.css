@@ -29,7 +29,7 @@
 
 .header {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
   gap: 28px;
 }
@@ -38,12 +38,6 @@
   display: grid;
   min-width: 0;
   gap: 8px;
-}
-
-.head .title {
-  margin: 0;
-  font-size: 28px;
-  line-height: 1.22;
 }
 
 .subtitle {
@@ -58,19 +52,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-}
-
-.actions {
-  display: flex;
-  align-items: flex-start;
-  justify-content: flex-end;
-  min-width: max-content;
-}
-
-.actions .stickyActions {
-  position: sticky;
-  z-index: 30;
-  top: 8px;
 }
 
 .tabs {

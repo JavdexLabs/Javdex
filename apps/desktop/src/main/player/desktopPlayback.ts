@@ -18,6 +18,7 @@ import fs from 'node:fs/promises'
 import { localAiDirectories } from '../services/localModels/modelStorage'
 import { createAiSubtitleController } from './aiSubtitles/aiSubtitleController'
 import { getLocalModels } from '../services/localModels/desktopLocalModels'
+import { LocalModelSetupRequired } from '../services/localModels/localModelManager'
 import { softwareStartupRequested } from '../bootstrap/startupGraphicsRecovery'
 import { waitForLinuxPlaybackCompositing } from './linuxPlaybackDevice'
 import { retireMacCpuSurface } from './macCpuShutdown'
@@ -317,12 +318,13 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
       return { source, ...metadata, subtitles, existingFiles: latest.files, anchorRevision: latest.anchorRevision, error: null }
     } catch (cause) {
       return { source, duration: null, audio: [], subtitles, existingFiles: {}, anchorRevision: undefined,
-        error: cause instanceof Error ? cause.message : '无法读取音轨，请检查模型运行环境' }
+        error: cause instanceof Error ? cause.message : '无法读取音轨，请检查模型运行环境',
+        requiresModelSetup: cause instanceof LocalModelSetupRequired }
     } finally { if (media) resolver.release(media); release?.() }
   }
   appCommandAdapter.register(IPC.SUBTITLE_TASKS_PREPARE, async target => {
-    const { duration, audio, subtitles, existingFiles, error } = await prepareSubtitles(target)
-    return { duration, audio, subtitles, existingFiles, error }
+    const { duration, audio, subtitles, existingFiles, error, requiresModelSetup } = await prepareSubtitles(target)
+    return { duration, audio, subtitles, existingFiles, error, ...(requiresModelSetup ? { requiresModelSetup } : {}) }
   })
   appCommandAdapter.register(IPC.SUBTITLE_TASKS_COMMAND, async command => {
     if (command.action === 'enqueue') {

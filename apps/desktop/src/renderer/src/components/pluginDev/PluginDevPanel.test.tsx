@@ -88,6 +88,11 @@ it('keeps the actual model readiness reason when a named model cannot run', asyn
   })
   try {
     assert.equal(text(renderer.root.findByProps({ 'data-plugin-dev-attention': true })), '模型未就绪当前模型不支持工具调用。')
+    assert.equal(text(renderer.root.findByProps({ 'data-workbench-part': 'status-pill' })), '需配置模型')
+    const connection = renderer.root.findAllByType('button').find(button => text(button) === '连接设置')
+    assert.ok(connection)
+    await act(async () => connection.props.onClick())
+    assert.ok(text(renderer.root).includes('Agent 连接配置'))
   } finally {
     await act(async () => renderer.unmount())
   }

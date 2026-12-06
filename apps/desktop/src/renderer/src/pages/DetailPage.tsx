@@ -688,58 +688,154 @@ export default function DetailPage(): JSX.Element {
         }
       >
         <article className={styles.hero}>
-          <div className={styles.titleBlock}>
-            <h1 className={`${titleStyles.title} ${titleStyles.video}`}>
-              {codeParts ? (
-                <>
-                  <MetaLink
-                    onClick={() =>
-                      navigateToVideoListSurface(
-                        navigate,
-                        location,
-                        { [LIST_PARAM.prefix]: codeParts.prefix },
-                        { libraryId: video.activeLibraryId }
-                      )
-                    }
-                    title={`筛选 ${codeParts.prefix} 系列`}
-                  >
-                    {codeParts.prefix}
-                  </MetaLink>
-                  <span className={styles.code}>{codeParts.suffix}</span>
-                </>
-              ) : (
-                <span className={styles.code}>{video.code}</span>
-              )}
-              {video.title ? `  ${video.title}` : ''}
-            </h1>
-            {video.scraped_status !== 1 || video.has_pending_scrape ? (
-              <div className={styles.titleBadges}>
-                {video.scraped_status !== 1 ? (
-                  <ScrapeStatusBadge status={video.scraped_status}>
-                    {getVideoScrapeStatusLabel(video.scraped_status)}
-                  </ScrapeStatusBadge>
-                ) : null}
-                {video.has_pending_scrape ? (
-                  <PendingScrapeBadge
-                    onClick={() => navigate(pendingCenterPath({ type: 'scrape', videoId: video.id }))}
-                  >
-                    查看待确认候选
-                  </PendingScrapeBadge>
-                ) : null}
-                {video.scraped_status === 0 ? (
-                  <span className={styles.scrapeHint}>
-                    可在
+          <div className={titleStyles.heading}>
+            <div className={titleStyles.identity}>
+              <h1 className={`${titleStyles.title} ${titleStyles.video}`}>
+                {codeParts ? (
+                  <>
                     <MetaLink
-                      className={styles.scrapeHintLink}
-                      onClick={() => navigate(settingsPath('overview', 'status'))}
+                      onClick={() =>
+                        navigateToVideoListSurface(
+                          navigate,
+                          location,
+                          { [LIST_PARAM.prefix]: codeParts.prefix },
+                          { libraryId: video.activeLibraryId }
+                        )
+                      }
+                      title={`筛选 ${codeParts.prefix} 系列`}
                     >
-                      设置 · 概览
+                      {codeParts.prefix}
                     </MetaLink>
-                    一键刮削全局目录中的未刮削影片。
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
+                    <span className={styles.code}>{codeParts.suffix}</span>
+                  </>
+                ) : (
+                  <span className={styles.code}>{video.code}</span>
+                )}
+                {video.title ? `  ${video.title}` : ''}
+              </h1>
+              {video.scraped_status !== 1 || video.has_pending_scrape ? (
+                <div className={styles.titleBadges}>
+                  {video.scraped_status !== 1 ? (
+                    <ScrapeStatusBadge status={video.scraped_status}>
+                      {getVideoScrapeStatusLabel(video.scraped_status)}
+                    </ScrapeStatusBadge>
+                  ) : null}
+                  {video.has_pending_scrape ? (
+                    <PendingScrapeBadge
+                      onClick={() => navigate(pendingCenterPath({ type: 'scrape', videoId: video.id }))}
+                    >
+                      查看待确认候选
+                    </PendingScrapeBadge>
+                  ) : null}
+                  {video.scraped_status === 0 ? (
+                    <span className={styles.scrapeHint}>
+                      可在
+                      <MetaLink
+                        className={styles.scrapeHintLink}
+                        onClick={() => navigate(settingsPath('overview', 'status'))}
+                      >
+                        设置 · 概览
+                      </MetaLink>
+                      一键刮削全局目录中的未刮削影片。
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+            <DetailActionBar
+              ariaLabel="影片操作"
+              variant="inline"
+              primary={{
+                label: hasPrimaryResource ? '播放' : '无可用资源',
+                icon: <Play {...UI_ICON} aria-hidden />,
+                disabled: !hasPrimaryResource,
+                onClick: () => {
+                  void handlePlay()
+                }
+              }}
+              actions={[
+                {
+                  key: 'playlist',
+                  icon: <ListPlus {...UI_ICON} />,
+                  label: '加入清单',
+                  onClick: () => setShowAddToPlaylist(true)
+                },
+                {
+                  key: 'edit',
+                  icon: <Pencil {...UI_ICON} />,
+                  label: '编辑',
+                  onClick: () => setShowEdit(true)
+                },
+                {
+                  key: 'agent-scrape',
+                  icon: <Bot {...UI_ICON} />,
+                  label: 'Agent 刮削',
+                  onClick: () => agentMetadata.open(
+                    { kind: 'video', id: videoId, label: video.code },
+                    () => { void load({ silent: true }) }
+                  )
+                },
+                {
+                  key: 'scrape',
+                  icon: <SearchCheck {...UI_ICON} />,
+                  label: '修正匹配',
+                  title: scraping ? '匹配中…' : '修正匹配',
+                  busy: scraping,
+                  disabled: scraping,
+                  onClick: () => setShowScrapeFields(true)
+                }
+              ]}
+              menuItems={[
+                {
+                  key: 'correct-code',
+                  label: '修正番号',
+                  onClick: openCorrectImport
+                },
+                {
+                  key: 'reveal',
+                  label: '打开所在文件夹',
+                  hidden: video.primary_resource_kind !== 'local',
+                  onClick: () => {
+                    void handleReveal()
+                  }
+                },
+                {
+                  key: 'maintenance',
+                  label: '维护信息',
+                  onClick: () => setShowMaintenanceInfo(true)
+                },
+                {
+                  key: 'merge-video',
+                  label: '合并同番号影片',
+                  onClick: () => {
+                    void openMergeVideos()
+                  }
+                },
+                {
+                  key: 'mark-success',
+                  label: '标记为刮削成功',
+                  hidden: video.scraped_status === 1,
+                  onClick: () => {
+                    void handleMarkScrapeSuccess()
+                  }
+                },
+                { key: 'danger-separator', type: 'separator' },
+                {
+                  key: 'clear-meta',
+                  label: '清除元数据',
+                  danger: true,
+                  onClick: () => setConfirmClear(true)
+                },
+                {
+                  key: 'delete-video',
+                  label: '删除影片',
+                  danger: true,
+                  onClick: () => {
+                    void openDeletePreview()
+                  }
+                }
+              ]}
+            />
           </div>
 
           <div className={styles.heroBody}>
@@ -772,102 +868,8 @@ export default function DetailPage(): JSX.Element {
               <VideoDetailRatings video={video} rating={displayedRating} onRatingChange={handleRating} />
 
               <VideoDetailPrimaryMeta video={video} />
-
-              <DetailActionBar
-                ariaLabel="影片操作"
-                primary={{
-                  label: hasPrimaryResource ? '播放' : '无可用资源',
-                  icon: <Play {...UI_ICON} aria-hidden />,
-                  disabled: !hasPrimaryResource,
-                  onClick: () => {
-                    void handlePlay()
-                  }
-                }}
-                actions={[
-                  {
-                    key: 'playlist',
-                    icon: <ListPlus {...UI_ICON} />,
-                    label: '加入清单',
-                    onClick: () => setShowAddToPlaylist(true)
-                  },
-                  {
-                    key: 'edit',
-                    icon: <Pencil {...UI_ICON} />,
-                    label: '编辑',
-                    onClick: () => setShowEdit(true)
-                  },
-                  {
-                    key: 'agent-scrape',
-                    icon: <Bot {...UI_ICON} />,
-                    label: 'Agent 刮削',
-                    onClick: () => agentMetadata.open(
-                      { kind: 'video', id: videoId, label: video.code },
-                      () => { void load({ silent: true }) }
-                    )
-                  },
-                  {
-                    key: 'scrape',
-                    icon: <SearchCheck {...UI_ICON} />,
-                    label: '修正匹配',
-                    title: scraping ? '匹配中…' : '修正匹配',
-                    busy: scraping,
-                    disabled: scraping,
-                    onClick: () => setShowScrapeFields(true)
-                  }
-                ]}
-                menuItems={[
-                  {
-                    key: 'correct-code',
-                    label: '修正番号',
-                    onClick: openCorrectImport
-                  },
-                  {
-                    key: 'reveal',
-                    label: '打开所在文件夹',
-                    hidden: video.primary_resource_kind !== 'local',
-                    onClick: () => {
-                      void handleReveal()
-                    }
-                  },
-                  {
-                    key: 'maintenance',
-                    label: '维护信息',
-                    onClick: () => setShowMaintenanceInfo(true)
-                  },
-                  {
-                    key: 'merge-video',
-                    label: '合并同番号影片',
-                    onClick: () => {
-                      void openMergeVideos()
-                    }
-                  },
-                  {
-                    key: 'mark-success',
-                    label: '标记为刮削成功',
-                    hidden: video.scraped_status === 1,
-                    onClick: () => {
-                      void handleMarkScrapeSuccess()
-                    }
-                  },
-                  { key: 'danger-separator', type: 'separator' },
-                  {
-                    key: 'clear-meta',
-                    label: '清除元数据',
-                    danger: true,
-                    onClick: () => setConfirmClear(true)
-                  },
-                  {
-                    key: 'delete-video',
-                    label: '删除影片',
-                    danger: true,
-                    onClick: () => {
-                      void openDeletePreview()
-                    }
-                  }
-                ]}
-              />
+            </div>
           </div>
-        </div>
         </article>
 
       {video.actresses.length > 0 && (

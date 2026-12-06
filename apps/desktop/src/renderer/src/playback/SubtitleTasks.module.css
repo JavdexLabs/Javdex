@@ -372,6 +372,27 @@
   overflow-wrap: anywhere;
 }
 
+.preparationError {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--form-label-gap);
+  font-size: 12px;
+}
+
+.preparationError > p {
+  margin: 0;
+}
+
+.preparationError > a {
+  display: inline-flex;
+  min-height: var(--target-min);
+  align-items: center;
+  color: var(--text-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .fields {
   display: grid;
   grid-template-columns: 1fr 1fr;

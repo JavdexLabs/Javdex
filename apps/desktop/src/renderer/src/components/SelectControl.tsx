@@ -93,16 +93,20 @@ export default function SelectControl({
   displayLabel,
   variant = 'default',
   buttonClassName,
-  'aria-label': ariaLabel
+  'aria-label': ariaLabel,
+  'aria-describedby': ariaDescribedBy
 }: SelectControlProps): JSX.Element {
   const buttonRef = useRef<HTMLButtonElement | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
   const listboxId = useId()
+  const valueId = useId()
   const valueText = String(value)
   const options = useMemo(() => collectOptions(children), [children])
   const visibleOptions = options.filter((option) => !option.hidden)
   const selectedOption = options.find((option) => option.value === valueText && !option.hidden)
+  const visibleValue = displayLabel ?? selectedOption?.label ?? visibleOptions[0]?.label ?? ''
+  const describedBy = [ariaDescribedBy, ariaLabel && visibleValue ? valueId : undefined].filter(Boolean).join(' ')
   const selectedIndex = Math.max(
     0,
     visibleOptions.findIndex((option) => option.value === valueText)
@@ -238,13 +242,14 @@ export default function SelectControl({
         disabled={disabled}
         title={title}
         aria-label={ariaLabel}
+        aria-describedby={describedBy || undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
         onClick={() => setOpen((next) => !next)}
         onKeyDown={onKeyDown}
       >
-        <span className={styles.value}>{displayLabel ?? selectedOption?.label ?? visibleOptions[0]?.label ?? ''}</span>
+        <span className={styles.value} id={valueId}>{visibleValue}</span>
       </button>
       {open && typeof document !== 'undefined'
         ? createPortal(

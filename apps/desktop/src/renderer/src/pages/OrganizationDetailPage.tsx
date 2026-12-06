@@ -4,7 +4,7 @@ import DetailPane, { DetailPaneOverlay } from '../components/DetailPane'
 import ResultCount from '../components/ResultCount'
 import ContinuousPosterGrid from '../components/ContinuousPosterGrid'
 import { useCallback, useMemo, useState } from 'react'
-import { BadgeMinus, GitMerge, ImagePlus, Inbox, Pencil, SearchX, Trash2 } from 'lucide-react'
+import { Inbox, Pencil, SearchX } from 'lucide-react'
 import {
   Outlet,
   useLocation,
@@ -46,6 +46,7 @@ import { organizationKeys, seriesKeys, videoKeys } from '../query/queryKeys'
 import { useScrollContainerMemory } from '../hooks/useScrollContainerMemory'
 import Button from '../components/Button'
 import ClassificationProfile from '../components/ClassificationProfile'
+import DetailActionBar from '../components/DetailActionBar'
 import ClassificationDetailSurface, { ClassificationVideoHeading } from '../components/ClassificationDetailSurface'
 
 const STATUS_LABEL = {
@@ -220,58 +221,9 @@ export default function OrganizationDetailPage(): JSX.Element {
   return (
     <DetailPane stacked={videoStackOpen}>
       <ListPage>
-        <PageHeader >
+        <PageHeader>
           <ListToolbar
             leading={<BackButton variant="inline" onClick={() => navigateToFacetList(navigate, location, role)} />}
-            title={organization.mainName}
-            controls={
-              <>
-                <Button
-                  type="button"
-                  variant="ghost"
-
-                  size="sm"
-                  onClick={() => setEditingImage(true)}
-                >
-                  <ImagePlus {...UI_ICON_SM} aria-hidden />
-                  管理主图
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-
-                  size="sm"
-                  onClick={() => setMergingOrganization(true)}
-                >
-                  <GitMerge {...UI_ICON_SM} aria-hidden />
-                  合并机构
-                </Button>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(true)}>
-                  <Pencil {...UI_ICON_SM} aria-hidden />
-                  编辑资料
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-
-                  size="sm"
-                  onClick={() => setDeleteAction('role')}
-                >
-                  <BadgeMinus {...UI_ICON_SM} aria-hidden />
-                  移除{FACET_LABEL[role]}角色
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-
-                  size="sm"
-                  onClick={() => setDeleteAction('organization')}
-                >
-                  <Trash2 {...UI_ICON_SM} aria-hidden />
-                  完整删除机构
-                </Button>
-              </>
-            }
             resultCount={
               <ResultCount width="media" aria-live="polite">
                 共 {total} 部
@@ -291,7 +243,22 @@ export default function OrganizationDetailPage(): JSX.Element {
             kicker={`${label}机构`}
             name={organization.mainName}
             imageUrl={image}
+            fallbackImage={!organization.imagePath && Boolean(organization.fallbackCoverPath)}
             placeholder={<Inbox {...UI_ICON_SM} aria-hidden />}
+            actions={
+              <DetailActionBar
+                ariaLabel="机构操作"
+                variant="inline"
+                primary={{ label: '编辑资料', variant: 'default', icon: <Pencil {...UI_ICON_SM} aria-hidden />, onClick: () => setEditing(true) }}
+                menuItems={[
+                  { key: 'image', label: '管理主图', onClick: () => setEditingImage(true) },
+                  { key: 'merge', label: '合并机构', onClick: () => setMergingOrganization(true) },
+                  { key: 'danger-separator', type: 'separator' },
+                  { key: 'remove-role', label: `移除${FACET_LABEL[role]}角色`, danger: true, onClick: () => setDeleteAction('role') },
+                  { key: 'delete', label: '完整删除机构', danger: true, onClick: () => setDeleteAction('organization') }
+                ]}
+              />
+            }
             meta={<>
                 <span>{STATUS_LABEL[organization.status]}</span>
                 {organization.countryRegion ? <span>{organization.countryRegion}</span> : null}

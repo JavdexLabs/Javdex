@@ -90,11 +90,12 @@ function LibraryApp({
   const currentPlaylist = collections.playlists.find(
     (p) => String(p.id) === query.get('playlist')
   )
-  const title =
-    currentLibrary?.name ||
+  const displayedScope = currentLibrary ? 'library' : currentPlaylist ? 'playlist' : null
+  const searchQuery = query.get('q')
+  const title = searchQuery ? '搜索结果' : currentLibrary?.name ||
     currentPlaylist?.name ||
     query.get('label') ||
-    (query.get('q') ? '搜索结果' : '发现你的收藏')
+    (queryKey ? '全部影片' : '发现')
   useEffect(() => {
     const abort = new AbortController()
     setCollectionError('')
@@ -219,8 +220,12 @@ function LibraryApp({
         currentLibrary={currentLibrary} currentPlaylist={currentPlaylist} onSelect={(scope, pointer) => {
           pointerScopeChange.current = pointer
           const [kind, value] = scope.split(':')
-          const next = new URLSearchParams()
-          if (kind !== 'all') next.set(kind, value)
+          const next = kind === 'all' ? new URLSearchParams(browseQuery) : new URLSearchParams()
+          if (kind === 'all') {
+            next.delete('library')
+            next.delete('playlist')
+            next.delete('page')
+          } else next.set(kind, value)
           navigate('/browse', next)
         }} />}
       navigation={<WebSidebar libraries={collections.libraries} playlists={collections.playlists}
@@ -238,10 +243,10 @@ function LibraryApp({
           </WebText>
         )}
         <div hidden={Boolean(detailId)}>
-          <WebBrowseHeading title={title} search={query.get('q')} total={result?.total ?? null} />
+          <WebBrowseHeading title={title} search={searchQuery} total={loadedQuery === queryKey ? result?.total ?? null : null}
+            sort={queryKey && <WebBrowseSort value={query.get('sort')} onChange={value => change('sort', value)} />} />
           <HomeDiscovery visible={!queryKey} renderCard={renderCard} onUnauthorized={onLogout} />
           <div hidden={!queryKey}>
-          <WebBrowseSort value={query.get('sort')} onChange={value => change('sort', value)} />
           <WebChipRow applied data-navigation-group>
             {['library', 'playlist', 'actress', 'tag', 'year']
               .filter((key) => query.has(key))
@@ -249,6 +254,7 @@ function LibraryApp({
                 <WebButton
                   variant="chip"
                   key={key}
+                  data-web-scope-chip={key === displayedScope || undefined}
                   onClick={() => {
                     const next = new URLSearchParams(browseQuery)
                     next.delete(key)

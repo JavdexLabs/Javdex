@@ -4,7 +4,7 @@
 
 .head {
   display: grid;
-  grid-template-columns: 164px minmax(0, 1fr) auto;
+  grid-template-columns: 164px minmax(0, 1fr);
   gap: 18px;
   align-items: start;
   margin-bottom: 10px;
@@ -25,19 +25,12 @@
   text-transform: uppercase;
 }
 
-.title {
-  margin: 0 0 8px;
-  color: var(--text-primary);
-  font-size: 22px;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-
 .metaRow {
   display: flex;
+  align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  margin-top: var(--form-label-gap);
 }
 
 .metaBadge {
@@ -61,14 +54,6 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   user-select: text;
-}
-
-.actions {
-  display: flex;
-  flex-direction: column;
-  gap: var(--form-field-gap);
-  align-items: flex-end;
-  flex-shrink: 0;
 }
 
 .playbackToggle {
@@ -125,8 +110,4 @@
     grid-template-columns: 1fr;
   }
 
-  .actions {
-    justify-self: start;
-    align-items: flex-start;
-  }
 }

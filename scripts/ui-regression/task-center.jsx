@@ -47,7 +47,10 @@ window.api = {
     onRematchBatchProgress: fn => { onRematchBatch = fn; return () => { onRematchBatch = () => {} } },
     pagePending: async () => ({ items: [], total: 2, offset: 0 }) },
   actressScrape: { conflictSummary: async () => ({ groupCount: 1 }), onBatchProgress: () => () => {}, pageConflicts: async () => ({ items: [], total: 1, offset: 0 }) },
-  batchScrape: { getState: async () => ({ kind: 'video', progress: batch, recoverable: true }),
+  batchScrape: { getState: async () => {
+    if (window.failBatchStatus) throw new Error('模拟刮削任务读取失败')
+    return { kind: 'video', progress: batch, recoverable: true }
+  },
     ...Object.fromEntries(['pause', 'resume', 'discard'].map(action => [action, async jobId => {
       window.taskCommands.push(action)
       if (jobId !== batch.jobId || batch.status === 'idle') return false

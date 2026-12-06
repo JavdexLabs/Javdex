@@ -123,6 +123,7 @@ export default function SeriesListPage(): JSX.Element {
           <ContinuousGrid window={window} scope={`facet:${queryHash}`} label="分类" minWidth={200} itemHeight={width => facetCardHeight(width, 'series')} pageSize={CLASSIFICATION_PAGE_SIZE} initialIndex={offset} onAnchor={index => move(Math.floor(index / CLASSIFICATION_PAGE_SIZE) * CLASSIFICATION_PAGE_SIZE)} itemKey={item => item.id} renderItem={item => (
             <FacetCard key={item.id} kind="series" name={item.mainName}
               imageUrl={assetUrl(item.imagePath ?? item.fallbackCoverPath, 640)}
+              fallbackImage={!item.imagePath && Boolean(item.fallbackCoverPath)}
               placeholder={<Layers3 {...UI_ICON_SM} aria-hidden />}
               subtitle={item.ownerOrganization?.mainName ?? '未归属'} videoCount={item.videoCount}
               onOpen={() => navigateToSeriesDetail(navigate, location, item.id)} />

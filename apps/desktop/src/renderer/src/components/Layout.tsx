@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router-dom'
-import { useEffect, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
 import { resolveMediaSrc } from '../api'
 import { getDetailPosterScope } from '../listView/detailPosterScope'
 import { clearListScrollForPrimaryNav } from '../listView/listViewMemory'
@@ -148,6 +148,7 @@ function NavItems({
 export default function Layout({ children }: { children: ReactNode }): JSX.Element {
   const location = useLocation()
   const navigate = useNavigate()
+  const mainRef = useRef<HTMLElement>(null)
   const { requestLeave } = usePluginDevLeaveGuard()
   const { getBackground } = useAppBackground()
   const { isOpen: imagePreviewOpen } = useImagePreviewOverlay()
@@ -187,6 +188,9 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
   return (
     <div className={styles.shell}>
     <div className={styles.root} data-background={hasBackgroundLayer || undefined}>
+      <button className={styles.skipToContent} type="button" onClick={() => mainRef.current?.focus()}>
+        跳到内容
+      </button>
       {backgroundSrc && (
         <AppBackgroundLayer
           key={backgroundSrc}
@@ -215,11 +219,11 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
           />
         </nav>
       </aside>
-      <div className={styles.main}>
+      <main className={styles.main} ref={mainRef} tabIndex={-1}>
         <DesktopSessionOverlay />
         <div className={styles.content}>{children}</div>
         <PlaybackPanel />
-      </div>
+      </main>
       <AssetCryptoOverlay />
     </div>
     </div>

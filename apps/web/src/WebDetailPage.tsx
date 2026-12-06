@@ -138,7 +138,15 @@ export default function WebDetailPage({
         <Status error="正在读取影片…" />
       ) : (
         <>
-          <>
+          <header className={styles.heading}>
+            {video.title && video.title !== video.code && <WebText tone="eyebrow" className={styles.code}>{video.code}</WebText>}
+            <h1>{video.title || video.code}</h1>
+            <div className={styles.metadata}>
+              <span>{video.releaseDate || '发行日期未知'}</span>
+              {video.duration && <span>{duration(video.duration)}</span>}
+              {video.rating > 0 && <span>评分 {video.rating}</span>}
+            </div>
+          </header>
           {resource && (
             <div className={styles.playerShell} hidden={Boolean(playError)}>
               <video
@@ -164,11 +172,9 @@ export default function WebDetailPage({
                   )
                 }
               />
-              {!playError && <>
               <WebText tone="muted" className={styles.playerCaption}>
-                {resource.name} · 原始画质 · 浏览器原生播放
+                当前资源 · {resource.name}
               </WebText>
-              </>}
             </div>
           )}
           {(!resource || playError) && <div className={styles.playerFallback} data-web-player-fallback>
@@ -187,18 +193,8 @@ export default function WebDetailPage({
               }}>重试播放</WebButton>}
             </div>
           </div>}
-          </>
           <div className={styles.layout}>
             <div className={styles.copy}>
-              <WebText tone="eyebrow">{video.code}</WebText>
-              <h1>
-                {video.title}
-              </h1>
-              <div className={styles.metadata}>
-                <span>{video.releaseDate || '发行日期未知'}</span>
-                {video.duration && <span>{duration(video.duration)}</span>}
-                {video.rating > 0 && <span>评分 {video.rating}</span>}
-              </div>
               <section className={styles.resourceSection} aria-label="可用资源">
                 <h2>选择播放资源</h2>
                 {video.resources.length ? (

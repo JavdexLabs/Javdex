@@ -27,6 +27,7 @@ export default function ListToolbar({
   controls,
   resultCount
 }: ListToolbarProps): JSX.Element {
+  const hasTitle = title != null
   const searchInput = search ? (
     <SearchInput
       id={search.id}
@@ -42,7 +43,7 @@ export default function ListToolbar({
   ) : null
 
   return (
-    <div className={styles.root}>
+    <div className={styles.root} data-navigation-only={(!search && !hasTitle) || undefined}>
       {leading}
       {search ? (
         search.endAdornment ? (
@@ -53,9 +54,9 @@ export default function ListToolbar({
         ) : (
           searchInput
         )
-      ) : (
+      ) : hasTitle ? (
         <div className={styles.title}>{title}</div>
-      )}
+      ) : null}
 
       {controls || resultCount ? (
         <div className={styles.end}>

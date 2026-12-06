@@ -11,17 +11,18 @@
 }
 
 .brand {
-  margin-bottom: 56px;
+  margin-bottom: 24px;
 }
 
 .card h1 {
-  font-size: 40px;
+  font-size: 28px;
+  letter-spacing: -0.02em;
 }
 
 .form {
   display: grid;
-  gap: 20px;
-  margin-top: 34px;
+  gap: 16px;
+  margin-top: 18px;
 }
 
 .foot {
@@ -49,13 +50,13 @@
   gap: 8px;
   margin-block: 16px;
 }
-.tabs button { flex: 1; }
-.tabs button[aria-pressed="true"] { border-color: var(--text-accent); }
 
-.eyebrow {
-  font-size: 11px;
-  letter-spacing: 0.15em;
+.tabs button {
+  flex: 1;
+}
+
+.tabs button[aria-pressed="true"] {
+  border-color: var(--text-accent);
+  background: var(--surface-selected);
   color: var(--text-accent);
-  font-weight: 600;
-  margin-bottom: 12px;
 }

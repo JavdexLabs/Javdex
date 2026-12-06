@@ -597,7 +597,9 @@ export default function PendingActressConflictPane({
                 ? `资料将写回「${selectedCandidate.actressMainName}」`
                 : '请选择一份待确认资料'
           }
-          scope={CONFLICT_ACTION_SCOPE_LABEL[isConflict ? 'assignOwnership' : 'applyPending']}
+          scope={isConflict && proposedOwner
+            ? `整个名称组将更新归属，${unlockableCount} 份资料可在本次处理后应用。`
+            : CONFLICT_ACTION_SCOPE_LABEL[isConflict ? 'assignOwnership' : 'applyPending']}
           secondary={
             isConflict || selectedCandidate ? (
               <PendingSecondaryActions>

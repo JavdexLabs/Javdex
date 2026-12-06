@@ -35,6 +35,7 @@ export default function PendingResourceIdentityPane({
   const [discardOpen, setDiscardOpen] = useState(false)
   const selectedCode =
     choice === 'filename' ? identity.filenameCode : choice === 'nfo' ? identity.nfoCode : null
+  const nfoEffect = '直接归属时仅导入番号匹配且可读的 NFO。若需确认归属，完成后可手动导入。'
 
   const resolve = async (choice: PendingResourceIdentityChoice): Promise<void> => {
     if (busy) return
@@ -73,7 +74,7 @@ export default function PendingResourceIdentityPane({
       confirm={
         <PendingConfirmBar
           summary={selectedCode ? `将采用 ${selectedCode}` : '请选择这份资源的番号'}
-          scope="确认后按媒体库扫描规则导入或继续确认归属"
+          scope={selectedCode ? nfoEffect : '选择后可核对 NFO 与资源归属的处理方式。'}
           secondary={
             <PendingSecondaryActions>
               <Button variant="ghost" disabled={busy != null} onClick={() => setDiscardOpen(true)}>
@@ -137,9 +138,7 @@ export default function PendingResourceIdentityPane({
                 <PendingImpactPair label="STRM 目标" value={identity.targetDisplay} />
               ) : null}
             </PendingImpactList>
-            <PendingImpactNote>
-              番号一致且可读取的本地 NFO 将随资源导入；同番号资源按当前媒体库规则处理。
-            </PendingImpactNote>
+            <PendingImpactNote>{nfoEffect}</PendingImpactNote>
           </PendingImpactPanel>
         </PendingStep>
       </PendingWorkspacePanel>

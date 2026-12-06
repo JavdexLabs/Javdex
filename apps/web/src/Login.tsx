@@ -42,13 +42,7 @@ export default function Login({
     <main className={styles.page} data-web-login>
       <section className={styles.card}>
         <WebBrand className={styles.brand} />
-        <p className={styles.eyebrow}>YOUR LIBRARY, EVERY SCREEN</p>
-        <h1>
-          你的媒体库，
-          <br />
-          随处可看。
-        </h1>
-        <LoginCopy>登录以浏览这台电脑的媒体库。</LoginCopy>
+        <h1>登录媒体库</h1>
         <div className={styles.tabs} data-login-tabs>
           <WebButton aria-pressed={mode === 'pair'} onClick={() => setMode('pair')}>与桌面配对</WebButton>
           <WebButton aria-pressed={mode === 'password'} onClick={() => setMode('password')}>密码登录</WebButton>
@@ -90,7 +84,7 @@ export default function Login({
         </form>}
         <p className={styles.foot}>
           <ShieldCheck aria-hidden="true" />
-          账号由桌面端设置 · 仅供浏览与播放
+          局域网 · 浏览与播放
         </p>
       </section>
     </main>

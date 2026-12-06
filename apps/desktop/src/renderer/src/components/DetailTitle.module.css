@@ -1,3 +1,16 @@
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--form-label-gap) var(--form-section-gap);
+}
+
+.identity {
+  flex: 1 1 min(24ch, 100%);
+  min-width: 0;
+}
+
 .title {
   margin: 0;
   color: var(--text-primary);

@@ -1,10 +1,12 @@
 import type { CSSProperties, ReactNode } from 'react'
+import FallbackCoverBadge from './FallbackCoverBadge'
 import styles from './FacetCard.module.css'
 
 interface Props {
   kind: 'organization' | 'series' | 'director'
   name: string
   imageUrl: string | null
+  fallbackImage?: boolean
   placeholder: ReactNode
   subtitle?: string | null
   videoCount: number
@@ -26,6 +28,7 @@ export default function FacetCard({
   kind,
   name,
   imageUrl,
+  fallbackImage = false,
   placeholder,
   subtitle,
   videoCount,
@@ -49,6 +52,7 @@ export default function FacetCard({
           ) : (
             <span className={styles.placeholder} aria-hidden>{placeholder}</span>
           )}
+          {imageUrl && fallbackImage && <FallbackCoverBadge />}
         </div>
         <div className={styles.metadata}>
           <div className={styles.name}>{name}</div>

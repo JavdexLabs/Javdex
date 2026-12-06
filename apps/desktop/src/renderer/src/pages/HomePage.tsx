@@ -27,6 +27,8 @@ import { useScrollContainerMemory } from '../hooks/useScrollContainerMemory'
 import { useDebounce } from '../hooks/useDebounce'
 import { LIST_PARAM, patchSearchParams } from '../listView/listQueryParams'
 import { playlistDetailPath } from '../listView/playlistRoutes'
+import { mediaLibrarySettingsPath } from '../listView/mediaLibraryRoutes'
+import { settingsPath } from '../settings/settingsRoutes'
 import { ROUTE_MATCH } from '../listView/routePaths'
 import { useBuiltinPlaylists } from '../hooks/usePlaylistBrowsePage'
 import { useListSurfaceRefetch } from '../hooks/useListSurfaceRefetch'
@@ -71,6 +73,7 @@ async function loadHomeSnapshot(seed: string): Promise<HomeSnapshot> {
 
 export default function HomePage(): JSX.Element {
   const { mode, coverSize } = useDisplayMode()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const searchRef = useRef<HTMLInputElement>(null)
   const urlSearch = searchParams.get(LIST_PARAM.q) ?? ''
@@ -124,6 +127,13 @@ export default function HomePage(): JSX.Element {
   }
 
   const snapshot = homeQuery.data
+  const populatedLibrary = snapshot?.libraries.find(library => library.membershipCount > 0)
+  const importLibrary = snapshot?.libraries.find(library => library.activeRootCount > 0)
+    ?? snapshot?.libraries.find(library => library.isDefault)
+    ?? snapshot?.libraries[0]
+  const hasDiscoverySource = snapshot?.libraries.some(library =>
+    library.config.includeInHomeDiscovery && library.membershipCount > 0
+  )
 
   return (
     <ListPage >
@@ -215,20 +225,31 @@ export default function HomePage(): JSX.Element {
                 重新加载
               </Button>
             </EmptyState>
+          ) : snapshot && !snapshot.discovery.length && !snapshot.recent.length ? (
+            <EmptyState variant="compact" icon={<LibraryBig size={22} aria-hidden />}
+              title={populatedLibrary ? '首页暂无可显示的影片' : '媒体库还没有影片'}
+              description={populatedLibrary ? '可在媒体库的显示设置中开启首页发现。'
+                : importLibrary?.activeRootCount ? '扫描媒体库的来源目录，导入影片。' : '添加存放影片的目录，再扫描媒体库。'}>
+              {populatedLibrary ? (
+                <Button variant="primary" onClick={() => navigate(mediaLibrarySettingsPath(populatedLibrary.id, 'display'))}>
+                  前往显示设置
+                </Button>
+              ) : (
+                <Button variant="primary" onClick={() => navigate(importLibrary
+                  ? mediaLibrarySettingsPath(importLibrary.id, 'sources') : settingsPath('library'))}>
+                  {importLibrary?.activeRootCount ? '前往扫描' : importLibrary ? '添加来源并扫描' : '前往媒体库设置'}
+                </Button>
+              )}
+            </EmptyState>
           ) : snapshot ? (
             <>
             <section className={styles.section} aria-labelledby="home-discovery-title">
               <div className={styles.sectionHeader}>
-                <div>
-                  <h2 className={styles.sectionTitle} id="home-discovery-title">随机发现</h2>
-                  <p className={styles.sectionDescription}>
-                    当前批次保持稳定，仅在重启软件或换一批时更新。
-                  </p>
-                </div>
-                <Button size="sm" disabled={homeQuery.isFetching} onClick={refreshDiscovery}>
+                <h2 className={styles.sectionTitle} id="home-discovery-title">随机发现</h2>
+                {(snapshot.discovery.length > 0 || hasDiscoverySource) && <Button size="sm" disabled={homeQuery.isFetching} onClick={refreshDiscovery}>
                   <RefreshCw {...UI_ICON_SM} aria-hidden />
                   换一批
-                </Button>
+                </Button>}
               </div>
               {snapshot.discovery.length > 0 ? (
                 <div
@@ -249,17 +270,14 @@ export default function HomePage(): JSX.Element {
                 <EmptyState
                   variant="compact"
                   title="暂无可发现的影片"
-                  description="启用媒体库的首页发现并导入影片后，这里会显示随机内容。"
+                  description={hasDiscoverySource ? '点击「换一批」查看已导入的影片。' : '可在媒体库的显示设置中开启首页发现。'}
                 />
               )}
             </section>
 
             <section className={styles.section} aria-labelledby="home-recent-title">
               <div className={styles.sectionHeader}>
-                <div>
-                  <h2 className={styles.sectionTitle} id="home-recent-title">近期添加</h2>
-                  <p className={styles.sectionDescription}>按影片最近加入媒体库的时间去重展示。</p>
-                </div>
+                <h2 className={styles.sectionTitle} id="home-recent-title">近期添加</h2>
               </div>
               {snapshot.recent.length > 0 ? (
                 <div

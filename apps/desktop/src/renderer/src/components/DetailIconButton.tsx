@@ -1,18 +1,19 @@
-import type { ComponentProps } from 'react'
+import { forwardRef, type ComponentPropsWithoutRef } from 'react'
 import IconButton from './IconButton'
 import styles from './DetailIconButton.module.css'
 
-type DetailIconButtonProps = ComponentProps<typeof IconButton> & { compact?: boolean }
+type DetailIconButtonProps = ComponentPropsWithoutRef<typeof IconButton> & { compact?: boolean }
 
-export default function DetailIconButton({
+export default forwardRef<HTMLButtonElement, DetailIconButtonProps>(function DetailIconButton({
   compact = false,
   className = '',
   ...props
-}: DetailIconButtonProps): JSX.Element {
+}, ref): JSX.Element {
   return (
     <IconButton
       {...props}
+      ref={ref}
       className={`${styles.root}${compact ? ` ${styles.compact}` : ''}${className ? ` ${className}` : ''}`}
     />
   )
-}
+})

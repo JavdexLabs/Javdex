@@ -15,11 +15,10 @@ test('Web browse heading distinguishes loading, zero and search description', ()
   let renderer: TestRenderer.ReactTestRenderer
   act(() => { renderer = TestRenderer.create(<WebBrowseHeading title="长媒体库名" search={null} total={null} />) })
   try {
-    assert.equal(renderer!.root.findByType('span').children.join(''), '— 部影片')
+    assert.equal(renderer!.root.findAllByType('span').length, 0)
     assert.equal(renderer!.root.findByType('h1').children.join(''), '长媒体库名')
     act(() => { renderer!.update(<WebBrowseHeading title="搜索结果" search="番号" total={0} />) })
-    assert.equal(renderer!.root.findByType('span').children.join(''), '0 部影片')
-    assert.equal(renderer!.root.findAllByType('p')[1].children.join(''), '“番号” 的匹配影片')
+    assert.deepEqual(renderer!.root.findAllByType('span').map(span => span.children.join('')), ['“番号”', '0 部影片'])
     act(() => { renderer!.update(<WebBrowseHeading title="搜索结果" search="" total={12345} />) })
     assert.equal(renderer!.root.findByType('span').children.join(''), `${(12345).toLocaleString()} 部影片`)
   } finally { act(() => renderer!.unmount()) }
@@ -75,9 +74,10 @@ test('Web pagination retains endpoint disablement, count and controlled page cha
     assert.deepEqual(renderer!.root.findAllByType('button').map(button => button.props.disabled), [false, true])
     act(() => { renderer!.root.findAllByType('button')[0].props.onClick() })
     assert.deepEqual(pages, [2, 2])
-    act(() => { renderer!.update(<WebPagination page={1} total={0} pageSize={18} onPageChange={onPageChange} />) })
-    assert.equal(renderer!.root.findByType('span').children.join(''), '1 / 1')
-    assert.deepEqual(renderer!.root.findAllByType('button').map(button => button.props.disabled), [true, true])
     assert.equal(renderer!.root.findByType('nav').props['aria-label'], '结果分页')
+    act(() => { renderer!.update(<WebPagination page={1} total={18} pageSize={18} onPageChange={onPageChange} />) })
+    assert.equal(renderer!.toJSON(), null)
+    act(() => { renderer!.update(<WebPagination page={1} total={0} pageSize={18} onPageChange={onPageChange} />) })
+    assert.equal(renderer!.toJSON(), null)
   } finally { act(() => renderer!.unmount()) }
 })

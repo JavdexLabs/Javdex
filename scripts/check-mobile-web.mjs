@@ -27,19 +27,18 @@ async function checkControlFocus(locator, textField = false) {
   const before = await locator.boundingBox()
   await locator.focus()
   await locator.page().waitForFunction(element =>
-    getComputedStyle(element).borderTopColor === 'rgb(143, 210, 179)',
+    getComputedStyle(element).borderTopColor === 'rgb(127, 176, 220)',
   await locator.elementHandle(), { timeout: 5000 })
   const style = await locator.evaluate(el => {
     const css = getComputedStyle(el)
-    return { outline: css.outlineStyle, border: css.borderTopColor, ring: css.boxShadow,
-      accent: css.getPropertyValue('--text-accent').trim() }
+    return { outline: css.outlineStyle, border: css.borderTopColor, ring: css.boxShadow }
   })
   assert.equal(style.outline, 'none')
-  assert.equal(style.border, 'rgb(143, 210, 179)')
+  assert.equal(style.border, 'rgb(127, 176, 220)')
   if (textField) {
     assert.match(style.ring, /0px 0px 0px 3px$/)
     assert.match(style.ring, /(?:\/|,)\s*0\.18\)/, 'text inputs use a soft translucent halo')
-  } else assert.equal(style.ring, 'rgb(143, 210, 179) 0px 0px 0px 1px')
+  } else assert.equal(style.ring, 'rgb(127, 176, 220) 0px 0px 0px 1px')
   const after = await locator.boundingBox()
   assert.equal(after.width, before.width)
   assert.equal(after.height, before.height)
@@ -211,6 +210,16 @@ try {
       assert.equal(page.url(), unchangedScope)
       assert.equal(await page.evaluate(() => scrollY), unchangedScroll)
       await page.locator('[data-web-collection-trigger]').click()
+      await page.locator('[data-scope="all"]').click()
+      await page.waitForURL('**/#/browse')
+      await page.goto(`${base}/#/browse?library=1&playlist=3`)
+      const collectionTrigger = page.locator('[data-web-collection-trigger]')
+      await collectionTrigger.getByText('默认媒体库', { exact: true }).waitFor()
+      const chips = page.locator('[data-web-filter-chips]')
+      await chips.getByRole('button', { name: '清单 3', exact: true }).click()
+      await page.waitForURL('**/*library=1')
+      assert.equal(await chips.getByRole('button', { name: '默认媒体库', exact: true }).count(), 0)
+      await collectionTrigger.click()
       await page.locator('[data-scope="all"]').click()
       await page.waitForURL('**/#/browse')
       await page.getByRole('link', { name: '查看全部', exact: true }).click()

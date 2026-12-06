@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { AudioLines, Circle, Languages, Mic } from 'lucide-react'
 import { UI_ICON_SM } from '../iconDefaults'
-import { LOCAL_RECOGNITION_MODEL_IDS, LOCAL_TRANSLATION_MODEL_IDS, type LocalModelId, type LocalModelRef, type LocalModelSnapshot, type LocalModelUsage, type LocalRecognitionModelId, type LocalTranslationModelId } from '@shared/desktop/localModels'
+import { LOCAL_RECOGNITION_MODEL_IDS, LOCAL_TRANSLATION_MODEL_IDS, type LocalModelId, type LocalModelRef, type LocalModelSnapshot, type LocalModelUsage, type LocalModelVariantView, type LocalRecognitionModelId, type LocalTranslationModelId } from '@shared/desktop/localModels'
 import Button from '../Button'
 import SelectControl from '../SelectControl'
 import SettingsFormActions from './SettingsFormActions'
@@ -13,6 +13,13 @@ import { useSettingsDraft } from '../../settings/useSettingsDraft'
 import { useSettingsFormGuard } from '../../settings/SettingsLeaveGuard'
 import { localModelFilesLocation, preservesModelUsageDraft, settingsPath } from '../../settings/settingsRoutes'
 import styles from './ModelUsagePanel.module.css'
+
+function modelStatus(variant: LocalModelVariantView | undefined): string {
+  if (variant?.ready) return '已就绪'
+  if (variant?.readiness === 'unsupported') return '当前平台不支持运行'
+  if (variant?.readiness === 'missing-runtime' || variant?.runtimeReady === false) return '缺运行环境'
+  return '缺模型文件'
+}
 
 function ModelBinding({ title, state, value, models, disabled, inline = false, stage, onChange }: {
   title: string
@@ -29,8 +36,7 @@ function ModelBinding({ title, state, value, models, disabled, inline = false, s
   const family = state.models.find(model => model.id === value.model)
   const variant = family?.variants.find(item => item.id === value.variant)
   const unavailableHaas = !family && value.model === 'haas-ja-v1.0'
-  const status = unavailableHaas ? '仅支持 Windows x64' : !variant?.installed ? '未下载' : variant.readiness === 'unsupported' ? '当前平台不支持运行'
-    : variant.ready ? '已就绪' : '运行依赖待修复'
+  const status = unavailableHaas ? '仅支持 Windows x64' : modelStatus(variant)
   const openFiles = (): void => {
     navigate(localModelFilesLocation(location.search, value.model, value.variant, stage ? 'ai-subtitles' : 'text-translation'))
   }
@@ -66,8 +72,10 @@ function ModelBinding({ title, state, value, models, disabled, inline = false, s
     </label>
     <div className={stage ? styles.stageActions : `${styles.bindingStatus} ${inline ? styles.inlineBindingStatus : ''}`}
       >
-      {!stage && variant?.installed && !variant.ready ? statusLabel : null}
-      <Button size="sm" disabled={disabled || unavailableHaas} onClick={openFiles}>{variant?.installed ? '管理文件' : '前往下载'}</Button>
+      {!stage && !disabled && !variant?.ready ? statusLabel : null}
+      <Button size="sm" disabled={disabled || unavailableHaas} onClick={openFiles}>
+        {status === '缺运行环境' ? '查看安装要求' : variant?.installed ? '管理文件' : '前往下载'}
+      </Button>
     </div>
   </div>
 }
@@ -107,7 +115,7 @@ function SubtitleUsage({ state, busy, execute, operationError }: {
             <span
               className={`${styles.statusBadge} ${subtitleReady ? styles.statusBadgeReady : styles.statusBadgeWarning}`}
             >
-              {subtitleReady ? '已就绪' : '未就绪'}
+              {subtitleReady ? '已就绪' : !asrReady ? '待准备语音识别' : '待准备字幕翻译'}
             </span>
           </div>
           <p className={styles.sectionHint}>日语识别 → 中文翻译 · 两个阶段均在本机离线运行，保存后用于新任务。</p>
@@ -163,7 +171,7 @@ function TextUsage({ state, busy, execute, operationError, appDefaultReady }: {
             <span
               className={`${styles.statusBadge} ${textReady ? styles.statusBadgeReady : styles.statusBadgeWarning}`}
             >
-              {textReady ? '已就绪' : '未就绪'}
+              {textReady ? '已就绪' : form.draft.mode === 'app-default' ? '默认模型未就绪' : '待准备本地模型'}
             </span>
           </div>
           <p className={styles.sectionHint}>影片标题与简介翻译；与字幕翻译分别设置。</p>

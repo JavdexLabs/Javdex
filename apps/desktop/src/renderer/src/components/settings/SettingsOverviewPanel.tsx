@@ -590,8 +590,10 @@ export default function SettingsOverviewPanel({
           <SettingsStatusCard
             icon={Brain}
             label="默认 LLM"
-            value={defaultModel?.providerName ?? '未配置'}
-            detail={defaultModel?.modelName ?? modelManagementError ?? defaultModel?.reason ?? '未选择模型'}
+            value={defaultModel?.ready ? '可用' : defaultModel?.modelName ? '未就绪' : '未配置'}
+            detail={defaultModel?.ready
+              ? [defaultModel.providerName, defaultModel.modelName].filter(Boolean).join(' · ')
+              : [defaultModel?.modelName, modelManagementError ?? defaultModel?.reason ?? '未选择模型'].filter(Boolean).join(' · ')}
             emphasizeValue
             attention={defaultModel?.ready !== true}
             onClick={() => onNavigate('models', 'usage')}

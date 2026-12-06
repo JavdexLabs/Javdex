@@ -29,13 +29,6 @@
   line-height: 1;
 }
 
-.divider {
-  flex-shrink: 0;
-  width: 1px;
-  height: 18px;
-  background: color-mix(in srgb, var(--text-primary) 12%, var(--border-subtle));
-}
-
 .externalRatings {
   display: flex;
   flex-wrap: wrap;
@@ -54,7 +47,7 @@
 }
 
 .score {
-  color: color-mix(in srgb, var(--rating-filled) 78%, var(--text-primary));
+  color: var(--text-primary);
   font-size: 16px;
   font-weight: 800;
   line-height: 1;

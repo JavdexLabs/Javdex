@@ -3,6 +3,10 @@
   height: min(900px, calc(100vh - var(--modal-viewport-inset)));
 }
 
+.createDialog[role='dialog'] {
+  --modal-form-height: 388px;
+}
+
 .modalBody {
   display: flex;
   flex-direction: column;
@@ -37,6 +41,12 @@
 .modalSection {
   min-width: 0;
   padding-block: var(--settings-gap-sm, 8px);
+}
+
+.validationError {
+  margin-block-start: var(--form-label-gap);
+  color: var(--text-danger);
+  font-size: var(--settings-fs-secondary, 12px);
 }
 
 .modelsSection {

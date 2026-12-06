@@ -1,19 +1,18 @@
-import WebText from './WebText'
+import type { ReactNode } from 'react'
 import styles from './WebBrowseHeading.module.css'
 
-export default function WebBrowseHeading({ title, search, total }: {
+export default function WebBrowseHeading({ title, search, total, sort }: {
   title: string
   search: string | null
   total: number | null
+  sort?: ReactNode
 }): JSX.Element {
-  return <div className={styles.root}>
-    <div>
-      <WebText tone="eyebrow" className={styles.label}>JAVDEX COLLECTION</WebText>
+  return <header className={styles.root}>
+    <div className={styles.identity}>
       <h1>{title}</h1>
-      <WebText tone="muted" className={styles.description}>
-        {search ? `“${search}” 的匹配影片` : '从熟悉的收藏中，找到下一部想看的。'}
-      </WebText>
+      {search && <span className={styles.query} title={search}>“{search}”</span>}
+      {total !== null && <span className={styles.count}>{total.toLocaleString()} 部影片</span>}
     </div>
-    <span className={styles.count}>{total === null ? '—' : total.toLocaleString()} 部影片</span>
-  </div>
+    {sort}
+  </header>
 }

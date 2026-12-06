@@ -10,7 +10,7 @@
   box-sizing: border-box;
   min-width: 0;
   width: 100%;
-  min-height: var(--control-h-sm);
+  min-height: var(--select-control-min-height, var(--control-h-sm));
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;

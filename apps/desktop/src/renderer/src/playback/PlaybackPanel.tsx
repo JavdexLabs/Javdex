@@ -59,6 +59,7 @@ export default function PlaybackPanel(): JSX.Element | null {
   const [recoverySession, setRecoverySession] = useState<string | null>(null)
   const recoveryRef = useRef<string | null>(null)
   const [sources, setSources] = useState<{ sessionId: string; items: Array<{ id: number; label: string }>; error: string | null } | null>(null)
+  const [sourceRefresh, setSourceRefresh] = useState(0)
   const [videoTitle, setVideoTitle] = useState<{ sessionId: string; label: string } | null>(null)
   const [chromeActivity, setChromeActivity] = useState(0)
   const revealChrome = useCallback(() => { setChromeVisible(true); setChromeActivity(value => value + 1) }, [])
@@ -79,7 +80,12 @@ export default function PlaybackPanel(): JSX.Element | null {
     void api.playback.control(id, command).catch(error => toast.show((error as Error).message, 'error'))
   }
   const viewingHistory = useRef<ReturnType<typeof createPlaybackHistory>>()
-  if (!viewingHistory.current) viewingHistory.current = createPlaybackHistory(history, (id, command) => send.current(id, command), setOptions)
+  if (!viewingHistory.current) {
+    viewingHistory.current = createPlaybackHistory(history, (id, command) => send.current(id, command), (open) => {
+      setOptions(open)
+      if (open) setSourceRefresh((revision) => revision + 1)
+    })
+  }
   const presentationHistory = viewingHistory.current
   const control = useCallback((command: PlaybackControl): void => {
     const id = stateRef.current?.sessionId
@@ -97,7 +103,7 @@ export default function PlaybackPanel(): JSX.Element | null {
     cancelVideoClick()
     control(command)
   }
-  const openSubtitleModels = async (sessionId: string): Promise<void> => {
+  const openSubtitleModels = async (sessionId: string, tab: 'usage' | 'local' = 'usage'): Promise<void> => {
     // Docking unmounts the subtitle controls before IPC can acknowledge it.
     // Keep navigation in the stable panel and reject acknowledgements for old sessions.
     cancelVideoClick()
@@ -108,7 +114,7 @@ export default function PlaybackPanel(): JSX.Element | null {
     const result = await new Promise<OverlayTraversalResult>(resolve => { history.afterTraversal(resolve) })
     if (result === 'failed') { toast.show('观看窗口收起失败，请重试跳转', 'error'); return }
     if (result !== 'completed') return
-    if (stateRef.current?.sessionId === sessionId) navigate({ pathname: settingsPath('models', 'usage'), hash: '#ai-subtitles' })
+    if (stateRef.current?.sessionId === sessionId) navigate({ pathname: settingsPath('models', tab), hash: tab === 'usage' ? '#ai-subtitles' : '' })
   }
   const layer = useInteractionLayer({
     enabled: Boolean(state && state.presentation !== 'docked'), rootRef: root, modal: true, restoring: view.activation?.restoring ?? true,
@@ -208,13 +214,15 @@ export default function PlaybackPanel(): JSX.Element | null {
   const source = state?.source
   const presentation = state?.presentation
   useEffect(() => {
-    if ((!options && presentation !== 'docked') || !sessionId || libraryId == null || videoId == null) return
+    if (!sessionId || libraryId == null || videoId == null) return
     let disposed = false
     setSources(null)
     void api.videos.get({ kind: 'library', libraryId }, videoId).then(detail => {
       if (disposed) return
       if (!detail || detail.activeLibraryId !== libraryId) throw new Error('Video no longer belongs to this library')
-      setVideoTitle({ sessionId, label: [detail.code?.trim(), detail.title?.trim()].filter(Boolean).join(' ') })
+      const code = detail.code?.trim()
+      const title = detail.title?.trim()
+      setVideoTitle({ sessionId, label: [code, title !== code ? title : null].filter(Boolean).join(' ') })
       const items = detail.resources.filter(resource => resource.library_id === libraryId && resource.video_id === videoId
         && (resource.kind === 'local' || isHttpStrmResource(resource)))
         .map(resource => ({ id: resource.id, label: resource.display_name?.trim()
@@ -224,7 +232,7 @@ export default function PlaybackPanel(): JSX.Element | null {
       if (!disposed) setSources({ sessionId, items: [], error: '无法读取播放来源，请关闭再打开播放选项重试。' })
     })
     return () => { disposed = true }
-  }, [options, sessionId, libraryId, videoId, presentation, source])
+  }, [sessionId, libraryId, videoId, source, sourceRefresh])
   const sharedTextureSurface = state?.phase === 'error' ? undefined : state?.sharedTextureSurface
   useLayoutEffect(() => {
     if (!sharedTextureSurface) return
@@ -332,7 +340,7 @@ export default function PlaybackPanel(): JSX.Element | null {
   </SelectControl>
   const volume = volumeDraft ?? state.volume
   const position = seekDraft ?? state.position ?? 0
-  const dockedTitle = (videoTitle?.sessionId === state.sessionId && videoTitle.label) || state.title
+  const playbackTitle = (videoTitle?.sessionId === state.sessionId && videoTitle.label) || state.title
   const rangeFill = (value: number, max: number): CSSProperties => ({ '--playback-fill': `${Math.max(0, Math.min(100, value / Math.max(1, max) * 100))}%` } as CSSProperties)
   const status = state.error ?? state.progressError ?? (waitingResume ? '等待续播选择' : { opening: '打开中…', buffering: '缓冲中…', paused: '', ended: '播放结束', playing: '', error: '播放错误' }[state.phase])
   const recover = async (external: boolean, resourceId?: number): Promise<void> => {
@@ -376,7 +384,7 @@ export default function PlaybackPanel(): JSX.Element | null {
       }}>
       {!docked && <header ref={header} className={styles.header} hidden={!headerShown && !rendererFullscreen}
         data-chrome-visible={headerShown} aria-hidden={rendererFullscreen && !headerShown || undefined} data-playback-overlay-surface={rendererFullscreen || undefined}>
-        <div className={styles.heading}><span className={styles.title}>{state.title}</span><span className={styles.caption}>{sourceLabel}</span></div>
+        <div className={styles.heading}><span className={styles.title} title={playbackTitle}>{playbackTitle}</span><span className={styles.caption}>{sourceLabel}</span></div>
         <IconButton icon={<ChevronDown size={18} />} label="收起到底栏" disabled={state.phase === 'error'} onClick={() => transport({ kind: 'presentation', value: 'docked' })} />
         <IconButton icon={<X size={18} />} label="停止播放" onClick={() => transport({ kind: 'stop' })} />
       </header>}
@@ -520,7 +528,7 @@ export default function PlaybackPanel(): JSX.Element | null {
         <div className={styles.transport} aria-label="播放控制">
           {docked && <Link className={`${styles.title} ${styles.titleLink}`} draggable={false}
             to={mediaLibraryVideoDetailPath(state.target.libraryId, state.target.videoId)}
-            title={dockedTitle} aria-label={`查看影片详情：${dockedTitle}`}>{dockedTitle}</Link>}
+            title={playbackTitle} aria-label={`查看影片详情：${playbackTitle}`}>{playbackTitle}</Link>}
           <IconButton size="control" tone="accent" icon={state.phase === 'ended' ? <RotateCcw size={18} /> : state.paused ? <Play size={18} /> : <Pause size={18} />}
             label={state.phase === 'ended' ? '从头重播' : state.paused ? '播放' : '暂停'} disabled={disabled || waitingResume}
             onClick={() => transport(state.phase === 'ended' ? { kind: 'restart' } : { kind: 'pause', paused: !state.paused })} />

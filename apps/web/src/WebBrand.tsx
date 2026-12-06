@@ -1,11 +1,9 @@
-import appIcon from '../../../resources/icon.svg'
 import styles from './WebBrand.module.css'
 
-export default function WebBrand({ href, description, className = '' }: {
-  href?: string; description?: string; className?: string
+export default function WebBrand({ href, className = '' }: {
+  href?: string; className?: string
 }): JSX.Element {
-  const content = <><img className={styles.mark} src={appIcon} alt="" />Javdex
-    {description && <span className={styles.description}>{description}</span>}</>
-  return href ? <a className={`${styles.root} ${className}`} href={href}>{content}</a>
+  const content = <span className={styles.wordmark}>Jav<span>dex</span></span>
+  return href ? <a className={`${styles.root} ${className}`} href={href} aria-label="Javdex">{content}</a>
     : <div className={`${styles.root} ${className}`}>{content}</div>
 }

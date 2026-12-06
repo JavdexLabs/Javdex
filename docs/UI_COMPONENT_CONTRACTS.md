@@ -11,6 +11,8 @@
 - `ScrollViewport`：页面滚动边界。自带滚动视口的虚拟列表或固定高度内容使用 `variant="fill"`，普通详情使用 `variant="scroll"`。`PageContent` 负责默认内容留白，`ScrollRegion` 承载滚动区和浮动回顶按钮。
 - `ClassificationDetailSurface`：导演、系列、机构详情共用的滚动内容间距与关联影片标题；外层仍使用 `ListPage`，不叠加旧的 `organization-detail-page` 类。
 
+桌面壳提供唯一的 `main` 地标。键盘聚焦时显示「跳到内容」，激活后焦点进入 `main`，继续 Tab 可访问页面自身的控件。
+
 页面组件组合这些既有原语，不在页面根部临时创造滚动或定位模型。设置工作区的布局与排版由 `SettingsWorkspaceShell.module.css` 持有，不再使用旧 `scroll-body-inner--settings` 类。背景图通过应用壳提供的 `--list-page-background`、`--page-header-background` 和 `--page-header-border` 传递，不穿透组件内部 class。
 
 侧栏主导航与媒体库导航共用 `SidebarNavRow` / `SidebarNavLink` / `SidebarNavIcon` / `SidebarNavLabel`。原语只持有视觉和原生属性／ref；目标、query 记忆、点击拦截、离开保护和徽标回调由调用方保留。`active` 仅补充列表根的视觉选中，原生 `aria-current` 仍由 NavLink 的路由匹配决定；`reserveBadgeSpace` 明确预留徽标位置，不从 class 推断业务。媒体库的颜色、警告及截断由自身 Module 和布局入口持有。
@@ -34,9 +36,11 @@
 - 结果数右对齐，并使用固定宽度策略避免刷新时跳动。
 - 搜索输入保持常驻；复杂筛选放进 popover。
 - toolbar 控件默认高度为 `--control-h-md` 或页面定义的 `--toolbar-control-h`。
-- `ListToolbar` 统一搜索、筛选、文本按钮和排序组的外框高度（默认 36px）；紧凑排序在顶栏中也跟随此高度。文本按钮通过 `data-ui="button"` 匹配，不依赖已经移除的 `.btn-sm` 类。筛选浮层内部控件独立保留自己的尺寸。
+- `ListToolbar` 统一搜索、筛选、文本按钮和排序组的外框高度（默认 36px）；紧凑排序在顶栏中也跟随此高度。文本按钮通过 `data-ui="button"` 匹配，不依赖已经移除的 `.btn-sm` 类。常驻 `SelectControl` 可用 `--select-control-min-height` 继承工具栏高度，筛选浮层内部控件独立保留自己的尺寸。
 
 推荐使用 `ListToolbar` 组合工具栏内容。页面只提供业务控件，不重复写 toolbar 结构。
+
+只有返回、排序或计数的详情导航栏保持单行。对象标题和操作使用 `DetailTitle.module.css` 与 `DetailActionBar variant="inline"` 同行布局，空间不足时换行。详情「更多」以方向键选取命令，Esc 回到触发按钮，删除等破坏性操作在菜单内分组并继续使用专用确认。
 
 卡片列表进入上下文选择模式时是“搜索输入保持常驻”的例外：
 
@@ -86,6 +90,7 @@
 - `VideoResourceImportModal` 使用共享 `TextInput`；链接／大小行、读取反馈及提交错误由自身 Module 管理，不依赖全局资源导入或整宽控件 class。保留单条、媒体库添加、编辑、STRM 和远程模式的既有资格与提交语义。
 - `DetailPage` 的修正番号、本地资源标签输入使用共享 `TextInput`；操作提示、可复制路径及整宽控件由页面 Module 持有。合并、拆分、移除及最后资源确认沿用原有领域行为，不恢复已经无效的旧表单 class。`DetailIconButton` 自己定义忙碌动画，不依赖全局 keyframe。
 - 简单确认使用自然高度和紧凑尺寸，不统一锁定首次显示的高度。多步骤、动态内容或可展开表单使用预先确定的稳定高度，加载、错误、页签/步骤切换及详情展开只改变内部正文与滚动，不撑高或重新居中外框。通用动态表单显式传 `Modal.layout="form"`；已有专用固定尺寸的工作区继续由调用方布局持有。所有最大尺寸受视口约束。
+- 短表单可用 `Modal.layout="compact-form"`，共用稳定外框，校验反馈留在可滚动正文，取消与提交在常驻底栏。
 - 标题和关闭按钮不随正文滚动；全局底部操作栏存在时保持位置稳定和可见，分组保存操作可随正文滚动。视口或系统缩放变化时允许响应式调整，不使用固定像素高度裁掉内容；预留滚动槽及焦点空间，最下方操作必须可达。
 - 布局稳定按 [UI Design Guidelines · Layout stability](UI_DESIGN_GUIDELINES.md#layout-stability) 验收；不要为避免跳动预留大块空白，正文内容变化也不得卸载草稿或无故重置滚动和焦点。
 - danger modal 只在确认动作上体现危险，不把整个弹窗做成高饱和警告样式。
@@ -178,7 +183,7 @@ EmptyState 的图标、标题和说明由自身 Module 管理；特殊说明布�
 - Web `WebButton`／`WebChipLink`／`WebTextInput` 持有共用控件样式，保留原生属性与 ref，不强制把 button 默认类型改成非提交；`variant`／`appearance` 只表达实际视觉差异。`WebBrand` 自持品牌样式，登录与顶栏复用而不额外包裹。`Login`／`PairLogin` 自持页面样式；`LoginForm` 共享字段、记住设备行、说明和提交布局，不靠父页面穿透配对子组件。触屏尺寸与焦点须检查实际计算结果，不以 CSS 声明或截图初态代替按压／禁用状态验收。
 - Web 浏览壳、搜索、侧栏、范围弹层、影片卡片和网格分别由 `WebLibraryShell`、`WebSearch`、`WebSidebar`、`WebCollectionPicker`、`WebVideoCard`、`WebVideoGrid` 持有同名 Module。壳只组织原生区域与内容槽，不加载数据或管理路由；范围选择先关闭弹层，不变项不导航，URL 与切换焦点策略仍由调用方持有。卡片转发原生 anchor 属性和 ref，网格的单 Tab 入口与 onFocus 必须到达实际 anchor。焦点及测试定位用独立 `data-web-*` 标记或原生区域语义，不读取 CSS 类名；侧栏活动项显式使用 data-active，避免把无效范围参数误当成“全部”。
 - `WebHomeDiscovery` 持有首页布局及原有请求／重试／焦点逻辑；刷新保留已有网格，进入详情只隐藏、不重载首页。`WebStatus` 持有统一提示布局，没有 retry 时为 status，有 retry 时为 alert；样式迁移不改变状态播报、重试入口或加载资格。
-- `WebBrowseHeading`、`WebBrowseSort`、`WebChipRow`、`WebPagination` 持有结果标题布局、排序、chip 行与分页的同名 Module。加载中的总量用破折号，零结果仍显示 0；排序保留空值默认和未知参数不选中的语义。chip 行在结果筛选与详情标签间复用，applied 只增加非空行底部间距，并转发原生 div 属性／事件／ref。分页仅表达受控页号及边界禁用，URL、筛选清除与 page 重置仍由列表控制器处理；焦点和脚本定位用独立标记，不借助样式 class。
+- `WebBrowseHeading`、`WebBrowseSort`、`WebChipRow`、`WebPagination` 持有结果标题布局、排序、chip 行与分页的同名 Module。当前结果加载完才显示总量，零结果显示 0。排序保留空值默认和未知参数不选中的语义。chip 行在结果筛选与详情标签间复用，并转发原生 div 属性、事件与 ref。小屏由范围选择器承载已识别的媒体库与清单，筛选行保留其他条件。多页结果显示受控页号及边界禁用，URL、筛选清除与 page 重置由列表控制器处理。焦点和脚本定位使用独立标记。
 - `WebDetailPage` 持有详情、原生播放器、封面回退、资料与剧照布局；`WebCastMember` 自持演员卡片，父页面只持有演员网格布局。主资源选择、明确切换资源、默认暂停、播放重试、预览历史与焦点恢复保持原有业务，不在样式迁移中另建控制层。`WebText tone="muted|danger|eyebrow"` 复用文本语义，仍输出唯一原生 p 并转发属性／事件／ref；调用方通过 className 表达自己的位置／尺寸，详情资源说明用局部 resourceNote，不穿透子组件的文本类。方向键排除跳到内容入口使用 data-web-skip，Tab 仍可到达它；行为代码不读取 Module 生成名或旧 skip 类。
 - 选中、就绪这类状态优先用 `aria-*` 或 `data-*` 属性选择器表达，不新增全局 `.is-*`。
 

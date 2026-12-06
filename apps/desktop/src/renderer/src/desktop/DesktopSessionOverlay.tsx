@@ -33,13 +33,14 @@ function titleFor(session: DesktopSession): string {
 
 function descriptionFor(session: DesktopSession): string {
   if (session.state === 'authInvalid') return '远程请求已暂停。请前往连接设置恢复授权，完成后核对资料并手动重新提交未完成的操作。'
-  if (session.message) return session.message
+  if (session.message && session.message !== titleFor(session)) return session.message
   if (session.state === 'starting') return '正在读取此电脑的连接状态。'
   if (session.state === 'modePrepRequired') {
     return '请先回到本地模式完成工作记录复制，不要在远程模式打开原资料库。'
   }
   if (session.state === 'claimRequired') return '在服务端生成一次性令牌，然后在连接设置中领取写入凭据。'
   if (session.state === 'versionMismatch') return '资料库访问已暂停，请先将服务端与此客户端同步至同一版本后继续使用。'
+  if (session.state === 'disconnected' && session.mode === 'remote') return '请确认服务器已启动、网络可达，再重新连接。'
   return '可以打开设置修改连接方式，或切回本地模式后重启。'
 }
 

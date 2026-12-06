@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react'
 import type { RelatedLink } from '@shared/relatedLinkTypes'
 import RelatedLinksList from './RelatedLinksList'
+import FallbackCoverBadge from './FallbackCoverBadge'
 import styles from './ClassificationProfile.module.css'
+import titleStyles from './DetailTitle.module.css'
 
 interface Props {
   kind: 'director' | 'series' | 'organization'
@@ -9,7 +11,9 @@ interface Props {
   kicker: string
   name: string
   imageUrl: string | null
+  fallbackImage?: boolean
   placeholder: ReactNode
+  actions?: ReactNode
   meta?: ReactNode
   aliases: readonly string[]
   summary?: string | null
@@ -22,7 +26,9 @@ export default function ClassificationProfile({
   kicker,
   name,
   imageUrl,
+  fallbackImage = false,
   placeholder,
+  actions,
   meta,
   aliases,
   summary,
@@ -30,12 +36,18 @@ export default function ClassificationProfile({
 }: Props): JSX.Element {
   return (
     <section className={styles.root} aria-label={label}>
-      <div className={styles.image} data-kind={kind}>
+      <div className={styles.image} data-kind={kind} data-fallback-image={fallbackImage || undefined}>
         {imageUrl ? <img src={imageUrl} alt="" /> : placeholder}
+        {imageUrl && fallbackImage && <FallbackCoverBadge />}
       </div>
       <div className={styles.main}>
-        <div className={styles.kicker}>{kicker}</div>
-        <h1 className={styles.title}>{name}</h1>
+        <div className={titleStyles.heading}>
+          <div className={titleStyles.identity}>
+            <div className={styles.kicker}>{kicker}</div>
+            <h1 className={titleStyles.title}>{name}</h1>
+          </div>
+          {actions}
+        </div>
         {meta ? <div className={styles.meta}>{meta}</div> : null}
         {aliases.length > 0 ? (
           <div className={styles.aliases}>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { PlaybackTarget } from '@shared/desktop/playback'
 import type { SubtitlePreparation, SubtitleTaskCommand, SubtitleTasksSnapshot } from '@shared/desktop/subtitleTasks'
 import { Captions, Info } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { api } from '../api'
 import Button from '../components/Button'
 import Checkbox from '../../../../../../packages/ui/src/Checkbox'
@@ -16,6 +17,7 @@ import SubtitleTaskBulkActions from './SubtitleTaskBulkActions'
 import SubtitleFilesPanel from './SubtitleFilesPanel'
 import styles from './SubtitleTasks.module.css'
 import { matchesSubtitleFilter, type SubtitleTaskFilter } from '../tasks/taskCenterState'
+import { settingsPath } from '../settings/settingsRoutes'
 
 const filters: Array<{ value: SubtitleTaskFilter; label: string; accessible: string }> = [
   { value: 'active', label: '进行中 / 暂停', accessible: '进行中与已暂停' },
@@ -23,10 +25,10 @@ const filters: Array<{ value: SubtitleTaskFilter; label: string; accessible: str
 ]
 
 type Props =
-  | { target?: PlaybackTarget; onClose(): void; filter?: never; onFilterChange?: never }
-  | { target?: never; onClose?: never; filter: SubtitleTaskFilter; onFilterChange(filter: SubtitleTaskFilter): void }
+  | { target?: PlaybackTarget; onClose(): void; onOpenLocalModels?: () => void; filter?: never; onFilterChange?: never }
+  | { target?: never; onClose?: never; onOpenLocalModels?: never; filter: SubtitleTaskFilter; onFilterChange(filter: SubtitleTaskFilter): void }
 
-export default function SubtitleTasksDialog({ target, onClose, filter, onFilterChange }: Props): JSX.Element {
+export default function SubtitleTasksDialog({ target, onClose, onOpenLocalModels, filter, onFilterChange }: Props): JSX.Element {
   const countId = useId()
   const [snapshot, setSnapshot] = useState<SubtitleTasksSnapshot>({ tasks: [], error: null })
   const [loading, setLoading] = useState(true)
@@ -86,13 +88,16 @@ export default function SubtitleTasksDialog({ target, onClose, filter, onFilterC
   const visibleError = commandError?.filter === filter ? commandError : null
   const listAlert = visibleError && !tasks.some(job => job.id === visibleError.id)
     ? <p className={styles.loadError} role="alert">{visibleError.message}</p> : null
+  const emptyDescription = sourceTasks.length > 0 ? '可切换其他分类查看任务。'
+    : target ? '生成后可在这里查看进度和保存结果。'
+      : '在影片资源的「字幕管理」中，可以新建字幕生成任务。'
   const taskList = <>
     {(loadError || snapshot.error) && <p className={styles.loadError} role="alert">{loadError || snapshot.error}</p>}
     <div className={styles.list} aria-label="字幕任务列表">
       {tasks.length > 0 && <div className={styles.columns} aria-hidden="true"><span>影片</span><span>生成进度</span><span>状态</span><span>操作</span></div>}
       {loading && <EmptyState variant="compact" loading title="正在读取字幕任务…" />}
       {!loading && !loadError && !snapshot.error && !tasks.length && <EmptyState variant="compact" icon={<Captions size={24} />} title={sourceTasks.length ? '没有符合筛选条件的字幕任务' : '暂无字幕任务'}
-        description={sourceTasks.length ? '可切换其他分类查看任务。' : '在影片资源的「…」菜单中选择「字幕管理」，即可关联字幕或创建生成任务。'} />}
+        description={emptyDescription} />}
       {tasks.map(job => <SubtitleTaskRow key={job.id} job={job} busy={busy} error={visibleError?.id === job.id ? visibleError.message : undefined} execute={execute} />)}
     </div>
     <p className={styles.footnote}><Info size={13} /><span>字幕默认保存到影片目录。关闭播放器后继续生成；退出应用会暂停，下次可手动继续。</span></p>
@@ -123,11 +128,16 @@ export default function SubtitleTasksDialog({ target, onClose, filter, onFilterC
       {target && view === 'files' ? <SubtitleFilesPanel key={`${target.libraryId}:${target.videoId}:${target.resourceId}`} target={target} /> : <>
       {target && <section className={styles.preparation} aria-label="生成字幕">
         <div className={styles.preparationHead}>
-          <p role="status">{preparing ? '正在检查影片' : prepared?.duration != null ? `时长 ${playbackTime(prepared.duration)}` : '请检查影片和模型运行环境后重试'}</p>
+          <p role="status">{preparing ? '正在检查影片' : prepared?.duration != null ? `时长 ${playbackTime(prepared.duration)}` : '暂无法生成字幕'}</p>
           <Button size="sm" disabled={preparing || busy} onClick={() => void prepare()}>刷新字幕与音轨</Button>
         </div>
         {prepared && <>
-          {prepared.error && <p className={styles.error}>{prepared.error}</p>}
+          {prepared.error && <div className={styles.preparationError}>
+            <p className={styles.error} role="alert">{prepared.error}</p>
+            {prepared.requiresModelSetup && (onOpenLocalModels
+              ? <Button size="sm" onClick={onOpenLocalModels}>前往本地模型</Button>
+              : <Link to={settingsPath('models', 'local')} draggable={false} onClick={onClose}>前往本地模型</Link>)}
+          </div>}
           <div className={styles.fields}>
           {prepared.audio.length > 1 && <label className={styles.field}>识别音轨<SelectControl value={audioIndex} disabled={busy || preparing} onChange={event => setAudio(Number(event.target.value))}>
             {prepared.audio.map(audio => <option key={audio.index} value={audio.index}>{audio.label}</option>)}

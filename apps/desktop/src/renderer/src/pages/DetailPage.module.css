@@ -73,15 +73,10 @@
   min-width: 0;
 }
 
-.titleBlock {
-  min-width: 0;
-  width: 100%;
-}
-
 .titleBadges {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
   min-width: 0;

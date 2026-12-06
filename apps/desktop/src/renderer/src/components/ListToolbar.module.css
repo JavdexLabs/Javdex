@@ -36,6 +36,12 @@
   gap: 10px;
 }
 
+.root[data-navigation-only='true'] .end {
+  width: auto;
+  padding-left: 0;
+  border-left: 0;
+}
+
 .controls {
   display: flex;
   align-items: center;
@@ -73,7 +79,7 @@
     flex-basis: 100%;
   }
 
-  .end {
+  .root:not([data-navigation-only='true']) .end {
     width: 100%;
     min-width: 0;
     flex-wrap: wrap;

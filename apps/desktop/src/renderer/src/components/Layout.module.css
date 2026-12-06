@@ -30,6 +30,23 @@
   padding: 14px 12px 18px;
 }
 
+.skipToContent {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: var(--form-field-gap);
+  inset-inline-start: var(--form-field-gap);
+  min-height: var(--control-h-md);
+  padding-inline: var(--control-pad-x);
+  border: 1px solid var(--border-accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface-elevated);
+  color: var(--text-accent);
+}
+
+.skipToContent:not(:focus-visible) {
+  clip-path: inset(50%);
+}
+
 .root[data-background='true'] .sidebar {
   --surface-sidebar-group: transparent;
 

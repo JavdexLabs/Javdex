@@ -153,7 +153,7 @@ export function PendingConfirmBar({
 }): JSX.Element {
   return (
     <footer className={styles.confirm}>
-      <div className={styles.confirmSummary}>
+      <div className={styles.confirmSummary} role="status" aria-atomic="true">
         <strong className={styles.confirmHeadline}>{summary}</strong>
         <span className={styles.confirmScope}>{scope}</span>
       </div>

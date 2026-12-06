@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
+import { FolderSearch, Search } from 'lucide-react'
 import type { MediaLibrarySummary } from '@shared/mediaLibraryTypes'
 import type { LibraryScanProgressEvent } from '@shared/libraryTypes'
 import { api } from '../api'
@@ -28,6 +29,7 @@ export function ScrapeTaskList(): JSX.Element {
   const visibleItems = items.filter(item => item.batch && item.batch.status !== 'idle')
   const confirmedBatch = items.find(item => item.batch?.jobId === confirm)?.batch
   const canConfirm = confirmedBatch?.status === 'paused' || confirmedBatch?.status === 'running' && confirmedBatch.requestedAction !== 'discard'
+  const startLink = <Link draggable={false} className={styles.link} to={settingsPath('overview', 'status')}>发起批量刮削</Link>
 
   async function command(action: 'pause' | 'resume' | 'discard', jobId: string | undefined): Promise<void> {
     if (busy || !canControl || !jobId) return
@@ -48,9 +50,18 @@ export function ScrapeTaskList(): JSX.Element {
     }
   }
   return <div>
-    <div className={styles.filterBar}><p className={styles.notice}>批量任务离开页面后继续执行；退出应用后保留断点。最近结果不作为永久历史保存。</p><Link draggable={false} className={styles.link} to={settingsPath('overview', 'status')}>发起批量刮削</Link></div>
+    {(visibleItems.length > 0 || batches.error) && <div className={styles.filterBar}>
+      <p className={styles.notice}>批量任务离开页面后继续执行，退出应用后保留断点。</p>
+      {startLink}
+    </div>}
     {(error || batches.error) && <p className={styles.error} role="alert">{error || batches.error}</p>}
-    {!visibleItems.length && <EmptyState title={batches.loading ? '正在读取刮削任务…' : batches.error ? '刮削任务读取失败' : '暂无批量刮削任务'} />}
+    {!visibleItems.length && !batches.error && (
+      <EmptyState variant="compact" loading={batches.loading} icon={<Search size={24} aria-hidden />}
+        title={batches.loading ? '正在读取刮削任务…' : '暂无批量刮削任务'}
+        description={!batches.loading && '可在设置概览中为影片或演员发起批量刮削。'}>
+        {!batches.loading && startLink}
+      </EmptyState>
+    )}
     {visibleItems.map(({ kind, title, batch }) => batch && <section className={styles.task} aria-label={title} key={kind}>
       <div className={styles.taskHead}><h2>{title}</h2><span className={styles.muted} aria-live="polite">{batchStatusLabel(batch.status)}</span></div>
       <p>{batch.current} / {batch.total} · 成功 {batch.success} · 待确认 {batch.pending} · 失败 {batch.failed}</p>
@@ -79,7 +90,13 @@ export function ScanTaskList({ libraries, loading, error, active, refresh }: {
   return <div>
     <p className={styles.notice}>按媒体库查看正在执行和最近一次扫描。扫描期间显示已处理文件数，取消后保留已提交的结果。</p>
     {error && <p className={styles.error} role="alert">扫描状态读取失败，请刷新后重试。</p>}
-    {!libraries.length && <EmptyState title={loading ? '正在读取媒体库…' : error ? '无法读取媒体库' : '暂无媒体库'} />}
+    {!libraries.length && !error && (
+      <EmptyState variant="compact" loading={loading} icon={<FolderSearch size={24} aria-hidden />}
+        title={loading ? '正在读取媒体库…' : '暂无媒体库'}
+        description={!loading && '添加媒体库及来源目录后，可在此查看扫描进度。'}>
+        {!loading && <Link draggable={false} className={styles.link} to={settingsPath('library')}>打开媒体库设置</Link>}
+      </EmptyState>
+    )}
     {libraries.map(library => <ScanTask key={library.id} library={library} active={active.find(run => run.libraryId === library.id)} refresh={refresh} statusUnavailable={error || loading} />)}
   </div>
 }

@@ -242,7 +242,7 @@ describe('HomePage', () => {
     await waitFor(
       () =>
         homeLoadSeeds.length === 1 &&
-        Boolean(renderer && nodeText(renderer.root).includes('当前批次保持稳定'))
+        Boolean(renderer && nodeText(renderer.root).includes('DISC-1'))
     )
     const initialSeed = homeLoadSeeds[0]
     const initialSnapshot = queryClient!.getQueryData<HomeSnapshot>([
@@ -252,10 +252,6 @@ describe('HomePage', () => {
     ])
     assert.ok(initialSnapshot)
     const initialDiscoveryCode = initialSnapshot.discovery[0]?.code
-    assert.match(
-      nodeText(renderer!.root),
-      /当前批次保持稳定，仅在重启软件或换一批时更新。/
-    )
     assert.doesNotMatch(nodeText(renderer!.root), /测试媒体库/)
 
     await act(async () => {
@@ -268,6 +264,7 @@ describe('HomePage', () => {
         ?.code,
       initialDiscoveryCode
     )
+    assert.match(nodeText(renderer!.root), /DISC-1/)
 
     const replaceButton = renderer!.root
       .findAllByType('button')

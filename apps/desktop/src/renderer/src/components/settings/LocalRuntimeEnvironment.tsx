@@ -88,8 +88,9 @@ export default function LocalRuntimeEnvironment({ environment, state, disabled, 
   ]
   return <div className={styles.environment} data-runtime-group={environment.group} aria-label={`${groupName}运行环境`}>
     <div className={styles.environmentHeading}>
-      <strong>运行环境</strong>
-      <span className={styles.note}>{supported ? haas ? '先安装基础运行环境，再下载模型。' : '先安装基础运行环境，再下载模型；GPU 加速支持可选。' : '当前平台仅支持管理模型文件。'}</span>
+      <strong>{haas ? 'Haas' : environment.group === 'speech' ? 'Whisper' : '文本模型'}运行环境</strong>
+      <span className={styles.note}>{!supported ? '当前平台仅支持管理模型文件。'
+        : environment.cpuReady ? '基础环境已安装，可下载或导入模型。' : '需先安装基础环境，再下载或导入模型。'}</span>
     </div>
     <div className={styles.runtimeScroll} role="region" aria-label={`${groupName}运行环境安装，可横向滚动`} tabIndex={0}>
       <table className={styles.runtimeTable} aria-label={`${groupName}运行环境安装`}>

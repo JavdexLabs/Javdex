@@ -4,7 +4,7 @@ import DetailPane, { DetailPaneOverlay } from '../components/DetailPane'
 import ResultCount from '../components/ResultCount'
 import ContinuousPosterGrid from '../components/ContinuousPosterGrid'
 import { useCallback, useMemo, useState } from 'react'
-import { Clapperboard, GitMerge, ImagePlus, Pencil, SearchX, Trash2 } from 'lucide-react'
+import { Clapperboard, Pencil, SearchX } from 'lucide-react'
 import { Outlet, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type {
@@ -35,6 +35,7 @@ import { useScrollContainerMemory } from '../hooks/useScrollContainerMemory'
 import { useListSurfaceRefetch } from '../hooks/useListSurfaceRefetch'
 import Button from '../components/Button'
 import ClassificationProfile from '../components/ClassificationProfile'
+import DetailActionBar from '../components/DetailActionBar'
 import ClassificationDetailSurface, { ClassificationVideoHeading } from '../components/ClassificationDetailSurface'
 
 export default function DirectorDetailPage(): JSX.Element {
@@ -131,58 +132,13 @@ export default function DirectorDetailPage(): JSX.Element {
   return (
     <DetailPane stacked={stacked}>
       <ListPage>
-        <PageHeader >
+        <PageHeader>
           <ListToolbar
             leading={
               <BackButton
                 variant="inline"
                 onClick={() => navigateToFacetList(navigate, location, 'director')}
               />
-            }
-            title={director.mainName}
-            controls={
-              <>
-                <Button
-                  type="button"
-                  variant="ghost"
-
-                  size="sm"
-                  onClick={() => setMergingDirector(true)}
-                >
-                  <GitMerge {...UI_ICON_SM} aria-hidden />
-                  合并导演
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-
-                  size="sm"
-                  onClick={() => setEditingImage(true)}
-                >
-                  <ImagePlus {...UI_ICON_SM} aria-hidden />
-                  管理主图
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-
-                  size="sm"
-                  onClick={() => setEditing(true)}
-                >
-                  <Pencil {...UI_ICON_SM} />
-                  编辑资料
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-
-                  size="sm"
-                  onClick={() => setDeletingDirector(true)}
-                >
-                  <Trash2 {...UI_ICON_SM} aria-hidden />
-                  删除导演
-                </Button>
-              </>
             }
             resultCount={
               <ResultCount width="media">
@@ -202,7 +158,21 @@ export default function DirectorDetailPage(): JSX.Element {
             kicker="导演"
             name={director.mainName}
             imageUrl={image}
-            placeholder={<Clapperboard {...UI_ICON_SM} />}
+            fallbackImage={!director.imagePath && Boolean(director.fallbackCoverPath)}
+            placeholder={<Clapperboard {...UI_ICON_SM} aria-hidden />}
+            actions={
+              <DetailActionBar
+                ariaLabel="导演操作"
+                variant="inline"
+                primary={{ label: '编辑资料', variant: 'default', icon: <Pencil {...UI_ICON_SM} aria-hidden />, onClick: () => setEditing(true) }}
+                menuItems={[
+                  { key: 'image', label: '管理主图', onClick: () => setEditingImage(true) },
+                  { key: 'merge', label: '合并导演', onClick: () => setMergingDirector(true) },
+                  { key: 'danger-separator', type: 'separator' },
+                  { key: 'delete', label: '删除导演', danger: true, onClick: () => setDeletingDirector(true) }
+                ]}
+              />
+            }
             meta={director.releaseYearStart ? (
               <span>
                 本地作品：{director.releaseYearStart}

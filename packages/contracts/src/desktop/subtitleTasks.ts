@@ -40,6 +40,7 @@ export interface SubtitleFilesSnapshot { files: SubtitleFileView[]; error: strin
 export interface SubtitlePreparation {
   duration: number | null
   error: string | null
+  requiresModelSetup?: boolean
   audio: Array<{ index: number; label: string }>
   subtitles: string[]
   existingFiles: SubtitleOutputs

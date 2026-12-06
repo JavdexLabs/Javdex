@@ -31,6 +31,7 @@ import PlaylistCover from '../components/PlaylistCover'
 import { playlistCoverSource } from '../components/playlistCoverSource'
 import DetailPane, { DetailPaneOverlay } from '../components/DetailPane'
 import styles from './PlaylistDetailPage.module.css'
+import titleStyles from '../components/DetailTitle.module.css'
 import PlaylistResourceFilterPopover from '../components/PlaylistResourceFilterPopover'
 import {
   LIST_PARAM,
@@ -274,11 +275,63 @@ export default function PlaylistDetailPage(): JSX.Element {
             <div className={styles.head}>
               <PlaylistCover variant="detail" playlist={detail} />
               <div className={styles.main}>
-                <div className={styles.kicker}>清单</div>
-                <h2 className={styles.title}>{detail.name}</h2>
+                <div className={titleStyles.heading}>
+                  <div className={titleStyles.identity}>
+                    <div className={styles.kicker}>清单</div>
+                    <h1 className={titleStyles.title}>{detail.name}</h1>
+                  </div>
+                  <DetailActionBar
+                    ariaLabel="清单操作"
+                    variant="inline"
+                    actions={recent ? [{ key: 'clear', icon: <Trash2 {...UI_ICON} />, label: '清空历史', onClick: () => setConfirmDelete(true) }] : [
+                      ...(!detail.system_kind ? [{
+                        key: 'import',
+                        icon: <Import {...UI_ICON} />,
+                        label: '从网页导入',
+                        onClick: () => playlistImport.open({
+                          destination: {
+                            kind: 'append',
+                            playlistId: detail.id,
+                            playlistName: detail.name
+                          }
+                        })
+                      }] : []),
+                      {
+                        key: 'edit',
+                        icon: <Pencil {...UI_ICON} />,
+                        label: '编辑',
+                        onClick: () => setShowEdit(true)
+                      }
+                    ]}
+                    menuItems={recent || detail.system_kind ? [] : [
+                      {
+                        key: 'delete',
+                        label: '删除播放清单',
+                        danger: true,
+                        onClick: () => setConfirmDelete(true)
+                      }
+                    ]}
+                  />
+                </div>
                 <div className={styles.metaRow}>
                   <span className={styles.metaBadge}>{(videos.page?.unfilteredTotal ?? 0)} 部影片</span>
                   <span className={styles.metaBadge}>{cover.kind === 'custom' ? '自定义封面' : cover.kind === 'builtin' ? '默认封面' : '自动封面'}</span>
+                  {detail.system_kind === 'watch_later' && <label className={styles.playbackToggle}>
+                    播放后移除
+                    <Switch aria-label="播放后移除" checked={detail.remove_after_play === 1} disabled={savingPlayback}
+                      onChange={async event => {
+                        const removeAfterPlay = event.target.checked
+                        setSavingPlayback(true)
+                        try {
+                          await api.playlists.update(detail.id, { name: detail.name, description: detail.description, removeAfterPlay }, expectedPlaylistVersion(detail))
+                          const metadata = await api.playlists.metadata(detail.id, videoSortBy, videoSortDir)
+                          if (activeLoadKey.current !== loadKey) return
+                          metadataCache.current = { key: metadataKey, value: metadata }
+                          setDetail(metadata)
+                        } catch (error) { toast.show((error as Error).message, 'error') }
+                        finally { setSavingPlayback(false) }
+                      }} />
+                  </label>}
                 </div>
                 {detail.description ? (
                   <p className={styles.description}>{detail.description}</p>
@@ -286,56 +339,6 @@ export default function PlaylistDetailPage(): JSX.Element {
                   <p className={styles.description}>暂无简介</p>
                 )}
                 <RelatedLinksList links={detail.links ?? []} />
-              </div>
-              <div className={styles.actions}>
-                <DetailActionBar
-                  ariaLabel="清单操作"
-                  variant="inline"
-                  actions={recent ? [{ key: 'clear', icon: <Trash2 {...UI_ICON} />, label: '清空历史', onClick: () => setConfirmDelete(true) }] : [
-                    ...(!detail.system_kind ? [{
-                      key: 'import',
-                      icon: <Import {...UI_ICON} />,
-                      label: '从网页导入',
-                      onClick: () => playlistImport.open({
-                        destination: {
-                          kind: 'append',
-                          playlistId: detail.id,
-                          playlistName: detail.name
-                        }
-                      })
-                    }] : []),
-                    {
-                      key: 'edit',
-                      icon: <Pencil {...UI_ICON} />,
-                      label: '编辑',
-                      onClick: () => setShowEdit(true)
-                    }
-                  ]}
-                  menuItems={recent || detail.system_kind ? [] : [
-                    {
-                      key: 'delete',
-                      label: '删除播放清单',
-                      danger: true,
-                      onClick: () => setConfirmDelete(true)
-                    }
-                  ]}
-                />
-                {detail.system_kind === 'watch_later' && <label className={styles.playbackToggle}>
-                  播放后移除
-                  <Switch aria-label="播放后移除" checked={detail.remove_after_play === 1} disabled={savingPlayback}
-                    onChange={async event => {
-                      const removeAfterPlay = event.target.checked
-                      setSavingPlayback(true)
-                      try {
-                        await api.playlists.update(detail.id, { name: detail.name, description: detail.description, removeAfterPlay }, expectedPlaylistVersion(detail))
-                        const metadata = await api.playlists.metadata(detail.id, videoSortBy, videoSortDir)
-                        if (activeLoadKey.current !== loadKey) return
-                        metadataCache.current = { key: metadataKey, value: metadata }
-                        setDetail(metadata)
-                      } catch (error) { toast.show((error as Error).message, 'error') }
-                      finally { setSavingPlayback(false) }
-                    }} />
-                </label>}
               </div>
             </div>
 

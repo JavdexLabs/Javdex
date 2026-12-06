@@ -1,7 +1,22 @@
 
 .back {
-  margin-bottom: 24px;
+  margin-bottom: 10px;
   background: transparent;
+}
+
+.heading {
+  margin-bottom: 14px;
+}
+
+.heading .code {
+  margin-bottom: 3px;
+  letter-spacing: 0.03em;
+}
+
+.heading h1 {
+  margin-bottom: 6px;
+  font-size: clamp(22px, 2.4vw, 34px);
+  letter-spacing: -0.02em;
 }
 
 .layout {
@@ -14,15 +29,11 @@
   max-width: 920px;
 }
 
-.copy h1 {
-  font-size: clamp(24px, 2.4vw, 38px);
-}
-
 .copy section {
   margin-top: 28px;
 }
 
-.copy .metadata {
+.metadata {
   display: flex;
   gap: 16px;
   flex-wrap: wrap;
@@ -62,26 +73,32 @@
 }
 
 .playerShell {
-  margin-bottom: 32px;
+  margin-bottom: 16px;
 }
 
 .playerShell video {
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;
-  max-height: 78dvh;
+  max-height: min(78dvh, max(240px, calc(100dvh - 260px)));
   background: var(--surface-player);
   border-radius: var(--radius);
 }
 
 .playerCaption {
-  font-size: 12px;
-  margin: 10px 0 0;
+  font-size: 13px;
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
 }
 
 .playerError {
   padding: 20px;
   background: var(--surface-elevated);
+  border-radius: var(--radius);
+  color: var(--text-secondary);
+}
+
+.playerError[role='alert'] {
   color: var(--text-danger);
 }
 
@@ -137,21 +154,6 @@
     gap: 24px;
   }
 
-  .root h1 {
-    font-size: 26px;
-  }
-
-  .playerShell {
-    margin-inline: 0;
-  }
-
-  .playerShell video {
-    border-radius: 0;
-  }
-
-  .playerCaption {
-    padding-inline: 0;
-  }
 }
 
 @media (width >= 1920px) {

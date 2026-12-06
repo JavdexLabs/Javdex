@@ -1,0 +1,11 @@
+.badge {
+  position: absolute;
+  z-index: 2;
+  inset-inline-start: 6px;
+  bottom: 6px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-media-badge);
+  color: var(--text-on-media);
+  font-size: 11px;
+}

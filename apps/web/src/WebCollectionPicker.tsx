@@ -15,11 +15,11 @@ export default function WebCollectionPicker({ libraries, playlists, currentLibra
     <div className={styles.bar} data-navigation-region="header">
       浏览范围
       <WebButton type="button" data-web-collection-trigger aria-haspopup="dialog"
-        aria-describedby="collection-keyboard-help" aria-label="选择媒体库或清单" onClick={() => {
+        aria-describedby="collection-scope collection-keyboard-help" aria-label="选择媒体库或清单" onClick={() => {
           dialog.current?.showModal()
           dialog.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus()
         }}>
-        <span>{currentLibrary?.name || currentPlaylist?.name || '全部影片'}</span><ChevronRight aria-hidden="true" />
+        <span id="collection-scope">{currentLibrary?.name || currentPlaylist?.name || '全部影片'}</span><ChevronRight aria-hidden="true" />
       </WebButton>
       <span id="collection-keyboard-help" className={styles.help}>按 Enter 或空格打开浏览范围，方向键移动，确认后切换，Esc 取消。</span>
     </div>

@@ -6,7 +6,7 @@ import { assetUrl } from '../api'
 import { useDisplayMode } from './DisplayModeContext'
 import { useEscapeKey } from '../hooks/useEscapeKey'
 import { useDismissOverlaysOnNavigate } from '../hooks/useDismissOverlaysOnNavigate'
-import { Ellipsis, ListMinus, Pencil } from 'lucide-react'
+import { Ellipsis, Film, ListMinus, Pencil } from 'lucide-react'
 import IconButton from './IconButton'
 import MediaTileActionButton from './MediaTileActionButton'
 import { UI_ICON, UI_ICON_SM } from './iconDefaults'
@@ -69,6 +69,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
   const cover = assetUrl(video.cover_path, 640)
   const badge = STATUS_BADGE[video.scraped_status]
   const [tallCover, setTallCover] = useState(false)
+  const [failedCover, setFailedCover] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const hasQuickActions = Boolean(
@@ -153,17 +154,18 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
         data-fixed={thumbHeight != null || undefined}
         style={thumbHeight != null ? { height: thumbHeight } : undefined}
       >
-        {cover ? (
+        {cover && cover !== failedCover ? (
           <img
             src={cover}
-            alt={video.code}
+            alt=""
             loading="lazy"
             className={styles.cover}
             data-tall={tallCover || undefined}
             onLoad={onCoverLoad}
+            onError={() => setFailedCover(cover)}
           />
         ) : (
-          <CoverPlaceholder>{video.code}</CoverPlaceholder>
+          <CoverPlaceholder><Film size={26} aria-hidden /></CoverPlaceholder>
         )}
         {badge && <span className={styles.badge} data-status={badge.cls}>{badge.text}</span>}
         {video.has_pending_scrape ? (

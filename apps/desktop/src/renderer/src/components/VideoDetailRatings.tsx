@@ -37,22 +37,19 @@ export default function VideoDetailRatings({ video, rating = video.rating, onRat
         <StarRating value={rating} onChange={onRatingChange} size={22} />
       </div>
       {externalRatings.length > 0 && (
-        <>
-          <span className={styles.divider} aria-hidden />
-          <div className={styles.group}>
-            <span className={styles.label}>外部评分</span>
-            <div className={styles.externalRatings}>
-              {externalRatings.map((stat) => (
-                <div key={stat.id} className={styles.externalRating} title={buildExternalRatingMeta(stat)}>
-                  <span className={styles.score}>
-                    {formatExternalScore(stat.rating_average!)}
-                  </span>
-                  <span className={styles.meta}>{buildExternalRatingMeta(stat)}</span>
-                </div>
-              ))}
-            </div>
+        <div className={styles.group}>
+          <span className={styles.label}>外部评分</span>
+          <div className={styles.externalRatings}>
+            {externalRatings.map((stat) => (
+              <div key={stat.id} className={styles.externalRating} title={buildExternalRatingMeta(stat)}>
+                <span className={styles.score}>
+                  {formatExternalScore(stat.rating_average!)}
+                </span>
+                <span className={styles.meta}>{buildExternalRatingMeta(stat)}</span>
+              </div>
+            ))}
           </div>
-        </>
+        </div>
       )}
     </div>
   )

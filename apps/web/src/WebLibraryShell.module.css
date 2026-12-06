@@ -25,7 +25,7 @@
 
 .main {
   margin-left: var(--sidebar-width);
-  padding: 36px var(--space-page) 0;
+  padding: 24px var(--space-page) 0;
   max-width: 2440px;
   min-height: calc(100dvh - var(--header-height));
 }
@@ -36,9 +36,6 @@
   font-size: 11px;
   padding: 22px 0;
   margin-top: 40px;
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
 }
 
 .skip {
@@ -82,7 +79,7 @@
 @media (width <= 760px) {
   .main {
     margin-left: 0;
-    padding-top: 24px;
+    padding-top: 16px;
     padding-left: max(var(--space-page), env(safe-area-inset-left));
     padding-right: max(var(--space-page), env(safe-area-inset-right));
   }
@@ -91,12 +88,6 @@
 @media (width <= 760px) {
   .footer {
     padding-bottom: max(22px, env(safe-area-inset-bottom));
-  }
-}
-
-@media (width <= 380px) {
-  .footer span {
-    display: none;
   }
 }
 

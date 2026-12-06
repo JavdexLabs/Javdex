@@ -29,5 +29,5 @@ export const DetailMenuItem = forwardRef<HTMLButtonElement, ButtonHTMLAttributes
 })
 
 export function DetailMenuSeparator(): JSX.Element {
-  return <div className={styles.separator} />
+  return <div className={styles.separator} role="separator" />
 }

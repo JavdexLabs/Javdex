@@ -1,5 +1,6 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import '../../apps/desktop/src/renderer/src/styles/global.css'
 import { applyTheme } from '../../apps/desktop/src/renderer/src/theme'
 import layout from '../../apps/desktop/src/renderer/src/components/Layout.module.css'
@@ -39,7 +40,8 @@ window.api = { playback: {
   },
   prepareSubtitles: async () => {
     window.preparations++
-    if (window.modelUnavailable) throw new Error('AI 模型尚未准备，请先安装模型')
+    if (window.modelUnavailable) return { duration: null, audio: [], subtitles: [], existingFiles: {},
+      error: 'AI 模型尚未准备，请先安装模型', requiresModelSetup: true }
     return { duration: 90, audio: window.audioTracks, subtitles: ['ABC-123.zh.srt'], existingFiles: window.existingOutputs ?? {}, error: null }
   },
   subtitleTaskCommand: async command => {
@@ -55,8 +57,13 @@ window.api = { playback: {
 applyTheme(new URLSearchParams(location.search).get('theme') || 'slate')
 const { VideoDetailSecondaryMeta } = await import('../../apps/desktop/src/renderer/src/components/VideoDetailMeta')
 createRoot(document.getElementById('root')).render(
-  <div className={layout.shell}><div className={layout.root}>
-    <aside className={layout.sidebar} aria-hidden="true" />
-    <main className={layout.main}><VideoDetailSecondaryMeta video={{ resources: [resource] }} onAddResource={() => {}} /></main>
-  </div></div>
+  <MemoryRouter>
+    <Routes>
+      <Route path="/" element={<div className={layout.shell}><div className={layout.root}>
+        <aside className={layout.sidebar} aria-hidden="true" />
+        <main className={layout.main}><VideoDetailSecondaryMeta video={{ resources: [resource] }} onAddResource={() => {}} /></main>
+      </div></div>} />
+      <Route path="/settings/models/local" element={<main><h1>本地模型</h1></main>} />
+    </Routes>
+  </MemoryRouter>
 )

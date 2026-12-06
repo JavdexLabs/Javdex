@@ -25,7 +25,11 @@
 }
 
 .formLayout {
-  height: min(640px, calc(100vh - var(--modal-viewport-inset)));
+  height: min(var(--modal-form-height, 640px), calc(100vh - var(--modal-viewport-inset)));
+}
+
+.compactFormLayout {
+  --modal-form-height: 352px;
 }
 
 .compact {

@@ -342,10 +342,11 @@ for (const eventFirst of [true, false]) test(`subtitle settings wait for asynchr
   assert.deepEqual(controls, [{ id: 'first', command: { kind: 'presentation', value: 'docked' } }])
 })
 
-test('docked title uses video metadata and links to the playing library without transport commands', async () => {
+test('expanded and docked modes use the same video title and the docked link preserves playback', async () => {
   const label = `TEST-002 ${'一个较长的影片标题'.repeat(12)}`
   getDetail = async () => ({ ...detail(), code: 'TEST-002', title: '一个较长的影片标题'.repeat(12) })
   await mount(undefined, '/libraries/9')
+  assert.ok(renderer!.root.findAllByType('span').some(node => node.props.title === label && renderedText(node) === label))
   await act(async () => changed({ ...snapshot(), presentation: 'docked', title: '影片播放' }))
   const link = renderer!.root.findByType('a')
   assert.equal(renderedText(link), label)
@@ -453,7 +454,7 @@ test('a replacement playback session releases AI subtitle busy state and rejects
 
 test('options offer only files belonging to the playing video and open an explicitly selected source without session overrides', async () => {
   await mount(); await options()
-  assert.deepEqual(queried, [[{ kind: 'library', libraryId: 1 }, 2]])
+  assert.deepEqual(queried, Array(2).fill([{ kind: 'library', libraryId: 1 }, 2]))
   assert.deepEqual(React.Children.toArray(source().props.children).map(child => (child as React.ReactElement).props.value), [3, 4])
   await act(async () => source().props.onChange({ target: { value: '3' } }))
   await act(async () => source().props.onChange({ target: { value: '6' } }))
@@ -692,8 +693,9 @@ test('late source queries are discarded after session replacement', async () => 
   getDetail = () => new Promise(resolve => { finish = resolve })
   await mount(); await options()
   assert.equal(source().props.disabled, true)
+  const finishOldSession = finish
   await act(async () => changed(snapshot('replacement')))
-  await act(async () => finish(detail([3, 99])))
+  await act(async () => finishOldSession(detail([3, 99])))
   getDetail = async () => detail([3, 8])
   await options()
   assert.deepEqual(React.Children.toArray(source().props.children).map(child => (child as React.ReactElement).props.value), [3, 8])
@@ -705,7 +707,9 @@ test('source query failure keeps the current playback and can be retried by reop
   assert.equal(source().props.disabled, true)
   assert.equal(JSON.stringify(renderer!.toJSON()).includes('Private server details'), false)
   assert.equal(controls.length, 0)
+  const requests = queried.length
   await options()
+  assert.equal(queried.length, requests, 'closing options does not query the catalog again')
   getDetail = async () => detail()
   await options()
   assert.equal(source().props.disabled, false)

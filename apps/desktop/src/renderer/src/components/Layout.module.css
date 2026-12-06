@@ -74,7 +74,7 @@
 .root[data-background='true'] > .sidebar {
   --surface-sidebar-group: transparent;
 
-  background: var(--surface-popover, color-mix(in srgb, var(--surface-panel) 68%, transparent));
+  background: var(--surface-chrome, color-mix(in srgb, var(--surface-panel) 68%, transparent));
   border-right-color: var(--rail-divider, color-mix(in srgb, var(--border-subtle) 72%, transparent));
 }
 
@@ -176,7 +176,7 @@
 }
 
 .root[data-background='true'] > .workspace {
-  background: var(--surface-photo-veil, color-mix(in srgb, var(--surface-base) 42%, transparent));
+  background: var(--workspace-background, color-mix(in srgb, var(--surface-base) 42%, transparent));
 }
 
 .content {
@@ -188,16 +188,20 @@
 }
 
 .root[data-background='true'] .content {
+  --text-secondary: var(--text-photo-secondary);
+  --text-muted: var(--text-photo-muted);
+  --text-accent: var(--text-photo-accent);
+
   background: transparent;
 }
 
 .root[data-background='true'] {
-  --list-page-background: color-mix(in srgb, var(--surface-base) 34%, transparent);
-  --detail-scroll-background: color-mix(in srgb, var(--surface-base) 34%, transparent);
+  --list-page-background: var(--workspace-background, color-mix(in srgb, var(--surface-base) 34%, transparent));
+  --detail-scroll-background: var(--list-page-background);
   --page-header-background: transparent;
   --page-header-border: color-mix(in srgb, var(--border-subtle) 58%, transparent);
   --detail-pane-overlay-background: transparent;
-  --detail-pane-overlay-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border-subtle) 58%, transparent);
+  --detail-pane-overlay-shadow: var(--shadow-photo-frame, inset 0 0 0 1px color-mix(in srgb, var(--border-subtle) 58%, transparent));
   --detail-actions-border-color: color-mix(in srgb, var(--text-primary) 13%, transparent);
   --detail-actions-background:
     linear-gradient(
@@ -208,7 +212,7 @@
     ),
     color-mix(in srgb, var(--surface-base) 12%, transparent);
   --list-detail-shell-background: transparent;
-  --list-detail-shell-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border-subtle) 58%, transparent);
+  --list-detail-shell-shadow: var(--detail-pane-overlay-shadow);
   --actress-meta-card-background: linear-gradient(
     155deg,
     color-mix(in srgb, var(--text-primary) 6%, transparent) 0%,

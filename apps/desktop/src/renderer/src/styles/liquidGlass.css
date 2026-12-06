@@ -25,6 +25,8 @@
   --palette-sky: oklch(84% 0.085 242);
   --palette-aqua: oklch(88% 0.077 185);
   --palette-pearl: oklch(90% 0.052 63);
+  --palette-photo-base: var(--bg-2);
+  --palette-photo-tint: 67%;
   --palette-shine: oklch(100% 0 0 / 66%);
   --palette-rim: oklch(100% 0 0 / 90%);
   --palette-ink: oklch(33% 0.064 235 / 11%);
@@ -61,6 +63,8 @@
   --palette-sky: oklch(42% 0.085 247);
   --palette-aqua: oklch(40% 0.068 193);
   --palette-pearl: oklch(37% 0.049 31);
+  --palette-photo-base: color-mix(in srgb, var(--bg-0) 40%, black);
+  --palette-photo-tint: 65%;
   --palette-shine: oklch(92% 0.04 226 / 10%);
   --palette-rim: oklch(98% 0.012 227 / 23%);
   --palette-ink: oklch(8% 0.018 243 / 28%);
@@ -90,6 +94,8 @@
   --list-detail-shell-background: transparent;
   --detail-pane-overlay-background: transparent;
   --surface-photo-veil: var(--surface-base);
+  --photo-filter: none;
+  --shadow-photo-frame: none;
   --surface-control: var(--bg-2);
   --surface-danger: color-mix(in srgb, var(--danger) 10%, var(--surface-panel));
   --surface-success: color-mix(in srgb, var(--success) 10%, var(--surface-panel));
@@ -176,7 +182,17 @@
 @supports (backdrop-filter: blur(1px)) {
   @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
     :root[data-theme^='glass-'] {
-      --surface-photo-veil: color-mix(in srgb, var(--surface-base) 80%, transparent);
+      /* One continuous tint behind the rail, its margins, the title bar and the page. */
+      --text-photo-secondary: color-mix(in srgb, var(--text-primary) 62%, var(--text-secondary));
+      --text-photo-muted: color-mix(in srgb, var(--text-primary) 65%, var(--text-muted));
+      --text-photo-accent: color-mix(in srgb, var(--text-accent) 78%, var(--text-primary));
+      --surface-photo-veil:
+        linear-gradient(
+          180deg,
+          color-mix(in srgb, var(--palette-photo-base) calc(var(--palette-photo-tint) + 6%), transparent),
+          color-mix(in srgb, var(--palette-photo-base) var(--palette-photo-tint), transparent) 22% 50%,
+          color-mix(in srgb, var(--palette-photo-base) calc(var(--palette-photo-tint) + 9%), transparent)
+        );
       --surface-control: var(--palette-control);
       --material-filter: blur(22px) saturate(135%);
       --dialog-filter: blur(7px) saturate(112%);

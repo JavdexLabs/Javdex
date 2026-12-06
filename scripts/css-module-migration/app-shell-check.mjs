@@ -1,6 +1,40 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 
+// An unblurred black/white edge tests how much of the actual photo reaches the page.
+async function checkGlassPhoto(page, tone) {
+  await page.route('**/split-photo.svg', route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="640"><path d="M0 0h500v640H0z"/><path fill="white" d="M500 0h500v640H500z"/></svg>'
+  }))
+  await page.evaluate(async tone => {
+    await window.fixtureShell.appearance('glass', tone)
+    window.fixtureShell.background.setBackground('video:1', { path: location.origin + '/split-photo.svg' })
+  }, tone)
+  await page.locator('[data-background] img[src$="split-photo.svg"]').waitFor()
+  const shot = await page.screenshot({ scale: 'css' })
+  const result = await page.evaluate(async png => {
+    const image = new Image()
+    image.src = 'data:image/png;base64,' + png
+    await image.decode()
+    const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })
+    ctx.drawImage(image, 0, 0)
+    const pixel = (x, y) => ctx.getImageData(x, y, 1, 1).data[0]
+    const css = getComputedStyle(document.querySelector('main'))
+    return {
+      transmission: (pixel(502, 280) - pixel(498, 280)) / 255,
+      railEdge: Math.abs(pixel(3, 280) - pixel(498, 280)),
+      headerEdge: Math.abs(pixel(800, 54) - pixel(800, 59)),
+      detail: css.getPropertyValue('--detail-scroll-background').trim(),
+      frame: css.getPropertyValue('--list-detail-shell-shadow').trim()
+    }
+  }, shot.toString('base64'))
+  assert.ok(result.transmission >= 0.30, 'the photo must stay clear under the tint')
+  assert.ok(result.railEdge < 12 && result.headerEdge < 5, 'the window must share one continuous photo tint')
+  assert.equal(result.detail, 'transparent')
+  assert.equal(result.frame, 'none')
+}
+
 export async function checkAppShell({ page, name, width, theme, output }) {
   const nav = page.locator('aside nav')
   const library = nav.getByRole('link', { name: '当前媒体库：用于检查长名称截断' })
@@ -124,6 +158,7 @@ export async function checkAppShell({ page, name, width, theme, output }) {
     const expectedFrameWidth = Math.min(width, (width === 1440 ? 900 : 640) / 2)
     if (kind === 'portrait') assert.ok(Math.abs((await background.locator('img').boundingBox()).width - expectedFrameWidth) < 0.1)
   }
+  if (width === 1000) await checkGlassPhoto(page, theme === 'light' ? 'day' : 'night')
   await page.evaluate(() => window.fixtureShell.privacy(true))
   await background.waitFor({ state: 'detached' })
   await snapshot('-privacy')

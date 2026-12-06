@@ -138,6 +138,9 @@
   --text-secondary: var(--text-1);
   --text-muted: var(--text-2);
   --text-accent: var(--accent-hover);
+  --text-photo-secondary: var(--text-secondary);
+  --text-photo-muted: var(--text-muted);
+  --text-photo-accent: var(--text-accent);
   --text-on-accent: #fff;
   /* Image overlays keep their contrast independently of the surrounding theme. */
   --text-on-media: #fff;

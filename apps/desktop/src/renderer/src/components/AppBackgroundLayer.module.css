@@ -22,7 +22,7 @@
 .cover {
   object-fit: cover;
   object-position: center;
-  filter: saturate(1.03) brightness(0.88);
+  filter: var(--photo-filter, saturate(1.03) brightness(0.88));
 }
 
 .frame {
@@ -38,7 +38,7 @@
   height: 100%;
   object-fit: cover;
   object-position: center top;
-  filter: saturate(1.03) brightness(0.9);
+  filter: var(--photo-filter, saturate(1.03) brightness(0.9));
 }
 
 .edgeFade {
@@ -46,7 +46,7 @@
   top: 0;
   bottom: 0;
   pointer-events: none;
-  z-index: 2;
+  z-index: 1;
 }
 
 .left {
@@ -58,16 +58,18 @@
 }
 
 .shade {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  background:
+  --image-shade:
     var(--background-shade-gradient),
     color-mix(in srgb, var(--surface-base) 18%, transparent);
+
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: var(--surface-photo-veil, var(--image-shade));
 }
 
 .root[data-fit='contain'] .shade {
-  background:
+  --image-shade:
     linear-gradient(
       180deg,
       color-mix(in srgb, var(--surface-base) 24%, transparent),

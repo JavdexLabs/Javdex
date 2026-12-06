@@ -162,6 +162,8 @@
   --material-filter: none;
   --tile-filter: none;
   --surface-chrome: var(--surface-panel);
+  --surface-sidebar: var(--surface-panel);
+  --surface-detail-actions: var(--surface-elevated);
   --surface-sheet: var(--surface-panel);
   --surface-popover: var(--surface-elevated);
   --page-header-background: var(--surface-chrome);
@@ -195,9 +197,13 @@
         );
       --surface-control: var(--palette-control);
       --material-filter: blur(22px) saturate(135%);
+      --sidebar-filter: blur(16px) saturate(125%);
+      --detail-actions-filter: blur(8px) saturate(115%);
       --dialog-filter: blur(7px) saturate(112%);
       --material-reflection: linear-gradient(145deg, var(--palette-shine), transparent 32%, transparent 76%, var(--palette-shine) 138%);
       --surface-chrome: var(--material-reflection), color-mix(in srgb, var(--surface-panel) 63%, transparent);
+      --surface-sidebar: var(--material-reflection), color-mix(in srgb, var(--surface-panel) 50%, transparent);
+      --surface-detail-actions: color-mix(in srgb, var(--surface-panel) 20%, transparent);
       --surface-sheet: var(--material-reflection), color-mix(in srgb, var(--surface-panel) 78%, transparent);
       --surface-popover: var(--material-reflection), color-mix(in srgb, var(--surface-panel) 93%, transparent);
     }

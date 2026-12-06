@@ -12,8 +12,8 @@
   padding: 3px;
   border: 1px solid var(--detail-actions-border-color, color-mix(in srgb, var(--text-primary) 10%, transparent));
   border-radius: var(--radius-overlay);
-  backdrop-filter: var(--material-filter, none);
-  background: var(--surface-popover, var(--detail-actions-background,
+  backdrop-filter: var(--detail-actions-filter, none);
+  background: var(--surface-detail-actions, var(--detail-actions-background,
     linear-gradient(
       180deg,
       color-mix(in srgb, var(--text-primary) 9%, transparent) 0%,

@@ -37,9 +37,9 @@
   flex-shrink: 0;
   margin: var(--chrome-inset, 0) 0 var(--chrome-inset, 0) var(--chrome-inset, 0);
   border-radius: var(--rail-radius, 0);
-  background: var(--surface-chrome, var(--surface-panel));
+  background: var(--surface-sidebar, var(--surface-panel));
   box-shadow: var(--shadow-elevated-rail, none);
-  backdrop-filter: var(--material-filter, none);
+  backdrop-filter: var(--sidebar-filter, none);
   border-right: 1px solid var(--rail-divider, var(--border-subtle));
   display: flex;
   flex-direction: column;
@@ -74,7 +74,7 @@
 .root[data-background='true'] > .sidebar {
   --surface-sidebar-group: transparent;
 
-  background: var(--surface-chrome, color-mix(in srgb, var(--surface-panel) 68%, transparent));
+  background: var(--surface-sidebar, color-mix(in srgb, var(--surface-panel) 68%, transparent));
   border-right-color: var(--rail-divider, color-mix(in srgb, var(--border-subtle) 72%, transparent));
 }
 

@@ -111,12 +111,13 @@ export async function checkAppearance({ page, name, width, theme, output }) {
     const session = await page.context().newCDPSession(page)
     const filters = () => page.evaluate(() => {
       const style = getComputedStyle(document.documentElement)
-      return ['--material-filter', '--dialog-filter'].map(key => style.getPropertyValue(key).trim() || 'none')
+      return ['--material-filter', '--dialog-filter', '--sidebar-filter', '--detail-actions-filter']
+        .map(key => style.getPropertyValue(key).trim() || 'none')
     })
-    assert.match((await filters())[0], /blur/)
+    for (const filter of await filters()) assert.match(filter, /blur/)
     for (const [name, value] of [['prefers-reduced-transparency', 'reduce'], ['prefers-contrast', 'more']]) {
       await session.send('Emulation.setEmulatedMedia', { features: [{ name, value }] })
-      assert.deepEqual(await filters(), ['none', 'none'])
+      for (const filter of await filters()) assert.equal(filter, 'none')
       await checkGlassContrast(page)
     }
     await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })

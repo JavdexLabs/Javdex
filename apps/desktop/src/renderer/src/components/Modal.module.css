@@ -6,6 +6,7 @@
   align-items: center;
   justify-content: center;
   background: var(--modal-backdrop);
+  backdrop-filter: var(--dialog-filter, none);
 }
 
 .root {
@@ -16,7 +17,7 @@
   overflow: hidden;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-overlay);
-  background: var(--surface-panel);
+  background: var(--surface-popover, var(--surface-panel));
   box-shadow: var(--shadow-elevated);
 }
 

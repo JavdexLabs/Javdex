@@ -4,9 +4,10 @@
   padding-inline:
     var(--text-input-pad-inline-start, 12px)
     var(--text-input-pad-inline-end, 12px);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--border-field, var(--border-subtle));
+  border-radius: var(--radius-control, var(--radius-md));
   background: var(--surface-control);
+  box-shadow: var(--shadow-field, none);
   color: var(--text-primary);
   font-size: 13px;
   outline: none;
@@ -14,7 +15,7 @@
 }
 
 .root:hover {
-  border-color: var(--border-strong);
+  border-color: var(--border-field-hover, var(--border-strong));
 }
 
 .root:focus {
@@ -39,16 +40,20 @@
   height: 34px;
   min-height: 34px;
   padding: 0 11px;
-  border-radius: 8px;
+  border-radius: var(--radius-control, 8px);
   background: var(--surface-base);
   transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
 }
 
 .root[data-variant='filter']:hover {
-  border-color: var(--border-strong);
+  border-color: var(--border-field-hover, var(--border-strong));
 }
 
 .root[data-variant='filter']:focus {
   border-color: var(--border-accent);
   box-shadow: var(--focus-ring);
+}
+
+.root::placeholder {
+  color: var(--field-placeholder, revert);
 }

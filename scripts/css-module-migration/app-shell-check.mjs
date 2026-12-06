@@ -89,6 +89,17 @@ export async function checkAppShell({ page, name, width, theme, output }) {
   await dialog.waitFor()
   assert.equal(await dialog.evaluate(el => el.closest('aside') == null), true)
   await snapshot('-create')
+  for (const tone of ['day', 'night']) {
+    await page.evaluate(tone => window.fixtureShell.appearance('glass', tone), tone)
+    await snapshot(`-create-glass-${tone}`)
+    assert.equal(await page.locator('html').getAttribute('data-theme'), `glass-${tone}`)
+    const backdrop = await dialog.evaluate(el => el.parentElement.getBoundingClientRect().toJSON())
+    assert.equal(backdrop.width, width)
+    assert.equal(backdrop.height, page.viewportSize().height)
+    assert.equal(await dialog.evaluate(el => el.contains(document.activeElement)), true)
+  }
+  await page.evaluate(() => window.fixtureShell.appearance('classic', 'night'))
+  assert.equal(await page.locator('html').getAttribute('data-theme'), theme)
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
   await dialog.waitFor({ state: 'detached' })
   await page.evaluate(() => window.fixtureShell.state('empty'))

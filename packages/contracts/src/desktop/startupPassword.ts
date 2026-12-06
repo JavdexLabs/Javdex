@@ -1,3 +1,5 @@
+import type { DesktopPalette } from './appearance'
+
 export const STARTUP_PASSWORD_MIN_LENGTH = 8
 export const STARTUP_PASSWORD_MAX_LENGTH = 256
 
@@ -28,7 +30,7 @@ export interface StartupUnlockAttempt {
 }
 
 export interface StartupUnlockApi {
-  status(): Promise<StartupUnlockStatus>
+  status(): Promise<StartupUnlockStatus & { palette: DesktopPalette }>
   unlock(password: string): Promise<StartupUnlockAttempt>
   quit(): Promise<void>
 }

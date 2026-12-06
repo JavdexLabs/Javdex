@@ -13,6 +13,7 @@ const libraries = Array.from({ length: 12 }, (_, index) => ({
 }))
 window.fixtureShellState = 'ready'
 window.api = {
+  metadataTranslation: { list: async () => ({ attention: 0 }) },
   mediaLibraries: { list: async () => {
     if (window.fixtureShellState === 'loading') return new Promise(() => {})
     if (window.fixtureShellState === 'error') throw new Error('Synthetic library failure')
@@ -20,7 +21,7 @@ window.api = {
   } },
   actressScrape: { conflictSummary: async () => ({ groupCount: 2 }) },
   scrape: { countPending: async () => 4, listPlugins: async () => [], listPluginDetails: async () => [] },
-  settings: { get: async () => ({ theme, privacyModeEnabled: false, privacyModeScopes: ['globalBackground'] }) },
+  settings: { get: async () => ({ theme, privacyModeEnabled: false, privacyModeScopes: ['globalBackground'] }), update: async patch => patch },
   assetCrypto: { onProgress: () => () => {} },
   desktop: { pointerTiming: async () => ({ doubleClickMs: 500, source: 'chromium' }) },
   playback: {
@@ -43,17 +44,18 @@ function Shell() {
   const navigate = useNavigate()
   const background = useAppBackground()
   const preview = useImagePreviewOverlay()
-  const { syncPrivacyMode } = useTheme()
+  const { syncPrivacyMode, setAppearance } = useTheme()
   useEffect(() => {
     window.fixtureShell = {
       navigate, background, preview,
+      appearance: (appearanceMode, glassTone) => setAppearance({ theme, appearanceMode, glassTone }),
       privacy: enabled => syncPrivacyMode({ privacyModeEnabled: enabled, privacyModeScopes: ['globalBackground'] }),
       state: async state => {
         window.fixtureShellState = state
         await query.resetQueries({ queryKey: ['media-libraries'] })
       }
     }
-  }, [navigate, background, preview, syncPrivacyMode])
+  }, [navigate, background, preview, setAppearance, syncPrivacyMode])
   return <Layout><div data-fixture-content style={{ padding: 24, overflow: 'auto', flex: 1 }}>
     <h1>应用壳回检</h1><p data-fixture-route>{route.pathname}{route.search}</p>
     <p>保留侧栏导航、媒体库滚动区域、底部徽标、背景层和内容区域。</p>

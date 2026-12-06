@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Button from './Button'
 import Modal from './Modal'
 import styles from './Toast.module.css'
@@ -25,6 +25,7 @@ let counter = 0
 export function ToastProvider({ children }: { children: ReactNode }): JSX.Element {
   const [items, setItems] = useState<ToastItem[]>([])
   const [detail, setDetail] = useState<ToastItem | null>(null)
+  const detailTrigger = useRef<HTMLButtonElement | null>(null)
   const [copyStatus, setCopyStatus] = useState('')
   const copySession = useRef(0)
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>())
@@ -33,6 +34,14 @@ export function ToastProvider({ children }: { children: ReactNode }): JSX.Elemen
     for (const timer of timers.current) clearTimeout(timer)
   }, [])
   const closeDetail = (): void => { copySession.current += 1; setDetail(null) }
+
+  // The toast stack is still hidden when the dialog's unmount cleanup runs.
+  useLayoutEffect(() => {
+    if (detail) return
+    const trigger = detailTrigger.current
+    detailTrigger.current = null
+    if (trigger?.isConnected && document.activeElement === document.body) trigger.focus()
+  }, [detail])
 
   const show = useCallback((message: string, kind: ToastKind = 'info') => {
     const id = ++counter
@@ -58,7 +67,12 @@ export function ToastProvider({ children }: { children: ReactNode }): JSX.Elemen
           <div key={t.id} className={`${styles.toast} ${styles[t.kind]}`}>
             <div className={t.kind === 'error' ? styles.summary : undefined}>{t.message}</div>
             {t.kind === 'error' && <div className={styles.actions}>
-              <Button size="sm" onClick={() => { copySession.current += 1; setCopyStatus(''); setDetail(t) }}>查看详情</Button>
+              <Button size="sm" onClick={event => {
+                detailTrigger.current = event?.currentTarget ?? null
+                copySession.current += 1
+                setCopyStatus('')
+                setDetail(t)
+              }}>查看详情</Button>
               <Button size="sm" onClick={() => setItems(prev => prev.filter(item => item.id !== t.id))}>关闭</Button>
             </div>}
           </div>

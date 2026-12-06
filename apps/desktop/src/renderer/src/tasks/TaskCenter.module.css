@@ -5,13 +5,17 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--surface-base);
+  background: var(--workspace-background, var(--surface-base));
   color: var(--text-primary);
 }
 
 .header {
   flex-shrink: 0;
-  padding: 24px 28px 0;
+  margin: var(--chrome-inset, 0) var(--chrome-inset, 0) 0;
+  padding: var(--chrome-padding, 24px) var(--chrome-padding, 28px) 0;
+  border-radius: var(--radius-sheet, 0);
+  box-shadow: var(--shadow-header, none);
+  background: var(--surface-chrome, transparent);
 }
 
 .heading {
@@ -32,7 +36,7 @@
   display: flex;
   gap: 24px;
   margin-top: 20px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--page-header-border, var(--border-subtle));
   overflow-x: auto;
 }
 
@@ -69,8 +73,9 @@
 
 .overview {
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-sheet, var(--surface-panel));
+  box-shadow: var(--shadow-sheet, none);
 }
 
 .overviewHead {

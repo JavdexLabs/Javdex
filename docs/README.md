@@ -8,7 +8,7 @@
 | --- | --- |
 | 本地启动、测试与打包 | [开发指南](DEVELOPMENT.md) |
 | 版本、签名与发布 | [发布规范](VERSIONING_AND_RELEASE.md) |
-| UI 与交互 | [设计规范](UI_DESIGN_GUIDELINES.md)、[组件契约](UI_COMPONENT_CONTRACTS.md)、[路由与共享返回](ROUTING_DESIGN.md) |
+| UI 与交互 | [设计规范](UI_DESIGN_GUIDELINES.md)、[桌面界面模式与液态玻璃](DESKTOP_LIQUID_GLASS.md)、[组件契约](UI_COMPONENT_CONTRACTS.md)、[路由与共享返回](ROUTING_DESIGN.md) |
 | 资料与媒体库 | [多媒体库设计](MULTI_LIBRARY_DESIGN.md)、[领域上下文](../CONTEXT.md) |
 | 服务端与远程桌面 | [当前状态](SERVER_MODE_NEXT_STEPS.md)、[实现与合同](SERVER_MODE_CONTRACT_INVENTORY.md) |
 | 内置播放与本地 AI | [内置播放](BUILTIN_PLAYBACK.md)、[Linux 兼容播放与改进计划](LINUX_COMPATIBLE_PLAYBACK.md)、[AI 字幕与本地推理](AI_SUBTITLES_IMPLEMENTATION.md)、[智能头像构图](SMART_AVATAR_CROP.md) |

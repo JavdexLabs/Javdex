@@ -2,7 +2,7 @@
   margin: 8px 0 14px;
   padding: 4px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sheet, var(--radius-md));
   background: var(--surface-sidebar-group, color-mix(in srgb, var(--surface-control) 72%, transparent));
   transition:
     border-color var(--motion-fast),
@@ -55,7 +55,7 @@
   height: var(--control-h-md);
   padding-inline: 8px;
   margin-bottom: 2px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-nav, var(--radius-sm));
 }
 
 .name {

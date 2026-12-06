@@ -12,8 +12,7 @@ import {
   type ListLoadMode,
   type ListPageSize,
   type PrivacyModeScope,
-  type SettingsSnapshot,
-  type ThemeId
+  type SettingsSnapshot
 } from '@shared/settingsTypes'
 import {
   MAX_AVATAR_FACE_RATIO,
@@ -22,7 +21,7 @@ import {
 } from '@shared/avatarFaceScale'
 import type { AvatarCenteringMode } from '@shared/avatarCentering'
 import type { PrivacyModeSettings } from '../../privacyMode'
-import { THEME_OPTIONS } from '../../theme'
+import type { DesktopAppearance } from '@shared/desktop/appearance'
 import avatarCompositionLonghairUrl from '../../assets/avatar-composition-longhair.png'
 import { createAvatarAnalysisBitmap } from '../../avatarAutoCrop/image'
 import {
@@ -44,7 +43,7 @@ import CoverSizeSwitch from '../CoverSizeSwitch'
 import SelectControl from '../SelectControl'
 import Button from '../Button'
 import SettingsToggleList from '../SettingsToggleList'
-import { ThemeChoice } from './ThemePreview'
+import { AppearancePicker } from './ThemePreview'
 import styles from './AppearanceSettingsPanel.module.css'
 import SettingsFormActions from './SettingsFormActions'
 import StartupPasswordSettings from './StartupPasswordSettings'
@@ -281,15 +280,15 @@ function AvatarCompositionPreview({
 
 export default function AppearanceSettingsPanel({
   settings,
-  theme,
-  onThemeChange,
+  appearance,
+  onAppearanceChange,
   onPatchSettings,
   onOpenAvatarBatchDetails,
   scrapeBatchActive
 }: {
   settings: SettingsSnapshot
-  theme: ThemeId
-  onThemeChange: (theme: ThemeId) => void
+  appearance: DesktopAppearance
+  onAppearanceChange: (next: DesktopAppearance) => void
   onPatchSettings: (patch: AppearanceSettingsPatch) => boolean | void | Promise<boolean | void>
   onOpenAvatarBatchDetails: () => void
   scrapeBatchActive: boolean
@@ -493,28 +492,7 @@ export default function AppearanceSettingsPanel({
 
   return (
     <>
-      <SettingsCard title="主题" hint="界面配色，立即生效。">
-        <div className={styles.themeGrid} role="radiogroup" aria-label="界面主题">
-          {THEME_OPTIONS.map((option) => (
-            <ThemeChoice
-              key={option.id}
-              option={option}
-              selected={theme === option.id}
-              onKeyDown={(event) => {
-                const direction = ['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 0
-                if (!direction) return
-                event.preventDefault()
-                const index = THEME_OPTIONS.findIndex((item) => item.id === option.id)
-                const next = (index + direction + THEME_OPTIONS.length) % THEME_OPTIONS.length
-                onThemeChange(THEME_OPTIONS[next].id)
-                const buttons = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('button')
-                buttons?.[next]?.focus()
-              }}
-              onClick={() => onThemeChange(option.id)}
-            />
-          ))}
-        </div>
-      </SettingsCard>
+      <AppearancePicker appearance={appearance} onChange={onAppearanceChange} />
 
       <SettingsCard title="影片卡片" hint="控制媒体库及其它影片列表中的辅助信息。">
         <SettingsToggleList>

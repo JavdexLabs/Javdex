@@ -227,7 +227,7 @@
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--surface-elevated) 92%, var(--surface-panel));
   box-shadow: var(--shadow-elevated);
-  backdrop-filter: blur(10px);
+  backdrop-filter: var(--material-filter, blur(10px));
   animation: user-prompt-in var(--motion-med);
 }
 
@@ -586,7 +586,8 @@
   scrollbar-gutter: stable;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  background: var(--surface-elevated);
+  background: var(--surface-popover, var(--surface-elevated));
+  backdrop-filter: var(--material-filter, none);
   box-shadow: var(--shadow-elevated);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;

@@ -137,7 +137,8 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-overlay);
   color: var(--text-secondary);
-  background: var(--surface-panel);
+  background: var(--surface-popover, var(--surface-panel));
+  backdrop-filter: var(--material-filter, none);
   box-shadow: var(--shadow-elevated);
 }
 

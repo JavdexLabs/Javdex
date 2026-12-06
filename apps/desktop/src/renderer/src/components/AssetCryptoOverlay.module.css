@@ -11,7 +11,8 @@
 
 .panel {
   width: min(480px, calc(100vw - 48px));
-  background: var(--surface-panel);
+  background: var(--surface-popover, var(--surface-panel));
+  backdrop-filter: var(--material-filter, none);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-overlay);
   padding: 28px;

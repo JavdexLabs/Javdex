@@ -10,7 +10,8 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--surface-base);
+  background: var(--surface-popover, var(--surface-base));
+  backdrop-filter: var(--material-filter, none);
 }
 
 .header {
@@ -18,8 +19,9 @@
   min-width: 0;
   padding: 12px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-sheet, var(--surface-panel));
+  box-shadow: var(--shadow-sheet, none);
   gap: 10px;
 }
 

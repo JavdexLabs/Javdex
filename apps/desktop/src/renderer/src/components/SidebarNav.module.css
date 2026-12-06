@@ -9,7 +9,7 @@
   gap: 10px;
   height: var(--control-h-lg);
   padding: 0 14px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-nav, var(--radius-md));
   color: var(--text-secondary);
   font-size: 14px;
   font-weight: 500;
@@ -29,9 +29,10 @@
 }
 
 .link.active {
-  background: var(--surface-selected);
+  background: var(--surface-nav-selected, var(--surface-selected));
   color: var(--text-accent);
-  box-shadow: inset 3px 0 0 var(--accent);
+  box-shadow: var(--shadow-nav-selected, inset 3px 0 0 var(--accent));
+  font-weight: var(--nav-active-weight, 500);
 }
 
 .icon {

@@ -7,11 +7,11 @@
   overflow: hidden;
   color: var(--text-primary);
 
-  --preview-control-background: color-mix(
+  --preview-control-background: var(--surface-popover, color-mix(
     in srgb,
     var(--surface-elevated) 92%,
     var(--surface-base)
-  );
+  ));
   --preview-control-background-hover: var(--surface-control-hover);
   --preview-control-border: var(--border-strong);
   --preview-control-border-hover: var(--border-accent);
@@ -71,6 +71,7 @@
   border: 1px solid var(--preview-control-border);
   background: var(--preview-control-background);
   box-shadow: var(--preview-control-shadow);
+  backdrop-filter: var(--material-filter, none);
   transition:
     background var(--motion-fast),
     border-color var(--motion-fast),

@@ -6,8 +6,9 @@
   display: inline-flex;
   flex-shrink: 0;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control, var(--radius-md));
   overflow: hidden;
+  box-shadow: var(--shadow-control, none);
 }
 
 .root[data-variant='toolbar'] {
@@ -55,7 +56,7 @@
 }
 
 .option[aria-pressed='true'] {
-  background: var(--accent);
+  background: var(--surface-primary, var(--accent));
   color: var(--text-on-accent);
 }
 
@@ -70,9 +71,10 @@
 
 .root:where([data-variant='subtle']) > .option[aria-pressed='true'] {
   border-radius: var(--radius-sm);
-  background: var(--surface-selected);
-  color: var(--text-primary);
-  box-shadow: inset 0 0 0 1px var(--border-accent);
+  background: var(--surface-nav-selected, var(--surface-selected));
+  color: var(--nav-selected-text, var(--text-primary));
+  font-weight: var(--nav-active-weight, inherit);
+  box-shadow: var(--shadow-nav-selected, inset 0 0 0 1px var(--border-accent));
 }
 
 .root:where([data-variant='subtle']) > .option:focus-visible {

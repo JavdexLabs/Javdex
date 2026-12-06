@@ -1,6 +1,45 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 
+// Resolve the actual CSS colors in Chromium, including OKLCH, color-mix() and alpha.
+async function checkGlassContrast(page) {
+  const readings = await page.evaluate(() => {
+    const css = getComputedStyle(document.documentElement)
+    const ctx = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })
+    function luminance(names) {
+      ctx.clearRect(0, 0, 1, 1)
+      for (const name of names) {
+        const color = css.getPropertyValue('--' + name).trim()
+        if (!CSS.supports('color', color)) throw Error('Invalid color token ' + name)
+        ctx.fillStyle = color
+        ctx.fillRect(0, 0, 1, 1)
+      }
+      const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, value => {
+        const s = value / 255
+        return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const pairs = []
+    function check(foreground, background, minimum = 4.5) {
+      const base = ['surface-panel', background]
+      const a = luminance(base)
+      const b = luminance([...base, foreground])
+      pairs.push({ foreground, background, minimum, ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) })
+    }
+    for (const background of ['surface-base', 'surface-panel', 'surface-control']) {
+      for (const foreground of ['text-primary', 'text-secondary', 'text-muted', 'text-accent']) check(foreground, background)
+    }
+    check('text-on-accent', 'accent')
+    check('text-on-accent', 'accent-hover')
+    check('border-field', 'surface-control', 3)
+    check('field-placeholder', 'surface-control')
+    for (const status of ['danger', 'warning', 'success']) check('text-' + status, 'surface-' + status)
+    return pairs
+  })
+  for (const reading of readings) assert.ok(reading.ratio >= reading.minimum, JSON.stringify(reading))
+}
+
 export async function checkAppearance({ page, name, width, theme, output }) {
   const host = page.locator('[data-appearance-host]')
   const preview = host.locator('[data-avatar-composition-preview]')
@@ -48,6 +87,42 @@ export async function checkAppearance({ page, name, width, theme, output }) {
   palettes[1].accent)
   assert.equal(await radios.nth(1).evaluate(el => getComputedStyle(el).borderTopColor), palettes[1].accent)
   await snapshot('-theme')
+  const glass = host.getByRole('button', { name: '液态玻璃', exact: true })
+  const classic = host.getByRole('button', { name: '经典模式', exact: true })
+  const palette = () => page.locator('html').getAttribute('data-theme')
+  await glass.click()
+  assert.equal(await palette(), 'glass-day')
+  assert.equal(await glass.getAttribute('aria-pressed'), 'true')
+  assert.equal(await radios.count(), 2)
+  await checkGlassContrast(page)
+  await snapshot('-glass-day')
+  await radios.first().focus()
+  await page.keyboard.press('ArrowLeft')
+  assert.equal(await palette(), 'glass-night')
+  assert.equal(await radios.last().getAttribute('aria-checked'), 'true')
+  assert.equal(await radios.last().evaluate(el => el === document.activeElement), true)
+  await checkGlassContrast(page)
+  await snapshot('-glass-night')
+  await classic.click()
+  assert.equal(await palette(), 'warm')
+  await glass.click()
+  assert.equal(await palette(), 'glass-night')
+  if (width === 1440 && theme === 'graphite') {
+    const session = await page.context().newCDPSession(page)
+    const filters = () => page.evaluate(() => {
+      const style = getComputedStyle(document.documentElement)
+      return ['--material-filter', '--dialog-filter'].map(key => style.getPropertyValue(key).trim() || 'none')
+    })
+    assert.match((await filters())[0], /blur/)
+    for (const [name, value] of [['prefers-reduced-transparency', 'reduce'], ['prefers-contrast', 'more']]) {
+      await session.send('Emulation.setEmulatedMedia', { features: [{ name, value }] })
+      assert.deepEqual(await filters(), ['none', 'none'])
+      await checkGlassContrast(page)
+    }
+    await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    await session.detach()
+  }
+  await classic.click()
   const ratio = host.getByRole('slider', { name: '智能头像构图范围' })
   await ratio.focus()
   await page.keyboard.press('ArrowRight')

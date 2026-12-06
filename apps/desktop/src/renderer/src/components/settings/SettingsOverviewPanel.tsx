@@ -14,7 +14,8 @@ import {
   Wifi
 } from 'lucide-react'
 import type { WebAccessStatus } from '@shared/webTypes'
-import type { SettingsSnapshot, ThemeId } from '@shared/settingsTypes'
+import type { SettingsSnapshot } from '@shared/settingsTypes'
+import type { DesktopPalette } from '@shared/desktop/appearance'
 import type { ModelManagementSnapshot } from '@shared/modelManagementTypes'
 import { NETWORK_PROXY_ROUTE_LABELS, networkProxySettings } from '@shared/networkProxy'
 import type { BatchProgress } from '@shared/batchScrapeTypes'
@@ -88,7 +89,7 @@ const SETTINGS_OVERVIEW_AGENT_TOOLS: SettingsOverviewAgentTool[] = [
 
 interface SettingsOverviewPanelProps {
   settings: SettingsSnapshot
-  theme: ThemeId
+  theme: DesktopPalette
   themeLabel: string
   notices: SettingsOverviewNotice[]
   videoPluginCount: number

@@ -200,7 +200,7 @@ EmptyState 的图标、标题和说明由自身 Module 管理；特殊说明布�
 - 概览状态使用随工作区宽度变化的紧凑网格，不使用大面积正方形占位；插件卡片显示字段覆盖数量，重试间隔等配置归入配置界面。演员插件的导语明确为全局使用，影片插件才描述媒体库跟随默认来源。
 - 功能启用/关闭统一使用 `Switch` / `SettingsSwitchRow`，多项勾选使用 `Checkbox`。控件形态不决定保存时机；需一起提交的字段使用草稿和 `SettingsFormActions`，Switch 也在保存后生效。迁移、加解密等任务使用动作按钮和 `ConfirmModal`。
 - 多行开关使用 `SettingsToggleList`，在卡片内采用平铺行，紧凑间距传 `compact`；特殊布局通过显式 `className` 调整。防窥范围行的横向留白通过 `--settings-switch-row-pad-x` 传给行自身，不穿透旧全局 class。`SettingsCard.headerClassName` 只定制标题区布局，不传到卡片 DOM。
-- 外观设置的主题选项使用 `ThemeChoice`，概览色块复用 `ThemeSwatch`。局部 `data-theme` 仅选择预览 palette，预览角色在自身 Module 绑定；应用主题仍由 `applyTheme` 设置根节点。主题键盘选择和保存时机由调用方保留，不复制每个主题的硬编码颜色规则。
+- 外观设置用 `AppearancePicker` 组合模式分段按钮与 `ThemeChoice` 单选组，概览复用 `ThemeSwatch`。局部 `data-theme` 只选择预览色板，应用主题由 `applyTheme` 设置根节点。两种模式分别保留配色，方向键移动焦点并立即保存。详见[桌面界面模式规范](DESKTOP_LIQUID_GLASS.md)。
 - 图标、颜色等带标题的选项组使用 `AppFormChoiceGroup`；标签与内容间距由组件维护，禁止依赖 fieldset 外层 gap。
 - `SettingsFormActions` 默认用于内容底部并保留 16px 间距，标题旁的操作必须指定 `placement="header"`。页面不额外补偿操作栏的顶部间距。
 - `useSettingsDraft` 保留未提交输入，只同步未编辑的字段。服务器刷新与本地修改同一字段时展示冲突提示；规范化保存值使用 `accept(saved, submitted)`，保留保存期间继续输入的内容。

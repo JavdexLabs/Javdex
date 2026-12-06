@@ -9,7 +9,8 @@
   text-align: left;
   cursor: pointer;
   appearance: none;
-  background: var(--surface-panel);
+  background: var(--surface-sheet, var(--surface-panel));
+  box-shadow: var(--shadow-tile, none);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   overflow: hidden;
@@ -165,7 +166,7 @@
   line-height: 1.25;
   text-overflow: ellipsis;
   white-space: nowrap;
-  backdrop-filter: blur(8px);
+  backdrop-filter: var(--tile-filter, blur(8px));
 }
 
 .iconAction {
@@ -181,7 +182,7 @@
   background: var(--surface-media-action);
   color: var(--text-on-media);
   box-shadow: var(--shadow-elevated);
-  backdrop-filter: blur(4px);
+  backdrop-filter: var(--tile-filter, blur(4px));
 }
 
 .iconAction:hover,
@@ -214,7 +215,8 @@
   padding: 4px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  background: var(--surface-popover, var(--surface-panel));
+  backdrop-filter: var(--material-filter, none);
   box-shadow: var(--shadow-elevated);
 }
 

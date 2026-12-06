@@ -1,9 +1,10 @@
+import { desktopPalette, normalizeAppearance, type DesktopPalette } from '@shared/desktop/appearance'
 import { app } from 'electron'
 import { normalizeNetworkProxy } from '@shared/networkProxy'
 import path from 'node:path'
 import fs from 'node:fs'
 import process from 'node:process'
-import { DEFAULT_SETTINGS, normalizeAutoScanIntervalMinutes, normalizeCoverDisplayMode, normalizeCoverSizePreset, normalizeListLoadMode, normalizeListPageSize, normalizePluginDevAgentMaxContextTokens, normalizePluginDevAgentMaxTurns, normalizePrivacyModeScopes, normalizeTheme, normalizeMinScanImportDurationMinutes, type AppSettings, type SettingsRecoveryNotice } from '@shared/settingsTypes'
+import { DEFAULT_SETTINGS, normalizeAutoScanIntervalMinutes, normalizeCoverDisplayMode, normalizeCoverSizePreset, normalizeListLoadMode, normalizeListPageSize, normalizePluginDevAgentMaxContextTokens, normalizePluginDevAgentMaxTurns, normalizePrivacyModeScopes, normalizeMinScanImportDurationMinutes, type AppSettings, type SettingsRecoveryNotice } from '@shared/settingsTypes'
 import {
   expandActressScrapeFields,
   type CompositeScraperDefinition,
@@ -68,6 +69,16 @@ export function resetSettingsCacheForTests(): void {
   resetScraperServiceSecretStoreForTests()
 }
 
+/** The locked window only needs a palette. Do not run migrations, recovery or keychain access. */
+export function readDesktopPalette(): DesktopPalette {
+  if (cache) return desktopPalette(cache)
+  try {
+    return desktopPalette(normalizeAppearance(JSON.parse(fs.readFileSync(settingsFilePath(), 'utf8'))))
+  } catch {
+    return DEFAULT_SETTINGS.theme
+  }
+}
+
 export function getSettings(): AppSettings {
   if (cache) return cache
   const file = settingsFilePath()
@@ -113,11 +124,7 @@ export function getSettings(): AppSettings {
 
 export function updateSettings(patch: Partial<AppSettings>): AppSettings {
   const current = getSettings()
-  const next = normalizeSettings({
-    ...current,
-    ...patch,
-    ...(patch.theme !== undefined ? { theme: normalizeTheme(patch.theme) } : {})
-  })
+  const next = normalizeSettings({ ...current, ...patch })
   ensureLegacyLlmSecretsMigrated()
   writeSettingsFile(next)
   cache = next
@@ -364,7 +371,7 @@ function normalizeSettings(parsed: ParsedSettings): AppSettings {
     ...currentSettings,
     defaultScraper,
     defaultActressScraper,
-    theme: normalizeTheme(parsed.theme),
+    ...normalizeAppearance(parsed),
     closeToTray: normalizeBooleanSetting(parsed.closeToTray, DEFAULT_SETTINGS.closeToTray),
     privacyModeEnabled: normalizeBooleanSetting(
       parsed.privacyModeEnabled,

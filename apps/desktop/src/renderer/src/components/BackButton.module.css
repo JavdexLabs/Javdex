@@ -6,7 +6,8 @@
   margin: 0 0 12px;
   padding: 0 10px 0 7px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-search, var(--radius-md));
+  box-shadow: var(--shadow-control, none);
   gap: 2px;
   background: color-mix(in srgb, var(--surface-control) 38%, transparent);
   color: var(--text-secondary);

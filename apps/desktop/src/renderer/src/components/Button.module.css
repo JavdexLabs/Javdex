@@ -6,8 +6,9 @@
   min-height: var(--workspace-button-min-height, var(--control-h-md));
   padding: 9px 16px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-elevated);
+  border-radius: var(--radius-control, var(--radius-md));
+  background: var(--surface-button, var(--surface-elevated));
+  box-shadow: var(--shadow-control, none);
   color: var(--text-primary);
   font-size: var(--workspace-button-font-size, 13px);
   font-weight: 500;
@@ -45,7 +46,8 @@
 
 .primary {
   border-color: var(--accent);
-  background: var(--accent);
+  background: var(--surface-primary, var(--accent));
+  box-shadow: var(--shadow-primary, none);
   color: var(--text-on-accent);
 }
 
@@ -58,6 +60,12 @@
 .primary[aria-disabled='true']:active {
   border-color: var(--accent);
   background: var(--accent);
+}
+
+.danger,
+.ghost,
+.dangerGhost {
+  box-shadow: none;
 }
 
 .danger {

@@ -15,8 +15,8 @@
   align-items: center;
   justify-content: flex-start;
   padding: 8px 34px 8px 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--border-field, var(--border-subtle));
+  border-radius: var(--radius-control, var(--radius-md));
   appearance: none;
   background-color: var(--surface-control);
   background-image:
@@ -46,7 +46,7 @@
 .button:hover {
   --select-arrow-color: var(--text-secondary);
 
-  border-color: var(--border-strong);
+  border-color: var(--border-field-hover, var(--border-strong));
   background-color: var(--surface-control-hover);
 }
 
@@ -96,15 +96,15 @@
   min-height: 34px;
   padding: 0 30px 0 11px;
   font-size: 13px;
-  border-radius: 8px;
+  border-radius: var(--radius-control, 8px);
   background-color: var(--surface-base);
   background-image: none;
-  border-color: var(--border-subtle);
+  border-color: var(--border-field, var(--border-subtle));
   transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
 }
 
 .root[data-variant='filter'] .button:where(:hover) {
-  border-color: var(--border-strong);
+  border-color: var(--border-field-hover, var(--border-strong));
   background-color: var(--surface-control-hover);
 }
 
@@ -125,7 +125,8 @@
   padding: 5px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  background: var(--surface-elevated);
+  background: var(--surface-popover, var(--surface-elevated));
+  backdrop-filter: var(--material-filter, none);
   box-shadow: var(--shadow-elevated);
   scrollbar-gutter: stable;
 }

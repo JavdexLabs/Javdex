@@ -12,6 +12,7 @@ import {
   getPublicLlmProviderConfigs,
   getSettingsRecoveryNotice,
   migrateRetiredVideoScraperSettings,
+  readDesktopPalette,
   resetSettingsCacheForTests,
   updateSettings
 } from './settingsStore'
@@ -58,6 +59,47 @@ function createTestCipher(options?: { failEncryption?: boolean }): LlmSecretCiph
     }
   }
 }
+
+describe('desktop appearance', () => {
+  it('preserves all four legacy themes and remembers a separate glass tone across launches', () => {
+    for (const theme of ['graphite', 'warm', 'slate', 'light']) {
+      writeSettings({ theme })
+      assert.equal(readDesktopPalette(), theme)
+      assert.equal(getSettings().appearanceMode, 'classic')
+      assert.equal(getSettings().glassTone, 'day')
+      updateSettings({ appearanceMode: 'glass' })
+      assert.equal(readDesktopPalette(), 'glass-day')
+      updateSettings({ glassTone: 'night' })
+      resetSettingsCacheForTests()
+      assert.equal(readDesktopPalette(), 'glass-night')
+      assert.equal(getSettings().theme, theme)
+      updateSettings({ appearanceMode: 'classic' })
+      resetSettingsCacheForTests()
+      assert.equal(readDesktopPalette(), theme)
+      assert.equal(getSettings().glassTone, 'night')
+    }
+  })
+
+  it('normalizes unknown appearance fields independently', () => {
+    writeSettings({ theme: 'warm', appearanceMode: 'invalid', glassTone: 'invalid' })
+    assert.equal(readDesktopPalette(), 'warm')
+    assert.equal(getSettings().appearanceMode, 'classic')
+    assert.equal(getSettings().glassTone, 'day')
+    writeSettings({ theme: 'glass-night', appearanceMode: 'glass', glassTone: 'invalid' })
+    assert.equal(readDesktopPalette(), 'glass-day')
+    assert.equal(getSettings().theme, 'graphite')
+  })
+
+  it('reads the locked-window palette without migrating or repairing settings', () => {
+    const file = path.join(tempRoot!, 'settings.json')
+    assert.equal(readDesktopPalette(), 'graphite')
+    assert.equal(fs.existsSync(file), false)
+    fs.writeFileSync(file, '{broken')
+    assert.equal(readDesktopPalette(), 'graphite')
+    assert.equal(fs.readFileSync(file, 'utf8'), '{broken')
+    assert.equal(getSettingsRecoveryNotice(), null)
+  })
+})
 
 describe('settingsStore avatar composition defaults', () => {
   it('uses the relaxed face-centered composition for settings without legacy values', () => {

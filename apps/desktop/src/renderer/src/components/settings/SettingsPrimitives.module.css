@@ -143,8 +143,9 @@
   margin-bottom: 0;
   padding: var(--settings-card-pad-y, 16px) var(--settings-card-pad-x, 18px);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-sheet, var(--surface-panel));
+  box-shadow: var(--shadow-sheet, none);
 }
 
 .cardHead {

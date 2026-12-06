@@ -233,7 +233,7 @@ body,
 }
 
 body {
-  background: var(--surface-base);
+  background: var(--desktop-canvas, var(--surface-base));
   color: var(--text-primary);
   font-family: -apple-system, "Segoe UI", "Microsoft YaHei", Roboto, Helvetica, Arial, sans-serif;
   font-size: 14px;

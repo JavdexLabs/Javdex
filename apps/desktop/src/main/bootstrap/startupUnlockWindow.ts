@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { APP_DISPLAY_NAME } from '@shared/appIdentity'
 import { STARTUP_PASSWORD_MAX_LENGTH, STARTUP_UNLOCK_IPC } from '@shared/desktop/startupPassword'
 import { resolveWindowIcon } from '../appIcon'
+import { readDesktopPalette } from '../settings/settingsStore'
 import type { StartupPassword } from './startupPassword'
 
 export function createStartupUnlockWindow(password: StartupPassword, lifecycle: {
@@ -28,7 +29,7 @@ export function createStartupUnlockWindow(password: StartupPassword, lifecycle: 
 
   ipcMain.handle(STARTUP_UNLOCK_IPC.status, event => {
     trustSender(event)
-    return password.unlockStatus()
+    return { ...password.unlockStatus(), palette: readDesktopPalette() }
   })
   ipcMain.handle(STARTUP_UNLOCK_IPC.unlock, async (event, value: unknown) => {
     trustSender(event)

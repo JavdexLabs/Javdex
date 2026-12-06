@@ -24,7 +24,10 @@ function StartupUnlock(): JSX.Element {
   const seconds = Math.max(0, Math.ceil((retryAt - now) / 1000))
 
   useEffect(() => {
-    void window.startupUnlock.status().then(setStatus, () => {
+    void window.startupUnlock.status().then(({ palette, ...status }) => {
+      document.documentElement.dataset.theme = palette
+      setStatus(status)
+    }, () => {
       setStatus({ available: false, retryAt: 0 })
     })
   }, [])

@@ -1,3 +1,5 @@
+import { desktopPalette } from '@shared/desktop/appearance'
+import { applyTheme } from '../../apps/desktop/src/renderer/src/theme'
 import TextInput from '../../apps/desktop/src/renderer/src/components/TextInput'
 import './avatar-worker-adapter'
 import TextArea from '../../apps/desktop/src/renderer/src/components/TextArea'
@@ -724,7 +726,7 @@ function AppearanceFixture({ variant }) {
     showVideoResourceTypeBadges: false, coverDisplayMode: 'portrait', closeToTray: false,
     privacyModeEnabled: false, privacyModeScopes: ['covers','actressDefaultAvatar','videoSamples','actressGallery','globalBackground','imagePreview','mediaEditors']
   })
-  const [theme, setTheme] = useState(document.documentElement.dataset.theme)
+  const [appearance, setAppearance] = useState({ theme: document.documentElement.dataset.theme, appearanceMode: 'classic', glassTone: 'day' })
   const [batch, setBatch] = useState({ status: 'idle', source: null, total: 0, current: 0, success: 0, failed: 0, skipped: 0, currentName: null, cancelled: false, logs: [], totalLogCount: 0, shortenedLogCount: 0 })
   const [rejectSave, setRejectSave] = useState(false)
   window.fixtureAvatarAnalysisMode = variant === 'appearancePending' ? 'pending' : variant === 'appearanceError' ? 'error' : 'ready'
@@ -742,8 +744,8 @@ function AppearanceFixture({ variant }) {
     cancel: () => setBatch(current => ({ ...current, status: 'cancelling' }))
   }
   return <AvatarAutoCropBatchStateProvider value={avatarBatchAdapter}><main data-appearance-host style={{ padding: 24, display: 'grid', gridAutoRows: 'max-content', alignContent: 'start', gap: 16, overflow: 'auto', height: '100%' }}>
-    <DisplayModeProvider><AppearanceSettingsPanel settings={settings} theme={theme} scrapeBatchActive={false}
-      onThemeChange={next => { setTheme(next); window.lastAppearanceTheme = next }}
+    <DisplayModeProvider><AppearanceSettingsPanel settings={settings} appearance={appearance} scrapeBatchActive={false}
+      onAppearanceChange={next => { setAppearance(next); applyTheme(desktopPalette(next)); window.lastAppearanceTheme = next.theme }}
       onPatchSettings={async patch => { window.lastAppearancePatch = patch; if (rejectSave) return false; setSettings(current => ({ ...current, ...patch })); return true }}
       onOpenAvatarBatchDetails={() => { window.openedAppearanceLogs = true }}
     /></DisplayModeProvider>

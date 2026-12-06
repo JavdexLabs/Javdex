@@ -2,8 +2,9 @@
   flex: 1;
   min-height: var(--control-h-md);
   background: var(--surface-control);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--border-field, var(--border-subtle));
+  border-radius: var(--radius-search, var(--radius-md));
+  box-shadow: var(--shadow-field, none);
   color: var(--text-primary);
   padding: 11px 14px;
   font-size: 14px;
@@ -12,7 +13,7 @@
 }
 
 .root:hover {
-  border-color: var(--border-strong);
+  border-color: var(--border-field-hover, var(--border-strong));
 }
 
 .root:focus {
@@ -55,4 +56,8 @@
     max-width: none;
     flex-basis: 100%;
   }
+}
+
+.root::placeholder {
+  color: var(--field-placeholder, revert);
 }

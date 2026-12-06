@@ -7,14 +7,15 @@ import {
   useState,
   type ReactNode
 } from 'react'
-import { PRIVACY_MODE_SCOPES, type ThemeId } from '@shared/settingsTypes'
+import { desktopPalette, normalizeAppearance, type DesktopAppearance } from '@shared/desktop/appearance'
+import { PRIVACY_MODE_SCOPES } from '@shared/settingsTypes'
 import { api } from '../api'
 import { applyPrivacyMode, readCachedPrivacyMode, type PrivacyModeSettings } from '../privacyMode'
-import { applyTheme, normalizeTheme } from '../theme'
+import { applyTheme, cacheAppearance, readCachedAppearance } from '../theme'
 
 interface ThemeCtx {
-  theme: ThemeId
-  setTheme: (theme: ThemeId) => Promise<void>
+  appearance: DesktopAppearance
+  setAppearance: (appearance: DesktopAppearance) => Promise<void>
   privacyMode: PrivacyModeSettings
   syncPrivacyMode: (settings: PrivacyModeSettings) => void
 }
@@ -25,8 +26,8 @@ const DEFAULT_PRIVACY_MODE: PrivacyModeSettings = {
 }
 
 const Ctx = createContext<ThemeCtx>({
-  theme: 'graphite',
-  setTheme: async () => {},
+  appearance: normalizeAppearance({}),
+  setAppearance: async () => {},
   privacyMode: DEFAULT_PRIVACY_MODE,
   syncPrivacyMode: () => {}
 })
@@ -36,26 +37,29 @@ export function useTheme(): ThemeCtx {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }): JSX.Element {
-  const [theme, setThemeState] = useState<ThemeId>('graphite')
+  const [appearance, setAppearanceState] = useState(readCachedAppearance)
   const [privacyMode, setPrivacyModeState] = useState<PrivacyModeSettings>(
     () => readCachedPrivacyMode() ?? DEFAULT_PRIVACY_MODE
   )
   const privacyRevisionRef = useRef(0)
   const themeRevisionRef = useRef(0)
-  const savedThemeRef = useRef<ThemeId>('graphite')
+  const savedThemeRef = useRef(appearance)
   const themeQueueRef = useRef(Promise.resolve())
 
   useEffect(() => {
     const privacyRevision = privacyRevisionRef.current
     const themeRevision = themeRevisionRef.current
+    let cancelled = false
     themeQueueRef.current = api.settings
       .get()
       .then((s) => {
-        const t = normalizeTheme(s.theme)
-        savedThemeRef.current = t
+        if (cancelled) return
+        const saved = normalizeAppearance(s)
+        savedThemeRef.current = saved
+        cacheAppearance(saved)
         if (themeRevision === themeRevisionRef.current) {
-          applyTheme(t)
-          setThemeState(t)
+          applyTheme(desktopPalette(saved))
+          setAppearanceState(saved)
         }
         if (privacyRevision === privacyRevisionRef.current) {
           applyPrivacyMode(s)
@@ -63,24 +67,26 @@ export function ThemeProvider({ children }: { children: ReactNode }): JSX.Elemen
         }
       })
       .catch(() => {
-        if (themeRevision === themeRevisionRef.current) applyTheme('graphite')
+        if (!cancelled && themeRevision === themeRevisionRef.current) applyTheme(desktopPalette(savedThemeRef.current))
       })
+    return () => { cancelled = true }
   }, [])
 
-  const setTheme = useCallback(async (next: ThemeId) => {
+  const setAppearance = useCallback(async (next: DesktopAppearance) => {
     const revision = ++themeRevisionRef.current
-    applyTheme(next)
-    setThemeState(next)
+    applyTheme(desktopPalette(next))
+    setAppearanceState(next)
     const operation = themeQueueRef.current
       .catch(() => {})
       .then(async () => {
         try {
-          await api.settings.update({ theme: next })
+          await api.settings.update(next)
           savedThemeRef.current = next
+          cacheAppearance(next)
         } catch (error) {
           if (revision === themeRevisionRef.current) {
-            applyTheme(savedThemeRef.current)
-            setThemeState(savedThemeRef.current)
+            applyTheme(desktopPalette(savedThemeRef.current))
+            setAppearanceState(savedThemeRef.current)
           }
           throw error
         }
@@ -96,7 +102,7 @@ export function ThemeProvider({ children }: { children: ReactNode }): JSX.Elemen
   }, [])
 
   return (
-    <Ctx.Provider value={{ theme, setTheme, privacyMode, syncPrivacyMode }}>
+    <Ctx.Provider value={{ appearance, setAppearance, privacyMode, syncPrivacyMode }}>
       {children}
     </Ctx.Provider>
   )

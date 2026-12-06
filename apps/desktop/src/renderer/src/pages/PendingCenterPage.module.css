@@ -7,9 +7,12 @@
   display: grid;
   flex: 0 0 auto;
   gap: var(--form-field-gap);
-  padding: 16px 24px 12px;
-  border-bottom: 1px solid var(--border-subtle);
-  background: var(--surface-base);
+  margin: var(--chrome-inset, 0) var(--chrome-inset, 0) 0;
+  padding: var(--chrome-padding, 16px 24px 12px);
+  border-radius: var(--radius-sheet, 0);
+  border-bottom: 1px solid var(--page-header-border, var(--border-subtle));
+  box-shadow: var(--shadow-header, none);
+  background: var(--surface-chrome, var(--surface-base));
   container-type: inline-size;
 }
 
@@ -102,7 +105,7 @@
   flex: 1;
   gap: 10px;
   padding: 10px;
-  background: var(--surface-base);
+  background: var(--workspace-background, var(--surface-base));
 }
 
 .main {
@@ -119,8 +122,9 @@
   justify-content: center;
   gap: 10px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-sheet, var(--surface-panel));
+  box-shadow: var(--shadow-sheet, none);
 }
 
 .railList {

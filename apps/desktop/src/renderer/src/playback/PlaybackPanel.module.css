@@ -5,7 +5,7 @@
   --playback-thumb: 12px;
 
   box-sizing: border-box;
-  background: var(--surface-panel);
+  background: var(--desktop-canvas, var(--surface-panel));
   color: var(--text-primary);
   display: flex;
   min-width: 0;
@@ -30,6 +30,8 @@
   flex-shrink: 0;
   height: calc(var(--control-h-md) * 3);
   border-top: 1px solid var(--border-subtle);
+  background: var(--surface-chrome, var(--surface-panel));
+  box-shadow: var(--shadow-header, none);
   gap: var(--playback-gap);
   padding: var(--focus-ring-space);
 }
@@ -470,7 +472,8 @@
 .root[data-renderer-fullscreen] > .controls,
 .root[data-renderer-fullscreen] > :where(.middle) > .options {
   z-index: var(--layer-step);
-  background: var(--surface-panel);
+  background: var(--surface-popover, var(--surface-panel));
+  box-shadow: var(--shadow-sheet, none);
 }
 
 .root[data-renderer-fullscreen] > .header {

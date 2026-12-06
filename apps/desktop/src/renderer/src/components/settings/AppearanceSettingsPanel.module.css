@@ -163,13 +163,6 @@
   }
 }
 
-.themeGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-  gap: 10px;
-  margin-top: 12px;
-}
-
 .preview {
   display: grid;
   justify-items: center;

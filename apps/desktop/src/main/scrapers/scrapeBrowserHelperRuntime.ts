@@ -8,6 +8,7 @@ import {
   type Session,
   type WebContents
 } from 'electron'
+import type { DesktopPalette } from '@shared/desktop/appearance'
 import fs from 'fs/promises'
 import path from 'path'
 import { diagnoseCloudflareChallenge, isCloudflareChallengeText } from './challenge'
@@ -105,10 +106,12 @@ function escapeHtml(value: string): string {
 
 export function buildHelperToolbarHtml(
   kind: HelperBannerKind,
-  pluginName = ''
+  pluginName = '',
+  palette?: DesktopPalette
 ): string {
   if (kind === 'none') return '<!doctype html><body></body>'
 
+  const scheme = palette === 'glass-day' ? 'light' : palette === 'glass-night' ? 'dark' : null
   const pluginLabel = pluginName.trim() ? `插件【${pluginName.trim()}】` : '插件'
   const status = kind === 'preLogin'
     ? `⚠️ ${pluginLabel}开启了预登入，当前刮削已暂停，请在页面中完成登入后点击右侧的登入完成按钮`
@@ -123,7 +126,7 @@ export function buildHelperToolbarHtml(
         <a class="toolbar-action toolbar-action--primary" href="${HELPER_TOOLBAR_ACTION_PROTOCOL}//challenge-passed">✅ 验证通过</a>`
 
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN"${scheme ? ` data-glass="${scheme}"` : ''}>
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -139,6 +142,20 @@ export function buildHelperToolbarHtml(
         --border-subtle: rgba(0, 0, 0, 0.13);
         --focus-ring: #2878d7;
       }
+      :root[data-glass] {
+        --surface-banner: linear-gradient(115deg, light-dark(oklch(93% 0.039 242), oklch(30% 0.042 247)), light-dark(white, oklch(24% 0.018 247)));
+        --surface-control: light-dark(white, oklch(34% 0.022 241));
+        --surface-control-hover: light-dark(oklch(93% 0.017 234), oklch(40% 0.033 239));
+        --surface-selected: light-dark(oklch(46% 0.134 246), oklch(80% 0.115 230));
+        --text-primary: light-dark(oklch(24% 0.034 249), oklch(97.5% 0.005 240));
+        --text-secondary: light-dark(oklch(37% 0.039 246), oklch(87% 0.018 233));
+        --text-on-accent: light-dark(white, oklch(20% 0.041 249));
+        --border-subtle: color-mix(in srgb, var(--text-primary) 19%, transparent);
+        --focus-ring: var(--surface-selected);
+        --radius-control: 11px;
+      }
+      :root[data-glass="light"] { color-scheme: light; }
+      :root[data-glass="dark"] { color-scheme: dark; }
       * { box-sizing: border-box; }
       html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
       body {
@@ -185,7 +202,7 @@ export function buildHelperToolbarHtml(
         min-height: 32px;
         padding: 0 9px;
         border: 1px solid var(--border-subtle);
-        border-radius: 6px;
+        border-radius: var(--radius-control, 6px);
         color: var(--text-primary);
         background: var(--surface-control);
         text-decoration: none;
@@ -202,7 +219,7 @@ export function buildHelperToolbarHtml(
         border-color: var(--surface-selected);
         background: var(--surface-selected);
       }
-      .toolbar-action--primary:hover { filter: brightness(0.94); }
+      .toolbar-action--primary:hover { background: var(--surface-selected); filter: brightness(0.94); }
     </style>
   </head>
   <body>
@@ -275,6 +292,7 @@ function injectGoogleChrome(existing: string | undefined, major: string, full = 
  * requests, which resolve automatically.
  */
 export class ScrapeBrowserHelperRuntime {
+  toolbarPalette?: DesktopPalette
   private win: ScraperHelperWindow | null = null
   private windowPresentationAllowed = true
   private revealAfterUnlock = false
@@ -577,7 +595,7 @@ export class ScrapeBrowserHelperRuntime {
   }
 
   private buildHelperToolbarDataUrl(kind: HelperBannerKind, pluginName = ''): string {
-    return `data:text/html;charset=utf-8,${encodeURIComponent(buildHelperToolbarHtml(kind, pluginName))}`
+    return `data:text/html;charset=utf-8,${encodeURIComponent(buildHelperToolbarHtml(kind, pluginName, this.toolbarPalette))}`
   }
 
   private renderHelperToolbar(kind: HelperBannerKind, pluginName = ''): void {

@@ -15,6 +15,12 @@ describe('scrape browser helper banner', () => {
     assert.match(challengeHtml, /请在页面中完成验证后点击右侧的验证通过按钮/)
   })
 
+  it('uses the desktop palette only on the helper toolbar', () => {
+    assert.match(buildHelperToolbarHtml('challenge', '', 'glass-day'), /<html lang="zh-CN" data-glass="light">/)
+    assert.match(buildHelperToolbarHtml('preLogin', '', 'glass-night'), /<html lang="zh-CN" data-glass="dark">/)
+    assert.match(buildHelperToolbarHtml('preLogin', '', 'warm'), /<html lang="zh-CN">/)
+  })
+
   it('renders an empty document for the hidden toolbar', () => {
     assert.match(buildHelperToolbarHtml('none'), /^<!doctype html><body><\/body>$/)
   })

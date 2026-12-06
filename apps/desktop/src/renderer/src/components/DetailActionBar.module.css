@@ -12,14 +12,15 @@
   padding: 3px;
   border: 1px solid var(--detail-actions-border-color, color-mix(in srgb, var(--text-primary) 10%, transparent));
   border-radius: var(--radius-overlay);
-  background: var(--detail-actions-background,
+  backdrop-filter: var(--material-filter, none);
+  background: var(--surface-popover, var(--detail-actions-background,
     linear-gradient(
       180deg,
       color-mix(in srgb, var(--text-primary) 9%, transparent) 0%,
       color-mix(in srgb, var(--text-primary) 2%, transparent) 44%,
       transparent 100%
     ),
-    color-mix(in srgb, var(--surface-panel) 18%, transparent));
+    color-mix(in srgb, var(--surface-panel) 18%, transparent)));
   box-shadow:
     0 2px 10px color-mix(in srgb, var(--surface-base) 8%, transparent),
     inset 0 1px 0 color-mix(in srgb, var(--text-primary) 13%, transparent),
@@ -29,6 +30,7 @@
 .root[data-variant='inline'] {
   position: static;
   z-index: auto;
+  backdrop-filter: none;
   top: auto;
   flex-wrap: nowrap;
   margin-top: 0;

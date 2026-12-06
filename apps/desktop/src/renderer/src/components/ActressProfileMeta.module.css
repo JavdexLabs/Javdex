@@ -12,7 +12,7 @@
 .card {
   padding: 12px 14px;
   border: 1px solid var(--actress-meta-card-border, color-mix(in srgb, var(--text-primary) 11%, var(--border-subtle)));
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sheet, var(--radius-md));
   background: var(--actress-meta-card-background, linear-gradient(
     155deg,
     color-mix(in srgb, var(--text-primary) 8%, transparent) 0%,

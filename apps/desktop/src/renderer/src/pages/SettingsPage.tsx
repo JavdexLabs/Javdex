@@ -53,8 +53,8 @@ import {
   type SettingsGroup,
   type SettingsTab
 } from '../settings/settingsRoutes'
-import { THEME_OPTIONS } from '../theme'
-import type { ThemeId } from '@shared/settingsTypes'
+import { appearanceLabel } from '../theme'
+import { desktopPalette, type DesktopAppearance } from '@shared/desktop/appearance'
 import type { UpdateCheckState } from '@shared/updateTypes'
 import Button from '../components/Button'
 import MediaLibraryCreateModal from '../components/MediaLibraryCreateModal'
@@ -101,7 +101,7 @@ export default function SettingsPage(): JSX.Element {
   const toast = useToast()
   const navigate = useNavigate()
   const location = useLocation()
-  const { theme, setTheme, syncPrivacyMode } = useTheme()
+  const { appearance, setAppearance, syncPrivacyMode } = useTheme()
   const { group: activeGroup, tab: activeTab } = resolveSettingsRoute(location.pathname)
 
   useEffect(() => {
@@ -410,10 +410,10 @@ export default function SettingsPage(): JSX.Element {
     )
   }
 
-  const changeTheme = async (id: ThemeId): Promise<void> => {
+  const changeAppearance = async (next: DesktopAppearance): Promise<void> => {
     try {
-      await setTheme(id)
-      setSettings((s) => (s ? { ...s, theme: id } : s))
+      await setAppearance(next)
+      setSettings((s) => (s ? { ...s, ...next } : s))
     } catch (error) {
       toast.show(`主题未保存：${(error as Error).message}`, 'error')
     }
@@ -769,8 +769,8 @@ export default function SettingsPage(): JSX.Element {
               {activeGroup.id === 'overview' && (
                 <SettingsOverviewPanel
                   settings={settings}
-                  theme={theme}
-                  themeLabel={THEME_OPTIONS.find((item) => item.id === theme)?.label ?? theme}
+                  theme={desktopPalette(appearance)}
+                  themeLabel={appearanceLabel(appearance)}
                   notices={overviewNotices}
                   videoPluginCount={videoPluginDetails.length}
                   actressPluginCount={actressPluginDetails.length}
@@ -872,8 +872,8 @@ export default function SettingsPage(): JSX.Element {
               {activeGroup.id === 'appearance' && activeTab === 'theme' && (
                 <AppearanceSettingsPanel
                   settings={settings}
-                  theme={theme}
-                  onThemeChange={changeTheme}
+                  appearance={appearance}
+                  onAppearanceChange={changeAppearance}
                   onPatchSettings={patchAppearanceSettings}
                   onOpenAvatarBatchDetails={() => setBatchDetailScope('avatar')}
                   scrapeBatchActive={scrapeBatchActive}

@@ -22,6 +22,7 @@
 
   width: 100%;
   max-width: var(--settings-content-max);
+  margin-inline: var(--workspace-margin, 0);
   padding: var(--card-area-pad-top) var(--detail-pad-x) var(--card-area-pad-bottom);
   font-size: var(--settings-fs-secondary);
   line-height: var(--settings-lh);
@@ -62,8 +63,10 @@
   padding: 6px;
   overflow: auto hidden;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-chrome, var(--surface-panel));
+  box-shadow: var(--shadow-sheet, none);
+  backdrop-filter: var(--material-filter, none);
   color: var(--text-secondary);
   font-size: var(--settings-fs-secondary, 12px);
 }
@@ -77,7 +80,7 @@
   min-height: var(--control-h-sm);
   padding: 0 12px;
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control, var(--radius-sm));
   background: transparent;
   color: var(--text-secondary);
   font-size: var(--settings-fs-secondary, 12px);
@@ -100,9 +103,10 @@
 }
 
 .groupTab[data-active='true'] {
-  border-color: var(--border-accent);
-  background: var(--surface-selected);
-  color: var(--text-primary);
+  border-color: var(--nav-selected-border, var(--border-accent));
+  background: var(--surface-nav-selected, var(--surface-selected));
+  box-shadow: var(--shadow-nav-selected, none);
+  color: var(--nav-selected-text, var(--text-primary));
 }
 
 .scrollRegion {

@@ -16,7 +16,7 @@
   font-size: 26px;
   font-weight: 700;
   line-height: 1;
-  letter-spacing: 0.06em;
+  letter-spacing: var(--brand-tracking, 0.06em);
   text-transform: uppercase;
   text-align: center;
 }

@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { readDesktopPalette } from '../settings/settingsStore'
 import { spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -874,7 +875,7 @@ export class ScrapeBrowserHostModule implements ScrapeBrowserHost {
       pending.resolve = (value) => settle(resolve, value)
       pending.reject = (error) => settle(reject, error)
       try {
-        helper.framed.send({ type: 'request', id, command, payload })
+        helper.framed.send({ type: 'request', id, command, payload, palette: readDesktopPalette() })
       } catch (error) {
         this.pending.delete(id)
         pending.reject(error instanceof Error ? error : new Error(String(error)))

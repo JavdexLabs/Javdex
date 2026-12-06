@@ -17,6 +17,11 @@
   box-shadow: var(--shadow-elevated);
 }
 
+.panel[data-placement='top'] {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
 .item {
   display: flex;
   align-items: center;

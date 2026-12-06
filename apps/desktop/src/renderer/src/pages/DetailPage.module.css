@@ -105,7 +105,7 @@
 .cover {
   position: relative;
   flex-shrink: 0;
-  width: 420px;
+  width: min(420px, 50cqi);
   aspect-ratio: 800 / 538;
   align-self: start;
   overflow: hidden;

@@ -27,6 +27,11 @@
     inset 0 -1px 0 color-mix(in srgb, var(--surface-base) 18%, transparent);
 }
 
+/* Let the open menu sample the page instead of the toolbar's backdrop. */
+.root:has([role='menu']) {
+  backdrop-filter: none;
+}
+
 .root[data-variant='inline'] {
   position: static;
   z-index: auto;

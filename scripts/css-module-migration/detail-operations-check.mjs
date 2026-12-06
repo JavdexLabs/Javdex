@@ -4,13 +4,14 @@ import path from 'node:path'
 export async function checkDetailOperations({ page, name, width, theme, output }) {
   const last = name !== 'videoDetailOperations'
   const strm = name === 'videoDetailLastStrm'
+  const toolbar = page.getByRole('toolbar', { name: '影片操作', exact: true })
   const snapshot = async suffix => {
     await page.waitForTimeout(200)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
     await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}-${suffix}.png`), caret: 'hide' })
   }
   const toolbarMenu = async label => {
-    await page.getByRole('toolbar', { name: '影片操作', exact: true }).getByRole('button', { name: '更多', exact: true }).click()
+    await toolbar.getByRole('button', { name: '更多', exact: true }).click()
     await page.getByRole('menuitem', { name: label, exact: true }).click()
   }
   const resourceMenu = async (index, label) => {
@@ -28,11 +29,16 @@ export async function checkDetailOperations({ page, name, width, theme, output }
     await error.waitFor()
   }
   await page.getByRole('heading', { name: /影片详情操作验收/ }).waitFor()
+  const meta = await page.locator('[data-primary-meta]').boundingBox()
+  const actions = await toolbar.boundingBox()
+  assert.ok(meta && actions && actions.y >= meta.y + meta.height, 'Video actions must follow the primary metadata')
+  assert.ok(Math.abs(actions.x - meta.x) < 1, 'Video actions must align with the metadata column')
+  const buttons = await toolbar.getByRole('button').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().y))
+  assert.equal(new Set(buttons).size, 1, 'Keep the More button on the same row as Play')
   assert.equal(await page.locator('[data-resource-row]').count(), last ? 1 : 3)
   await snapshot('page')
   if (last) {
     if (!strm) {
-      const toolbar = page.getByRole('toolbar', { name: '影片操作', exact: true })
       const playButtons = [
         toolbar.getByRole('button', { name: '播放', exact: true }),
         page.getByRole('button', { name: '播放此文件', exact: true })

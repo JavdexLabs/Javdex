@@ -7,9 +7,11 @@ export const DetailMenuAnchor = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDi
   }
 )
 
-export function DetailMenuPanel({ children }: { children: ReactNode }): JSX.Element {
-  return <div className={styles.panel} role="menu">{children}</div>
-}
+export const DetailMenuPanel = forwardRef<HTMLDivElement, { children: ReactNode; above?: boolean }>(
+  function DetailMenuPanel({ children, above }, ref) {
+    return <div ref={ref} className={styles.panel} data-placement={above ? 'top' : 'bottom'} role="menu">{children}</div>
+  }
+)
 
 export const DetailMenuItem = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { danger?: boolean }>(function DetailMenuItem({
   danger = false,

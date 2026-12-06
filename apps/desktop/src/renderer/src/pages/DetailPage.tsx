@@ -742,100 +742,6 @@ export default function DetailPage(): JSX.Element {
                 </div>
               ) : null}
             </div>
-            <DetailActionBar
-              ariaLabel="影片操作"
-              variant="inline"
-              primary={{
-                label: hasPrimaryResource ? '播放' : '无可用资源',
-                icon: <Play {...UI_ICON} aria-hidden />,
-                disabled: !hasPrimaryResource,
-                onClick: () => {
-                  void handlePlay()
-                }
-              }}
-              actions={[
-                {
-                  key: 'playlist',
-                  icon: <ListPlus {...UI_ICON} />,
-                  label: '加入清单',
-                  onClick: () => setShowAddToPlaylist(true)
-                },
-                {
-                  key: 'edit',
-                  icon: <Pencil {...UI_ICON} />,
-                  label: '编辑',
-                  onClick: () => setShowEdit(true)
-                },
-                {
-                  key: 'agent-scrape',
-                  icon: <Bot {...UI_ICON} />,
-                  label: 'Agent 刮削',
-                  onClick: () => agentMetadata.open(
-                    { kind: 'video', id: videoId, label: video.code },
-                    () => { void load({ silent: true }) }
-                  )
-                },
-                {
-                  key: 'scrape',
-                  icon: <SearchCheck {...UI_ICON} />,
-                  label: '修正匹配',
-                  title: scraping ? '匹配中…' : '修正匹配',
-                  busy: scraping,
-                  disabled: scraping,
-                  onClick: () => setShowScrapeFields(true)
-                }
-              ]}
-              menuItems={[
-                {
-                  key: 'correct-code',
-                  label: '修正番号',
-                  onClick: openCorrectImport
-                },
-                {
-                  key: 'reveal',
-                  label: '打开所在文件夹',
-                  hidden: video.primary_resource_kind !== 'local',
-                  onClick: () => {
-                    void handleReveal()
-                  }
-                },
-                {
-                  key: 'maintenance',
-                  label: '维护信息',
-                  onClick: () => setShowMaintenanceInfo(true)
-                },
-                {
-                  key: 'merge-video',
-                  label: '合并同番号影片',
-                  onClick: () => {
-                    void openMergeVideos()
-                  }
-                },
-                {
-                  key: 'mark-success',
-                  label: '标记为刮削成功',
-                  hidden: video.scraped_status === 1,
-                  onClick: () => {
-                    void handleMarkScrapeSuccess()
-                  }
-                },
-                { key: 'danger-separator', type: 'separator' },
-                {
-                  key: 'clear-meta',
-                  label: '清除元数据',
-                  danger: true,
-                  onClick: () => setConfirmClear(true)
-                },
-                {
-                  key: 'delete-video',
-                  label: '删除影片',
-                  danger: true,
-                  onClick: () => {
-                    void openDeletePreview()
-                  }
-                }
-              ]}
-            />
           </div>
 
           <div className={styles.heroBody}>
@@ -868,6 +774,100 @@ export default function DetailPage(): JSX.Element {
               <VideoDetailRatings video={video} rating={displayedRating} onRatingChange={handleRating} />
 
               <VideoDetailPrimaryMeta video={video} />
+
+              <DetailActionBar
+                ariaLabel="影片操作"
+                primary={{
+                  label: hasPrimaryResource ? '播放' : '无可用资源',
+                  icon: <Play {...UI_ICON} aria-hidden />,
+                  disabled: !hasPrimaryResource,
+                  onClick: () => {
+                    void handlePlay()
+                  }
+                }}
+                actions={[
+                  {
+                    key: 'playlist',
+                    icon: <ListPlus {...UI_ICON} />,
+                    label: '加入清单',
+                    onClick: () => setShowAddToPlaylist(true)
+                  },
+                  {
+                    key: 'edit',
+                    icon: <Pencil {...UI_ICON} />,
+                    label: '编辑',
+                    onClick: () => setShowEdit(true)
+                  },
+                  {
+                    key: 'agent-scrape',
+                    icon: <Bot {...UI_ICON} />,
+                    label: 'Agent 刮削',
+                    onClick: () => agentMetadata.open(
+                      { kind: 'video', id: videoId, label: video.code },
+                      () => { void load({ silent: true }) }
+                    )
+                  },
+                  {
+                    key: 'scrape',
+                    icon: <SearchCheck {...UI_ICON} />,
+                    label: '修正匹配',
+                    title: scraping ? '匹配中…' : '修正匹配',
+                    busy: scraping,
+                    disabled: scraping,
+                    onClick: () => setShowScrapeFields(true)
+                  }
+                ]}
+                menuItems={[
+                  {
+                    key: 'correct-code',
+                    label: '修正番号',
+                    onClick: openCorrectImport
+                  },
+                  {
+                    key: 'reveal',
+                    label: '打开所在文件夹',
+                    hidden: video.primary_resource_kind !== 'local',
+                    onClick: () => {
+                      void handleReveal()
+                    }
+                  },
+                  {
+                    key: 'maintenance',
+                    label: '维护信息',
+                    onClick: () => setShowMaintenanceInfo(true)
+                  },
+                  {
+                    key: 'merge-video',
+                    label: '合并同番号影片',
+                    onClick: () => {
+                      void openMergeVideos()
+                    }
+                  },
+                  {
+                    key: 'mark-success',
+                    label: '标记为刮削成功',
+                    hidden: video.scraped_status === 1,
+                    onClick: () => {
+                      void handleMarkScrapeSuccess()
+                    }
+                  },
+                  { key: 'danger-separator', type: 'separator' },
+                  {
+                    key: 'clear-meta',
+                    label: '清除元数据',
+                    danger: true,
+                    onClick: () => setConfirmClear(true)
+                  },
+                  {
+                    key: 'delete-video',
+                    label: '删除影片',
+                    danger: true,
+                    onClick: () => {
+                      void openDeletePreview()
+                    }
+                  }
+                ]}
+              />
             </div>
           </div>
         </article>

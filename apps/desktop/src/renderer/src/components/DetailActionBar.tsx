@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Ellipsis } from 'lucide-react'
+import { useFloatingLayer } from '../hooks/useFloatingLayer'
 import { useInteractionLayer } from '../interaction/useInteractionLayer'
 import DetailIconButton from './DetailIconButton'
 import { DetailMenuAnchor, DetailMenuItem, DetailMenuPanel, DetailMenuSeparator } from './DetailMenu'
@@ -66,9 +67,17 @@ export default function DetailActionBar({
   const [moreOpen, setMoreOpen] = useState(false)
   const moreActionsRef = useRef<HTMLDivElement>(null)
   const moreButtonRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
   const visibleMenuItems = menuItems.filter((item) => !item.hidden)
   const hasMenu = visibleMenuItems.length > 0
   const menuOpen = moreOpen && hasMenu
+  const placement = useFloatingLayer({
+    open: menuOpen && variant === 'floating',
+    anchorRef: moreButtonRef,
+    floatingRef: menuRef,
+    side: 'bottom',
+    align: 'end'
+  })
   const layer = useInteractionLayer({
     enabled: menuOpen,
     rootRef: moreActionsRef,
@@ -77,8 +86,9 @@ export default function DetailActionBar({
   })
 
   useLayoutEffect(() => {
-    if (menuOpen) moreActionsRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:enabled')?.focus()
-  }, [menuOpen])
+    if (menuOpen) menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:enabled')
+      ?.focus({ preventScroll: variant === 'floating' })
+  }, [menuOpen, variant])
   useEffect(() => {
     if (!menuOpen) return
     const onPointerDown = (e: PointerEvent): void => {
@@ -161,7 +171,7 @@ export default function DetailActionBar({
             onClick={() => setMoreOpen((open) => !open)}
           />
           {menuOpen && (
-            <DetailMenuPanel>
+            <DetailMenuPanel ref={menuRef} above={placement?.side === 'top'}>
               {visibleMenuItems.map((item) => {
                 if (isMenuSeparator(item)) {
                   return <DetailMenuSeparator key={item.key} />

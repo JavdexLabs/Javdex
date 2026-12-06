@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, Copy, Ellipsis, ExternalLink, Link2, Play } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { ScrapedStatus } from '@shared/commonTypes'
@@ -11,7 +11,7 @@ import { VIDEO_BATCH_SCRAPE_STATUS_OPTIONS } from '@shared/videoScrapeTypes'
 import { isHttpStrmResource } from '@shared/videoResourceLinks'
 import MetaLink from './MetaLink'
 import DetailIconButton from './DetailIconButton'
-import { DetailMenuAnchor, DetailMenuItem, DetailMenuPanel, DetailMenuSeparator } from './DetailMenu'
+import { DetailMenuAnchor, DetailMenuItem, DetailMenuPanel, DetailMenuSeparator, moveDetailMenuFocus } from './DetailMenu'
 import EmptyState from './EmptyState'
 import DetailSectionTitle from './DetailSectionTitle'
 import { DetailSection, DetailSectionActions, DetailSectionCount, DetailSectionHead } from './DetailSection'
@@ -212,6 +212,30 @@ function ResourceReassignmentMenuItems({
   )
 }
 
+function useResourceDetailMenu() {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const closeMenu = (): void => {
+    triggerRef.current?.focus({ preventScroll: true })
+    setMenuOpen(false)
+  }
+  useEscapeKey(closeMenu, menuOpen)
+  useLayoutEffect(() => {
+    if (menuOpen) menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:enabled')?.focus()
+  }, [menuOpen])
+  useEffect(() => {
+    if (!menuOpen) return
+    const onDocClick = (event: MouseEvent): void => {
+      const target = event.target as Node
+      if (!menuRef.current?.contains(target) && !isDismissExemptPortaledTarget(target)) setMenuOpen(false)
+    }
+    document.addEventListener('mousedown', onDocClick)
+    return () => document.removeEventListener('mousedown', onDocClick)
+  }, [menuOpen])
+  return { menuOpen, setMenuOpen, menuRef, triggerRef, closeMenu }
+}
+
 function VideoLocalResourceRow({
   resource,
   multiResources,
@@ -235,9 +259,8 @@ function VideoLocalResourceRow({
   onEditResource?: (resource: VideoResourceDetail) => void
   onRemoveResource?: (resource: VideoResourceDetail) => void
 }): JSX.Element {
-  const [menuOpen, setMenuOpen] = useState(false)
+  const { menuOpen, setMenuOpen, menuRef, triggerRef, closeMenu } = useResourceDetailMenu()
   const [subtitlesOpen, setSubtitlesOpen] = useState(false)
-  const menuRef = useRef<HTMLDivElement>(null)
   const path = resource.display_locator.trim()
   const title = localResourceDisplayName(resource, multiResources) ?? fileBaseName(path)
   const isPrimary = Boolean(resource.is_primary)
@@ -249,20 +272,6 @@ function VideoLocalResourceRow({
       ? { key: 'duration', label: '时长', value: formatDuration(resource.duration_seconds) }
       : null
   ].filter(Boolean) as Array<{ key: string; label: string; value: string }>
-
-  useEscapeKey(() => setMenuOpen(false), menuOpen)
-
-  useEffect(() => {
-    if (!menuOpen) return
-    const onDocClick = (event: MouseEvent): void => {
-      const target = event.target as Node
-      if (menuRef.current?.contains(target)) return
-      if (isDismissExemptPortaledTarget(target)) return
-      setMenuOpen(false)
-    }
-    document.addEventListener('mousedown', onDocClick)
-    return () => document.removeEventListener('mousedown', onDocClick)
-  }, [menuOpen])
 
   return (
     <div data-resource-row className={styles.file}>
@@ -295,9 +304,12 @@ function VideoLocalResourceRow({
           label="播放此文件"
           onClick={() => onOpenResource?.(resource.id)}
         />
-        <DetailMenuAnchor ref={menuRef}>
+        <DetailMenuAnchor ref={menuRef} onKeyDown={moveDetailMenuFocus} onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false)
+        }}>
           <DetailIconButton
             className={styles.resourceAction}
+            ref={triggerRef}
             icon={<Ellipsis {...UI_ICON} />}
             label="更多"
             aria-haspopup="menu"
@@ -306,21 +318,19 @@ function VideoLocalResourceRow({
           />
           {menuOpen ? (
             <DetailMenuPanel>
-              {onBuiltinResource && <DetailMenuItem onClick={() => { setMenuOpen(false); onBuiltinResource(resource.id) }}>
+              {onBuiltinResource && <DetailMenuItem onClick={() => { closeMenu(); onBuiltinResource(resource.id) }}>
                 内置播放
               </DetailMenuItem>}
-              {onOpenResource && <DetailMenuItem onClick={() => { setMenuOpen(false); onOpenResource(resource.id, 'external') }}>
+              {onOpenResource && <DetailMenuItem onClick={() => { closeMenu(); onOpenResource(resource.id, 'external') }}>
                 外部播放
               </DetailMenuItem>}
               <DetailMenuItem onClick={() => {
-                // Keep a persistent focus target when the menu item unmounts.
-                menuRef.current?.querySelector<HTMLButtonElement>(':scope > button')?.focus()
-                setMenuOpen(false)
+                closeMenu()
                 setSubtitlesOpen(true)
               }}>字幕管理</DetailMenuItem>
               <DetailMenuItem
                 onClick={() => {
-                  setMenuOpen(false)
+                  closeMenu()
                   onEditResource?.(resource)
                 }}
               >
@@ -328,7 +338,7 @@ function VideoLocalResourceRow({
               </DetailMenuItem>
               <DetailMenuItem
                 onClick={() => {
-                  setMenuOpen(false)
+                  closeMenu()
                   onRevealResource?.(resource.id)
                 }}
               >
@@ -336,7 +346,7 @@ function VideoLocalResourceRow({
               </DetailMenuItem>
               <DetailMenuItem
                 onClick={() => {
-                  setMenuOpen(false)
+                  closeMenu()
                   onMoveResource?.(resource)
                 }}
               >
@@ -345,7 +355,7 @@ function VideoLocalResourceRow({
               {!isPrimary ? (
                 <ResourceReassignmentMenuItems
                   resource={resource}
-                  onClose={() => setMenuOpen(false)}
+                  onClose={() => closeMenu()}
                   onSetPrimaryResource={onSetPrimaryResource}
                   onSplitResource={onSplitResource}
                 />
@@ -354,7 +364,7 @@ function VideoLocalResourceRow({
               <DetailMenuItem
                 danger
                 onClick={() => {
-                  setMenuOpen(false)
+                  closeMenu()
                   onRemoveResource?.(resource)
                 }}
               >
@@ -392,9 +402,8 @@ function VideoLinkResourceRow({
   onMoveResource?: (resource: VideoResourceDetail) => void
   onRemoveResource?: (resource: VideoResourceDetail) => void
 }): JSX.Element {
-  const [menuOpen, setMenuOpen] = useState(false)
+  const { menuOpen, setMenuOpen, menuRef, triggerRef, closeMenu } = useResourceDetailMenu()
   const [subtitlesOpen, setSubtitlesOpen] = useState(false)
-  const menuRef = useRef<HTMLDivElement>(null)
   const [fullLink, setFullLink] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const kind = VIDEO_RESOURCE_KIND_LABELS[resource.kind]
@@ -420,17 +429,6 @@ function VideoLinkResourceRow({
     const locator = await onReadResourceLocator?.(resource.id)
     if (locator) setFullLink(locator)
   }
-
-  useEscapeKey(() => setMenuOpen(false), menuOpen)
-
-  useEffect(() => {
-    if (!menuOpen) return
-    const onDocClick = (event: MouseEvent): void => {
-      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false)
-    }
-    document.addEventListener('mousedown', onDocClick)
-    return () => document.removeEventListener('mousedown', onDocClick)
-  }, [menuOpen])
 
   return (
     <div data-resource-row className={styles.file}>
@@ -472,9 +470,12 @@ function VideoLinkResourceRow({
           label={playableStrm ? '播放 STRM' : `打开${kind}`}
           onClick={() => onOpenResource?.(resource.id)}
         />
-        <DetailMenuAnchor ref={menuRef}>
+        <DetailMenuAnchor ref={menuRef} onKeyDown={moveDetailMenuFocus} onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false)
+        }}>
           <DetailIconButton
             className={styles.resourceAction}
+            ref={triggerRef}
             icon={<Ellipsis {...UI_ICON} />}
             label="更多"
             aria-haspopup="menu"
@@ -485,22 +486,21 @@ function VideoLinkResourceRow({
             <DetailMenuPanel>
               {playableStrm && <>
                 {onBuiltinResource && <DetailMenuItem onClick={() => {
-                  setMenuOpen(false)
+                  closeMenu()
                   onBuiltinResource(resource.id)
                 }}>使用内置播放器打开</DetailMenuItem>}
                 {onOpenResource && <DetailMenuItem onClick={() => {
-                  setMenuOpen(false)
+                  closeMenu()
                   onOpenResource(resource.id, 'external')
                 }}>使用外部播放器打开</DetailMenuItem>}
                 <DetailMenuItem onClick={() => {
-                  menuRef.current?.querySelector<HTMLButtonElement>(':scope > button')?.focus()
-                  setMenuOpen(false)
+                  closeMenu()
                   setSubtitlesOpen(true)
                 }}>字幕管理</DetailMenuItem>
               </>}
               <DetailMenuItem
                 onClick={() => {
-                  setMenuOpen(false)
+                  closeMenu()
                   setFullLink(null)
                   onEditResource?.(resource)
                 }}
@@ -510,7 +510,7 @@ function VideoLinkResourceRow({
               {isStrm ? (
                 <DetailMenuItem
                   onClick={() => {
-                    setMenuOpen(false)
+                    closeMenu()
                     onRevealResource?.(resource.id)
                   }}
                 >
@@ -519,7 +519,7 @@ function VideoLinkResourceRow({
               ) : null}
               <DetailMenuItem
                 onClick={() => {
-                  setMenuOpen(false)
+                  closeMenu()
                   onMoveResource?.(resource)
                 }}
               >
@@ -528,14 +528,14 @@ function VideoLinkResourceRow({
               {!isPrimary ? (
                 <ResourceReassignmentMenuItems
                   resource={resource}
-                  onClose={() => setMenuOpen(false)}
+                  onClose={() => closeMenu()}
                   onSetPrimaryResource={onSetPrimaryResource}
                   onSplitResource={onSplitResource}
                 />
               ) : null}
               <DetailMenuItem
                 onClick={() => {
-                  setMenuOpen(false)
+                  closeMenu()
                   void toggleFullLink()
                 }}
               >
@@ -545,7 +545,7 @@ function VideoLinkResourceRow({
               <DetailMenuItem
                 danger
                 onClick={() => {
-                  setMenuOpen(false)
+                  closeMenu()
                   onRemoveResource?.(resource)
                 }}
               >

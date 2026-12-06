@@ -42,6 +42,12 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
     installStableScreenshots(page)
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
+    if (name === 'covers') {
+      await page.route(url => url.protocol === 'media:' && url.hostname === 'fixture.svg', route => route.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="200"><rect width="100" height="200" fill="teal"/></svg>'
+      }))
+    }
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/${name === 'appShell' ? 'app-shell.html' : name.startsWith('pluginDevPanel') ? 'plugin-dev-panel.html' : name === 'styleGeometry' ? 'geometry.html' : ''}?page=${name}&theme=${theme}`)
 
     if (name === 'styleGeometry') {
@@ -1990,6 +1996,11 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
     if (name === 'covers') {
       const thumbs = page.locator('[data-mode]')
       await thumbs.first().waitFor()
+      const covers = page.locator('[data-video-card] img')
+      await page.waitForFunction(() => {
+        const images = [...document.querySelectorAll('[data-video-card] img')]
+        return images.length === 2 && images.every(image => image.naturalHeight > image.naturalWidth)
+      })
       assert.equal(await thumbs.first().evaluate(el => getComputedStyle(el).aspectRatio), '7 / 10')
       assert.equal((await thumbs.nth(1).boundingBox()).height, 180)
       await page.getByRole('button', { name: '横版封面', exact: true }).click()
@@ -1999,17 +2010,13 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
         return Math.abs(Number(numerator) / Number(denominator) - 800 / 538) < 0.001
       })
       assert.equal(await thumbs.nth(1).evaluate(el => getComputedStyle(el).aspectRatio), 'auto')
-      // Supply synthetic image pixels locally; do not access the real media protocol.
-      await page.locator('[data-video-card] img').evaluateAll(images => images.forEach(image => {
-        image.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="200"><rect width="100" height="200" fill="teal"/></svg>')
-      }))
-      await page.waitForFunction(() => [...document.querySelectorAll('[data-video-card] img')].every(el => el.dataset.tall === 'true'))
-      assert.equal(await page.locator('[data-video-card] img').first().evaluate(el => getComputedStyle(el).objectFit), 'contain')
+      await page.locator('[data-video-card] img[data-tall="true"]').first().waitFor()
+      assert.equal(await covers.first().evaluate(el => getComputedStyle(el).objectFit), 'contain')
       await page.evaluate(() => {
         document.documentElement.dataset.privacyMode = 'true'
         document.documentElement.dataset.privacyCovers = 'true'
       })
-      assert.notEqual(await page.locator('[data-video-card] img').first().evaluate(el => getComputedStyle(el).filter), 'none')
+      assert.notEqual(await covers.first().evaluate(el => getComputedStyle(el).filter), 'none')
       assert.equal(await thumbs.first().evaluate(el => getComputedStyle(el, '::after').content), '""')
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}.png`) })
       assert.deepEqual(errors, [])

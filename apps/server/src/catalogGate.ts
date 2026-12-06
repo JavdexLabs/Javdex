@@ -31,9 +31,9 @@ export function gateCatalogUntilBound(
       ensureBound()
       return inner.image(id, key, signal, size)
     },
-    media: (id, resourceId, download) => {
+    media: (id, resourceId, download, options) => {
       ensureBound()
-      return inner.media(id, resourceId, download)
+      return inner.media(id, resourceId, download, options)
     }
   }
 }
@@ -44,8 +44,8 @@ export function constrainMediaToMounts(
 ): WebCatalogReader {
   return {
     ...inner,
-    media(id, resourceId, download) {
-      const result = inner.media(id, resourceId, download)
+    media(id, resourceId, download, options) {
+      const result = inner.media(id, resourceId, download, options)
       if (!('file' in result) || typeof result.file !== 'string') return result
       if (mountRoots.length === 0) {
         throw new WebError(404, '未配置媒体挂载')

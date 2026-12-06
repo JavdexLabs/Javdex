@@ -13,6 +13,7 @@ const libraries = Array.from({ length: 12 }, (_, index) => ({
 }))
 window.fixtureShellState = 'ready'
 window.api = {
+  metadataTranslation: { list: async () => ({ total: 0, running: 0, attention: 0 }) },
   mediaLibraries: { list: async () => {
     if (window.fixtureShellState === 'loading') return new Promise(() => {})
     if (window.fixtureShellState === 'error') throw new Error('Synthetic library failure')

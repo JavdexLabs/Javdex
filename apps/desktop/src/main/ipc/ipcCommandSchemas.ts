@@ -1056,7 +1056,7 @@ export const appIpcSchemas = {
   [IPC.PLAYBACK_VIEWPORT]: z.tuple([playbackViewportSchema]),
   [IPC.PLAYBACK_SUBTITLE]: z.tuple([playbackSessionIdSchema]),
   [IPC.PLAYBACK_AI_SUBTITLE_SNAPSHOT]: z.tuple([]),
-  [IPC.SUBTITLE_TASKS_SNAPSHOT]: z.tuple([]),
+  [IPC.SUBTITLE_TASKS_SNAPSHOT]: z.tuple([playbackTargetSchema.optional()]),
   [IPC.SUBTITLE_BATCH_CONTEXT]: z.tuple([]),
   [IPC.SUBTITLE_BATCH_PREVIEW]: batchSubtitlePreviewArgs,
   [IPC.SUBTITLE_BATCH_SUBMIT]: batchSubtitleSubmitArgs,

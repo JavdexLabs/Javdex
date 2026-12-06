@@ -17,18 +17,18 @@ Jellyfin API 是网页服务的固有能力，在桌面本地模式和独立服�
 
 ## 影片与媒体库映射
 
-- 每个活动媒体库映射为一个电影库视图。视图列出未隐藏、且在该库登记了至少一条本地影片资源的媒体库成员。STRM 和其他链接仍按各自资源类型处理。
+- 每个活动媒体库映射为一个电影库视图。视图列出未隐藏、且在该库登记了本地影片资源或受管理的 HTTP／HTTPS STRM 资源的成员。
 - 每个媒体库成员拥有自己的 Jellyfin 影片 ID。同一部影片在两个媒体库都符合条件时，可以在跨库结果里出现两次。每条的 `ParentId`、详情、封面和串流权限都绑定所属媒体库。两条记录使用全局目录中的同一份影片资料。
 - 以当前资料库 `catalogId` 为命名空间，按对象类型和内部标识派生符合 Jellyfin 格式的稳定 UUID。影片使用媒体库和影片的内部 ID，媒体源再加入所选影片资源 ID。反查走可重建索引，冷启动无需先浏览列表，文件请求按当前成员关系重新授权。
 - 影片合并或移除后，按当前媒体库成员关系判断旧 ID 是否仍可访问。覆盖恢复切换资料库命名空间，旧影片和播放资源 ID 失效。普通重启、升级和资料编辑保留对应 ID。 [影片身份](adr/0015-separate-video-record-identity-from-business-identity.md) · [媒体库成员关系](adr/0023-share-catalog-metadata-across-media-libraries.md)
-- 每个影片条目只公开一个本地播放版本。优先选同库的本地主影片资源。主影片资源为 STRM 等链接或尚未设置时，在该成员的本地资源中按资源 ID 升序选第一条。选择只影响 Jellyfin 播放。选中的文件暂时离线时保留影片条目，播放请求返回资源暂不可用。
-- 列表以数据库中的成员和资源记录为依据。访问详情、海报、播放信息和文件时重新核对可见成员及资源归属。串流使用现有媒体库根目录身份和打开后文件描述符校验，成功后交给现有 Range 传输逻辑。 [根目录身份](adr/0024-preserve-media-library-root-identity-continuity.md) · [局域网网页的资料与文件规则](LAN_WEB.md#浏览范围与播放)
+- 每个影片条目公开一个播放版本。有本地文件时优先选本地文件，否则选该成员登记的 STRM。两类资源分别按主资源优先、资源 ID 升序选择。选中的文件暂时离线时保留影片条目，播放请求返回资源暂不可用。
+- 列表以数据库中的成员和资源记录为依据。访问详情、海报、播放信息和文件时重新核对可见成员及资源归属。本地串流复用根目录身份、文件描述符校验和 Range 传输。STRM 在同一边界内校验指针及其当前目标，认证后的取流请求以 307 转到源地址。播放器设备须可访问该地址；源站负责传输及字节范围支持。 [根目录身份](adr/0024-preserve-media-library-root-identity-continuity.md) · [局域网网页的资料与文件规则](LAN_WEB.md#浏览范围与播放)
 
 ## 播放器授权
 
 `POST /Users/AuthenticateByName` 沿用网页账号校验和登录尝试预算，签发独立的随机只读令牌。Jellyfin 接口首版以 Jellyfin 12.4 的 `Authorization: MediaBrowser …` 为基线。播放器令牌只在 Jellyfin 路由验证，浏览器 Cookie、可信设备凭据和桌面播放凭据各自按原作用域验证。客户端上报的设备信息用于管理界面展示，授权身份以服务端签发的令牌为准。 [Jellyfin 12 认证变更](https://jellyfin.org/posts/jellyfin-release-12.0/) · [服务端认证实现](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Server.Implementations/Security/AuthorizationContext.cs)
 
-- 提供独立的持久令牌摘要和播放器授权记录，沿用现有会话的原子写入与撤销机制。普通重启恢复播放器授权。退出登录或在可信桌面逐台撤销时，只撤销对应播放器授权并关闭其在途串流。授权记录留在签发宿主。
+- 提供独立的持久令牌摘要和播放器授权记录，沿用现有会话的原子写入与撤销机制。普通重启恢复播放器授权。退出登录或在可信桌面逐台撤销时，该设备后续的 Javdex 请求失效，宿主提供的在途文件流也会关闭。已重定向到源站的连接由源站控制。授权记录留在签发宿主。
 - 具备设备 ID 的播放器重新验证密码后，按客户端和设备 ID 的摘要替换其旧授权。缺少有效设备 ID 时使用有期限的临时会话。旧版保存的授权仍可使用。播放器记录内容损坏时自动重置该记录，并保留普通网页与管理服务。
 - 停用网页服务、修改网页账号密码及覆盖恢复资料库时，撤销全部播放器授权并关闭对应在途串流。恢复流程覆盖在线恢复和启动时补交已提交的恢复事务。
 - 独立服务端需要持久凭据版本。环境变量密码每次启动都会生成新的随机盐，版本检查根据当前账号和可以跨重启比较的凭据校验材料判定配置是否变更。对配置中的显式密码摘要也要定义版本更新规则。持久化和日志仅使用所需的校验材料与令牌摘要。 [服务端配置](../apps/server/src/config.ts) · [会话实现](../packages/http/src/auth.ts) · [资料库恢复](../packages/library/src/catalog/catalogBackup.ts)
@@ -55,9 +55,9 @@ Jellyfin API 是网页服务的固有能力，在桌面本地模式和独立服�
 | 首页内容 | `GET /Items/Latest`、`GET /UserItems/Resume`、`GET /Items/Resume`、`GET /Users/{userId}/Items/Resume`、`GET /Shows/NextUp` | 最近添加返回当前可见电影库按入库时间倒序的影片数组。继续观看和下一集返回空列表，首版观看历史留在客户端 |
 | 图片 | `GET /Items/{itemId}/Images`，`GET` 和 `HEAD /Items/{itemId}/Images/{type}[/{index}]` | 提供 `Primary`、`Backdrop` 和 `Screenshot`。横版主图从右侧裁成 2:3，已有竖版封面沿用原构图。背景优先使用在桌面选定的本地样张，其次使用第一张样张。单张图片可凭播放器令牌或短时 `tag` 读取。`tag` 绑定条目、图片类型、索引和素材版本，并随播放器授权撤销而失效 |
 | 演员头像 | `GET` 和 `HEAD /Items/{personId}/Images/Primary` 及 `/Persons/{name}/Images/Primary`，均支持图像索引 `0` | 影片详情以 `People[].PrimaryImageTag` 提供头像信息，人物列表提供 `ImageTags.Primary`。仅提供可见本地影片所关联的现有演员头像。按 ID 可用播放器令牌或短时 `tag`，按名称使用播放器令牌 |
-| 播放信息 | `GET` 和 `POST /Items/{itemId}/PlaybackInfo` | 返回选定本地影片资源的媒体信息与原片访问方式。轨道探测达到读取或时间限制时仍返回已知的直播放信息。文件定位由服务端按资源身份完成 |
+| 播放信息 | `GET` 和 `POST /Items/{itemId}/PlaybackInfo` | 返回选定片源的媒体信息与原片访问方式。本地资源探测轨道，STRM 提供直播放信息与同目录字幕。片源定位由服务端按资源身份完成 |
 | 外挂字幕 | `GET` 和 `HEAD /Videos/{itemId}/{mediaSourceId}/Subtitles/{index}[/0]/Stream.{format}` | 在影片详情和播放信息中列出所选原片同目录的同名 SRT、ASS，包括 `*.zh-ja.ai.ass`、`*.ja.ai.ass`。允许无凭据只读下载，客户端提交凭据时仍需校验。环境 2 的路由清单随业务包更新 |
-| 原片串流 | `GET` 和 `HEAD /Videos/{itemId}/stream[.{container}]` 及 `/Items/{itemId}/File` | 返回同一授权片源的原片字节。支持 `206`、`416` 和 HEAD 无响应体。校验播放的资源属于该影片条目 |
+| 原片串流 | `GET` 和 `HEAD /Videos/{itemId}/stream[.{container}]` 及 `/Items/{itemId}/File` | 校验片源归属。对本地文件返回授权的原片字节，支持 `206`、`416` 和 HEAD。对 STRM 返回到源地址的 307 |
 | 播放事件回执 | `POST /Sessions/Playing`、`POST /Sessions/Playing/Progress`、`POST /Sessions/Playing/Stopped` | 校验播放器令牌后返回 `204`。观看进度由客户端维护 |
 
 站点评分缺失或超出可用范围时省略社区评分。历史导入中高于 5 且不超过 10 的评分保留原值。显示、筛选和排序使用同一结果。

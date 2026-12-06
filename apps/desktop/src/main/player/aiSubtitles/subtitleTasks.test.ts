@@ -57,7 +57,7 @@ test('single remote STRM generation uses the checkpoint queue and retains result
   const source: PlaybackSource = { title: 'STRM', mediaName: 'MOVIE.strm', target: { libraryId: 1, videoId: 2, resourceId: 3 },
     mode: 'strm', locator: 'https://media.invalid/get?signature=private', identityKey: 'remote', revision: '1', resumeKey: 'strm-v1' }
   const audioReads: string[] = [], publications: string[] = []
-  let disconnected = false, anchorRevision = 'a'.repeat(64)
+  let disconnected = false, anchorRevision = 'a'.repeat(64), changeDuringProbe = false
   let state = ''
   const tasks = createSubtitleTasks({ root, cacheRoot: path.join(root, 'cache'), resolve: async () => {
     if (disconnected) throw new Error('服务端已断开')
@@ -78,7 +78,11 @@ test('single remote STRM generation uses the checkpoint queue and retains result
     inference: ((_paths, _work, options) => {
       assert.equal(options?.strmInput, true)
       return {
-        probe: async (url: string) => { audioReads.push(url); return { index: 1, identity: 'audio' } },
+        probe: async (url: string) => {
+          audioReads.push(url)
+          if (changeDuringProbe) anchorRevision = 'c'.repeat(64)
+          return { index: 1, identity: 'audio' }
+        },
         recognize: async (url: string, _index: number, start: number, end: number) => {
           audioReads.push(url)
           return [{ start, end, japanese: '日本語' }]
@@ -103,6 +107,13 @@ test('single remote STRM generation uses the checkpoint queue and retains result
     anchorRevision = 'b'.repeat(64)
     const changed = await start()
     assert.ok(changed && changed !== id)
+    changeDuringProbe = true
+    tasks.observe(true, changed, 0)
+    await until(() => tasks.state(changed)?.job.status === 'failed')
+    assert.match(tasks.state(changed)?.job.error ?? '', /STRM 文件已变化/)
+    assert.deepEqual(audioReads.splice(0), [source.locator], 'stop before reading the first interval of the changed resource')
+    changeDuringProbe = false
+    tasks.observe(true, null, 0)
     await tasks.action(changed, 'remove')
     anchorRevision = 'a'.repeat(64)
     assert.deepEqual((await tasks.snapshot()).tasks.map(task => [task.id, task.status]), [[id, 'paused']])
@@ -127,6 +138,19 @@ test('single remote STRM generation uses the checkpoint queue and retains result
     assert.equal((await tasks.snapshot()).tasks[0].status, 'completed')
   } finally { await tasks.close() }
   assert.doesNotMatch(await fs.readFile(path.join(root, 'tasks.json'), 'utf8'), /signature|media\.invalid/)
+})
+
+test('resource snapshots isolate identical target IDs across catalog identities', async () => {
+  const f = await fixture()
+  try {
+    f.jobs.observe(true, null, 0)
+    const id = await f.jobs.enqueue(f.source, 1, 15)
+    const original = await f.jobs.snapshot(f.source.target)
+    assert.deepEqual(original.tasks.map(task => task.id), [id])
+    f.changeSource()
+    assert.deepEqual((await f.jobs.snapshot(f.source.target)).tasks, [])
+    assert.deepEqual((await f.jobs.snapshot()).tasks.map(task => task.id), [id])
+  } finally { await f.cleanup() }
 })
 
 test('batch joins the device queue exactly once, respects user pauses and never replaces an existing sidecar', async () => {
@@ -232,7 +256,7 @@ test('explicit regeneration from a completed job recognizes and translates again
     const add = () => f.jobs.enqueueBatchItem(f.source, 1, 15, 'bilingual', 'fixture', undefined, revision)
     const [first, duplicate] = await Promise.all([add(), add()])
     assert.equal(first.outcome, 'queued'); assert.equal(duplicate.outcome, 'skipped')
-    assert.deepEqual((await f.jobs.snapshot()).tasks.map(job => job.id), [japanese, first.id])
+    assert.deepEqual((await f.jobs.snapshot()).tasks.map(job => job.id), [original, japanese, first.id])
     const id = first.id!
     assert.notEqual(id, original)
     await f.restart()
@@ -241,11 +265,16 @@ test('explicit regeneration from a completed job recognizes and translates again
     await f.jobs.action(id, 'resume')
     await until(() => f.jobs.state(id)?.job.status === 'failed' && f.leases() === 0)
     assert.equal(await fs.readFile(dest, 'utf8'), 'previous edit')
+    assert.equal(f.jobs.state(original)?.job.outputName, path.basename(dest))
     assert.equal(f.recognizes(), 2)
     f.failTranslation(false)
     await f.jobs.action(id, 'resume')
     await until(() => f.jobs.state(id)?.job.status === 'completed')
     assert.match(await fs.readFile(dest, 'utf8'), /译文/)
+    assert.equal(f.jobs.state(original)?.job.outputName, null)
+    const exported = path.join(f.root, 'original.srt')
+    await f.jobs.action(original, 'retry-save', { filename: exported, replace: false, srt: true })
+    assert.match(await fs.readFile(exported, 'utf8'), /原文/)
     assert.equal(f.recognizes(), 2)
     assert.equal(f.translations(), 3)
     await assert.rejects(add(), /覆盖目标已变化/)
@@ -313,6 +342,7 @@ test('the player reuses the saved sidecar after clearing task history and restor
   let selected: number | null = 1
   let sessionId = 'reopened'
   let modelsInstalled = false
+  let audio: number | null = null
   const tracks = [{ id: 1, type: 'sub' as const, 'external-filename': undefined as string | undefined }]
   const playback = (): PlaybackSnapshot => ({ sessionId, target: source.target, title: source.title, source: 'local',
     presentation: 'expanded', presentationRevision: 1, seekable: modelsInstalled, duration: modelsInstalled ? 30 : null,
@@ -320,7 +350,7 @@ test('the player reuses the saved sidecar after clearing task history and restor
     subtitleDelay: null, subtitleSize: null, chapters: [], error: null, resumePosition: null, recordingProgress: false, progressError: null,
     info: { videoCodec: null, audioCodec: null, width: null, height: null, hardwareDecoder: null, audioOutput: null, droppedFrames: null },
     tracks: tracks.map(track => ({ ...track, selected: track.id === selected, title: null, language: null, codec: null, channelCountHint: null })) })
-  const native = { selectedAudioStream: () => modelsInstalled ? 1 : null,
+  const native = { selectedAudioStream: () => audio,
     read: () => ({ 'track-list': JSON.stringify(playback().tracks) }) } as NativePlayback
   const discovery = createSubtitleDiscovery({ filename: path.join(f.root, 'selection.json'), native, playback,
     source: () => source, validate: async () => {},
@@ -344,6 +374,7 @@ test('the player reuses the saved sidecar after clearing task history and restor
 
     for (const installed of [false, true]) {
       modelsInstalled = installed
+      audio = installed ? 1 : null
       await display.start(sessionId)
       const enabled: AiSubtitleSnapshot = display.snapshot()!
       assert.equal(enabled.enabled, true)
@@ -352,7 +383,11 @@ test('the player reuses the saved sidecar after clearing task history and restor
       assert.equal(tracks.find(track => track.id === selected)?.['external-filename'], bilingual)
       assert.equal((await f.jobs.snapshot()).tasks.length, 0)
       assert.equal(f.recognizes(), 1)
-      assert.equal((await display.command(sessionId, { action: 'stop' })).enabled, false)
+      if (installed) {
+        audio = null
+        display.tick(playback())
+        assert.equal(display.snapshot()?.enabled, false)
+      } else assert.equal((await display.command(sessionId, { action: 'stop' })).enabled, false)
       assert.equal(selected, 1)
     }
     assert.equal(await fs.readFile(bilingual, 'utf8'), original)

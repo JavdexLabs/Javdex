@@ -104,6 +104,34 @@ test('local STRM retains linked files and deletes confirmed sidecars without tou
   } finally { await f.cleanup() }
 })
 
+test('local STRM selects the same-directory AI ASS ahead of a linked SRT or a matching external file', async () => {
+  const f = await fixture('strm')
+  try {
+    const directory = path.join(f.root, 'external')
+    await fs.mkdir(directory)
+    const linked = path.join(directory, 'ABC.zh-ja.ai.ass')
+    const ass = path.join(f.root, 'ABC.zh-ja.ai.ass')
+    const srt = path.join(f.root, 'ABC.zh-ja.ai.srt')
+    await Promise.all([linked, ass, srt].map(file => fs.writeFile(file, 'subtitle')))
+    await f.discovery.associateFiles(f.source, [linked, srt])
+    await f.discovery.refresh()
+    assert.deepEqual(f.discovery.savedAiSubtitle('one'), { file: ass, output: 'bilingual' })
+  } finally { await f.cleanup() }
+})
+
+test('a qualified subtitle belongs to the longer media stem in the same directory', async () => {
+  const f = await fixture()
+  try {
+    const secondMedia = path.join(f.root, 'ABC.ja.mp4')
+    const subtitle = path.join(f.root, 'ABC.ja.srt')
+    await Promise.all([f.source.locator, secondMedia, subtitle].map(file => fs.writeFile(file, 'fixture')))
+    const files = await f.discovery.files(f.source)
+    assert.deepEqual(files.files.map(file => file.path), [f.file])
+    const secondFiles = await f.discovery.files({ ...f.source, locator: secondMedia })
+    assert.deepEqual(secondFiles.files.map(file => file.path), [subtitle])
+  } finally { await f.cleanup() }
+})
+
 test('reloading a local sidecar reselects it only when AI did not own the old track', async () => {
   for (const aiOwned of [false, true]) {
     const notified: string[] = []

@@ -49,13 +49,13 @@ export default function SubtitleTasksDialog({ target, onClose, onOpenLocalModels
       if (fetching || locked.current) return
       fetching = true
       const request = sequence.current
-      try { const value = await api.playback.subtitleTasks(); if (mounted.current && request === sequence.current) { setSnapshot(value); setLoadError(null) } }
+      try { const value = await api.playback.subtitleTasks(target); if (mounted.current && request === sequence.current) { setSnapshot(value); setLoadError(null) } }
       catch (cause) { if (mounted.current && request === sequence.current) setLoadError(cause instanceof Error ? cause.message : '读取任务失败') }
       finally { fetching = false; if (mounted.current) setLoading(false) }
     }
     void load(); const timer = setInterval(() => void load(), 2000)
     return () => { mounted.current = false; clearInterval(timer) }
-  }, [])
+  }, [target])
   const prepare = useCallback(async (): Promise<void> => {
     if (!target) return
     setPreparing(true); setPrepared(null); setError(null); setReplaceRevision(undefined)
@@ -71,7 +71,14 @@ export default function SubtitleTasksDialog({ target, onClose, onOpenLocalModels
     locked.current = true; sequence.current++; setBusy(true); setError(null); setCommandError(null)
     try {
       const value = await api.playback.subtitleTaskCommand(command)
-      if (mounted.current) { setSnapshot(value); setLoadError(null) }
+      if (target) {
+        try {
+          const scoped = await api.playback.subtitleTasks(target)
+          if (mounted.current) { setSnapshot(scoped); setLoadError(null) }
+        } catch (cause) {
+          if (mounted.current) setLoadError(cause instanceof Error ? cause.message : '读取任务失败')
+        }
+      } else if (mounted.current) { setSnapshot(value); setLoadError(null) }
       return true
     } catch (cause) {
       if (mounted.current) {
@@ -83,7 +90,7 @@ export default function SubtitleTasksDialog({ target, onClose, onOpenLocalModels
     }
     finally { locked.current = false; if (mounted.current) setBusy(false) }
   }
-  const sourceTasks = snapshot.tasks.filter(job => !target || job.target.libraryId === target.libraryId && job.target.videoId === target.videoId && job.target.resourceId === target.resourceId)
+  const sourceTasks = snapshot.tasks
   const tasks = filter ? sourceTasks.filter(job => matchesSubtitleFilter(job, filter)) : sourceTasks
   const visibleError = commandError?.filter === filter ? commandError : null
   const listAlert = visibleError && !tasks.some(job => job.id === visibleError.id)

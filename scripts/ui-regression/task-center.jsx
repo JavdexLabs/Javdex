@@ -7,6 +7,8 @@ import { applyTheme } from '../../apps/desktop/src/renderer/src/theme'
 import layout from '../../apps/desktop/src/renderer/src/components/Layout.module.css'
 import { NavIcon } from '../../apps/desktop/src/renderer/src/components/NavIcons'
 import { SidebarNavLink, SidebarNavRow, SidebarNavIcon, SidebarNavLabel } from '../../apps/desktop/src/renderer/src/components/SidebarNav'
+import { ASSUMED_LOCAL_SESSION } from '../../packages/contracts/src/desktop/session'
+import { DesktopSessionContext } from '../../apps/desktop/src/renderer/src/desktop/DesktopSessionContext'
 
 window.React = React
 window.taskCommands = []
@@ -20,7 +22,8 @@ let tasks = [
   { id: 'queued', title: 'DEMO-002 · 海岸漫步', status: 'queued', duration: 100, recognizedSeconds: 0, translatedSeconds: 0 },
   { id: 'save', title: 'DEMO-003 · 森林清晨', status: 'awaiting-save', duration: 100, recognizedSeconds: 100, translatedSeconds: 100, error: '同名文件已存在' }
 ].map(task => ({ ...task, target: { libraryId: 1, videoId: 2, resourceId: 3 }, audioIndex: 0, output: 'bilingual', outputName: null }))
-const subtitleScene = new URLSearchParams(location.search).get('scene') === 'subtitles'
+const params = new URLSearchParams(location.search)
+const subtitleScene = params.get('scene') === 'subtitles'
 if (subtitleScene) tasks = [
   { id: 'running', title: 'DEMO-001 · 山间旅程', status: 'running', duration: 7200, recognizedSeconds: 3600, translatedSeconds: 3024 },
   { id: 'failed', title: '影片播放', status: 'failed', duration: 11594, recognizedSeconds: 10124, translatedSeconds: 10124, outputName: 'DEMO-059.zh-ja.ai.ass', error: '所选影片资源不存在或不属于当前媒体库，请刷新资料后重试。原有生成进度已保留，可在恢复资源后继续处理。' },
@@ -82,7 +85,7 @@ window.api = {
       return { tasks, error: null }
     } }
 }
-applyTheme(new URLSearchParams(location.search).get('theme') || 'slate')
+applyTheme(params.get('theme') || 'slate')
 const { default: TaskCenterPage } = await import('../../apps/desktop/src/renderer/src/tasks/TaskCenterPage')
 const { default: PendingCenterShell } = await import('../../apps/desktop/src/renderer/src/components/PendingCenterShell')
 const { BatchScrapeProvider } = await import('../../apps/desktop/src/renderer/src/contexts/BatchScrapeContext')
@@ -99,9 +102,13 @@ function Sidebar() {
     </nav>
   </aside>
 }
-createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[subtitleScene ? '/tasks?tab=subtitles' : '/tasks']}><BatchScrapeProvider>
-  <div className={layout.shell}><div className={layout.root}><Sidebar /><main className={layout.main}><Routes>
+const content = <div className={layout.shell}><div className={layout.root}><Sidebar /><main className={layout.main}><Routes>
     <Route path="/tasks" element={<TaskCenterPage />} /><Route path="/pending/*" element={<PendingCenterShell />} />
     <Route path="/settings/*" element={<Link to="/tasks">返回任务中心</Link>} />
   </Routes></main></div></div>
+createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[subtitleScene ? '/tasks?tab=subtitles' : '/tasks']}><BatchScrapeProvider>
+  {params.get('mode') === 'remote' ? <DesktopSessionContext.Provider value={{
+    session: { ...ASSUMED_LOCAL_SESSION, mode: 'remote', catalogId: 'fixture-catalog', serverId: 'fixture-server' },
+    capabilities: {}, catalogReadsEnabled: true
+  }}>{content}</DesktopSessionContext.Provider> : content}
 </BatchScrapeProvider></MemoryRouter></QueryClientProvider>)

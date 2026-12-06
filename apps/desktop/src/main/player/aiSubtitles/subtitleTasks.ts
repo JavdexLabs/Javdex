@@ -227,6 +227,7 @@ export function createSubtitleTasks(deps: Dependencies) {
     active = owner
     const signal = owner.controller.signal
     let engine: ReturnType<typeof createOfflineSubtitleInference> | undefined, release: (() => void) | undefined, source: PlaybackSource | undefined
+    let sourceError: string | undefined
     try {
       job.status = 'running'; job.error = null; await persist(); notify()
       const media = await resolve(job)
@@ -262,7 +263,17 @@ export function createSubtitleTasks(deps: Dependencies) {
           },
           write: chunk => cache.write(chunk),
           recognize: async (start, end, chunkSignal) => {
-            await deps.validate(media); chunkSignal.throwIfAborted()
+            try {
+              if (job.anchorRevision) await checkedOutput(job, media, chunkSignal)
+              else await deps.validate(media)
+            } catch (cause) {
+              if (!chunkSignal.aborted && !signal.aborted) {
+                sourceError = message(cause)
+                owner.controller.abort(cause)
+              }
+              throw cause
+            }
+            chunkSignal.throwIfAborted()
             return engine!.recognize(media.locator, stream.index, start, end, chunkSignal)
           },
           translate: (cues, chunkSignal, updated) => engine!.translate(cues, chunkSignal, updated),
@@ -289,7 +300,7 @@ export function createSubtitleTasks(deps: Dependencies) {
       catch (cause) { job.status = 'awaiting-save'; job.error = (cause as NodeJS.ErrnoException).code === 'EEXIST'
         ? '同名字幕已存在，请另存或在保存对话框中确认替换' : `生成完成，等待保存：${message(cause)}` }
     } catch (cause) {
-      if (!signal.aborted) { job.status = 'failed'; job.error = message(cause) }
+      if (sourceError || !signal.aborted) { job.status = 'failed'; job.error = sourceError ?? message(cause) }
       else if (job.status === 'running' || job.status === 'saving') job.status = closed ? 'paused' : 'queued'
     } finally {
       await owner.run?.stop().catch(() => {})
@@ -408,26 +419,24 @@ export function createSubtitleTasks(deps: Dependencies) {
         duration, status: 'queued', recognizedSeconds: 0, translatedSeconds: 0, error: null, outputPath: destination, outputHash: null, cacheKey: null, replaceRevision,
         anchorRevision: outputState.anchorRevision, ...(destination ? {} : { remote: true, remoteOutputName: path.basename(subtitleOutputPath(source.mediaName || 'AI 字幕', output)) }) }
       jobSchema.parse(job)
-      const retired = replaceRevision && old && (destination && old.outputPath && normalized(old.outputPath) === normalized(destination)
-        || !destination && old.remote) ? old : null
-      const nextJobs = [...jobs.filter(item => item !== retired), job]
+      const nextJobs = [...jobs, job]
       const body = JSON.stringify({ version: 1, jobs: nextJobs })
       if (nextJobs.length > MAX_SUBTITLE_TASKS || Buffer.byteLength(body) > MAX_MANIFEST_BYTES) {
         throw new Error('字幕任务清单已满，请移除已完成的任务')
       }
       jobs = nextJobs
       await persist(body)
-      if (retired) {
-        results.delete(retired.id); progress.delete(retired.id)
-        await removeCheckpoints(retired).catch(() => console.warn('未能清理被替换字幕任务的临时目录'))
-      }
       notify(); kick()
       return { id: job.id, outcome: 'queued', message: '已加入队列' }
     })
   }
   return {
     ready,
-    async snapshot(): Promise<SubtitleTasksSnapshot> { await ready; return { tasks: jobs.map(view), error } },
+    async snapshot(target?: PlaybackTarget): Promise<SubtitleTasksSnapshot> {
+      await ready
+      const source = target ? await deps.resolve(target, 'metadata') : undefined
+      return { tasks: jobs.filter(job => !source || job.resourceKey === source.resumeKey).map(view), error }
+    },
     subscribe(listener: () => void): () => void { listeners.add(listener); return () => { listeners.delete(listener) } },
     state(id: string) { const job = jobs.find(job => job.id === id); return job ? { job: view(job), progress: progress.get(id), cues: results.get(id) ?? [] } : null },
     async destination(id: string): Promise<string> {

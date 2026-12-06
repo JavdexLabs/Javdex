@@ -39,7 +39,7 @@ const resourceLocatorInput = z.object({
   resourceId: idSchema,
   locatorRevision: z.string().min(1).max(128)
 }).strict()
-const subtitleFileName = z.string().min(1).max(512).regex(/^[^/\\:\p{Cc}]+\.(srt|ass)$/iu)
+const subtitleFileName = z.string().min(1).max(512).regex(/^[^/\\\p{Cc}]+\.(srt|ass)$/iu)
 const selectSubtitleFile = resourceLocatorInput.extend({ name: subtitleFileName, revision: digestSchema })
 const videoScrapeFieldSchema = z.enum(ALL_VIDEO_SCRAPE_FIELDS as unknown as [string, ...string[]])
 const actressScrapeFieldSchema = z.enum(

@@ -68,7 +68,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
   const { mode, showResourceTypeBadges } = useDisplayMode()
   const cover = assetUrl(video.cover_path, 640)
   const badge = STATUS_BADGE[video.scraped_status]
-  const [tallCover, setTallCover] = useState(false)
+  const [tallCover, setTallCover] = useState<string | null>(null)
   const [failedCover, setFailedCover] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -83,10 +83,6 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
 
   useDismissOverlaysOnNavigate(dismissMenu, location.pathname)
 
-  useEffect(() => {
-    setTallCover(false)
-  }, [cover, mode])
-
   useEscapeKey(() => setMenuOpen(false), menuOpen)
 
   useEffect(() => {
@@ -100,7 +96,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
 
   const onCoverLoad = (e: React.SyntheticEvent<HTMLImageElement>): void => {
     const img = e.currentTarget
-    setTallCover(mode === 'landscape' && img.naturalHeight > img.naturalWidth)
+    setTallCover(img.naturalHeight > img.naturalWidth ? cover : null)
   }
 
   const openVideo = (event?: React.MouseEvent): void => {
@@ -160,7 +156,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
             alt=""
             loading="lazy"
             className={styles.cover}
-            data-tall={tallCover || undefined}
+            data-tall={mode === 'landscape' && tallCover === cover || undefined}
             onLoad={onCoverLoad}
             onError={() => setFailedCover(cover)}
           />

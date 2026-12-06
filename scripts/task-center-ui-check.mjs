@@ -98,7 +98,7 @@ try {
     const viewport = { width, height }
     const page = await browser.newPage({ viewport, reducedMotion: 'reduce' }), errors = []
     page.on('pageerror', error => errors.push(error.message))
-    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/task-center.html?theme=${theme}&scene=subtitles`)
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/task-center.html?theme=${theme}&scene=subtitles&mode=${width === 1000 ? 'remote' : 'local'}`)
     const filters = page.getByRole('group', { name: '筛选字幕任务' })
     const active = filters.getByRole('button', { name: '进行中与已暂停' })
     const selectedFilter = filters.getByRole('button', { pressed: true })

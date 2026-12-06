@@ -882,7 +882,7 @@ const api = {
     viewport: (viewport: import('@shared/desktop/playback').PlaybackViewport) => invokeApp(IPC.PLAYBACK_VIEWPORT, viewport),
     subtitle: (sessionId: string) => invokeApp(IPC.PLAYBACK_SUBTITLE, sessionId),
     aiSubtitleSnapshot: () => invokeApp(IPC.PLAYBACK_AI_SUBTITLE_SNAPSHOT),
-    subtitleTasks: () => invokeApp(IPC.SUBTITLE_TASKS_SNAPSHOT),
+    subtitleTasks: (target?: import('@shared/desktop/playback').PlaybackTarget) => invokeApp(IPC.SUBTITLE_TASKS_SNAPSHOT, target),
     batchSubtitleContext: () => invokeApp(IPC.SUBTITLE_BATCH_CONTEXT),
     batchSubtitlePreview: (context: string, libraryId: number, videoId: number, resourceId: number | null) =>
       invokeApp(IPC.SUBTITLE_BATCH_PREVIEW, context, libraryId, videoId, resourceId),

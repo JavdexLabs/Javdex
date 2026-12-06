@@ -15,7 +15,9 @@ test('Web browse heading distinguishes loading, zero and search description', ()
   let renderer: TestRenderer.ReactTestRenderer
   act(() => { renderer = TestRenderer.create(<WebBrowseHeading title="长媒体库名" search={null} total={null} />) })
   try {
-    assert.equal(renderer!.root.findAllByType('span').length, 0)
+    const count = renderer!.root.findByType('span')
+    assert.equal(count.children.join(''), '')
+    assert.equal(count.props['aria-hidden'], true)
     assert.equal(renderer!.root.findByType('h1').children.join(''), '长媒体库名')
     act(() => { renderer!.update(<WebBrowseHeading title="搜索结果" search="番号" total={0} />) })
     assert.deepEqual(renderer!.root.findAllByType('span').map(span => span.children.join('')), ['“番号”', '0 部影片'])

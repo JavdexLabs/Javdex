@@ -4,6 +4,8 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import '../../apps/desktop/src/renderer/src/styles/global.css'
 import { applyTheme } from '../../apps/desktop/src/renderer/src/theme'
 import layout from '../../apps/desktop/src/renderer/src/components/Layout.module.css'
+import { DesktopSessionContext } from '../../apps/desktop/src/renderer/src/desktop/DesktopSessionContext'
+import SubtitleTasksButton from '../../apps/desktop/src/renderer/src/playback/SubtitleTasksButton'
 
 window.React = React
 window.subtitleCommands = []
@@ -14,7 +16,11 @@ window.subtitleDeletions = []
 window.staleSubtitleDeletion = false
 window.cancelAssociation = false
 window.modelUnavailable = false
+const params = new URLSearchParams(location.search)
+const remote = params.get('mode') === 'remote'
+const target = { libraryId: 1, videoId: 2, resourceId: 3 }
 const resource = { kind: 'local', library_id: 1, video_id: 2, id: 3, is_primary: true, display_locator: 'D:/Media/ABC-123.mp4', display_name: 'ABC-123.mp4' }
+if (remote) Object.assign(resource, { kind: 'web', strm_source_path: 'ABC-123.strm', display_locator: 'https://example.invalid/media', display_name: 'ABC-123.strm' })
 let tasks = []
 let files = [
   { path: 'D:/Media/ABC-123.zh.srt', name: 'ABC-123.zh.srt', source: 'directory', deleteRevision: 'a'.repeat(64), available: true, error: null },
@@ -22,8 +28,15 @@ let files = [
   { path: 'D:/Subtitles/旧目录/ABC-123.en.srt', name: 'ABC-123.en.srt', source: 'linked', available: false, error: '文件不存在或无法读取' }
 ]
 window.api = { playback: {
-  subtitleTasks: async () => ({ tasks, error: null }),
-  subtitleFiles: async () => ({ files, error: null }),
+  subtitleTasks: async requested => {
+    window.subtitleTaskTarget = requested
+    return { tasks, error: null }
+  },
+  subtitleFiles: async requested => {
+    window.subtitleFileTarget = requested
+    return remote ? { files: files.slice(0, 1).map(file => ({ ...file, path: file.name })), error: null, serverSide: true }
+      : { files, error: null }
+  },
   deleteSubtitleFile: async (target, revision) => {
     if (window.staleSubtitleDeletion) throw new Error('字幕文件已变化，请刷新列表后重新确认')
     window.subtitleDeletions.push({ target, revision })
@@ -54,15 +67,21 @@ window.api = { playback: {
     return { tasks, error: null }
   }
 } }
-applyTheme(new URLSearchParams(location.search).get('theme') || 'slate')
+applyTheme(params.get('theme') || 'slate')
 const { VideoDetailSecondaryMeta } = await import('../../apps/desktop/src/renderer/src/components/VideoDetailMeta')
+const content = <div className={layout.shell}><div className={layout.root}>
+  <aside className={layout.sidebar} aria-hidden="true" />
+  <main className={layout.main}>
+    <VideoDetailSecondaryMeta video={{ resources: [resource] }} onAddResource={() => {}} />
+    {remote && <SubtitleTasksButton target={target} label="播放设置中的字幕管理" />}
+  </main>
+</div></div>
 createRoot(document.getElementById('root')).render(
   <MemoryRouter>
     <Routes>
-      <Route path="/" element={<div className={layout.shell}><div className={layout.root}>
-        <aside className={layout.sidebar} aria-hidden="true" />
-        <main className={layout.main}><VideoDetailSecondaryMeta video={{ resources: [resource] }} onAddResource={() => {}} /></main>
-      </div></div>} />
+      <Route path="/" element={remote ? <DesktopSessionContext.Provider value={{ session: { mode: 'remote', state: 'available' }, capabilities: {}, catalogReadsEnabled: true }}>
+        {content}
+      </DesktopSessionContext.Provider> : content} />
       <Route path="/settings/models/local" element={<main><h1>本地模型</h1></main>} />
     </Routes>
   </MemoryRouter>

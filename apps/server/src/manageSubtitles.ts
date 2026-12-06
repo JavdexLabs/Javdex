@@ -14,7 +14,7 @@ import { readCatalogIdentity } from '@library/catalog/catalogIdentity'
 import { getVideoResourceInLibrary } from '@library/db/videoRepo'
 import { inspectManagedSubtitleAnchor } from '@library/scan/subtitleAnchor'
 import {
-  assertUniqueSubtitleStem, discoverSubtitleFiles, inspectSubtitleOutput, inspectSubtitleOutputs,
+  assertSubtitleFileOwner, assertUniqueSubtitleStem, discoverSubtitleFiles, inspectSubtitleOutput, inspectSubtitleOutputs,
   matchesSubtitle, publishSubtitleFile, subtitleOutputPath
 } from '@library/sidecarSubtitles'
 
@@ -31,10 +31,10 @@ function anchor(input: PlayGrantInput, db: Database.Database) {
 
 export async function inspectManageSubtitles(input: PlayGrantInput, db: Database.Database): Promise<SubtitleSidecars> {
   const current = anchor(input, db)
-  const files = await inspectSubtitleOutputs(current.file).catch(() => {
-    throw structuredError('FILE_ACCESS_DENIED', '无法检查影片同目录的字幕')
+  const files = await inspectSubtitleOutputs(current.file).catch(error => {
+    if ((error as NodeJS.ErrnoException).code) throw structuredError('FILE_ACCESS_DENIED', '无法检查影片同目录的字幕')
+    throw structuredError('VERSION_CONFLICT', '同目录的多个片源匹配 AI 字幕，无法确定字幕归属')
   })
-  await checkStem(current.file)
   if (anchor(input, db).revision !== current.revision) throw structuredError('VERSION_CONFLICT', '影片资源已变化')
   return { anchorRevision: current.revision, files }
 }
@@ -43,7 +43,15 @@ async function checkStem(file: string): Promise<void> {
   try { await assertUniqueSubtitleStem(file) }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code) throw structuredError('FILE_ACCESS_DENIED', '无法读取影片目录')
-    throw error
+    throw structuredError('VERSION_CONFLICT', '同目录有同名的多个片源，无法确定字幕归属')
+  }
+}
+
+async function checkOwner(file: string, subtitle: string): Promise<void> {
+  try { await assertSubtitleFileOwner(file, subtitle) }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code) throw structuredError('FILE_ACCESS_DENIED', '无法读取影片目录')
+    throw structuredError('VERSION_CONFLICT', '同目录的多个片源匹配此字幕，无法确定字幕归属')
   }
 }
 
@@ -72,7 +80,9 @@ async function readSidecar(filename: string, revision: string): Promise<Buffer> 
 export async function readManageSubtitle(input: ReadSubtitleSidecar, db: Database.Database): Promise<{ content: string }> {
   const current = anchor(input, db)
   await checkStem(current.file)
-  const content = await readSidecar(subtitleOutputPath(current.file, input.output), input.revision).catch(error => {
+  const filename = subtitleOutputPath(current.file, input.output)
+  await checkOwner(current.file, filename)
+  const content = await readSidecar(filename, input.revision).catch(error => {
     if (isStructuredError(error)) throw error
     throw structuredError('FILE_ACCESS_DENIED', '无法读取生成的字幕')
   })
@@ -109,8 +119,12 @@ async function verifySubtitleAnchor(input: PlayGrantInput, db: Database.Database
   return current
 }
 
+function validSidecarName(name: string): boolean {
+  return /^[^/\\\p{Cc}]+\.(srt|ass)$/iu.test(name) && !(process.platform === 'win32' && name.includes(':'))
+}
+
 function sidecarPath(file: string, name: string): string {
-  if (!/^[^/\\:\p{Cc}]+\.(srt|ass)$/iu.test(name) || !matchesSubtitle(file, name)) {
+  if (!validSidecarName(name) || !matchesSubtitle(file, name)) {
     throw structuredError('INVALID_INPUT', '字幕不属于当前片源')
   }
   return path.join(path.dirname(file), name)
@@ -121,7 +135,7 @@ export async function listManagedSubtitles(input: PlayGrantInput, db: Database.D
   const paths = await discoverSubtitleFiles(current.file).catch(() => {
     throw structuredError('FILE_ACCESS_DENIED', '无法读取片源同目录的字幕')
   })
-  const inspected = await Promise.all(paths.filter(file => /^[^/\\:\p{Cc}]+\.(srt|ass)$/iu.test(path.basename(file))).slice(0, 128).map(async file => {
+  const inspected = await Promise.all(paths.filter(file => validSidecarName(path.basename(file))).slice(0, 128).map(async file => {
     const stat = await fs.lstat(file).catch(() => null)
     const result = await inspectSubtitleOutput(file).catch(() => null)
     if (!result?.revision || !stat?.isFile()) return null
@@ -136,6 +150,7 @@ export async function listManagedSubtitles(input: PlayGrantInput, db: Database.D
 async function selectedManagedSubtitle(input: SelectManagedSubtitle, db: Database.Database, authorize?: () => void) {
   const current = await verifySubtitleAnchor(input, db, undefined, authorize)
   const filename = sidecarPath(current.file, input.name)
+  await checkOwner(current.file, filename)
   const result = await inspectSubtitleOutput(filename).catch(() => null)
   authorize?.()
   if (!result?.revision || subtitleRevision(input, current.revision, result.revision) !== input.revision ||
@@ -156,7 +171,7 @@ export async function readManagedSubtitle(input: SelectManagedSubtitle, db: Data
 export async function attachManagedSubtitle(input: AttachManagedSubtitle, db: Database.Database, authorize: () => void): Promise<{ name: string }> {
   const content = Buffer.from(input.body, 'base64')
   if (!content.length || content.length > MANAGE_SUBTITLE_MAX_BYTES || content.toString('base64') !== input.body ||
-    !/^[^/\\:\p{Cc}]+\.(srt|ass)$/iu.test(input.name)) throw structuredError('INVALID_INPUT', '仅支持 4 MiB 以内的 SRT / ASS 字幕')
+    !validSidecarName(input.name)) throw structuredError('INVALID_INPUT', '仅支持 4 MiB 以内的 SRT / ASS 字幕')
   const current = await verifySubtitleAnchor(input, db, input.anchorRevision, authorize)
   const suffix = createHash('sha256').update(input.name).update(content).digest('hex').slice(0, 12)
   const name = matchesSubtitle(current.file, input.name) ? input.name
@@ -164,6 +179,7 @@ export async function attachManagedSubtitle(input: AttachManagedSubtitle, db: Da
   const filename = sidecarPath(current.file, name)
   return mutateSidecars(filename, async () => {
     await verifySubtitleAnchor(input, db, input.anchorRevision, authorize)
+    await checkOwner(current.file, filename)
     const previous = await inspectSubtitleOutput(filename)
     if (previous) {
       if (previous.revision && (await readSidecar(filename, previous.revision)).equals(content)) return { name: previous.name }
@@ -171,7 +187,10 @@ export async function attachManagedSubtitle(input: AttachManagedSubtitle, db: Da
     }
     if ((await discoverSubtitleFiles(current.file)).length >= 128) throw structuredError('INVALID_INPUT', '每个片源最多加载 128 个字幕文件')
     try {
-      await publishSubtitleFile(filename, content, false, async () => { await verifySubtitleAnchor(input, db, input.anchorRevision, authorize) })
+      await publishSubtitleFile(filename, content, false, async () => {
+        await checkOwner(current.file, filename)
+        await verifySubtitleAnchor(input, db, input.anchorRevision, authorize)
+      })
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw structuredError('VERSION_CONFLICT', '同名字幕已存在')
       throw error
@@ -197,10 +216,11 @@ export async function publishManageSubtitle(input: WriteSubtitleSidecar, db: Dat
     authorize()
     const current = anchor(input, db)
     if (current.revision !== input.anchorRevision) throw structuredError('VERSION_CONFLICT', '影片文件已变化，生成结果可另存')
-    await checkStem(current.file)
+    const filename = subtitleOutputPath(current.file, input.output)
+    await checkOwner(current.file, filename)
     authorize()
     if (anchor(input, db).revision !== current.revision) throw structuredError('VERSION_CONFLICT', '影片文件已变化')
-    return subtitleOutputPath(current.file, input.output)
+    return filename
   }
   const filename = await verify()
   return mutateSidecars(filename, async () => {

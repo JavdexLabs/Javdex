@@ -28,10 +28,10 @@ interface Dependencies {
 /** The player is only a subscriber. Detaching never cancels the durable job. */
 export function createBackgroundSubtitleDisplay(deps: Dependencies) {
   let attached: { session: string; job: string; audio: number; file: string; previous: number | null; controller: AbortController } | null = null
-  let saved: { session: string; selection: Awaited<ReturnType<SavedSubtitleFiles['selectSavedAiSubtitle']>> } | null = null
+  let saved: { session: string; audio: number | null | undefined; selection: Awaited<ReturnType<SavedSubtitleFiles['selectSavedAiSubtitle']>> } | null = null
   let pendingSelection: { file: string; controller: AbortController } | null = null
   let savedAvailability: { session: string; output: NonNullable<AiSubtitleSnapshot['savedSubtitle']>['output'] } | null = null
-  let starting: { session: string; audio?: number } | null = null
+  let starting: { session: string; audio: number | null | undefined } | null = null
   let selectedSession: string | null = null, closed = false
   let display: AiSubtitleSnapshot['display'] = 'bilingual', fontSize = 42
   let first = false, document = '', rendering: Promise<void> | null = null, displayError: string | null = null
@@ -100,11 +100,11 @@ export function createBackgroundSubtitleDisplay(deps: Dependencies) {
   async function start(id: string): Promise<boolean> {
     if (closed || deps.playback()?.sessionId !== id) throw new Error('播放会话已变化')
     if (attached?.session === id || saved?.session === id) return true
-    const request: NonNullable<typeof starting> = { session: id }
+    const request: NonNullable<typeof starting> = { session: id, audio: deps.native.selectedAudioStream?.() }
     starting = request; selectedSession = id
     const current = (): boolean => starting === request && !closed
       && deps.playback()?.sessionId === id && deps.playback()?.phase !== 'error'
-      && (request.audio == null || deps.native.selectedAudioStream?.() === request.audio)
+      && (request.audio === undefined || deps.native.selectedAudioStream?.() === request.audio)
     const selectSaved = async (): Promise<boolean> => {
       const files = deps.savedFiles
       await files?.refresh()
@@ -116,7 +116,8 @@ export function createBackgroundSubtitleDisplay(deps: Dependencies) {
       pendingSelection = { file: file.file, controller }
       try {
         const selection = await files.selectSavedAiSubtitle(id, file, controller.signal)
-        if (current()) { saved = { session: id, selection }; changed() }
+        if (current()) { saved = { session: id, audio: request.audio, selection }; changed() }
+        else if (starting === request && !controller.signal.aborted) files.restoreSavedAiSubtitle(id, selection)
       } finally {
         if (pendingSelection?.controller === controller) pendingSelection = null
       }
@@ -130,11 +131,10 @@ export function createBackgroundSubtitleDisplay(deps: Dependencies) {
       if (!current() || !playback) return true
       const source = deps.source(id)
       const duration = playback.seekable ? playback.duration : null
-      const audio = deps.native.selectedAudioStream?.()
+      const audio = request.audio
       if (!deps.base().installed) throw new Error('请先下载离线字幕模型与运行库')
       if (duration == null) throw new Error('请等待影片加载完成')
       if (audio == null) throw new Error('请选择影片内的音轨')
-      request.audio = audio
       const job = await deps.jobs.startForPlayback(source, audio, duration, current)
       if (!current()) return true
       if (!job) {
@@ -199,9 +199,9 @@ export function createBackgroundSubtitleDisplay(deps: Dependencies) {
     tick(playback: PlaybackSnapshot | null, remoteInference = false): void {
       if (closed) return
       remoteBusy = remoteInference
-      if (attached && (playback?.sessionId !== attached.session || playback.phase === 'error')) void detach()
-      else if (attached && deps.native.selectedAudioStream?.() != null && deps.native.selectedAudioStream() !== attached.audio) void detach()
-      if (saved && (playback?.sessionId !== saved.session || playback.phase === 'error')) void detach()
+      const owner = attached ?? saved
+      if (owner && (playback?.sessionId !== owner.session || playback.phase === 'error' ||
+        owner.audio !== undefined && deps.native.selectedAudioStream?.() !== owner.audio)) void detach()
       const candidate = playback && playback.phase !== 'error'
         ? deps.savedFiles?.savedAiSubtitle(playback.sessionId) : null
       const availability = candidate && playback ? { session: playback.sessionId, output: candidate.output } : null

@@ -1,12 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { statSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import type Database from 'better-sqlite3'
 import type { ImageThumbnailSize } from '@shared/imageVariants'
 import { MediaLibraryRepoError } from '@library/db/mediaLibraryRepo'
-import { getVideoResourceInLibrary } from '@library/db/videoRepo'
-import { inspectManagedSubtitleAnchor } from '@library/scan/subtitleAnchor'
 import { assertUniqueSubtitleStem } from '@library/sidecarSubtitles'
 import {
   MediaLibraryRootFileAccessError, MediaLibraryRootFileMissingError, MediaLibraryRootFileUnavailableError
@@ -756,14 +753,11 @@ export class JellyfinServer {
       throw new WebError(404, '播放资源不属于此影片')
     }
     if (resource.strm) {
-      const entry = getVideoResourceInLibrary(membership.libraryId, resource.id, this.catalog.database())
-      if (!entry || entry.video_id !== membership.videoId) throw new WebError(404, '原片资源暂不可用')
       try {
-        const url = new URL(entry.locator)
-        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('无效的 STRM 直链')
-        const { file } = inspectManagedSubtitleAnchor(entry)
+        const result = this.media.media(membership.videoId, resource.id, true, { strm: true })
+        if (!result.file || !result.redirect) throw new WebError(404, 'STRM 资源暂不可用')
         const extension = jellyfinSourceExtension(resource)
-        return { file, stat: statSync(file), id, extension, duration: resource.duration, redirect: url.href,
+        return { ...result, id, extension, duration: resource.duration,
           mime: VIDEO_MIMES[`.${extension}`] ?? 'application/octet-stream' }
       } catch { throw new WebError(404, 'STRM 资源暂不可用') }
     }

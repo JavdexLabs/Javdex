@@ -36,6 +36,7 @@ import { ModelManagementError, modelManagement } from '../agent-platform/modelMa
 import type { CatalogBackend } from '../application/catalogBackend'
 import { ipcMutation } from '../application/mutationContext'
 import { structuredError } from '@shared/protocol/errors'
+import { localModelGroup } from '@shared/desktop/localModels'
 import type { WebAccessStatus, WebDevice } from '@shared/webTypes'
 
 function mapRemoteBrowserStatus(value: unknown): WebAccessStatus {
@@ -313,7 +314,11 @@ export function registerSettingsHandlers(ctx: IpcContext, backend: CatalogBacken
       const model = snapshot.models.find(item => item.id === command.model)
       const variant = model?.variants.find(item => item.id === (command.variant ?? model.selectedVariant))
       if (!model || !variant) throw new Error('当前配置中没有此模型或精度')
-      if (snapshot.supported && !variant.runtimeReady) throw new Error(`请先安装${command.model === 'kotoba' ? '语音' : '文本'}模型的基础运行环境；GPU 加速支持可选`)
+      if (snapshot.supported && !variant.runtimeReady) {
+        const group = localModelGroup(command.model)
+        const name = group === 'speech-experimental' ? 'Haas 语音识别' : group === 'speech' ? 'Whisper 语音识别' : '文本'
+        throw new Error(`请先安装${name}模型的基础运行环境，GPU 加速支持可选`)
+      }
       const options = { title: `导入 ${model.name} · ${variant.precision} · ${variant.publisher}`,
         properties: ['openFile'] as Array<'openFile'>,
         filters: [{ name: '模型文件', extensions: variant.format === 'GGUF' ? ['gguf'] : ['bin'] }, { name: '所有文件', extensions: ['*'] }] }

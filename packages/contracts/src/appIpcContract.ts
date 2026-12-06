@@ -470,7 +470,7 @@ export interface AppIpcContract {
   [IPC.PLAYBACK_VIEWPORT]: { args: [viewport: import('./desktop/playback').PlaybackViewport]; result: void }
   [IPC.PLAYBACK_SUBTITLE]: { args: [sessionId: string]; result: void }
   [IPC.PLAYBACK_AI_SUBTITLE_SNAPSHOT]: { args: []; result: import('./desktop/aiSubtitles').AiSubtitleSnapshot }
-  [IPC.SUBTITLE_TASKS_SNAPSHOT]: { args: []; result: import('./desktop/subtitleTasks').SubtitleTasksSnapshot }
+  [IPC.SUBTITLE_TASKS_SNAPSHOT]: { args: [target?: import('./desktop/playback').PlaybackTarget]; result: import('./desktop/subtitleTasks').SubtitleTasksSnapshot }
   [IPC.SUBTITLE_BATCH_CONTEXT]: { args: []; result: string }
   [IPC.SUBTITLE_BATCH_PREVIEW]: { args: [context: string, libraryId: number, videoId: number, resourceId: number | null]; result: import('./desktop/subtitleTasks').BatchSubtitlePreview }
   [IPC.SUBTITLE_BATCH_SUBMIT]: { args: [context: string, libraryId: number, output: import('./desktop/subtitleTasks').SubtitleOutput, items: import('./desktop/subtitleTasks').BatchSubtitleItem[]]; result: import('./desktop/subtitleTasks').BatchSubtitleResult[] }

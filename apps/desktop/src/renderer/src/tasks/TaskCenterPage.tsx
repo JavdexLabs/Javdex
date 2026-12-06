@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, Captions, FolderSearch, Languages, ListChecks, Search } from 'lucide-react'
 import { api } from '../api'
 import ScrollViewport from '../components/ScrollViewport'
-import EmptyState from '../components/EmptyState'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
 import { useBatchScrapeActivity } from '../hooks/useBatchScrapeActivity'
 import { pendingCenterPath } from '../listView/pendingRoutes'
@@ -47,7 +46,7 @@ export default function TaskCenterPage(): JSX.Element {
     setRefreshing(true)
     try { await Promise.allSettled([data.refresh(), scans.refetch(), ...(batches.refresh ? [batches.refresh()] : [])]) } finally { setRefreshing(false) }
   }
-  const tasks = data.local ? data.subtitles.data?.tasks ?? [] : []
+  const tasks = data.subtitles.data?.tasks ?? []
   const subtitle = tasks.find(subtitleIsRunning) ?? tasks.find(job => job.status === 'queued')
   const batchList = [batches.videoBatch, batches.actressBatch].filter(batch => batch && batch.status !== 'idle')
   const activeBatch = batchList.find(batch => batch?.status === 'running') ?? batchList.find(batch => batch?.status === 'paused')
@@ -62,11 +61,11 @@ export default function TaskCenterPage(): JSX.Element {
   const rawFilter = new URLSearchParams(location.search).get('status')
   const filter: SubtitleTaskFilter = rawFilter === 'attention' || rawFilter === 'finished' ? rawFilter : 'active'
   return <TaskCenterFrame tab={tab} onRefresh={() => void refresh()} refreshing={refreshing}>
-    <ScrollViewport key={tab} variant={tab === 'translation' || tab === 'subtitles' && data.local ? 'fill' : 'scroll'} className={styles.body}>
+    <ScrollViewport key={tab} variant={tab === 'translation' || tab === 'subtitles' ? 'fill' : 'scroll'} className={styles.body}>
       {tab === 'overview' && <>
         <div className={styles.overview}>
           <div className={styles.overviewHead}><span>任务概览</span><span>
-            {scans.isError || batches.error || data.local && data.subtitles.isError ? '部分任务状态读取失败' : scans.isPending || batches.loading || data.local && data.subtitles.isPending ? '正在读取任务状态…' : `${running} 项运行中`}
+            {scans.isError || batches.error || data.subtitles.isError ? '部分任务状态读取失败' : scans.isPending || batches.loading || data.subtitles.isPending ? '正在读取任务状态…' : `${running} 项运行中`}
             {' · '}{typeof data.attention === 'number' ? `${data.attention} 项需处理` : data.attention === 'error' ? '待处理数量读取失败' : '正在读取待处理数量…'}
           </span></div>
           <OverviewRow icon={<ListChecks size={20} />} title="待确认" hint="资料与资源归属" tab="pending" action="去处理" warning={typeof data.pending === 'number' && data.pending > 0} state={pendingText}>
@@ -84,11 +83,11 @@ export default function TaskCenterPage(): JSX.Element {
             <p>{activeBatch ? activeBatch === batches.videoBatch ? '影片批量刮削' : '演员批量刮削' : '暂无运行中的批量刮削'}</p>
             {activeBatch && <><p className={styles.muted}>{activeBatch.currentCode ? `当前 ${activeBatch.currentCode}` : '等待继续执行'}</p><TaskProgress value={activeBatch.total > 0 ? activeBatch.current / activeBatch.total * 100 : null} label="批量刮削进度" /></>}
           </OverviewRow>
-          <OverviewRow icon={<Captions size={20} />} title="字幕" hint="AI 识别与翻译" tab="subtitles" state={!data.local ? '本机功能' : subtitleError ?? (subtitle ? <><span>{subtitleProgress(subtitle) == null ? '准备中' : `${subtitleProgress(subtitle)}%`}</span><small>{subtitle.status === 'saving' ? '保存中' : subtitle.status === 'queued' ? '排队中' : '生成中'}</small></> : data.subtitleAttention ? <span className={styles.warning}>{data.subtitleAttention} 项需处理</span> : '空闲')}>
-            <p>{!data.local ? '切换到本机资料库后管理字幕任务' : subtitle?.title ?? '暂无运行中的字幕任务'}</p>
+          <OverviewRow icon={<Captions size={20} />} title="字幕" hint="AI 识别与翻译" tab="subtitles" state={subtitleError ?? (subtitle ? <><span>{subtitleProgress(subtitle) == null ? '准备中' : `${subtitleProgress(subtitle)}%`}</span><small>{subtitle.status === 'saving' ? '保存中' : subtitle.status === 'queued' ? '排队中' : '生成中'}</small></> : data.subtitleAttention ? <span className={styles.warning}>{data.subtitleAttention} 项需处理</span> : '空闲')}>
+            <p>{subtitle?.title ?? '暂无运行中的字幕任务'}</p>
             {subtitle && <><TaskProgress value={subtitleProgress(subtitle)} label="字幕生成进度" /><p className={styles.muted}>识别 {playbackTime(subtitle.recognizedSeconds)}{subtitle.output === 'bilingual' ? ` · 翻译 ${playbackTime(subtitle.translatedSeconds)}` : ''}</p></>}
-            {data.local && <p className={styles.muted}>{tasks.filter(job => job.status === 'queued').length} 项排队
-              {data.subtitleAttention > 0 && <> · <Link draggable={false} className={`${styles.link} ${styles.warning}`} to={taskCenterPath('subtitles', 'attention')}>{data.subtitleAttention} 项需要处理</Link></>}</p>}
+            <p className={styles.muted}>{tasks.filter(job => job.status === 'queued').length} 项排队
+              {data.subtitleAttention > 0 && <> · <Link draggable={false} className={`${styles.link} ${styles.warning}`} to={taskCenterPath('subtitles', 'attention')}>{data.subtitleAttention} 项需要处理</Link></>}</p>
           </OverviewRow>
           <OverviewRow icon={<Languages size={20} />} title="翻译" hint="影片标题与简介" tab="translation"
             warning={data.translationAttention > 0} state={data.translations.isError ? '读取失败' : data.translationAttention ? `${data.translationAttention} 项需处理`
@@ -101,8 +100,7 @@ export default function TaskCenterPage(): JSX.Element {
       </>}
       {tab === 'scan' && <ScanTaskList libraries={data.libraries.data ?? []} loading={data.libraries.isPending} error={data.libraries.isError || scans.isError} active={scans.data ?? []} refresh={refresh} />}
       {tab === 'scrape' && <ScrapeTaskList />}
-      {tab === 'subtitles' && (data.local ? <SubtitleTasksDialog filter={filter} onFilterChange={value => navigate(taskCenterPath('subtitles', value))} />
-        : <EmptyState title="字幕任务在本机资料库中管理">远程影片播放时的实时字幕仍在播放器内使用。</EmptyState>)}
+      {tab === 'subtitles' && <SubtitleTasksDialog filter={filter} onFilterChange={value => navigate(taskCenterPath('subtitles', value))} />}
       {tab === 'translation' && <TranslationTasks key={JSON.stringify([session.catalogId, session.serverId, session.generation])}
         filter={filter} onFilterChange={value => navigate(taskCenterPath('translation', value))} />}
     </ScrollViewport>

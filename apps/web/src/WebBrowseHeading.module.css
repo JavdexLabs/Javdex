@@ -36,6 +36,7 @@
 }
 
 .count {
+  min-inline-size: 14ch;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }

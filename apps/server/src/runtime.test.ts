@@ -4213,7 +4213,8 @@ describe('server runtime lifecycle', () => {
     const hello = await postManage(base, 'handshake.get', { input: {} }, { appVersion: '' })
     assert.equal((hello.json as { capabilities: { videoSubtitleFiles?: boolean } }).capabilities.videoSubtitleFiles, true)
     for (const extension of ['mp4', 'strm']) {
-      const clip = path.join(mediaRoot, `SUB-MANAGED-${extension}.${extension}`)
+      const stem = `SUB-MANAGED-${extension}${extension === 'strm' && process.platform !== 'win32' ? ':chapter' : ''}`
+      const clip = path.join(mediaRoot, `${stem}.${extension}`)
       const locator = 'https://media.invalid/direct?signature=fixture'
       fs.writeFileSync(clip, extension === 'mp4' ? 'video bytes' : locator)
       const { fileId, videoId } = await insertBoundVideo(`SUB-MANAGED-${extension}`, clip)
@@ -4234,7 +4235,7 @@ describe('server runtime lifecycle', () => {
       assert.equal((await publish(write, {})).status, 401)
       assert.notEqual((await publish({ ...write, videoId: videoId + 10000 })).status, 200)
       assert.notEqual((await publish({ ...write, anchorRevision: 'a'.repeat(64) })).status, 200)
-      const subtitle = path.join(mediaRoot, `SUB-MANAGED-${extension}.zh-ja.ai.ass`)
+      const subtitle = path.join(mediaRoot, `${stem}.zh-ja.ai.ass`)
       const [one, two] = await Promise.all([publish(), publish()])
       assert.equal(one.status, 200, JSON.stringify(one.json))
       assert.equal(two.status, 200, JSON.stringify(two.json))
@@ -4259,14 +4260,17 @@ describe('server runtime lifecycle', () => {
         assert.equal(attached.status, 200, JSON.stringify(attached.json))
         assert.deepEqual((await mutate('subtitles.attachFile', upload)).json, attached.json)
         const { name } = attached.json as { name: string }
-        assert.match(name, new RegExp(`^SUB-MANAGED-${extension}\\.external-[a-f0-9]{12}\\.srt$`))
+        assert.match(name, new RegExp(`^${stem}\\.external-[a-f0-9]{12}\\.srt$`))
         const list = async () => {
           const result = await read('subtitles.listFiles', resource)
           assert.equal(result.status, 200, JSON.stringify(result.json))
           return (result.json as { files: Array<{ name: string; revision: string }> }).files
         }
         const listed = await list()
-        assert.deepEqual(listed.map(file => file.name).sort(), [name, `SUB-MANAGED-${extension}.zh-ja.ai.ass`].sort())
+        assert.deepEqual(listed.map(file => file.name).sort(), [name, `${stem}.zh-ja.ai.ass`].sort())
+        const generated = listed.find(file => file.name === `${stem}.zh-ja.ai.ass`)!
+        assert.deepEqual((await read('subtitles.readFile', { ...resource, name: generated.name, revision: generated.revision })).json,
+          { body: Buffer.from(replacement.content).toString('base64') })
         const selected = { ...resource, name, revision: listed.find(file => file.name === name)!.revision }
         assert.deepEqual((await read('subtitles.readFile', selected)).json, { body: upload.body })
         assert.notEqual((await read('subtitles.readFile', { ...selected, videoId: videoId + 10000 })).status, 200)

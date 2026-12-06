@@ -9,7 +9,7 @@ import type { SubtitleFilesSnapshot, SubtitleFileView, SubtitleOutput } from '@s
 import type { NativePlayback } from './nativePlayback'
 import type { PlaybackSource } from './playbackSource'
 import { atomicWrite } from '../utils/atomicWrite'
-import { discoverSubtitleFiles } from '@library/sidecarSubtitles'
+import { assertSubtitleFileOwner, discoverSubtitleFiles } from '@library/sidecarSubtitles'
 import { inspectSubtitleOutput, normalizeSubtitlePath as normalize, subtitleOutputPath } from './aiSubtitles/subtitleFiles'
 import type { SubtitleStorage } from './aiSubtitles/subtitleStorage'
 
@@ -93,10 +93,10 @@ export function createSubtitleDiscovery(deps: Dependencies) {
     return createHash('sha256').update(JSON.stringify([source.resumeKey, normalize(file), normalize(actual), inspected.revision,
       ...(source.mode === 'strm' ? [normalize(media)] : [])])).digest('hex')
   }
-  async function files(source: PlaybackSource, includeDeleteRevisions = true): Promise<SubtitleFilesSnapshot> {
+  async function files(source: PlaybackSource, includeDeleteRevisions = true, mediaPath?: string): Promise<SubtitleFilesSnapshot> {
     if (closed || !isLocal(source)) throw new Error('字幕文件管理需要本机资源')
     await ready; await deps.validate(source)
-    const media = await anchor(source)
+    const media = mediaPath ?? await anchor(source)
     let found: string[] = [], error = storageError
     try { found = await discoverSubtitleFiles(media) }
     catch { error = error ?? '无法读取影片目录，请检查目录是否可访问' }
@@ -132,6 +132,7 @@ export function createSubtitleDiscovery(deps: Dependencies) {
       await removeOutput(filename, async () => {
         await deps.validate(source)
         if (closed) throw new Error('字幕管理已关闭')
+        if (selected.source === 'directory') await assertSubtitleFileOwner(await anchor(source), filename)
         const current = await fileRevision(source, filename).catch(() => undefined)
         if (current !== revision) throw new Error('字幕文件已变化，请刷新列表后重新确认')
         if (closed) throw new Error('字幕管理已关闭')
@@ -209,7 +210,8 @@ export function createSubtitleDiscovery(deps: Dependencies) {
     const valid = (): boolean => !closed && !controller.signal.aborted && deps.playback()?.sessionId === id
     const sidecars = isLocal(source) ? null : await deps.readSidecars!(source, AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]), downloaded)
     if (!valid()) return
-    const snapshot = sidecars ? null : await files(source, false)
+    const media = sidecars ? null : await anchor(source)
+    const snapshot = media ? await files(source, false, media) : null
     const entry = entries[source.resumeKey]
     const candidates = snapshot?.files.filter(file => file.available).map(file => file.path) ?? []
     const missing = snapshot?.files.filter(file => !file.available).map(file => file.name) ?? []
@@ -225,14 +227,16 @@ export function createSubtitleDiscovery(deps: Dependencies) {
       if (track.error) { missing.push(track.name); continue }
       seen.add(track.name)
       if (previous?.revision === track.revision) { candidates.push(previous.file); continue }
-      if (track.content === undefined || !/^[^/\\:\p{Cc}]+\.(srt|ass)$/iu.test(track.name)) continue
+      if (track.content === undefined || !/^[^/\\\p{Cc}]+\.(srt|ass)$/iu.test(track.name)) continue
       if (!sidecarDirectory) {
         const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-subtitles-'))
         if (!valid()) { await fs.rmdir(directory); return }
         sidecarDirectory = directory
       }
-      const revision = createHash('sha256').update(track.revision).digest('hex')
-      const file = path.join(sidecarDirectory, revision, track.name)
+      const revision = createHash('sha256').update(JSON.stringify([track.name, track.revision])).digest('hex')
+      const name = process.platform === 'win32' && /[<>:"|?*]|^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])\./i.test(track.name)
+        ? `subtitle${path.extname(track.name)}` : track.name
+      const file = path.join(sidecarDirectory, revision, name)
       await atomicWrite(file, track.content)
       if (!valid()) return
       if (previous) {
@@ -271,7 +275,7 @@ export function createSubtitleDiscovery(deps: Dependencies) {
       } catch { missing.push(path.basename(file)) }
     }
     if (!valid()) return
-    savedAiFile = findSavedAiFile(source, candidates)
+    savedAiFile = findSavedAiFile(candidates, media)
     notice = missing.length ? `部分字幕不可用：${missing.join('、')}` : snapshot?.error ?? null
     if (epoch !== intent || explicitSession === id || replacement) return
     // Only restore once. Explicit commands invalidate the pending selection.
@@ -307,21 +311,14 @@ export function createSubtitleDiscovery(deps: Dependencies) {
     downloaded.clear()
     session = id; intent++; loading = false; loaded = new Set(); savedAiFile = null; pending = null; notice = null
   }
-  function findSavedAiFile(source: PlaybackSource, candidates: string[]): SavedAiSubtitle | null {
-    const available = new Set(candidates.map(file => normalize(file)))
+  function findSavedAiFile(candidates: string[], media: string | null): SavedAiSubtitle | null {
+    const available = new Map(candidates.map(file => [normalize(file), file]))
     for (const output of ['bilingual', 'japanese'] as const) {
-      const downloadedFile = [...downloaded.values()].find(track => track.output === output && available.has(normalize(track.file)))?.file
-      if (downloadedFile && loaded.has(normalize(downloadedFile)) && available.has(normalize(downloadedFile))) return { file: downloadedFile, output }
-      const ass = source.mode === 'local' ? subtitleOutputPath(source.locator, output) : null
-      if (!ass) {
-        const expected = source.mediaName ? subtitleOutputPath(source.mediaName, output) : null
-        const match = candidates.find(file => expected && (path.basename(file) === expected || path.basename(file) === expected.replace(/\.ass$/i, '.srt')) && loaded.has(normalize(file)))
-        if (match) return { file: match, output }
-        continue
-      }
-      for (const file of [ass, ass.replace(/\.ass$/i, '.srt')]) {
-        const key = normalize(file)
-        if (!deleting.has(key) && loaded.has(key) && available.has(key)) return { file, output }
+      for (const extension of ['.ass', '.srt']) {
+        const file = media ? available.get(normalize(subtitleOutputPath(media, output).replace(/\.ass$/, extension)))
+          : [...downloaded.values()].find(track => track.output === output && path.extname(track.file).toLowerCase() === extension
+            && available.has(normalize(track.file)) && loaded.has(normalize(track.file)))?.file
+        if (file && !deleting.has(normalize(file)) && loaded.has(normalize(file))) return { file, output }
       }
     }
     return null

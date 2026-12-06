@@ -8,9 +8,11 @@ import type {
   WebVideo
 } from '@shared/webTypes'
 import type { Video } from '@shared/videoTypes'
+import { isHttpStrmResource } from '@shared/videoResourceLinks'
 import { getVideoDetail } from '@library/db/videoRepo'
 import { createHomeDiscoveryRepo } from '@library/db/homeDiscoveryRepo'
 import { createAuthorizedMediaLibraryRootFileInspector } from '@library/scan/mediaLibraryRootFileGuard'
+import { inspectManagedSubtitleAnchor } from '@library/scan/subtitleAnchor'
 import { mediaAssetStore } from '@library/mediaAssetStore'
 import { VIDEO_MIMES, WebError } from './http'
 
@@ -257,11 +259,17 @@ export class WebCatalog {
       throw new WebError(404, '图片格式不可用')
     return image
   }
-  media(id: number, resourceId: number, download = false) {
+  media(id: number, resourceId: number, download = false, options?: { strm: true }) {
     const resource = this.visibleDetail(id).resources.find(
       (r) => r.id === resourceId
     )
     if (!resource) throw new WebError(404, '资源不存在')
+    if (options?.strm && isHttpStrmResource(resource)) {
+      const redirect = externalTarget(resource.locator)
+      if (!redirect) throw new WebError(404, 'STRM 资源暂不可用')
+      const { file, stat } = inspectManagedSubtitleAnchor(resource)
+      return { file, stat, mime: 'application/octet-stream', redirect } as const
+    }
     if (resource.kind === 'direct' && !download) {
       const target = externalTarget(resource.locator)
       if (target) return { redirect: target } as const

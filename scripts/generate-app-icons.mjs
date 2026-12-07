@@ -64,4 +64,31 @@ for (const [name, data] of [['icon.ico', windowsIcon()], ['icon.icns', macIcon()
   await write(`build/${name}`, data)
   await write(`build/icons/${name}`, data)
 }
-console.log('Generated app icons from resources/icon.svg')
+
+// Only Electron.app needs a precomposed Dock tile. The 692px artwork matches the
+// 644px visible mark macOS renders from the unframed ICNS on a 1024px canvas.
+const dockBackground = await readFile(new URL('resources/icon-mac-dev-background.svg', root))
+const dockMark = await sharp(source).resize(692, 692).png().toBuffer()
+await write('build/icon-mac-dev.png', await sharp(dockBackground).composite([{ input: dockMark }]).png().toBuffer())
+
+// Use the original paths, including the faces underneath the play mark. Render
+// their tones first, then use the result as the macOS template's alpha channel.
+const trayTones = new Map([
+  ['#95cbeb', '#ffffff'],
+  ['#5ba7d9', '#c0c0c0'],
+  ['#1880be', '#808080'],
+  ['#fff', '#000000'] // Knock out the entire triangle, including the face behind it.
+])
+const trayMask = Buffer.from(source.toString().replace(/fill="([^"]+)"/g, (_, color) => {
+  if (!trayTones.has(color)) throw new Error(`Missing menu bar tone for ${color}`)
+  return `fill="${trayTones.get(color)}"`
+}))
+for (const [suffix, size] of [['', 16], ['@2x', 32]]) {
+  const alpha = await sharp(trayMask).resize(size, size).flatten({ background: '#000' })
+    .extractChannel('red').raw().toBuffer()
+  const png = await sharp({ create: { width: size, height: size, channels: 3, background: '#000' } })
+    .joinChannel(alpha, { raw: { width: size, height: size, channels: 1 } })
+    .withMetadata({ density: 72 * size / 16 }).png().toBuffer()
+  await write(`resources/trayTemplate${suffix}.png`, png)
+}
+console.log('Generated application and menu bar icons')

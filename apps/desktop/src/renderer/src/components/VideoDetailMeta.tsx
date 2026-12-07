@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { type Ref, Fragment, useEffect, useRef, useState } from 'react'
 import { Check, Copy, Ellipsis, ExternalLink, Link2, Play } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { ScrapedStatus } from '@shared/commonTypes'
@@ -628,6 +628,7 @@ export function VideoMaintenanceInfo({ video }: { video: VideoDetail }): JSX.Ele
 
 export function VideoDetailSecondaryMeta({
   video,
+  resourcesRef,
   onOpenResource,
   onBuiltinResource,
   onRevealResource,
@@ -640,6 +641,7 @@ export function VideoDetailSecondaryMeta({
   onAddResource
 }: {
   video: VideoDetail
+  resourcesRef?: Ref<HTMLDivElement>
   onOpenResource?: (resourceId: number, player?: 'external') => void
   onBuiltinResource?: (resourceId: number) => void
   onRevealResource?: (resourceId: number) => void
@@ -654,7 +656,7 @@ export function VideoDetailSecondaryMeta({
   const multiResources = video.resources.length > 1
 
   return (
-    <div className={styles.sections}>
+    <div className={styles.sections} ref={resourcesRef} role="region" aria-label="影片资源" tabIndex={-1}>
       <DetailSection>
         <DetailSectionHead>
           <DetailSectionTitle grow>影片资源</DetailSectionTitle>

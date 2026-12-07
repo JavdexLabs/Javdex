@@ -1,11 +1,3 @@
-.modal {
-  height: min(720px, calc(100vh - 48px));
-}
-
-.modalBody {
-  padding-bottom: var(--focus-ring-space);
-}
-
 .picker {
   display: flex;
   flex-direction: column;

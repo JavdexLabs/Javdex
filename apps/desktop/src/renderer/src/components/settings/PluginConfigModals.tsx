@@ -200,6 +200,7 @@ export function PluginConfigModal({
         confirmText="保存"
         confirmDisabled={saving}
         size="lg"
+        layout="form"
         busy={saving}
         onCancel={handleCancel}
         onConfirm={() => {
@@ -437,7 +438,7 @@ export function PluginConfigModal({
             </section>
           )}
 
-          <section className={`${styles.panel} ${styles.panelAccent}`}>
+          <section className={styles.panel}>
             <div className={styles.panelHead}>
               <h4 className={styles.panelTitle}>访问间隔</h4>
               <span className={styles.caption}>批量刮削时按站点独立计算</span>

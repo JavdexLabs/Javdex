@@ -93,9 +93,51 @@
     border-left: 0;
   }
 
+  .root[data-count-only] {
+    flex-wrap: nowrap;
+  }
+
+  .root[data-count-only] > .end {
+    width: auto;
+  }
+
   .controls {
     min-width: 0;
     flex: 1 1 auto;
     flex-wrap: wrap;
+  }
+}
+
+.context {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.context:empty {
+  display: none;
+}
+
+.context:disabled {
+  opacity: 0.7;
+}
+
+.root[data-selecting] {
+  position: relative;
+}
+
+.root[data-selecting] > :not(.selection) {
+  visibility: hidden;
+}
+
+.selection {
+  position: absolute;
+  inset: auto 0 0;
+}
+
+@media (width <= 1120px) {
+  .root[data-selecting] > :not(.selection, .end) {
+    visibility: visible;
   }
 }

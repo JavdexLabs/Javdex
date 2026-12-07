@@ -210,8 +210,8 @@ export default function SeriesDetailPage(): JSX.Element {
               />
             }
             meta={<>
-                <span>{STATUS[series.status]}</span>
-                <span>所属：{series.ownerOrganization?.mainName ?? '未归属'}</span>
+                {series.status !== 'unknown' && <span>{STATUS[series.status]}</span>}
+                {series.ownerOrganization && <span>所属：{series.ownerOrganization.mainName}</span>}
                 {lifetime && <span>生命周期：{lifetime}</span>}
                 {series.releaseYearStart && (
                   <span>

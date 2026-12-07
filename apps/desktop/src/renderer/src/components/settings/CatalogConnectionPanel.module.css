@@ -70,11 +70,6 @@
   user-select: text;
 }
 
-.playerFooter > svg {
-  flex-shrink: 0;
-  margin-top: calc(var(--settings-gap-sm, 8px) / 4);
-}
-
 .statusFact > dd > svg {
   flex: 0 0 auto;
 }
@@ -352,113 +347,6 @@
   min-width: 0;
 }
 
-.playerRows {
-  display: grid;
-  min-width: 0;
-}
-
-.playerRow,
-.playerResumeRow,
-.playerMaintenanceRow {
-  border-top: 1px solid var(--border-subtle);
-}
-
-.playerRow {
-  display: grid;
-  grid-template-columns: minmax(calc(var(--control-h-md) * 4), 22%) minmax(0, 1fr);
-  align-items: start;
-  gap: var(--form-section-gap);
-  padding-block: var(--form-field-gap);
-}
-
-.playerRowLabel,
-.playerRowContent,
-.playerMaintenanceCopy {
-  display: grid;
-  min-width: 0;
-  gap: calc(var(--settings-gap-sm, 8px) / 2);
-}
-
-.playerFieldLabel,
-.playerRowTitle {
-  color: var(--text-primary);
-  font-size: var(--settings-fs-body, 13px);
-  font-weight: var(--settings-fw-label, 600);
-  line-height: var(--settings-lh, 1.45);
-}
-
-.playerFieldLabel {
-  display: flex;
-  min-height: var(--control-h-md);
-  align-items: center;
-}
-
-.playerModes {
-  justify-self: start;
-  max-width: 100%;
-}
-
-.playerModeOption {
-  min-height: var(--control-h-md);
-  white-space: nowrap;
-}
-
-.playerNote {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--settings-fs-secondary, 12px);
-  line-height: var(--settings-lh, 1.45);
-  overflow-wrap: anywhere;
-}
-
-.playerResumeRow {
-  --settings-switch-row-pad-x: 0px;
-
-  padding-block: calc(var(--settings-gap-sm, 8px) / 2);
-}
-
-.playerMaintenanceRow {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--form-section-gap);
-  padding-block: var(--form-section-gap);
-}
-
-.playerClearButton {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
-.playerInputRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: var(--settings-gap-sm, 8px);
-}
-
-.playerPickButton {
-  --workspace-button-min-height: var(--control-h-md);
-
-  flex-shrink: 0;
-  gap: var(--settings-gap-sm, 8px);
-  white-space: nowrap;
-}
-
-.playerFooter {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--settings-gap-sm, 8px);
-  margin: 0;
-  padding-top: var(--form-field-gap);
-  border-top: 1px solid var(--border-subtle);
-  color: var(--text-muted);
-  font-size: var(--settings-fs-secondary, 12px);
-  line-height: var(--settings-lh, 1.45);
-  overflow-wrap: anywhere;
-}
-
 .sessionActions {
   margin-top: var(--settings-gap, 12px);
 }
@@ -537,13 +425,11 @@
     border-inline-start: none;
   }
 
-  .connectionRow,
-  .playerRow {
+  .connectionRow {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .connectionLabel,
-  .playerFieldLabel {
+  .connectionLabel {
     min-height: auto;
   }
 
@@ -554,17 +440,8 @@
 
 @container (width < 390px) {
   .modeChoices,
-  .urlInputRow,
-  .playerInputRow {
+  .urlInputRow {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .playerPickButton {
-    justify-self: start;
-  }
-
-  .playerMaintenanceRow {
-    flex-wrap: wrap;
   }
 }
 

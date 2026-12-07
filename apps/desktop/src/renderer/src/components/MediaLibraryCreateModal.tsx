@@ -234,7 +234,7 @@ export default function MediaLibraryCreateModal({
             : '依次设置识别信息、来源与独立配置；根目录和首次扫描均可跳过。'
         }
         size="lg"
-        className={styles.modal}
+        layout="form"
         bodyClassName={styles.modalBody}
         busy={busy}
         onCancel={onCancel}
@@ -248,7 +248,7 @@ export default function MediaLibraryCreateModal({
                 上一步
               </Button>
             ) : null}
-            <Button type="submit" form={CREATE_FORM_ID} variant="primary" disabled={busy}>
+            <Button type="submit" form={CREATE_FORM_ID} variant="primary" busy={busy} disabled={busy}>
               {step === steps.length - 1 ? '创建媒体库' : '下一步'}
             </Button>
           </>

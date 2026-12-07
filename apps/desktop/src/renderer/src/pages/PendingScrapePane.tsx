@@ -16,6 +16,9 @@ import {
 import { api, resolveMediaSrc } from '../api'
 import Button from '../components/Button'
 import Modal from '../components/Modal'
+import VideoMergeChoice from '../components/VideoMergeChoice'
+import DirectorScrapeChoiceModal from '../components/DirectorScrapeChoiceModal'
+import type { VideoDirectorChoiceRequired } from '@shared/videoScrapeTypes'
 import { useToast } from '../components/Toast'
 import { UI_ICON_SM } from '../components/iconDefaults'
 import { VIDEO_RESOURCE_KIND_LABELS } from '../components/videoResourcePresentation'
@@ -95,8 +98,6 @@ function candidateDetailRows(
   result: PendingVideoScrapeSource['candidates'][number]['result']
 ): Array<[string, string]> {
   const values: Array<[string, unknown]> = [
-    ['标题', result.title],
-    ['简介', result.summary],
     ['发行日期', result.releaseDate],
     ['发行商', result.publisher],
     ['制作商', result.maker],
@@ -111,6 +112,7 @@ function candidateDetailRows(
         ? null
         : `${result.ratingAverage.toFixed(1)} / 5${result.ratingCount == null ? '' : ` · ${result.ratingCount} 人`}`
     ],
+    ['简介', result.summary],
     ['来源', result.sourceUrl]
   ]
   return values.flatMap(([label, value]) =>
@@ -131,10 +133,8 @@ export default function PendingScrapePane({
   const [selections, setSelections] = useState<Record<number, number>>({})
   const [busy, setBusy] = useState(false)
   const [discardOpen, setDiscardOpen] = useState(false)
-  const [mergeConflictId, setMergeConflictId] = useState<number | null>(null)
-  const [directorChoice, setDirectorChoice] = useState<{
-    candidates: Array<{ id: number; mainName: string; description: string | null }>
-  } | null>(null)
+  const [mergeChoice, setMergeChoice] = useState<{ otherId: number; retainedId: number | null } | null>(null)
+  const [directorChoice, setDirectorChoice] = useState<VideoDirectorChoiceRequired | null>(null)
   const [directorId, setDirectorId] = useState<number | null>(null)
   const videoQuery = useQuery({
     queryKey: videoKeys.detail(ALL_CATALOG_SCOPE, pending.videoId),
@@ -149,7 +149,7 @@ export default function PendingScrapePane({
 
   useEffect(() => {
     setSelections({})
-    setMergeConflictId(null)
+    setMergeChoice(null)
     setDirectorChoice(null)
     setDirectorId(null)
   }, [pending.id, pending.revision])
@@ -192,11 +192,11 @@ export default function PendingScrapePane({
       })
       if (result.status === 'merge-required' && result.conflictVideoId) {
         setDirectorChoice(null)
-        setMergeConflictId(result.conflictVideoId)
+        setMergeChoice({ otherId: result.conflictVideoId, retainedId: null })
         return
       }
       if (result.directorChoice) {
-        setMergeConflictId(null)
+        setMergeChoice(null)
         setDirectorChoice(result.directorChoice)
         setDirectorId(null)
         return
@@ -247,7 +247,7 @@ export default function PendingScrapePane({
       {discardOpen ? (
         <Modal
           title="丢弃影片刮削候选？"
-          hint={`将删除 ${candidateCount} 个候选及 ${formatBytes(pending.stagedBytes)} 暂存资源。关闭窗口本身不会执行此操作。`}
+          hint={`将删除 ${candidateCount} 个候选及 ${formatBytes(pending.stagedBytes)} 暂存资源。已保存的影片资料保持不变。`}
           danger
           busy={busy}
           confirmText="确认丢弃"
@@ -260,64 +260,45 @@ export default function PendingScrapePane({
         </Modal>
       ) : null}
 
-      {mergeConflictId != null ? (
+      {mergeChoice ? (
         <Modal
           title="合并并应用候选"
-          hint={`所选候选与影片 #${mergeConflictId} 指向同一部影片，请选择要保留的影片记录。`}
-          size="sm"
-          hideCancel
-          onCancel={() => setMergeConflictId(null)}
-          actions={
-            <>
-              <Button onClick={() => setMergeConflictId(null)}>取消</Button>
-              <Button
-                variant="danger"
-                onClick={() => void confirm({ mergeRetainedVideoId: mergeConflictId })}
-              >
-                保留 #{mergeConflictId}
-              </Button>
-              <Button
-                variant="danger"
-                onClick={() => void confirm({ mergeRetainedVideoId: pending.videoId })}
-              >
-                保留 #{pending.videoId}
-              </Button>
-            </>
-          }
+          hint="两部影片的资源和关联信息将合并到保留的记录，并应用所选候选。另一条记录将删除。"
+          size="md"
+          layout="compact-form"
+          busy={busy}
+          danger
+          confirmText="确认合并"
+          confirmDisabled={mergeChoice.retainedId == null}
+          onConfirm={() => {
+            if (mergeChoice.retainedId != null) return confirm({ mergeRetainedVideoId: mergeChoice.retainedId })
+          }}
+          onCancel={() => setMergeChoice(null)}
         >
-          <p>两部影片的资源和关联信息将合并到保留的记录，并应用所选候选。</p>
+          <VideoMergeChoice
+            currentId={pending.videoId}
+            otherId={mergeChoice.otherId}
+            retainedId={mergeChoice.retainedId}
+            busy={busy}
+            onSelect={retainedId => setMergeChoice({ ...mergeChoice, retainedId })}
+          />
         </Modal>
       ) : null}
 
       {directorChoice ? (
-        <Modal
-          title="选择导演"
-          hint="导演名称匹配到多个分类实体；完成选择前不会写入其他候选字段。"
-          confirmDisabled={directorId == null}
+        <DirectorScrapeChoiceModal
+          choice={directorChoice}
+          busy={busy}
           confirmText="选择并应用"
           onCancel={() => {
             setDirectorChoice(null)
             setDirectorId(null)
           }}
-          onConfirm={() => { if (directorId != null) return confirm({ directorSelectionId: directorId }) }}
-        >
-          <div className={styles.directorOptions}>
-            {directorChoice.candidates.map((candidate) => (
-              <label className={styles.directorOption} key={candidate.id}>
-                <input
-                  type="radio"
-                  name="pending-director"
-                  checked={directorId === candidate.id}
-                  onChange={() => setDirectorId(candidate.id)}
-                />
-                <span>
-                  <strong>{candidate.mainName}</strong>
-                  {candidate.description ? <small>{candidate.description}</small> : null}
-                </span>
-              </label>
-            ))}
-          </div>
-        </Modal>
+          onChoose={id => {
+            setDirectorId(id)
+            void confirm({ directorSelectionId: id })
+          }}
+        />
       ) : null}
     </>
   )
@@ -326,7 +307,6 @@ export default function PendingScrapePane({
     <PendingWorkspace
       eyebrow="影片刮削"
       title={`${videoLabel} · 选择刮削结果`}
-      description="刮削结果需要核对，请为每个来源选择要采用的候选。"
       status={complete ? '可应用' : '待确认'}
       statusTone={complete ? 'ok' : 'waiting'}
       alert={
@@ -372,15 +352,15 @@ export default function PendingScrapePane({
             )}
           </div>
           <div className={styles.subjectCopy}>
-            <strong className="copyable-text">{code || `影片 #${pending.videoId}`}</strong>
-            <span className={styles.subjectTitle}>
+            <strong className={styles.subjectTitle} title={video?.title ?? undefined}>
               {video?.title?.trim() || '尚未写入标题'}
-            </span>
+            </strong>
             {primaryResource ? (
               <>
-                <span className={styles.subjectFile} title={primaryResource.display_locator}>
-                  {primaryResource.display_name || primaryResource.display_locator}
-                </span>
+                <details className={styles.subjectFile}>
+                  <summary>文件路径</summary>
+                  <span className="copyable-text">{primaryResource.display_locator}</span>
+                </details>
                 {/*
                   Only the probed file duration works as a comparison anchor here.
                   `resolved_duration_seconds` prefers the scraped metadata, which on an
@@ -456,7 +436,7 @@ export default function PendingScrapePane({
                           checked={selected}
                           onChange={() => {
                             setSelections((current) => ({ ...current, [source.id]: candidate.id }))
-                            setMergeConflictId(null)
+                            setMergeChoice(null)
                             setDirectorChoice(null)
                             setDirectorId(null)
                           }}
@@ -469,7 +449,7 @@ export default function PendingScrapePane({
                           )}
                         </div>
                         <div className={styles.candidateCopy}>
-                          <strong>{candidate.result.title || candidate.result.code}</strong>
+                          <strong className="copyable-text">{candidate.result.title || candidate.result.code}</strong>
                           {candidateDetailRows(candidate.result).map(([label, value]) => (
                             <div className={styles.candidateRow} key={label}>
                               <span>{label}</span>

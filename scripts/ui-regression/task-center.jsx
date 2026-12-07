@@ -100,7 +100,7 @@ function Sidebar() {
   </aside>
 }
 createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[subtitleScene ? '/tasks?tab=subtitles' : '/tasks']}><BatchScrapeProvider>
-  <div className={layout.shell}><div className={layout.root}><Sidebar /><main className={layout.main}><Routes>
+  <div className={layout.shell}><div className={layout.root}><Sidebar /><main className={layout.content} tabIndex={-1}><Routes>
     <Route path="/tasks" element={<TaskCenterPage />} /><Route path="/pending/*" element={<PendingCenterShell />} />
     <Route path="/settings/*" element={<Link to="/tasks">返回任务中心</Link>} />
   </Routes></main></div></div>

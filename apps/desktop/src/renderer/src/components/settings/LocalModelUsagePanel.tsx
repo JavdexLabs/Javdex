@@ -6,7 +6,8 @@ import { LOCAL_RECOGNITION_MODEL_IDS, LOCAL_TRANSLATION_MODEL_IDS, type LocalMod
 import Button from '../Button'
 import SelectControl from '../SelectControl'
 import SettingsFormActions from './SettingsFormActions'
-import { SettingsSaveDetailsScope, SettingsSaveDetailsSlot } from './SettingsSaveDetailsScope'
+import { SettingsCard } from './SettingsPrimitives'
+import ModelUsageTitle from './ModelUsageTitle'
 import SettingsFeedback from './SettingsFeedback'
 import { useLocalModels } from './useLocalModels'
 import { useSettingsDraft } from '../../settings/useSettingsDraft'
@@ -103,35 +104,22 @@ function SubtitleUsage({ state, busy, execute, operationError }: {
   const asrReady = state.models.find(m => m.id === form.draft.subtitleRecognition.model)?.variants.find(v => v.id === form.draft.subtitleRecognition.variant)?.ready === true
   const transReady = state.models.find(m => m.id === form.draft.subtitleTranslation.model)?.variants.find(v => v.id === form.draft.subtitleTranslation.variant)?.ready === true
   const subtitleReady = asrReady && transReady
-  return <section id="ai-subtitles" className={`${styles.assignmentCard} ${styles.subtitleCard}`}><SettingsSaveDetailsScope>
-    <header className={styles.cardHeader}>
-      <div className={styles.cardHeaderMain}>
-        <span className={styles.cardIcon}>
-          <AudioLines {...UI_ICON_SM} />
-        </span>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <h3 className={styles.sectionTitle}>AI 字幕</h3>
-            <span
-              className={`${styles.statusBadge} ${subtitleReady ? styles.statusBadgeReady : styles.statusBadgeWarning}`}
-            >
-              {subtitleReady ? '已就绪' : !asrReady ? '待准备语音识别' : '待准备字幕翻译'}
-            </span>
-          </div>
-          <p className={styles.sectionHint}>日语识别 → 中文翻译 · 两个阶段均在本机离线运行，保存后用于新任务。</p>
-        </div>
-      </div>
+  return <SettingsCard as="section" id="ai-subtitles" className={styles.subtitleCard}
+    title={<ModelUsageTitle icon={AudioLines} title="AI 字幕" ready={subtitleReady}
+      pending={!asrReady ? '待准备语音识别' : '待准备字幕翻译'} />}
+    hint="日语识别和中文翻译均在本机离线运行，保存后用于新任务。"
+    actions={
       <SettingsFormActions placement="header" dirty={form.dirty} saving={saving} disabled={busy}
         conflict={form.conflict} error={error ? operationError ?? error : null} onSave={() => void save()} onCancel={() => { form.reset(); setError(null) }} />
-    </header>
-    <SettingsSaveDetailsSlot />
+    }
+  >
     <div className={styles.subtitleGrid}>
       <ModelBinding title="语音识别" stage="recognition" state={state} models={LOCAL_RECOGNITION_MODEL_IDS} value={form.draft.subtitleRecognition}
         disabled={saving} onChange={value => form.setDraft(current => ({ ...current, subtitleRecognition: { ...value, model: value.model as LocalRecognitionModelId } }))} />
       <ModelBinding title="字幕翻译" stage="translation" state={state} models={LOCAL_TRANSLATION_MODEL_IDS} value={form.draft.subtitleTranslation}
         disabled={saving} onChange={value => form.setDraft(current => ({ ...current, subtitleTranslation: { ...value, model: value.model as LocalTranslationModelId } }))} />
     </div>
-  </SettingsSaveDetailsScope></section>
+  </SettingsCard>
 }
 
 function TextUsage({ state, busy, execute, operationError, appDefaultReady }: {
@@ -159,28 +147,15 @@ function TextUsage({ state, busy, execute, operationError, appDefaultReady }: {
     discard: form.reset, preserveOnNavigate: preservesModelUsageDraft })
   const textLocalReady = state.models.find(m => m.id === form.draft.model)?.variants.find(v => v.id === form.draft.variant)?.ready === true
   const textReady = form.draft.mode === 'app-default' ? appDefaultReady : textLocalReady
-  return <section id="text-translation" className={styles.assignmentCard}><SettingsSaveDetailsScope>
-    <header className={styles.cardHeader}>
-      <div className={styles.cardHeaderMain}>
-        <span className={styles.cardIcon}>
-          <Languages {...UI_ICON_SM} />
-        </span>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <h3 className={styles.sectionTitle}>文本翻译</h3>
-            <span
-              className={`${styles.statusBadge} ${textReady ? styles.statusBadgeReady : styles.statusBadgeWarning}`}
-            >
-              {textReady ? '已就绪' : form.draft.mode === 'app-default' ? '默认模型未就绪' : '待准备本地模型'}
-            </span>
-          </div>
-          <p className={styles.sectionHint}>影片标题与简介翻译；与字幕翻译分别设置。</p>
-        </div>
-      </div>
+  return <SettingsCard as="section" id="text-translation"
+    title={<ModelUsageTitle icon={Languages} title="文本翻译" ready={textReady}
+      pending={form.draft.mode === 'app-default' ? '默认模型未就绪' : '待准备本地模型'} />}
+    hint="单独设置影片标题与简介的翻译方式，保存后用于新任务。"
+    actions={
       <SettingsFormActions placement="header" dirty={form.dirty} saving={saving} disabled={busy}
         conflict={form.conflict} error={error ? operationError ?? error : null} onSave={() => void save()} onCancel={() => { form.reset(); setError(null) }} />
-    </header>
-    <SettingsSaveDetailsSlot />
+    }
+  >
     <div className={styles.textBinding}>
     <label className={styles.field}>
       <span>模型来源</span>
@@ -191,7 +166,7 @@ function TextUsage({ state, busy, execute, operationError, appDefaultReady }: {
       <ModelBinding title="本地文本" inline state={state} models={LOCAL_TRANSLATION_MODEL_IDS}
         value={form.draft} disabled={!local || saving} onChange={value => form.setDraft(current => ({ ...current, ...value, model: value.model as LocalTranslationModelId }))} />
     </div>
-  </SettingsSaveDetailsScope></section>
+  </SettingsCard>
 }
 
 export default function LocalModelUsagePanel({ layoutReady = true, appDefaultReady = false }: { layoutReady?: boolean; appDefaultReady?: boolean }): JSX.Element {
@@ -207,16 +182,17 @@ export default function LocalModelUsagePanel({ layoutReady = true, appDefaultRea
     }
   }, [location.pathname, location.hash, loaded, layoutReady])
   return <div className={styles.stack} ref={anchor}>
-    {state?.configurationError ? <section className={styles.assignmentCard}>
-      <header className={styles.cardHeader}>
-        <div><h3 className={styles.sectionTitle}>用途配置需要修复</h3><p className={styles.sectionHint}>暂用推荐模型与精度。恢复后可重新选择，已下载文件和保存位置保留。</p></div>
+    {state?.configurationError ? <SettingsCard as="section" title="用途配置需要修复"
+      hint="暂用推荐模型与精度。恢复后可重新选择，已下载文件和保存位置保留。"
+      actions={
         <Button size="sm" busy={busy} disabled={busy || state.operation !== null} onClick={() => void execute({
           action: 'usage', expectedRevision: state.revision, usage: state.usage
         })}>恢复用途配置</Button>
-      </header>
+      }
+    >
       <SettingsFeedback error message="模型用途配置无法读取" detail={error ?? state.configurationError} />
-    </section> : null}
+    </SettingsCard> : null}
     {state ? <><TextUsage state={state} busy={busy || state.operation !== null} execute={execute} operationError={error} appDefaultReady={appDefaultReady} /><SubtitleUsage state={state} busy={busy || state.operation !== null} execute={execute} operationError={error} /></>
-      : <section className={styles.assignmentCard} role="status">{error ?? '正在读取本地模型用途配置…'}</section>}
+      : <SettingsCard as="section"><span role="status">{error ?? '正在读取本地模型用途配置…'}</span></SettingsCard>}
   </div>
 }

@@ -95,8 +95,18 @@
   user-select: text;
 }
 
-.summaryEmpty {
-  color: var(--text-muted);
+.meta:empty {
+  display: none;
+}
+
+.root[data-no-image] {
+  --organization-profile-media-w: 64px;
+  --organization-profile-media-w-compact: 56px;
+  --organization-profile-gap: 14px;
+}
+
+.root[data-no-image] > .image {
+  aspect-ratio: 1;
 }
 
 @media (width <= 680px) {

@@ -232,9 +232,8 @@ function ClassificationImageEditor({
   return (
     <Modal
       title={`管理${entityLabel}主图`}
-
       size="lg"
-      bodyOverflow="hidden"
+      layout={mediaEditorsHidden ? "content" : "form"}
       confirmText="保存主图"
       confirmDisabled={
         pending === undefined || saving || loadingRemote || mediaEditorsHidden

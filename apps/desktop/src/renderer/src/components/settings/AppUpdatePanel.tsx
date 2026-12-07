@@ -97,14 +97,26 @@ export default function AppUpdatePanel(): JSX.Element {
           <SettingsPanelTitle id="app-update-title">版本更新</SettingsPanelTitle>
           <SettingsFeedback message={error || statusText} error={Boolean(error)} detail={error} />
         </div>
-        <Button type="button" size="sm" disabled={checking} onClick={() => void runCheck()}>
-          <RefreshCw {...UI_ICON_SM} aria-hidden />
-          <SettingsActionLabel reserve="检查更新">{checking ? '检查中' : '检查更新'}</SettingsActionLabel>
-        </Button>
+        <div className={styles.actions}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => void api.appUpdate.openProjectPage('releases').catch((reason) => setError((reason as Error).message))}
+          >
+            所有版本与下载
+            <ExternalLink {...UI_ICON_SM} aria-hidden />
+          </Button>
+          <Button type="button" size="sm" disabled={checking} onClick={() => void runCheck()}>
+            <RefreshCw {...UI_ICON_SM} aria-hidden />
+            <SettingsActionLabel reserve="检查更新">{checking ? '检查中' : '检查更新'}</SettingsActionLabel>
+          </Button>
+        </div>
       </SettingsPanelHead>
 
       <div className={styles.meta}>
         <span>当前版本 <strong>{state?.currentVersion ?? '—'}</strong></span>
+        <span>更新来源 <strong>GitHub Releases</strong></span>
         <span>上次检查 <strong>{formatCheckedAt(state?.checkedAt)}</strong></span>
       </div>
 

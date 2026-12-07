@@ -22,6 +22,9 @@ try {
     await page.getByText('3 项运行中 · 6 项需处理', { exact: true }).waitFor()
     assert.equal(await page.locator('[data-task-count]').textContent(), '6')
     assert.equal(await page.getByRole('progressbar', { name: '字幕生成进度' }).getAttribute('value'), '42')
+    const rowHeights = () => page.locator('section[aria-label]').evaluateAll(rows => rows.map(row => row.offsetHeight))
+    const runningHeights = await rowHeights()
+    assert.equal(runningHeights.length, 5)
     if (width === 1600) await page.screenshot({ path: path.join(repo, 'out/task-center-overview.png') })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
     const nav = page.getByRole('navigation', { name: '任务分类' })
@@ -91,6 +94,7 @@ try {
     await page.evaluate(() => { window.failTasks = false; window.emptyTasks() })
     await page.getByRole('button', { name: '刷新任务', exact: true }).click()
     await page.getByText('0 项运行中 · 5 项需处理', { exact: true }).waitFor()
+    assert.deepEqual(await rowHeights(), runningHeights, 'overview rows keep their height when tasks become idle')
     assert.deepEqual(errors, [])
     await page.close()
   }

@@ -109,18 +109,27 @@
   background: var(--privacy-glass-background);
 }
 
-:where(:root[data-privacy-mode='true'][data-privacy-covers='true']) .badge,
+:where(:root[data-privacy-mode='true'][data-privacy-covers='true']) .statuses,
 :where(:root[data-privacy-mode='true'][data-privacy-covers='true']) .resourceBadges {
   z-index: 2;
 }
 
-.badge {
+.statuses {
   position: absolute;
   top: 6px;
-  left: 6px;
+  right: 6px;
+  display: grid;
+  justify-items: end;
+  gap: 3px;
+  pointer-events: none;
+}
+
+.badge {
+  white-space: nowrap;
   background: var(--surface-media-badge);
   color: var(--text-on-media);
-  font-size: 10px;
+  font-size: 11px;
+  line-height: 1.35;
   padding: 2px 6px;
   border-radius: var(--radius-sm);
   font-weight: 600;
@@ -135,10 +144,8 @@
 }
 
 .badge[data-pending='true'] {
-  left: auto;
-  right: 6px;
   background: var(--surface-warning);
-  color: var(--text-warning);
+  color: color-mix(in srgb, var(--text-warning) 84%, var(--text-primary));
   border: 1px solid var(--border-warning);
 }
 
@@ -170,10 +177,10 @@
 }
 
 .iconAction {
-  width: 26px;
-  height: 26px;
-  min-width: 26px;
-  min-height: 26px;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  min-width: var(--control-h-sm);
+  min-height: var(--control-h-sm);
 
   --icon-glyph-size: 14px;
 
@@ -189,7 +196,11 @@
 .iconAction:focus-visible {
   background: var(--surface-media-action-hover);
   border-color: var(--border-media-action-hover);
-  outline: none;
+}
+
+.iconAction:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: 2px;
 }
 
 .editAction {
@@ -272,4 +283,27 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   height: 30px;
+}
+
+.thumb > .watchAction,
+.thumb > .removeAction[data-ui='icon-button'] {
+  top: auto;
+  bottom: 6px;
+  right: 6px;
+}
+
+.thumb > .removeAction[data-ui='icon-button'] {
+  width: var(--control-h-sm);
+  min-width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+}
+
+.thumb:has(.menuWrap) > .watchAction {
+  right: 50%;
+  transform: translateX(50%);
+}
+
+.thumb:has(.hoverControl) > .resourceBadges {
+  opacity: calc(1 - var(--card-action-opacity, 0));
 }

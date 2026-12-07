@@ -251,3 +251,44 @@
   gap: var(--form-label-gap);
   color: var(--text-secondary);
 }
+
+@media (height <= 760px) {
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+  }
+
+  .titleRow {
+    order: 1;
+    flex: none;
+  }
+
+  .titleRow > :first-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .filterRow {
+    flex: 1;
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .typeFilter {
+    flex-basis: auto;
+  }
+
+  .libraryFilter {
+    flex-basis: 144px;
+  }
+
+  .shell {
+    padding-block: 6px;
+  }
+}

@@ -6,7 +6,7 @@ import {
 } from '@shared/desktop/startupPassword'
 import { api } from '../../api'
 import Button from '../Button'
-import { AppFormField, EditForm } from '../FormPrimitives'
+import { AppFormField, EditForm, EditFormLabelNote } from '../FormPrimitives'
 import Modal from '../Modal'
 import TextInput from '../TextInput'
 import SettingsFeedback from './SettingsFeedback'
@@ -56,13 +56,14 @@ function PasswordForm({ action, onSave, onCancel }: {
   return (
     <Modal
       title={actionText[action]}
-      layout="compact-form"
+      hint={action === 'disable' ? '关闭后，在这台电脑上启动 Javdex 将无需输入密码。' : undefined}
+      layout={action === 'disable' ? 'single-field' : action === 'enable' ? 'short-form' : 'compact-form'}
       busy={busy}
       onCancel={onCancel}
       actions={<>
         <Button onClick={onCancel} disabled={busy}>取消</Button>
-        <Button type="submit" form={formId} variant="primary" busy={busy}>
-          {action === 'disable' ? '关闭' : '保存'}
+        <Button type="submit" form={formId} variant={action === 'disable' ? 'danger' : 'primary'} busy={busy}>
+          {action === 'disable' ? actionText.disable : '保存'}
         </Button>
       </>}
     >
@@ -74,7 +75,7 @@ function PasswordForm({ action, onSave, onCancel }: {
             </AppFormField>
           )}
           {action !== 'disable' && <>
-            <AppFormField label="新密码" hint={`至少 ${STARTUP_PASSWORD_MIN_LENGTH} 个字符，可使用中文和空格。`}>
+            <AppFormField label={<>新密码 <EditFormLabelNote>至少 {STARTUP_PASSWORD_MIN_LENGTH} 个字符，可使用中文和空格</EditFormLabelNote></>}>
               <TextInput name="password" type="password" autoComplete="new-password" minLength={STARTUP_PASSWORD_MIN_LENGTH} maxLength={STARTUP_PASSWORD_MAX_LENGTH} required readOnly={busy} />
             </AppFormField>
             <AppFormField label="确认新密码">

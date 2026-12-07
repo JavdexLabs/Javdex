@@ -18,6 +18,7 @@ export function usePreviewCommand<TImpact, TResult>({
   impact: TImpact | null
   error: string | null
   running: boolean
+  retry: () => Promise<void>
   execute: () => Promise<void>
 } {
   const [impact, setImpact] = useState<TImpact | null>(null)
@@ -71,5 +72,5 @@ export function usePreviewCommand<TImpact, TResult>({
     }
   }
 
-  return { impact, error, running, execute }
+  return { impact, error, running, retry: refreshImpact, execute }
 }

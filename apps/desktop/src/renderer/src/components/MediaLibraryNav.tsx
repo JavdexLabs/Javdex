@@ -21,6 +21,7 @@ import { NavIcon } from './NavIcons'
 import { usePluginDevLeaveGuard } from './pluginDev/PluginDevLeaveGuard'
 import styles from './MediaLibraryNav.module.css'
 import IconButton from './IconButton'
+import LibraryName from './LibraryName'
 import { UI_ICON_SM } from './iconDefaults'
 import MediaLibraryCreateModal from './MediaLibraryCreateModal'
 import { useToast } from './Toast'
@@ -135,6 +136,7 @@ export default function MediaLibraryNav(): JSX.Element {
             <>
               {activeLibraries.map((library) => {
                 const to = mediaLibraryPath(library.id)
+                const warning = library.pendingRemovalRootCount > 0 ? `${library.pendingRemovalRootCount} 个来源待移除` : undefined
                 return (
                   <SidebarNavRow key={library.id}>
                     <SidebarNavLink
@@ -144,6 +146,7 @@ export default function MediaLibraryNav(): JSX.Element {
                       className={styles.item}
                       active={activeLibraryId === library.id}
                       title={library.name}
+                      aria-label={warning ? `${library.name}，${warning}` : library.name}
                     >
                       <SidebarNavIcon
                         className={styles.icon}
@@ -151,14 +154,8 @@ export default function MediaLibraryNav(): JSX.Element {
                       >
                         <NavIcon name={library.icon} />
                       </SidebarNavIcon>
-                      <SidebarNavLabel className={styles.name}>{library.name}</SidebarNavLabel>
-                      {library.pendingRemovalRootCount > 0 ? (
-                        <span
-                          className={styles.warning}
-                          title={`${library.pendingRemovalRootCount} 个来源待移除`}
-                          aria-label={`${library.pendingRemovalRootCount} 个来源待移除`}
-                        />
-                      ) : null}
+                      <SidebarNavLabel className={styles.name}><LibraryName name={library.name} /></SidebarNavLabel>
+                      {warning && <span className={styles.warning} title={warning} aria-hidden />}
                     </SidebarNavLink>
                   </SidebarNavRow>
                 )

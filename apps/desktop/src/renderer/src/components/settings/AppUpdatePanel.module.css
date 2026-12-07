@@ -65,7 +65,11 @@
 .actions {
   display: flex;
   flex: none;
-  gap: 8px;
+  gap: var(--settings-gap-sm, 8px);
+}
+
+.actions > button {
+  gap: calc(var(--settings-gap-sm, 8px) / 2);
 }
 
 .releaseNotes {
@@ -179,13 +183,27 @@
   border-top: 1px solid var(--border-subtle);
 }
 
-@media (width <= 760px) {
-  .release {
-    align-items: stretch;
+@container settings-workspace (width < 520px) {
+  .panelHead {
     flex-direction: column;
+    align-items: stretch;
+    gap: var(--settings-gap-sm);
   }
 
   .actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
+@container settings-workspace (width <= 620px) {
+  .release {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--settings-gap);
+  }
+
+  .release .actions {
     justify-content: flex-end;
   }
 }

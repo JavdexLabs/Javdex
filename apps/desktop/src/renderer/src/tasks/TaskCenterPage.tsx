@@ -51,7 +51,8 @@ export default function TaskCenterPage(): JSX.Element {
   const subtitle = tasks.find(subtitleIsRunning) ?? tasks.find(job => job.status === 'queued')
   const batchList = [batches.videoBatch, batches.actressBatch].filter(batch => batch && batch.status !== 'idle')
   const activeBatch = batchList.find(batch => batch?.status === 'running') ?? batchList.find(batch => batch?.status === 'paused')
-  const translationCount = data.translations.data?.total ?? 0
+  const translationCount = data.translations.data?.total
+  const translationError = data.translations.isError ? '读取失败' : !data.translations.data ? '读取中…' : null
   const translationsRunning = data.translations.data?.running ?? 0
   const running = (scans.data?.length ?? 0) + batchList.filter(batch => batch?.status === 'running').length
     + tasks.filter(subtitleIsRunning).length + translationsRunning
@@ -66,7 +67,7 @@ export default function TaskCenterPage(): JSX.Element {
       {tab === 'overview' && <>
         <div className={styles.overview}>
           <div className={styles.overviewHead}><span>任务概览</span><span>
-            {scans.isError || batches.error || data.local && data.subtitles.isError ? '部分任务状态读取失败' : scans.isPending || batches.loading || data.local && data.subtitles.isPending ? '正在读取任务状态…' : `${running} 项运行中`}
+            {scans.isError || batches.error || data.translations.isError || data.local && data.subtitles.isError ? '部分任务状态读取失败' : scans.isPending || batches.loading || data.translations.isPending || data.local && data.subtitles.isPending ? '正在读取任务状态…' : `${running} 项运行中`}
             {' · '}{typeof data.attention === 'number' ? `${data.attention} 项需处理` : data.attention === 'error' ? '待处理数量读取失败' : '正在读取待处理数量…'}
           </span></div>
           <OverviewRow icon={<ListChecks size={20} />} title="待确认" hint="资料与资源归属" tab="pending" action="去处理" warning={typeof data.pending === 'number' && data.pending > 0} state={pendingText}>
@@ -77,24 +78,33 @@ export default function TaskCenterPage(): JSX.Element {
             </p> : <p className={styles.muted}>确认候选资料与资源归属</p>}
           </OverviewRow>
           <OverviewRow icon={<FolderSearch size={20} />} title="扫描" hint="媒体库扫描" tab="scan" state={scans.isError ? '读取失败' : scans.isPending ? '读取中…' : scan ? <><span>已扫描 {scan.progress.scanned}</span><small>扫描中{scans.data!.length > 1 ? ` · 共 ${scans.data!.length} 项` : ''}</small></> : '空闲'}>
-            <p>{scan ? scanName : '暂无运行中的扫描'}</p>
+            <p title={scan ? scanName : undefined}>{scans.isError || scans.isPending ? '媒体库扫描状态' : scan ? scanName : '暂无运行中的扫描'}</p>
             <p className={styles.muted}>{scan ? `已导入 ${scan.progress.imported} 个文件` : '查看各媒体库最近一次扫描结果'}</p>
           </OverviewRow>
           <OverviewRow icon={<Search size={20} />} title="刮削" hint="影片与演员资料" tab="scrape" state={batches.error ? '读取失败' : batches.loading ? '读取中…' : activeBatch ? <><span>{activeBatch.current} / {activeBatch.total}</span><small>{activeBatch.status === 'paused' ? '已暂停' : '进行中'}</small></> : '空闲'}>
-            <p>{activeBatch ? activeBatch === batches.videoBatch ? '影片批量刮削' : '演员批量刮削' : '暂无运行中的批量刮削'}</p>
+            <p>{batches.error || batches.loading ? '批量刮削状态' : activeBatch ? activeBatch === batches.videoBatch ? '影片批量刮削' : '演员批量刮削' : '暂无运行中的批量刮削'}</p>
             {activeBatch && <><p className={styles.muted}>{activeBatch.currentCode ? `当前 ${activeBatch.currentCode}` : '等待继续执行'}</p><TaskProgress value={activeBatch.total > 0 ? activeBatch.current / activeBatch.total * 100 : null} label="批量刮削进度" /></>}
           </OverviewRow>
           <OverviewRow icon={<Captions size={20} />} title="字幕" hint="AI 识别与翻译" tab="subtitles" state={!data.local ? '本机功能' : subtitleError ?? (subtitle ? <><span>{subtitleProgress(subtitle) == null ? '准备中' : `${subtitleProgress(subtitle)}%`}</span><small>{subtitle.status === 'saving' ? '保存中' : subtitle.status === 'queued' ? '排队中' : '生成中'}</small></> : data.subtitleAttention ? <span className={styles.warning}>{data.subtitleAttention} 项需处理</span> : '空闲')}>
-            <p>{!data.local ? '切换到本机资料库后管理字幕任务' : subtitle?.title ?? '暂无运行中的字幕任务'}</p>
-            {subtitle && <><TaskProgress value={subtitleProgress(subtitle)} label="字幕生成进度" /><p className={styles.muted}>识别 {playbackTime(subtitle.recognizedSeconds)}{subtitle.output === 'bilingual' ? ` · 翻译 ${playbackTime(subtitle.translatedSeconds)}` : ''}</p></>}
-            {data.local && <p className={styles.muted}>{tasks.filter(job => job.status === 'queued').length} 项排队
-              {data.subtitleAttention > 0 && <> · <Link draggable={false} className={`${styles.link} ${styles.warning}`} to={taskCenterPath('subtitles', 'attention')}>{data.subtitleAttention} 项需要处理</Link></>}</p>}
+            <div className={styles.subtitleSummary}>
+              <div className={styles.detail}>
+                <p title={subtitle?.title}>{!data.local ? '切换到本机资料库后管理字幕任务' : subtitleError ? '字幕任务状态' : subtitle?.title ?? '暂无运行中的字幕任务'}</p>
+                {subtitle && <TaskProgress value={subtitleProgress(subtitle)} label="字幕生成进度" />}
+                {data.local && !subtitleError && <p className={styles.muted}>
+                  {subtitle && <>识别 {playbackTime(subtitle.recognizedSeconds)}{subtitle.output === 'bilingual' ? ` · 翻译 ${playbackTime(subtitle.translatedSeconds)}` : ''} · </>}
+                  {tasks.filter(job => job.status === 'queued').length} 项排队
+                </p>}
+              </div>
+              {data.local && !subtitleError && data.subtitleAttention > 0 && (
+                <Link draggable={false} className={`${styles.link} ${styles.warning}`} to={taskCenterPath('subtitles', 'attention')}>{data.subtitleAttention} 项需要处理</Link>
+              )}
+            </div>
           </OverviewRow>
           <OverviewRow icon={<Languages size={20} />} title="翻译" hint="影片标题与简介" tab="translation"
-            warning={data.translationAttention > 0} state={data.translations.isError ? '读取失败' : data.translationAttention ? `${data.translationAttention} 项需处理`
-              : translationsRunning ? `${translationsRunning} 项运行中` : '空闲'}>
-            <p>{translationCount ? `${translationCount} 项影片翻译任务` : '暂无影片翻译任务'}
-              {data.translationAttention > 0 && <> · <Link draggable={false} className={`${styles.link} ${styles.warning}`} to={taskCenterPath('translation', 'attention')}>{data.translationAttention} 项需要处理</Link></>}</p>
+            warning={data.translationAttention > 0} state={translationError ?? (data.translationAttention ? `${data.translationAttention} 项需处理`
+              : translationsRunning ? `${translationsRunning} 项运行中` : '空闲')}>
+            <p>{translationError ? '影片翻译任务状态' : translationCount ? `${translationCount} 项影片翻译任务` : '暂无影片翻译任务'}
+              {!translationError && data.translationAttention > 0 && <> · <Link draggable={false} className={`${styles.link} ${styles.warning}`} to={taskCenterPath('translation', 'attention')}>{data.translationAttention} 项需要处理</Link></>}</p>
           </OverviewRow>
         </div>
         <p className={styles.notice}>任务可在对应分类中暂停、继续或查看结果。任务关闭应用后的恢复方式以各分类说明为准。</p>

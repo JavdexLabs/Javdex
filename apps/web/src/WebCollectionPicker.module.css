@@ -15,6 +15,11 @@
   display: none;
 }
 
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
 .dialog {
   width: min(440px, calc(100% - 32px));
   max-height: calc(100dvh - 48px);
@@ -23,11 +28,12 @@
   border-radius: var(--radius);
   background: var(--surface-panel);
   color: var(--text-primary);
-  overscroll-behavior: contain;
+  overflow: hidden;
 }
 .dialog::backdrop { background: color-mix(in srgb, var(--surface-base) 75%, transparent); }
 
 .heading {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -45,12 +51,22 @@
   margin: 16px 0 8px;
 }
 
+.options {
+  min-height: 0;
+  margin: 8px -4px -4px;
+  padding: 0 4px 4px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
 .options button {
   width: 100%;
   min-height: 48px;
   justify-content: flex-start;
   text-align: left;
   margin-top: 4px;
+  overflow-wrap: anywhere;
 }
 
 .options button[aria-pressed='true'] {
@@ -73,9 +89,7 @@
     font-size: 14px;
     color: var(--text-secondary);
   }
-}
 
-@media (width <= 760px) {
   .bar > button {
     flex: 1;
     min-width: 0;
@@ -88,9 +102,7 @@
     justify-content: space-between;
     font-size: 16px;
   }
-}
 
-@media (width <= 760px) {
   .bar > button span {
     overflow: hidden;
     text-overflow: ellipsis;

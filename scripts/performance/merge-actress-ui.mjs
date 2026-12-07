@@ -19,7 +19,7 @@ window.api={actresses:{list:()=>{throw new Error('Full actress list forbidden')}
  return {items:all.slice(query.offset,query.offset+40),hasMore:all.length>query.offset+40,offset:query.offset}
 },merge:async input=>{window.__merges.push(input);if(window.__holdMerge)await new Promise(resolve=>{window.__releaseMerge=resolve});if(window.__failMerge){window.__failMerge=false;throw new Error('Merge failure')}return true}}};
 const Component=(await import(${JSON.stringify('/@fs'+path.join(repo,'apps/desktop/src/renderer/src/components/MergeActressModal.tsx'))})).default;
-createRoot(document.getElementById('root')).render(<Component keepVideoCount={0} keepActress={{id:1,main_name:'Keep-1',gender:'female',avatar_path:null,videos:[],gallery:[]}} onCancel={()=>window.__cancelled++} onMerged={()=>window.__merged++}/>);
+createRoot(document.getElementById('root')).render(<Component keepVideoCount={0} keepActress={{id:1,generation:1,revision:1,main_name:'Keep-1',gender:'female',avatar_path:null,videos:[],gallery:[]}} onCancel={()=>window.__cancelled++} onMerged={()=>window.__merged++}/>);
 `)
 let server,browser;const results=[]
 try {
@@ -34,22 +34,37 @@ try {
   await page.getByRole('option',{name:'选择合并演员 Candidate-2',exact:true}).click()
   await page.screenshot({path:path.join(output,`${viewport.width}x${viewport.height}-selected.png`)})
   const layout=await page.evaluate(()=>{
-    const flow=document.querySelector('[data-merge-actress-part="flow"]').getBoundingClientRect(),picker=document.querySelector('[data-merge-actress-part="picker"]').getBoundingClientRect(),plan=document.querySelector('[data-merge-actress-part="plan"]').getBoundingClientRect();
+    const flow=document.querySelector('[data-merge-part="flow"]').getBoundingClientRect(),picker=document.querySelector('[data-merge-actress-part="picker"]').getBoundingClientRect(),plan=document.querySelector('[data-merge-actress-part="plan"]').getBoundingClientRect();
     return {flowBottom:flow.bottom,pickerTop:picker.top,pickerBottom:picker.bottom,planTop:plan.top}
   })
   assert.ok(layout.flowBottom<=layout.pickerTop && layout.pickerBottom<=layout.planTop,'Preview, picker and plan must not overlap')
-  const pager=page.getByLabel('合并候选分页',{exact:true})
-  await pager.scrollIntoViewIfNeeded()
-  const firstPager=await pager.boundingBox();assert.ok(firstPager&&firstPager.y>=0&&firstPager.y+firstPager.height<=viewport.height)
+  const list = page.getByRole('listbox', { name: '演员列表' })
+  const listViewport = await list.evaluate(node => {
+    const { y, height } = node.parentElement.getBoundingClientRect()
+    return { y, height }
+  })
+  assert.ok(listViewport.y >= layout.pickerTop && listViewport.y + listViewport.height <= layout.planTop)
+  const rowHeight = await list.evaluate(node => {
+    const [first, second] = node.querySelectorAll('[data-index]')
+    return second.getBoundingClientRect().top - first.getBoundingClientRect().top
+  })
+  const scrollTo = async offset => {
+    await list.evaluate((node, top) => { node.parentElement.scrollTop = top }, offset * rowHeight)
+    const option = page.getByRole('option', { name: '选择合并演员 Candidate-' + (offset + 2), exact: true })
+    await option.waitFor()
+    const visible = await option.boundingBox()
+    assert.ok(visible.y >= listViewport.y - 1 && visible.y < listViewport.y + listViewport.height)
+    assert.ok(await list.getByRole('option').count() < 40, 'virtual list should only mount the visible range and overscan')
+  }
   await page.getByText('使用对方主名',{exact:true}).click()
-  await page.getByRole('button',{name:'下一页',exact:true}).click()
-  await page.getByRole('option',{name:'选择合并演员 Candidate-42',exact:true}).waitFor()
-  assert.equal(await page.getByRole('option').count(),40)
+  await scrollTo(40)
+  await scrollTo(80)
   assert.equal(await page.getByRole('radio',{name:/使用对方主名/}).isChecked(),true)
-  await page.getByRole('button',{name:'下一页',exact:true}).click()
-  await page.getByRole('option',{name:'选择合并演员 Candidate-82',exact:true}).waitFor();assert.equal(await page.getByRole('option').count(),21)
-  await page.evaluate(()=>{window.__failPage=true});await page.getByRole('button',{name:'上一页',exact:true}).click()
-  await page.getByText('合并候选读取失败',{exact:true}).waitFor();await page.getByRole('button',{name:'重试',exact:true}).click()
+  assert.deepEqual(await page.evaluate(() => [...new Set(window.__calls.map(query => query.offset))]), [0, 40, 80])
+  await page.evaluate(()=>{window.__failPage=true})
+  await page.getByRole('searchbox',{name:'搜索合并候选'}).fill('Candidate-42')
+  await page.getByText('合并候选读取失败',{exact:true}).waitFor()
+  await page.getByRole('button',{name:'重试',exact:true}).click()
   await page.getByRole('option',{name:'选择合并演员 Candidate-42',exact:true}).waitFor()
   await page.getByRole('searchbox',{name:'搜索合并候选'}).fill('Candidate-100')
   await page.getByRole('option',{name:'选择合并演员 Candidate-100',exact:true}).waitFor();assert.equal(await page.getByRole('option').count(),1)
@@ -71,7 +86,7 @@ try {
   assert.deepEqual(await page.evaluate(()=>window.__merges),[{keepId:1,mergeId:2,mainNameFrom:'merge'},{keepId:1,mergeId:2,mainNameFrom:'merge'}])
   const geometry=await page.evaluate(()=>({width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth}))
   assert.ok(geometry.scrollWidth<=geometry.width+1);assert.deepEqual(errors,[])
-  results.push({viewport,geometry,layout,firstPager,errorBox,submitBox,queries:await page.evaluate(()=>window.__calls),merges:await page.evaluate(()=>window.__merges),errors});await page.close()
+  results.push({viewport,geometry,layout,listViewport,errorBox,submitBox,queries:await page.evaluate(()=>window.__calls),merges:await page.evaluate(()=>window.__merges),errors});await page.close()
  }
  fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(results,null,2)+'\n');console.log(JSON.stringify(results))
 }finally{await browser?.close();await server?.close();fs.rmSync(root,{recursive:true,force:true})}

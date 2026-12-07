@@ -98,23 +98,13 @@
 .form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  box-sizing: border-box;
-  width: 100%;
+  gap: var(--form-section-gap);
+  min-width: 0;
 }
 
 .hero {
   display: grid;
   gap: 8px;
-  padding: 12px 14px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--surface-elevated) 90%, transparent),
-    color-mix(in srgb, var(--surface-control) 70%, transparent)
-  );
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text-primary) 5%, transparent);
 }
 
 .heroTop {
@@ -126,38 +116,25 @@
 
 .note {
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .hint {
   margin: 0;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
 }
 
 .panel {
   display: grid;
-  gap: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
   min-width: 0;
-  overflow: visible;
+  gap: var(--form-field-gap);
 }
 
-.panel.servicePanel {
-  gap: 12px;
-}
-
-.panelAccent {
-  border-color: color-mix(in srgb, var(--accent) 24%, var(--border-subtle));
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--accent-soft) 42%, var(--surface-panel)),
-    color-mix(in srgb, var(--surface-panel) 92%, transparent)
-  );
+.form > .panel:not(:first-child) {
+  padding-top: var(--form-section-gap);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .panelHead {

@@ -117,8 +117,9 @@ export default function PlaylistDetailPage(): JSX.Element {
       setLoadedKey(loadKey)
     } catch (e) {
       if (sequence !== requestSequence.current || activeLoadKey.current !== loadKey) return
-      toast.show(String((e as Error).message), 'error')
-      setLoadError((e as Error).message)
+      const message = (e instanceof Error ? e.message : '') || '请稍后重试。'
+      if (recent && displayedMetadataKey.current === metadataKey) toast.show(message, 'error')
+      setLoadError(message)
       setRecentLoadedScope(recentScope)
       if (!recent || displayedMetadataKey.current !== metadataKey) setDetail(null)
     } finally {
@@ -253,10 +254,10 @@ export default function PlaylistDetailPage(): JSX.Element {
         <DetailScrollBody>
           <EmptyState
             icon={<SearchX {...UI_ICON} aria-hidden />}
-            title={recent && loadError ? '本机最近播放加载失败' : '未找到该清单'}
-            description={recent && loadError ? loadError : '该播放清单可能已被删除。'}
+            title={loadError ? (recent ? '本机最近播放加载失败' : '清单读取失败') : '未找到该清单'}
+            description={loadError ?? '该播放清单可能已被删除。'}
           >
-            {recent && loadError && <Button onClick={() => void loadDetail()}>重试</Button>}
+            {loadError && <Button onClick={() => void loadDetail()}>重试</Button>}
           </EmptyState>
         </DetailScrollBody>
         {videoOverlay}
@@ -306,12 +307,11 @@ export default function PlaylistDetailPage(): JSX.Element {
     >
       <DetailScrollBody>
           <div className={styles.root} data-playlist-detail>
-            <div className={styles.head}>
+            <div className={styles.head} data-builtin={Boolean(recent || detail.system_kind) || undefined}>
               <PlaylistCover variant="detail" playlist={detail} />
               <div className={styles.main}>
                 <div className={titleStyles.heading}>
                   <div className={titleStyles.identity}>
-                    <div className={styles.kicker}>清单</div>
                     <h1 className={titleStyles.title}>{detail.name}</h1>
                   </div>
                   <DetailActionBar
@@ -348,7 +348,7 @@ export default function PlaylistDetailPage(): JSX.Element {
                   />
                 </div>
                 <div className={styles.metaRow}>
-                  <span className={styles.metaBadge}>{cover.kind === 'custom' ? '自定义封面' : cover.kind === 'builtin' ? '默认封面' : '自动封面'}</span>
+                  {recent && <span className={styles.metaBadge}>仅此设备</span>}
                   {detail.system_kind === 'watch_later' && <label className={styles.playbackToggle}>
                     播放后移除
                     <Switch aria-label="播放后移除" checked={detail.remove_after_play === 1} disabled={savingPlayback}
@@ -366,11 +366,7 @@ export default function PlaylistDetailPage(): JSX.Element {
                       }} />
                   </label>}
                 </div>
-                {detail.description ? (
-                  <p className={styles.description}>{detail.description}</p>
-                ) : (
-                  <p className={styles.description}>暂无简介</p>
-                )}
+                {!recent && detail.description && <p className={styles.description}>{detail.description}</p>}
                 <RelatedLinksList links={detail.links ?? []} />
               </div>
             </div>
@@ -423,7 +419,7 @@ export default function PlaylistDetailPage(): JSX.Element {
         <Modal
           title={recent ? '清空本机最近播放' : '删除播放清单'}
           danger
-          confirmText={recent ? '清空' : '删除'}
+          confirmText={recent ? '清空记录' : '删除清单'}
           busy={clearing}
           onConfirm={() => void deletePlaylist()}
           onCancel={() => setConfirmDelete(false)}
@@ -436,7 +432,8 @@ export default function PlaylistDetailPage(): JSX.Element {
         <Modal
           title="移出影片"
           danger
-          confirmText={removingVideoId === videoRemoveTarget.id ? '移出中…' : '移出'}
+          confirmText="移出"
+          busy={removingVideoId === videoRemoveTarget.id}
           confirmDisabled={removingVideoId !== null}
           onConfirm={() => void removeVideo(videoRemoveTarget)}
           onCancel={() => setVideoRemoveTarget(null)}

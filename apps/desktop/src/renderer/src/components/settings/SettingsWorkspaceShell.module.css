@@ -17,12 +17,13 @@
   --settings-lh-tight: 1.35;
   --settings-card-pad-y: 16px;
   --settings-card-pad-x: 18px;
+  --segmented-height: calc(var(--control-h-sm) - 2px);
   --settings-gap: 12px;
   --settings-gap-sm: 8px;
 
   width: 100%;
   max-width: var(--settings-content-max);
-  margin-inline: var(--workspace-margin, 0);
+  margin-inline: auto;
   padding: var(--card-area-pad-top) var(--detail-pad-x) var(--card-area-pad-bottom);
   font-size: var(--settings-fs-secondary);
   line-height: var(--settings-lh);
@@ -42,7 +43,13 @@
 }
 
 .overviewPage {
+  /* The floating sidebar already consumes part of the start gutter. */
+  --workspace-button-primary-text: var(--surface-base);
+  --sidebar-inset: max(0px, var(--sidebar-space, 0px) - var(--sidebar-width, 0px));
+
   display: flex;
+  max-width: calc(var(--settings-content-max) - var(--sidebar-inset));
+  padding-inline-start: calc(var(--detail-pad-x) - var(--sidebar-inset));
   flex: 1;
   flex-direction: column;
   gap: 12px;
@@ -56,6 +63,21 @@
   overflow: hidden auto;
   padding-bottom: var(--card-area-pad-bottom);
   scrollbar-gutter: stable;
+  scroll-padding-block: 8px;
+}
+
+.scrollRegion:has([data-save-pending]) {
+  scroll-padding-block: 88px 56px;
+}
+
+@media (width <= 720px) {
+  .scrollRegion:has([data-save-pending]) {
+    scroll-padding-block-start: 148px;
+  }
+}
+
+.content {
+  color: var(--text-primary);
 }
 
 .content,

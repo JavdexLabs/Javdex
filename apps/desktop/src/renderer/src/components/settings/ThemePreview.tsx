@@ -39,8 +39,7 @@ export function ThemeChoice({
   return (
     <button
       type="button"
-      data-theme={option.id}
-      className={`${styles.palette} ${styles.choice}`}
+      className={styles.choice}
       role="radio"
       aria-checked={selected}
       tabIndex={selected ? 0 : -1}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { X } from 'lucide-react'
 import { InteractionLayerOwner, useInteractionLayer } from '../interaction/useInteractionLayer'
 import IconButton from './IconButton'
@@ -9,7 +9,7 @@ import styles from './Modal.module.css'
 export type ModalSize = 'compact' | 'sm' | 'md' | 'lg' | 'xl'
 export type ModalChrome = 'form' | 'shellless'
 export type ModalBodyOverflow = 'auto' | 'hidden'
-export type ModalLayout = 'content' | 'form' | 'compact-form'
+export type ModalLayout = 'content' | 'single-field' | 'short-form' | 'compact-form' | 'impact' | 'picker' | 'form'
 
 interface Props {
   title: string
@@ -34,6 +34,10 @@ interface Props {
   onConfirm?: () => void | Promise<unknown>
   onCancel: () => void
   actions?: ReactNode
+  actionHint?: ReactNode
+  role?: 'dialog' | 'alertdialog'
+  returnFocusRef?: RefObject<HTMLElement | null>
+  blockShortcut?: (event: KeyboardEvent) => boolean
 }
 
 export default function Modal({
@@ -58,7 +62,11 @@ export default function Modal({
   hideActions,
   onConfirm,
   onCancel,
-  actions
+  actions,
+  actionHint,
+  role = 'dialog',
+  returnFocusRef,
+  blockShortcut
 }: Props): JSX.Element {
   const dialogRef = useRef<HTMLDivElement>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -104,21 +112,20 @@ export default function Modal({
     requestClose()
   }
 
-  const layer = useInteractionLayer({ rootRef: dialogRef, modal: true, onDismiss: requestDismiss })
+  const layer = useInteractionLayer({ rootRef: dialogRef, anchorRef: returnFocusRef, modal: true, onDismiss: requestDismiss, blockShortcut })
 
   const modalClass = [
     styles.root,
     shellless ? '' : styles.form,
     shellless ? '' : styles[size],
     layout !== 'content' ? styles.formLayout : '',
-    layout === 'compact-form' ? styles.compactFormLayout : '',
     className
   ]
     .filter(Boolean)
     .join(' ')
 
   const showDefaultActions = !hideActions && !actions && onConfirm
-  const showCloseButton = Boolean(hideActions)
+  const showCloseButton = hideActions && dismissible
 
   const content = (
     <InteractionLayerOwner.Provider value={layer.owner}>
@@ -133,7 +140,8 @@ export default function Modal({
       <div
         ref={dialogRef}
         className={modalClass}
-        role="dialog"
+        role={role}
+        data-modal-layout={layout}
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={hint ? descriptionId : undefined}
@@ -197,6 +205,7 @@ export default function Modal({
             data-modal-part="actions"
             className={`${styles.actions}${shellless ? '' : ` ${styles.formActions}`}`}
           >
+            {actionHint && <span className={styles.actionHint}>{actionHint}</span>}
             {actions ?? (
               showDefaultActions ? (
                 <>

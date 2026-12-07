@@ -91,6 +91,8 @@ export function MediaLibrarySettingsDialogs({
     <>
       {rootRemoval ? (
         <ConfirmModal
+          size="md"
+          layout={rootRemoval.kind === 'cleanup' ? 'compact-form' : 'content'}
           title={
             rootRemoval.kind === 'cleanup'
               ? '移除来源目录'
@@ -169,6 +171,7 @@ export function MediaLibrarySettingsDialogs({
       {rootMigration ? (
         <ConfirmModal
           title="迁移来源目录"
+          layout="picker"
           size="md"
           confirmText={rootMigration.preview ? '确认迁移' : '读取影响'}
           busy={busy === 'migrate-root-preview' || busy === 'migrate-root'}
@@ -313,6 +316,8 @@ export function MediaLibrarySettingsDialogs({
       {deleteConfirmOpen && deletePreview ? (
         <ConfirmModal
           title="永久删除媒体库"
+          size="md"
+          layout="picker"
           confirmText="永久删除"
           danger
           busy={busy === 'delete'}

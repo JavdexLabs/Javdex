@@ -1,7 +1,3 @@
-.dialog {
-  height: min(440px, calc(100vh - var(--modal-viewport-inset)));
-}
-
 .form {
   display: grid;
   gap: var(--form-section-gap);

@@ -1,22 +1,6 @@
 .root {
-  width: min(980px, calc(100vw - 48px));
-  height: min(760px, calc(100vh - 48px));
-  padding: 18px 20px;
-}
-
-.root [data-modal-part='head'] {
-  margin-bottom: 10px;
-}
-
-.root [data-modal-part='body'] {
-  overflow: hidden;
-  margin-bottom: 12px;
-  padding-inline-end: var(--focus-ring-space);
-}
-
-.root [data-modal-part='actions'] {
-  padding-top: 12px;
-  border-top: 1px solid var(--border-subtle);
+  width: min(980px, calc(100vw - var(--modal-viewport-inset)));
+  height: min(760px, calc(100vh - var(--modal-viewport-inset)));
 }
 
 .hint {
@@ -25,7 +9,7 @@
   line-height: 1.5;
 }
 
-  .scrapeModalBody {
+.scrapeModalBody {
   min-height: 0;
   height: 100%;
   display: flex;
@@ -39,39 +23,33 @@
   margin: 0 0 6px;
   color: var(--text-primary);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .scrapeModalSummary {
-  flex: 0 0 auto;
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px;
-  border: 1px solid var(--border-subtle);
+  gap: 4px var(--form-section-gap);
+  padding: 8px 12px;
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--surface-control) 68%, var(--surface-panel));
+  background: var(--surface-control);
 }
 
 .scrapeModalSummaryItem {
-  min-width: 0;
   display: inline-flex;
   align-items: center;
+  min-width: 0;
   gap: 6px;
   min-height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--surface-panel);
-  color: var(--text-muted);
-  font-size: 11px;
-  line-height: 1;
+  color: var(--text-secondary);
+  font-size: 12px;
 }
 
 .scrapeModalSummaryItem strong {
   min-width: 0;
   color: var(--text-primary);
-  font-weight: 700;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -87,15 +65,14 @@
 
 .scrapeModalConfigColumn,
 .scrapeFieldsPanel {
+  min-width: 0;
   min-height: 0;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--surface-control);
 }
 
 .scrapeModalConfigColumn {
   overflow: auto;
-  padding: 12px calc(12px + var(--scrollbar-safe-pad)) 12px 12px;
+  padding: var(--focus-ring-space) calc(12px + var(--scrollbar-safe-pad)) var(--focus-ring-space) var(--focus-ring-space);
+  border-right: 1px solid var(--border-subtle);
   scrollbar-gutter: stable;
 }
 
@@ -136,7 +113,7 @@
   flex: 0 0 auto;
   color: var(--text-muted);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .scrapeScopeCountBadge {
@@ -152,7 +129,7 @@
   background: var(--surface-panel);
   color: var(--text-secondary);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -165,7 +142,7 @@
 .scrapeConfigSubtitle {
   color: var(--text-muted);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .scrapeMissingFilter {
@@ -237,7 +214,7 @@
 .scrapeMissingFilterGroupTitle {
   color: var(--text-muted);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .scrapeMissingFilterChips {
@@ -568,7 +545,7 @@
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-primary);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .scrapeFieldGroupActions {
@@ -622,12 +599,6 @@
 }
 
 @media (width <= 760px) {
-  .root {
-    width: min(640px, calc(100vw - 32px));
-    height: min(760px, calc(100vh - 32px));
-    padding: 16px;
-  }
-
   .root [data-modal-part='body'] {
     overflow: auto;
     padding-inline-end: var(--scrollbar-safe-pad);
@@ -652,6 +623,8 @@
 
   .scrapeModalConfigColumn {
     flex: 0 0 auto;
+    padding: 0;
+    border-right: none;
   }
 
   .scrapeFieldsPanel {

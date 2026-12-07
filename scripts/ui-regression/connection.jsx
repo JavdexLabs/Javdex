@@ -27,15 +27,23 @@ window.api = {
 }
 window.setConnectionTheme = applyTheme
 applyTheme('light')
-const [{ default: Panel }, { default: Shell }] = await Promise.all([
+const [{ default: Panel }, { default: Shell }, { default: Player }] = await Promise.all([
   import('../../apps/desktop/src/renderer/src/components/settings/CatalogConnectionPanel'),
-  import('../../apps/desktop/src/renderer/src/components/settings/SettingsWorkspaceShell')
+  import('../../apps/desktop/src/renderer/src/components/settings/SettingsWorkspaceShell'),
+  import('../../apps/desktop/src/renderer/src/components/settings/PlayerSettingsPanel')
 ])
 const session = { state: 'available', mode: 'remote', ...connection, appVersion: '0.9.0-beta.5', desktopAppVersion: '0.9.0-beta.5', generation: 1, schemaVersion: 21, frozen: false, writerEpoch: 1 }
+function ConnectionTabs() {
+  const [tab, select] = React.useState('mode')
+  return <Shell activeGroup={SETTINGS_GROUPS.find(group => group.id === 'storage')} activeTab={tab}
+    onNavigate={(_, next) => select(next)} onTabKeyDown={() => {}}>
+    {tab === 'player' ? <Player /> : <Panel />}
+  </Shell>
+}
 const router = createMemoryRouter([{ path: '*', element: <OverlayHistoryProvider><NavigationGuardProvider><LeaveGuard>
   <DesktopSessionContext.Provider value={{ session, capabilities: {}, catalogReadsEnabled: true, reconnect: async () => {}, claimWriter: async () => {} }}>
     <div style={{ display: 'flex', height: '100vh', minWidth: 0 }}><main style={{ display: 'flex', flex: 1, minWidth: 0 }}>
-      <Shell activeGroup={SETTINGS_GROUPS.find(group => group.id === 'storage')} activeTab="mode" onNavigate={() => {}} onTabKeyDown={() => {}}><Panel /></Shell>
+      <ConnectionTabs />
     </main></div>
   </DesktopSessionContext.Provider>
 </LeaveGuard></NavigationGuardProvider></OverlayHistoryProvider> }])

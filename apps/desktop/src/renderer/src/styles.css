@@ -148,8 +148,8 @@
   --surface-media-badge: rgb(0 0 0 / 70%);
   --surface-image-preview-backdrop: color-mix(in srgb, var(--surface-base) 88%, #000 12%);
   --surface-avatar-composition-preview: #f4f1ea;
-  --surface-media-warning: rgb(240 160 32 / 85%);
-  --surface-media-danger: rgb(231 76 94 / 85%);
+  --surface-media-warning: #81500e;
+  --surface-media-danger: #ad3047;
   --surface-media-action: rgb(0 0 0 / 56%);
   --shadow-media-base-color: rgb(0 0 0 / 28%);
   --shadow-media-inset-color: rgb(255 255 255 / 8%);
@@ -201,7 +201,7 @@
   --classification-merge-gap: 14px;
   --classification-merge-control-gap: 8px;
   --classification-merge-pad: 14px;
-  --classification-merge-badge-pad-y: 2px;
+  --modal-merge-list-height: clamp(124px, 100vh - 520px, 168px);
   --classification-merge-text-xs: 11px;
   --classification-merge-text-sm: 12px;
   --classification-merge-text-md: 13px;

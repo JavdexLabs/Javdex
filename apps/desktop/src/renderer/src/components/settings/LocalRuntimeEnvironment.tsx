@@ -168,7 +168,7 @@ export default function LocalRuntimeEnvironment({ environment, state, disabled, 
       <Button size="sm" onClick={() => void execute({ action: 'cancel-download' })}>暂停安装</Button>
     </div>}
     {failure && failureGroup(failure) === environment.group && !state.operation && <LocalModelOperationFeedback failure={failure} disabled={disabled} execute={execute} details={requestError} />}
-    {deleting && <Modal title={blocked ? '请先删除模型文件' : '删除运行环境'} confirmText="删除" danger
+    {deleting && <Modal title={blocked ? '请先删除模型文件' : '删除运行环境'} layout="compact-form" confirmText="删除" danger
       confirmDisabled={disabled || checking || blocked || deletingComponents.length === 0}
       actions={blocked ? <><Button onClick={() => setDeleting(null)}>关闭</Button><Button variant="primary" onClick={() => { setDeleting(null); requestFiles() }}>查看相关文件</Button></> : undefined}
       onCancel={() => setDeleting(null)} onConfirm={async () => {

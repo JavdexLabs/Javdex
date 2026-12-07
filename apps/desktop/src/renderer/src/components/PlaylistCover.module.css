@@ -25,7 +25,7 @@
 }
 
 .root[data-variant='detail'] {
-  width: 164px;
+  width: var(--playlist-detail-cover, 164px);
   border-radius: var(--radius-md);
   font-size: 13px;
 }

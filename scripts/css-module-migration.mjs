@@ -301,7 +301,16 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
         await rows.first().waitFor()
         assert.equal(await confirm.isDisabled(), true)
         await snapshot('')
-        await rows.last().focus()
+        const tabStops = () => rows.evaluateAll(items => items.map(item => item.tabIndex))
+        assert.deepEqual(await tabStops(), [0, -1])
+        await rows.first().focus()
+        await page.keyboard.press('ArrowDown')
+        assert.equal(await rows.last().evaluate(item => item === document.activeElement), true)
+        assert.equal(await rows.last().getAttribute('aria-checked'), 'true')
+        assert.deepEqual(await tabStops(), [-1, 0])
+        await page.keyboard.press('ArrowRight')
+        assert.equal(await rows.first().getAttribute('aria-checked'), 'true')
+        await page.keyboard.press('ArrowUp')
         await page.keyboard.press('Space')
         assert.equal(await rows.last().getAttribute('aria-checked'), 'true')
         assert.equal(await confirm.isEnabled(), true)
@@ -323,6 +332,19 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
         await rows.first().click()
         assert.equal(await rows.first().getAttribute('aria-selected'), 'true')
         assert.equal(await confirm.isEnabled(), true)
+        const preview = dialog.locator('[data-merge-part="flow"]')
+        const source = preview.locator('article').first()
+        const target = preview.locator('article[data-retained]')
+        assert.ok((await source.boundingBox()).x < (await target.boundingBox()).x)
+        assert.match(await source.innerText(), /来源 · 并入后删除/)
+        assert.match(await target.innerText(), /目标 · 保留/)
+        assert.notEqual(await source.evaluate(el => getComputedStyle(el).backgroundColor),
+          await target.evaluate(el => getComputedStyle(el).backgroundColor))
+        const plan = dialog.getByRole('region', { name: name === 'actressMerge' ? '合并方案' : '合并规则' })
+        const planBox = await plan.boundingBox()
+        const bodyBox = await dialog.locator('[data-modal-part="body"]').boundingBox()
+        if (width >= 1000) assert.ok(planBox.y + planBox.height <= bodyBox.y + bodyBox.height + 1,
+          `${name} should fit its selected plan above the footer at ${width}: ${JSON.stringify({ planBox, bodyBox })}`)
         if (name === 'actressMerge') await dialog.getByText('使用对方主名', { exact: true }).click()
         await snapshot('-selected')
         await confirm.click()
@@ -411,7 +433,8 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       await edit.getByRole('button', { name: '取消', exact: true }).click()
       await host.getByRole('button', { name: '更多处理' }).click()
       await page.getByRole('button', { name: '这不是演员名称' }).click()
-      const replacement = page.getByRole('dialog', { name: '从本组删除「共享名称」' })
+      const replacement = page.getByRole('dialog', { name: '从本组删除名称' })
+      await replacement.getByText(/从本组删除「共享名称」/).waitFor()
       await replacement.waitFor()
       const invalid = replacement.getByRole('textbox')
       await invalid.focus()
@@ -579,7 +602,9 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       const header = page.locator('[data-actress-header]')
       await header.waitFor()
       assert.equal(await header.evaluate(el => getComputedStyle(el).display), 'grid')
-      assert.equal((await header.locator('[aria-label="查看原图：示例演员"]').boundingBox()).width, 160)
+      const avatarBounds = await header.locator('[aria-label="查看原图：示例演员"]').boundingBox()
+      const avatarSize = height <= 720 ? 124 : 160
+      assert.deepEqual([avatarBounds.width, avatarBounds.height], [avatarSize, avatarSize])
       assert.equal(await page.getByRole('heading', { name: '示例演员' }).evaluate(el => {
         const probe = document.createElement('span')
         probe.style.color = 'var(--text-primary)'
@@ -623,15 +648,28 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
     }
     if (name === 'actressProfileMeta') {
       const cards = page.locator('[data-actress-meta-card]')
+      const expand = page.getByRole('button', { name: '完整资料', exact: true })
+      await expand.waitFor()
+      assert.equal(await expand.getAttribute('aria-expanded'), 'false')
+      assert.equal(await cards.count(), 0)
+      await expand.press('Enter')
+      const collapse = page.getByRole('button', { name: '收起资料', exact: true })
+      assert.equal(await collapse.getAttribute('aria-expanded'), 'true')
       await cards.first().waitFor()
       assert.equal(await cards.count(), 5)
-      assert.notEqual(await cards.first().evaluate(el => getComputedStyle(el).backgroundImage), 'none')
+      assert.ok(await cards.evaluateAll(items => items.every(item => {
+        const style = getComputedStyle(item)
+        return style.backgroundImage === 'none' && style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.borderTopWidth === '1px'
+      })))
       const normalBorder = await cards.first().evaluate(el => getComputedStyle(el).borderTopColor)
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}.png`) })
       await page.locator('[data-actress-meta-host]').evaluate(el => window.applyFixtureBackground(el))
       assert.notEqual(await cards.first().evaluate(el => getComputedStyle(el).borderTopColor), normalBorder)
       await page.waitForTimeout(150)
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}-background.png`) })
+      await collapse.click()
+      assert.equal(await cards.count(), 0)
+      assert.equal(await expand.getAttribute('aria-expanded'), 'false')
       assert.deepEqual(errors, [])
       results.push({ name, width, height, theme })
       await page.close()
@@ -921,11 +959,11 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
           fieldWidth: field.getBoundingClientRect().width, sectionWidth: el.getBoundingClientRect().width,
           fieldAlignSelf: fieldStyle.alignSelf, fieldDirection: fieldStyle.flexDirection }
       })
-      assert.equal(metrics.paddingTop, '10px')
-      assert.equal(metrics.paddingBottom, '10px')
+      assert.equal(metrics.paddingTop, '0px')
+      assert.equal(metrics.paddingBottom, '0px')
       assert.equal(metrics.fieldAlignSelf, 'stretch')
       assert.equal(metrics.fieldDirection, width <= 560 ? 'column' : 'row')
-      assert.ok(Math.abs(metrics.fieldWidth - (metrics.sectionWidth - 22)) < 1)
+      assert.ok(Math.abs(metrics.fieldWidth - metrics.sectionWidth) < 1)
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
       await page.waitForTimeout(180)
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}.png`) })
@@ -1018,6 +1056,9 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
         await panel.getByText('查看更新说明').click()
         assert.ok(await panel.getByRole('heading', { name: '更新内容' }).isVisible())
       }
+      const download = await panel.getByRole('button', { name: '前往下载' }).boundingBox()
+      const notes = await panel.getByText('查看更新说明').boundingBox()
+      assert.ok(notes.y >= download.y + download.height, 'Release notes should start below download actions')
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}.png`), fullPage: true })
       await panel.getByRole('button', { name: '检查更新' }).click()
@@ -1030,6 +1071,10 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
     if (name === 'pluginConnectionNotice' || name === 'actressDeleteNotice') {
       const dialog = page.getByRole('dialog')
       await dialog.waitFor()
+      if (name === 'pluginConnectionNotice') {
+        assert.equal(await dialog.getByRole('button', { name: '关闭', exact: true }).count(), 1)
+        assert.equal(await dialog.locator('[data-modal-part="actions"]').count(), 0)
+      }
       const warning = dialog.getByRole(name === 'pluginConnectionNotice' ? 'alert' : 'status')
       await warning.waitFor()
       const metrics = await warning.evaluate(el => ({
@@ -1185,14 +1230,14 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
     if (name === 'pluginsSettingsEmpty' || name === 'pluginsSettingsCards') {
       const host = page.locator('[data-plugins-settings-host]')
       const toolbar = host.getByRole('search')
-      await toolbar.waitFor()
+      await host.getByRole('button', { name: '导入插件' }).waitFor()
       const metrics = await host.evaluate(el => {
         const card = el.firstElementChild
         const toolbar = card.querySelector('[role="search"]')
         const list = card.querySelector('[role="list"]')
         return { cardDisplay: getComputedStyle(card).display, cardGap: getComputedStyle(card).gap,
-          toolbarColumns: getComputedStyle(toolbar).gridTemplateColumns,
-          toolbarPadding: getComputedStyle(toolbar).padding,
+          toolbarColumns: toolbar ? getComputedStyle(toolbar).gridTemplateColumns : null,
+          toolbarPadding: toolbar ? getComputedStyle(toolbar).padding : null,
           gridColumns: list ? getComputedStyle(list).gridTemplateColumns : null }
       })
       assert.equal(metrics.cardDisplay, 'flex')
@@ -1204,7 +1249,9 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}.png`), fullPage: true })
       if (name === 'pluginsSettingsEmpty') {
-        await host.getByRole('button', { name: '导入插件' }).last().click()
+        assert.equal(await toolbar.count(), 0)
+        assert.equal(await host.getByRole('button', { name: '开发助手' }).count(), 1)
+        await host.getByRole('button', { name: '导入插件' }).click()
         assert.equal(await page.evaluate(() => window.lastPluginsSettingsAction), 'import')
       } else {
         const userCard = host.getByRole('listitem').nth(1)
@@ -1546,7 +1593,9 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
         ? dialog.getByRole('button', { name: '添加测试演员 测试演员甲' })
         : dialog.getByRole('button', { name: /ABC-123/ })
       await row.waitFor()
-      assert.equal(await dialog.evaluate(el => Math.round(el.getBoundingClientRect().height)), Math.min(720, height - 48))
+      assert.equal(await dialog.evaluate(el => Math.round(el.getBoundingClientRect().height)), Math.min(440, height - 48))
+      assert.equal(await dialog.getByRole('button', { name: '完成', exact: true }).count(), 1)
+      assert.equal(await dialog.getByRole('button', { name: '关闭', exact: true }).count(), 0)
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}.png`) })
       await row.click()
@@ -1798,7 +1847,7 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       assert.deepEqual(conflictStyle.actual, conflictStyle.expected)
       assert.equal((await toolbar.boundingBox()).height, 36)
       const action = page.getByRole('button', { name: '批量编辑', exact: true })
-      assert.equal((await action.boundingBox()).height, 28)
+      assert.equal((await action.boundingBox()).height, 32)
       assert.equal(await page.getByRole('button', { name: '删除', exact: true }).isDisabled(), true)
       await action.click()
       await page.getByText('已选择 2 项', { exact: true }).waitFor()
@@ -1894,13 +1943,16 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       const dialog = page.getByRole('dialog')
       await dialog.waitFor()
       assert.equal(await page.getByRole('button', { name: '导入图片', exact: true }).isDisabled(), true)
+      const emptyBounds = await dialog.boundingBox()
       await page.getByRole('tab', { name: '图片链接', exact: true }).click()
       await page.getByPlaceholder('输入一个图片链接').fill('https://example.invalid/test.svg')
       await page.getByRole('button', { name: '加载图片', exact: true }).click()
       await page.getByText('test.svg', { exact: true }).waitFor()
       assert.equal(await page.getByRole('button', { name: '导入图片', exact: true }).isDisabled(), false)
       const bounds = await dialog.boundingBox()
-      assert.equal(bounds.width, Math.min(760, width - 48))
+      assert.equal(bounds.width, Math.min(720, width - 48))
+      assert.equal(bounds.height, Math.min(640, height - 48))
+      assert.deepEqual(bounds, emptyBounds, 'image import must stay put when switching tabs and loading a preview')
       if (width === 640) {
         const input = await page.getByPlaceholder('输入一个图片链接').boundingBox()
         const load = await page.getByRole('button', { name: '加载图片', exact: true }).boundingBox()
@@ -1926,11 +1978,31 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
         await page.getByRole('heading', { name: title, exact: true }).waitFor()
         const overlay = page.getByRole('alertdialog')
         const bounds = await overlay.boundingBox()
-        assert.equal(bounds.width, width)
-        assert.equal(bounds.height, height)
+        assert.equal(bounds.width, Math.min(480, width - 48))
+        const backdrop = await overlay.evaluate(node => {
+          const rect = node.parentElement.getBoundingClientRect()
+          return [rect.width, rect.height]
+        })
+        assert.deepEqual(backdrop, [width, height])
+        assert.equal(await overlay.getByRole('button').count(), 0)
+        assert.equal(await overlay.getByRole('progressbar', { name: title + '进度' }).getAttribute('value'), '25')
         await page.getByText('进度 25/100', { exact: true }).waitFor()
+        await page.keyboard.press('Escape')
+        assert.equal(await overlay.isVisible(), true)
       }
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}.png`) })
+      const file = 'covers/' + 'b928fa798aa930ce'.repeat(5) + '.jpg'
+      await page.evaluate(currentFile => window.emitAssetProgress({
+        status: 'running', phase: 'relocate', total: 13576, current: 4721, currentFile
+      }), file)
+      const filename = page.getByRole('alertdialog').getByTitle(file)
+      await filename.waitFor()
+      assert.equal(await filename.textContent(), file)
+      const label = await page.getByText('进度 4721/13576', { exact: true }).boundingBox()
+      const fileBox = await filename.boundingBox()
+      const box = await page.getByRole('alertdialog').boundingBox()
+      assert.ok(fileBox.x >= label.x + label.width && fileBox.x + fileBox.width <= box.x + box.width)
+      assert.ok(Math.abs(label.y - fileBox.y) < 2 && label.height < 30)
       await page.evaluate(() => window.emitAssetProgress({ status: 'done', phase: 'relocate', total: 100, current: 100 }))
       await page.getByRole('alertdialog').waitFor({ state: 'detached' })
       assert.deepEqual(errors, [])
@@ -1988,6 +2060,8 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       await thumbs.first().waitFor()
       assert.equal(await thumbs.first().evaluate(el => getComputedStyle(el).aspectRatio), '7 / 10')
       assert.equal((await thumbs.nth(1).boundingBox()).height, 180)
+      await page.waitForFunction(() => document.querySelectorAll('[data-video-card] img[data-tall="true"]').length === 2)
+      assert.equal(await page.locator('[data-video-card] img').first().evaluate(el => getComputedStyle(el).objectFit), 'cover')
       await page.getByRole('button', { name: '横版封面', exact: true }).click()
       await page.waitForFunction(() => document.querySelector('[data-mode]')?.getAttribute('data-mode') === 'landscape')
       await page.waitForFunction(() => {
@@ -1995,11 +2069,6 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
         return Math.abs(Number(numerator) / Number(denominator) - 800 / 538) < 0.001
       })
       assert.equal(await thumbs.nth(1).evaluate(el => getComputedStyle(el).aspectRatio), 'auto')
-      // Supply synthetic image pixels locally; do not access the real media protocol.
-      await page.locator('[data-video-card] img').evaluateAll(images => images.forEach(image => {
-        image.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="200"><rect width="100" height="200" fill="teal"/></svg>')
-      }))
-      await page.waitForFunction(() => [...document.querySelectorAll('[data-video-card] img')].every(el => el.dataset.tall === 'true'))
       assert.equal(await page.locator('[data-video-card] img').first().evaluate(el => getComputedStyle(el).objectFit), 'contain')
       await page.evaluate(() => {
         document.documentElement.dataset.privacyMode = 'true'
@@ -2037,7 +2106,12 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       await page.getByRole('button', { name: '浏览模式', exact: true }).click()
       await first.hover()
       const edit = page.getByRole('button', { name: '编辑 TEST-1 元数据', exact: true })
-      assert.equal((await edit.boundingBox()).width, 26)
+      const checkCardAction = async button => {
+        const { width, height } = await button.boundingBox()
+        assert.deepEqual([width, height], [32, 32])
+        assert.equal(await button.evaluate(el => getComputedStyle(el).bottom), '6px')
+      }
+      await checkCardAction(edit)
       await edit.click()
       await page.getByText('编辑已触发', { exact: true }).waitFor()
       await page.getByRole('button', { name: 'TEST-1 功能菜单', exact: true }).click()
@@ -2049,11 +2123,13 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       const favorite = first.getByRole('button', { name: '加入收藏', exact: true })
       const watch = first.getByRole('button', { name: '加入稍后观看', exact: true })
       for (const button of [favorite, watch]) {
-        assert.equal((await button.boundingBox()).width, 26)
+        await checkCardAction(button)
         assert.equal(await button.evaluate(el => getComputedStyle(el).position), 'absolute')
       }
       assert.equal(await favorite.evaluate(el => getComputedStyle(el).left), '6px')
-      assert.equal(await watch.evaluate(el => getComputedStyle(el).top), '6px')
+      const cardBounds = await first.boundingBox()
+      const watchBounds = await watch.boundingBox()
+      assert.ok(Math.abs(watchBounds.x + watchBounds.width / 2 - cardBounds.x - cardBounds.width / 2) < 1)
       await favorite.click()
       const removeFavorite = first.getByRole('button', { name: '移出收藏', exact: true })
       await removeFavorite.waitFor()

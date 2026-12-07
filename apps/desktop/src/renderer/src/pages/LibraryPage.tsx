@@ -45,7 +45,7 @@ import VirtualPosterGrid from '../components/VirtualPosterGrid'
 import AppliedFilterBar, { type AppliedFilterItem } from '../components/AppliedFilterBar'
 import LibraryFilterPopover, { type LibraryFilterState } from '../components/LibraryFilterPopover'
 import { FilterPanelAnchor } from '../components/FilterPanelContent'
-import ListToolbar from '../components/ListToolbar'
+import ListToolbar, { ListContext } from '../components/ListToolbar'
 import AddToPlaylistModal from '../components/AddToPlaylistModal'
 import AddVideosToPlaylistModal from '../components/AddVideosToPlaylistModal'
 import BatchSubtitleModal from '../playback/BatchSubtitleModal'
@@ -417,7 +417,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
   const { videoBatchActive } = useBatchScrapeActivity()
   const unscrapedCount = unscrapedQuery.data?.total ?? 0
   const showUnscrapedBanner =
-    !unscrapedBannerHidden && !selectionMode && status !== 0 && unscrapedCount > 0
+    !unscrapedBannerHidden && !catalogWindow.error && status !== 0 && unscrapedCount > 0
 
   const dismissUnscrapedBanner = (): void => {
     dismissMaintenanceHint(MAINTENANCE_HINT_KEYS.videoBanner)
@@ -763,160 +763,160 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
   return (
     <ListPage >
       <PageHeader>
-        {selectionMode ? (
-          <SelectionToolbar
-            countLabel={`已选择 ${selectedCount} 部影片 · Shift 连选`}
-            onClear={clearSelection}
-            actions={[
-              {
-                key: 'playlist',
-                label: '加入清单',
-                icon: <ListPlus {...UI_ICON_SM} aria-hidden />,
-                onClick: () => setShowBulkPlaylist(true)
-              },
-              {
-                key: 'scrape',
-                label: '刮削元数据',
-                icon: <SearchCheck {...UI_ICON_SM} aria-hidden />,
-                onClick: () => setShowBulkScrape(true)
-              },
-              {
-                key: 'subtitles',
-                label: '生成 AI 字幕',
-                icon: <Captions {...UI_ICON_SM} aria-hidden />,
-                disabled: !canTranslate || selectingRange,
-                title: !canTranslate ? '当前资料库无法保存字幕' : selectingRange ? '正在读取所选影片' : undefined,
-                onClick: () => setSubtitleIds([...selectedIds])
-              },
-              {
-                key: 'translate',
-                label: '翻译元数据',
-                icon: <Languages {...UI_ICON_SM} aria-hidden />,
-                disabled: !canTranslate || selectingRange,
-                title: !canTranslate ? '当前资料库无法编辑' : selectingRange ? '正在读取所选影片' : undefined,
-                onClick: () => setTranslationSelection({ scopeKey: translationScopeKey, videoIds: [...selectedIds] })
-              },
-              {
-                key: 'delete',
-                label: '删除影片',
-                icon: <Trash2 {...UI_ICON_SM} aria-hidden />,
-                danger: true,
-                onClick: openBulkRemoval
-              }
-            ]}
-          />
-        ) : (
-          <ListToolbar
-            leading={
-              library ? (
-                <div
-                  className={styles.identity}
-                  style={mediaLibraryIdentityStyle(library.color)}
-                  title={library.name}
-                >
-                  <span className={styles.identityIcon} aria-hidden>
-                    <NavIcon name={library.icon} />
-                  </span>
-                  <span className={styles.identityName}>{library.name}</span>
-                </div>
-              ) : undefined
-            }
-            search={{
-              value: searchInput,
-              placeholder: '搜索番号、标题或演员（含别名）…',
-              ariaLabel: '搜索',
-              onChange: setSearchInput
-            }}
-            controls={
-              <>
-                <FilterPanelAnchor>
-                  <FilterTrigger ref={filterBtnRef} open={filterOpen} active={hasAppliedFilters} onClick={() => setFilterOpen((o) => !o)} />
+        <ListToolbar
+          selection={selectionMode && (
+            <SelectionToolbar
+              countLabel={`已选择 ${selectedCount} 部影片 · ${selectingRange ? '正在读取范围…' : 'Shift 连选'}`}
+              onClear={clearSelection}
+              actions={[
+                {
+                  key: 'playlist',
+                  label: '加入清单',
+                  icon: <ListPlus {...UI_ICON_SM} aria-hidden />,
+                  onClick: () => setShowBulkPlaylist(true)
+                },
+                {
+                  key: 'scrape',
+                  label: '刮削元数据',
+                  icon: <SearchCheck {...UI_ICON_SM} aria-hidden />,
+                  onClick: () => setShowBulkScrape(true)
+                },
+                {
+                  key: 'subtitles',
+                  label: '生成 AI 字幕',
+                  icon: <Captions {...UI_ICON_SM} aria-hidden />,
+                  disabled: !canTranslate || selectingRange,
+                  title: !canTranslate ? '当前资料库无法保存字幕' : selectingRange ? '正在读取所选影片' : undefined,
+                  onClick: () => setSubtitleIds([...selectedIds])
+                },
+                {
+                  key: 'translate',
+                  label: '翻译元数据',
+                  icon: <Languages {...UI_ICON_SM} aria-hidden />,
+                  disabled: !canTranslate || selectingRange,
+                  title: !canTranslate ? '当前资料库无法编辑' : selectingRange ? '正在读取所选影片' : undefined,
+                  onClick: () => setTranslationSelection({ scopeKey: translationScopeKey, videoIds: [...selectedIds] })
+                },
+                {
+                  key: 'delete',
+                  label: '删除影片',
+                  icon: <Trash2 {...UI_ICON_SM} aria-hidden />,
+                  danger: true,
+                  onClick: openBulkRemoval
+                }
+              ]}
+            />
+          )}
+          leading={
+            library ? (
+              <div
+                className={styles.identity}
+                style={mediaLibraryIdentityStyle(library.color)}
+                title={library.name}
+              >
+                <span className={styles.identityIcon} aria-hidden>
+                  <NavIcon name={library.icon} />
+                </span>
+                <span className={styles.identityName}>{library.name}</span>
+              </div>
+            ) : undefined
+          }
+          search={{
+            value: searchInput,
+            placeholder: '搜索番号、标题或演员（含别名）…',
+            ariaLabel: '搜索',
+            onChange: setSearchInput
+          }}
+          controls={
+            <>
+              <FilterPanelAnchor>
+                <FilterTrigger ref={filterBtnRef} open={filterOpen} active={hasAppliedFilters} onClick={() => setFilterOpen((o) => !o)} />
 
-                  <LibraryFilterPopover
-                    open={filterOpen && surfaceMode === 'active' && !detailOpen}
-                    onClose={() => setFilterOpen(false)}
-                    years={years}
-                    state={filterState}
-                    onChange={patchFilters}
-                    onReset={resetFilters}
-                    anchorRef={filterBtnRef}
-                  />
-                </FilterPanelAnchor>
-
-                <SortSwitch
-                  label="排序"
-                  options={SORT_SWITCH_OPTIONS}
-                  quickValues={['release_date', 'add_time']}
-                  value={sortBy}
-                  dir={sortDir}
-                  onChange={(nextSortBy, nextSortDir) =>
-                    patchParams({
-                      [LIST_PARAM.sort]: nextSortBy,
-                      [LIST_PARAM.dir]: nextSortDir
-                    })
-                  }
+                <LibraryFilterPopover
+                  open={filterOpen && surfaceMode === 'active' && !detailOpen}
+                  onClose={() => setFilterOpen(false)}
+                  years={years}
+                  state={filterState}
+                  onChange={patchFilters}
+                  onReset={resetFilters}
+                  anchorRef={filterBtnRef}
                 />
+              </FilterPanelAnchor>
 
-                <CoverSizeSwitch variant="select" className={styles.coverSize} />
+              <SortSwitch
+                label="排序"
+                options={SORT_SWITCH_OPTIONS}
+                quickValues={['release_date', 'add_time']}
+                value={sortBy}
+                dir={sortDir}
+                onChange={(nextSortBy, nextSortDir) =>
+                  patchParams({
+                    [LIST_PARAM.sort]: nextSortBy,
+                    [LIST_PARAM.dir]: nextSortDir
+                  })
+                }
+              />
 
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  onClick={() => setShowResourceImport(true)}
-                >
-                  <Plus {...UI_ICON_SM} aria-hidden />
-                  添加影片
-                </Button>
+              <CoverSizeSwitch variant="select" className={styles.coverSize} />
 
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => navigate(mediaLibrarySettingsPath(libraryId, 'sources'))}
-                >
-                  <Settings {...UI_ICON_SM} aria-hidden />
-                  设置
-                </Button>
-              </>
-            }
-            resultCount={
-              <ResultCount width="media" aria-live="polite" fetching={isFetching && !loading && videos.length > 0}>
-                共 {total} 部
-              </ResultCount>
-            }
-          />
-        )}
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => setShowResourceImport(true)}
+              >
+                <Plus {...UI_ICON_SM} aria-hidden />
+                添加影片
+              </Button>
 
-        {!selectionMode && hasAppliedFilters && (
-          <AppliedFilterBar items={appliedFilters} onClear={resetFilters} />
-        )}
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => navigate(mediaLibrarySettingsPath(libraryId, 'sources'))}
+              >
+                <Settings {...UI_ICON_SM} aria-hidden />
+                设置
+              </Button>
+            </>
+          }
+          resultCount={
+            <ResultCount width="media" aria-live="polite" fetching={isFetching && !loading && videos.length > 0}>
+              共 {loading || libraryQuery.isLoading || libraryQuery.isError || (catalogWindow.error && !total) ? '…' : total} 部
+            </ResultCount>
+          }
+        />
 
-        {showUnscrapedBanner ? (
-          <ListMaintenanceBanner
-            title={`${unscrapedCount} 部影片未刮削`}
-            detail={
-              videoBatchActive
-                ? '影片批量刮削任务进行中，任务范围可在设置的任务详情中查看。'
-                : '可为当前媒体库批量补齐元数据与封面。'
-            }
-            secondaryLabel="查看未刮削"
-            primaryLabel={videoBatchActive ? '刮削进行中…' : '一键刮削'}
-            onSecondary={() => patchFilters({ status: 0 })}
-            onPrimary={() => void startUnscrapedBatch()}
-            onDismiss={dismissUnscrapedBanner}
-            primaryDisabled={videoBatchActive || !effectiveDefaultScraper}
-            primaryDisabledReason={
-              videoBatchActive
-                ? '批量刮削任务进行中'
-                : !effectiveDefaultScraper
-                  ? '请先在设置中配置默认影片刮削插件'
-                  : undefined
-            }
-          />
-        ) : null}
+        <ListContext disabled={selectionMode}>
+          {hasAppliedFilters && (
+            <AppliedFilterBar items={appliedFilters} onClear={resetFilters} />
+          )}
+
+          {showUnscrapedBanner ? (
+            <ListMaintenanceBanner
+              title={`全库 ${unscrapedCount} 部影片未刮削`}
+              detail={
+                videoBatchActive
+                  ? '影片批量刮削任务进行中，任务范围可在设置的任务详情中查看。'
+                  : '可为当前媒体库批量补齐元数据与封面。'
+              }
+              secondaryLabel="查看未刮削"
+              primaryLabel={videoBatchActive ? '刮削进行中…' : '一键刮削'}
+              onSecondary={() => patchFilters({ status: 0 })}
+              onPrimary={() => void startUnscrapedBatch()}
+              onDismiss={dismissUnscrapedBanner}
+              primaryDisabled={videoBatchActive || !effectiveDefaultScraper}
+              primaryDisabledReason={
+                videoBatchActive
+                  ? '批量刮削任务进行中'
+                  : !effectiveDefaultScraper
+                    ? '请先在设置中配置默认影片刮削插件'
+                    : undefined
+              }
+            />
+          ) : null}
+        </ListContext>
       </PageHeader>
 
-      {selectingRange ? <p role="status">正在读取选择范围…</p> : null}
       {selectionError ? <p role="alert">{selectionError}</p> : null}
       <ListSurface variant="fill" withInner={false}>
         {libraryQuery.isLoading || loading ? (
@@ -963,7 +963,13 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
                     ? '扫描媒体库来源后，影片会显示在这里。'
                     : '请先在媒体库设置中添加来源目录。'
               }
-            />
+            >
+              {!emptyDueToFilter && (
+                <Button size="sm" onClick={() => navigate(mediaLibrarySettingsPath(libraryId, 'sources'))}>
+                  {library.rootCount > 0 ? '管理来源与扫描' : '添加来源并扫描'}
+                </Button>
+              )}
+            </EmptyState>
           </PageContent>
         ) : (
           <VirtualPosterGrid
@@ -1105,8 +1111,9 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
         <Modal
           title="删除影片"
           size="lg"
+          layout="picker"
           danger
-          confirmText={deleting ? '删除中…' : removalPreviewLoading ? '读取影响…' : '永久删除'}
+          confirmText="永久删除"
           confirmDisabled={removalPreviewLoading || !removalImpacts.has(deleteTarget.id)}
           busy={deleting}
           onConfirm={() => {
@@ -1137,8 +1144,10 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
       {confirmBulkDelete && (
         <Modal
           title="批量删除影片"
+          size="md"
+          layout="short-form"
           danger
-          confirmText={deleting ? '删除中…' : removalPreviewLoading ? '读取影响…' : '永久删除'}
+          confirmText="永久删除"
           confirmDisabled={
             removalPreviewLoading || selectedVideos.some((video) => !removalImpacts.has(video.id))
           }

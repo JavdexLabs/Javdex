@@ -230,7 +230,7 @@ export default function OrganizationDetailPage(): JSX.Element {
           <ClassificationProfile
             kind="organization"
             label="机构资料"
-            kicker={`${label}机构`}
+            kicker={label}
             name={organization.mainName}
             imageUrl={image}
             fallbackImage={!organization.imagePath && Boolean(organization.fallbackCoverPath)}
@@ -250,7 +250,7 @@ export default function OrganizationDetailPage(): JSX.Element {
               />
             }
             meta={<>
-                <span>{STATUS_LABEL[organization.status]}</span>
+                {organization.status !== 'unknown' && <span>{STATUS_LABEL[organization.status]}</span>}
                 {organization.countryRegion ? <span>{organization.countryRegion}</span> : null}
                 {years ? <span>{years}</span> : null}
                 {organization.releaseYearStart ? (

@@ -107,7 +107,7 @@ export default function PendingScanPane({
     <PendingWorkspace
       eyebrow={`扫描资源 · ${libraryName ?? `媒体库 #${group.libraryId}`}`}
       title={`${group.normalizedCode} · 确认资源归属`}
-      description={`同一番号下有 ${group.resources.length} 份资源需要确认，请选择各自所属的影片。`}
+      description={`同一番号下共 ${group.resources.length} 份资源`}
       status={complete ? '可确认' : '待确认'}
       statusTone={complete ? 'ok' : 'waiting'}
       confirm={
@@ -159,19 +159,20 @@ export default function PendingScanPane({
                   )}
                   <div className={styles.copy}>
                     <div className={styles.titleRow}>
-                      <strong className="copyable-text">{pendingResourceDisplayName(resource)}</strong>
+                      <strong className="copyable-text" title={pendingResourceDisplayName(resource)}>{pendingResourceDisplayName(resource)}</strong>
                       {isStrm ? (
                         <span className={styles.kind}>
                           {targetKindLabel ? `STRM · ${targetKindLabel}` : 'STRM'}
                         </span>
                       ) : null}
                     </div>
-                    <span className={`copyable-text ${styles.path}`}>{resource.filePath}</span>
-                    {isStrm && resource.targetDisplay ? (
-                      <span className={`copyable-text ${styles.targetDisplay}`}>
-                        {resource.targetDisplay}
-                      </span>
-                    ) : null}
+                    <details className={styles.path}>
+                      <summary title={resource.filePath}>文件路径</summary>
+                      <span className="copyable-text">{resource.filePath}</span>
+                      {isStrm && resource.targetDisplay && (
+                        <span className="copyable-text">目标 · {resource.targetDisplay}</span>
+                      )}
+                    </details>
                     <small className={styles.facts}>
                       {isStrm ? '链接资源' : formatDuration(resource.durationSeconds)} ·{' '}
                       {resource.sizeBytes == null ? '大小未知' : formatBytes(resource.sizeBytes)}

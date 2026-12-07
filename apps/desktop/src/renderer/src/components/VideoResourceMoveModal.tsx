@@ -126,7 +126,7 @@ export default function VideoResourceMoveModal({
     <Modal
       title="移动资源到其它媒体库"
       size="md"
-      layout="form"
+      layout="picker"
       confirmText={impact ? '确认移动' : '读取影响'}
       confirmDisabled={loadingLibraries || targetLibraryId == null}
       busy={busy}
@@ -202,7 +202,7 @@ export default function VideoResourceMoveModal({
           </>
         ) : (
           <p className={styles.note}>
-            先读取影响，再使用预览返回的 revision 提交；预览后影片资源或任一相关媒体库发生变化时，提交会失败。
+            请先查看移动影响，再确认移动。如果影片资源或相关媒体库发生变化，请重新读取影响。
           </p>
         )}
 

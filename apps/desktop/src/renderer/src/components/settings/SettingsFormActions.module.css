@@ -31,6 +31,11 @@
   transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
 }
 
+.toolbar[data-state='saved'] {
+  border-color: transparent;
+  background: transparent;
+}
+
 .toolbar[data-long-action='true'] {
   --save-action-width: 72px;
 }
@@ -144,10 +149,11 @@ button.status:hover {
   outline-offset: -2px;
 }
 
-.save[data-state='dirty'],
+.save[data-state='dirty']:enabled,
 .save[data-state='saving'] {
-  background: var(--accent);
-  color: var(--text-on-accent);
+  background: var(--surface-nav-selected, var(--surface-selected));
+  color: var(--text-primary);
+  font-weight: var(--settings-fw-strong, 700);
 }
 
 .save[data-state='error'] {
@@ -172,8 +178,8 @@ button.status:hover {
   color: var(--text-primary);
 }
 
-.save[data-state='dirty']:hover {
-  background: var(--accent-hover);
+.save[data-state='dirty']:where(:enabled):hover {
+  background: color-mix(in srgb, var(--accent) 24%, var(--surface-control));
 }
 
 .live {

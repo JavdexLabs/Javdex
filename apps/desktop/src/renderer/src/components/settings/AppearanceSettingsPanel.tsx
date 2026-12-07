@@ -278,23 +278,23 @@ function AvatarCompositionPreview({
   )
 }
 
-export default function AppearanceSettingsPanel({
-  settings,
-  appearance,
-  onAppearanceChange,
-  onPatchSettings,
-  onOpenAvatarBatchDetails,
-  scrapeBatchActive
-}: {
+type AppearancePanelProps = {
+  tab: 'theme' | 'avatar' | 'privacy'
   settings: SettingsSnapshot
   appearance: DesktopAppearance
   onAppearanceChange: (next: DesktopAppearance) => void
   onPatchSettings: (patch: AppearanceSettingsPatch) => boolean | void | Promise<boolean | void>
   onOpenAvatarBatchDetails: () => void
   scrapeBatchActive: boolean
-}): JSX.Element {
-  const toast = useToast()
-  const { syncPrivacyMode } = useTheme()
+}
+
+export default function AppearanceSettingsPanel(props: AppearancePanelProps): JSX.Element {
+  if (props.tab === 'avatar') return <AvatarSettings {...props} />
+  if (props.tab === 'privacy') return <PrivacySettings {...props} />
+  return <ThemeSettings {...props} />
+}
+
+function ThemeSettings({ settings, appearance, onAppearanceChange, onPatchSettings }: AppearancePanelProps): JSX.Element {
   const {
     mode,
     setMode,
@@ -306,152 +306,6 @@ export default function AppearanceSettingsPanel({
     setListPageSize,
     syncResourceTypeBadges
   } = useDisplayMode()
-  const avatarAutoCropBatch = useAvatarAutoCropBatch()
-  const [isSavingAvatarComposition, setIsSavingAvatarComposition] = useState(false)
-  const [avatarSaveError, setAvatarSaveError] = useState<string | null>(null)
-  const [isCountingBatchAvatars, setIsCountingBatchAvatars] = useState(false)
-  const [privacyScopesExpanded, setPrivacyScopesExpanded] = useState(false)
-  const [batchConfirmCount, setBatchConfirmCount] = useState<number | null>(null)
-  const avatarForm = useSettingsDraft(avatarCompositionDraftFromSettings(settings))
-  const { draft: avatarCompositionDraft, setDraft: setAvatarCompositionDraft } = avatarForm
-  const isEditingAvatarComposition = avatarForm.dirty
-  const [privacyDraft, setPrivacyDraft] = useState<PrivacyModeSettings>(() =>
-    clonePrivacySettings(settings)
-  )
-  const privacyDraftRef = useRef(privacyDraft)
-  const lastPersistedPrivacyRef = useRef(clonePrivacySettings(settings))
-  const privacyPersistQueueRef = useRef(Promise.resolve())
-  const privacyPersistPendingRef = useRef(0)
-
-  useEffect(() => {
-    if (privacyPersistPendingRef.current > 0) return
-    const incoming = clonePrivacySettings(settings)
-    lastPersistedPrivacyRef.current = incoming
-    if (privacySettingsEqual(privacyDraftRef.current, incoming)) return
-    privacyDraftRef.current = incoming
-    setPrivacyDraft(incoming)
-  }, [settings])
-
-  const updateAvatarCompositionDraft = (patch: Partial<AvatarCompositionDraft>): void => {
-    setAvatarCompositionDraft((current) => ({ ...current, ...patch }))
-  }
-
-  const saveAvatarComposition = async (): Promise<boolean> => {
-    const nextDraft = {
-      ...avatarCompositionDraft,
-      avatarFaceRatio: normalizeAvatarFaceRatio(avatarCompositionDraft.avatarFaceRatio)
-    }
-    setIsSavingAvatarComposition(true)
-    setAvatarSaveError(null)
-    try {
-      const saved = await onPatchSettings(nextDraft)
-      if (saved === false) { setAvatarSaveError('保存未完成，请检查设置后重试。'); return false }
-      avatarForm.accept(nextDraft, avatarCompositionDraft)
-      return true
-    } catch (error) {
-      setAvatarSaveError((error as Error).message)
-      return false
-    } finally {
-      setIsSavingAvatarComposition(false)
-    }
-  }
-
-  useSettingsFormGuard({ label: '智能头像构图', dirty: avatarForm.dirty, busy: isSavingAvatarComposition, save: saveAvatarComposition, discard: avatarForm.reset })
-
-  const draftFacePercent = Math.round(avatarCompositionDraft.avatarFaceRatio * 100)
-  const batchRunning =
-    avatarAutoCropBatch.state.status === 'running' ||
-    avatarAutoCropBatch.state.status === 'cancelling'
-  const privacyScopes = new Set(privacyDraft.privacyModeScopes)
-  const enabledPrivacyScopeCount = PRIVACY_SCOPE_OPTIONS.filter((option) =>
-    privacyScopes.has(option.scope)
-  ).length
-
-  const persistPrivacyDraft = (next: PrivacyModeSettings): void => {
-    const draft = clonePrivacySettings(next)
-    privacyDraftRef.current = draft
-    setPrivacyDraft(draft)
-    syncPrivacyMode(draft)
-    privacyPersistPendingRef.current += 1
-    privacyPersistQueueRef.current = privacyPersistQueueRef.current
-      .catch(() => undefined)
-      .then(async () => {
-        const snapshot = clonePrivacySettings(privacyDraftRef.current)
-        const saved = await onPatchSettings({
-          privacyModeEnabled: snapshot.privacyModeEnabled,
-          privacyModeScopes: snapshot.privacyModeScopes
-        })
-        if (saved === false) {
-          // A newer optimistic toggle may already supersede this snapshot; leave it alone.
-          if (!privacySettingsEqual(privacyDraftRef.current, snapshot)) return
-          const revert = clonePrivacySettings(lastPersistedPrivacyRef.current)
-          privacyDraftRef.current = revert
-          setPrivacyDraft(revert)
-          syncPrivacyMode(revert)
-          return
-        }
-        lastPersistedPrivacyRef.current = snapshot
-      })
-      .finally(() => {
-        privacyPersistPendingRef.current = Math.max(0, privacyPersistPendingRef.current - 1)
-      })
-  }
-
-  const togglePrivacyMode = (enabled: boolean): void => {
-    setPrivacyScopesExpanded(enabled)
-    const current = privacyDraftRef.current
-    persistPrivacyDraft({
-      privacyModeEnabled: enabled,
-      privacyModeScopes:
-        enabled && current.privacyModeScopes.length === 0
-          ? [...PRIVACY_MODE_SCOPES]
-          : [...current.privacyModeScopes]
-    })
-  }
-
-  const togglePrivacyScope = (scope: PrivacyModeScope, enabled: boolean): void => {
-    const nextScopes = new Set(privacyDraftRef.current.privacyModeScopes)
-    if (enabled) nextScopes.add(scope)
-    else nextScopes.delete(scope)
-    persistPrivacyDraft({
-      privacyModeScopes: Array.from(nextScopes),
-      privacyModeEnabled: nextScopes.size === 0 ? false : privacyDraftRef.current.privacyModeEnabled
-    })
-  }
-
-  const prepareBatchAvatarCrop = async (): Promise<void> => {
-    if (scrapeBatchActive) {
-      toast.show('请先完成或终止当前批量刮削任务', 'info')
-      return
-    }
-    setIsCountingBatchAvatars(true)
-    try {
-      const count = await avatarAutoCropBatch.countAllAvatars()
-      if (count === 0) {
-        toast.show('当前没有可智能构图的演员头像', 'info')
-        return
-      }
-      setBatchConfirmCount(count)
-    } catch (error) {
-      toast.show((error as Error).message, 'error')
-    } finally {
-      setIsCountingBatchAvatars(false)
-    }
-  }
-
-  const startBatchAvatarCrop = async (): Promise<void> => {
-    setBatchConfirmCount(null)
-    if (scrapeBatchActive) {
-      toast.show('请先完成或终止当前批量刮削任务', 'info')
-      return
-    }
-    try {
-      const count = await avatarAutoCropBatch.startAllAvatars()
-      if (count === 0) toast.show('当前没有可智能构图的演员头像', 'info')
-    } catch (error) {
-      toast.show((error as Error).message, 'error')
-    }
-  }
 
   const toggleResourceTypeBadges = async (checked: boolean): Promise<void> => {
     const saved = await onPatchSettings({ showVideoResourceTypeBadges: checked })
@@ -494,7 +348,7 @@ export default function AppearanceSettingsPanel({
     <>
       <AppearancePicker appearance={appearance} onChange={onAppearanceChange} />
 
-      <SettingsCard title="影片卡片" hint="控制媒体库及其它影片列表中的辅助信息。">
+      <SettingsCard title="影片卡片" hint="调整卡片显示和列表加载方式，更改立即生效。">
         <SettingsToggleList>
           <SettingsSwitchRow
             title="显示资源类型标签"
@@ -509,7 +363,7 @@ export default function AppearanceSettingsPanel({
                 所有媒体库的影片卡片统一使用竖版海报或横版封面
               </span>
             </span>
-            <SegmentedControl variant="default" title="封面显示方式" role="group" aria-label="封面显示方式">
+            <SegmentedControl variant="subtle" title="封面显示方式" role="group" aria-label="封面显示方式">
               <SegmentedOption
                 type="button"
                 selected={mode === 'portrait'}
@@ -538,7 +392,7 @@ export default function AppearanceSettingsPanel({
               </span>
             </span>
             <CoverSizeSwitch
-              variant="default"
+              variant="subtle"
               value={coverSize}
               onChange={(next) => void changeCoverSizePreset(next)}
             />
@@ -550,7 +404,7 @@ export default function AppearanceSettingsPanel({
                 切换媒体库、搜索、演员列表及详情页关联影片使用滚动加载或翻页浏览
               </span>
             </span>
-            <SegmentedControl variant="default" title="列表加载方式" role="group" aria-label="列表加载方式">
+            <SegmentedControl variant="subtle" title="列表加载方式" role="group" aria-label="列表加载方式">
               <SegmentedOption
                 type="button"
                 selected={listLoadMode === 'scroll'}
@@ -571,7 +425,7 @@ export default function AppearanceSettingsPanel({
             <span className={styles.coverCopy}>
               <span className={styles.coverTitle}>每页显示数量</span>
               <span className={styles.coverDescription}>
-                翻页加载模式下单页展示的条目数量
+                {listLoadMode === 'paged' ? '每页展示的条目数量' : '切换到翻页加载后可调整'}
               </span>
             </span>
             <SelectControl
@@ -579,6 +433,7 @@ export default function AppearanceSettingsPanel({
               buttonClassName={styles.pageSizeSelectButton}
               title="每页显示数量"
               aria-label="每页显示数量"
+              disabled={listLoadMode !== 'paged'}
               value={listPageSize}
               onChange={(event) => void changeListPageSize(normalizeListPageSize(event.target.value))}
             >
@@ -592,6 +447,107 @@ export default function AppearanceSettingsPanel({
         </SettingsToggleList>
       </SettingsCard>
 
+      <SettingsCard
+        title="详情页背景"
+        hint="打开详情页时，用库里已有的图片做柔和背景。若你已单独设过背景，会优先保留你的选择。"
+      >
+        <SettingsToggleList>
+          <SettingsSwitchRow
+            title="影片详情"
+            description="用第一张样张图做背景"
+            checked={settings.videoDetailUseFirstSampleBackground}
+            onChange={(checked) => onPatchSettings({ videoDetailUseFirstSampleBackground: checked })}
+          />
+          <SettingsSwitchRow
+            title="演员详情"
+            description="用第一张写真做背景"
+            checked={settings.actressDetailUseFirstGalleryBackground}
+            onChange={(checked) => onPatchSettings({ actressDetailUseFirstGalleryBackground: checked })}
+          />
+        </SettingsToggleList>
+      </SettingsCard>
+    </>
+  )
+}
+
+function AvatarSettings({ settings, onPatchSettings, onOpenAvatarBatchDetails, scrapeBatchActive }: AppearancePanelProps): JSX.Element {
+  const toast = useToast()
+  const avatarAutoCropBatch = useAvatarAutoCropBatch()
+  const [isSavingAvatarComposition, setIsSavingAvatarComposition] = useState(false)
+  const [avatarSaveError, setAvatarSaveError] = useState<string | null>(null)
+  const [isCountingBatchAvatars, setIsCountingBatchAvatars] = useState(false)
+  const [batchConfirmCount, setBatchConfirmCount] = useState<number | null>(null)
+  const avatarForm = useSettingsDraft(avatarCompositionDraftFromSettings(settings))
+  const { draft: avatarCompositionDraft, setDraft: setAvatarCompositionDraft } = avatarForm
+  const isEditingAvatarComposition = avatarForm.dirty
+
+  const updateAvatarCompositionDraft = (patch: Partial<AvatarCompositionDraft>): void => {
+    setAvatarCompositionDraft((current) => ({ ...current, ...patch }))
+  }
+
+  const saveAvatarComposition = async (): Promise<boolean> => {
+    const nextDraft = {
+      ...avatarCompositionDraft,
+      avatarFaceRatio: normalizeAvatarFaceRatio(avatarCompositionDraft.avatarFaceRatio)
+    }
+    setIsSavingAvatarComposition(true)
+    setAvatarSaveError(null)
+    try {
+      const saved = await onPatchSettings(nextDraft)
+      if (saved === false) { setAvatarSaveError('保存未完成，请检查设置后重试。'); return false }
+      avatarForm.accept(nextDraft, avatarCompositionDraft)
+      return true
+    } catch (error) {
+      setAvatarSaveError((error as Error).message)
+      return false
+    } finally {
+      setIsSavingAvatarComposition(false)
+    }
+  }
+
+  useSettingsFormGuard({ label: '智能头像构图', dirty: avatarForm.dirty, busy: isSavingAvatarComposition, save: saveAvatarComposition, discard: avatarForm.reset })
+
+  const draftFacePercent = Math.round(avatarCompositionDraft.avatarFaceRatio * 100)
+  const batchRunning =
+    avatarAutoCropBatch.state.status === 'running' ||
+    avatarAutoCropBatch.state.status === 'cancelling'
+
+  const prepareBatchAvatarCrop = async (): Promise<void> => {
+    if (scrapeBatchActive) {
+      toast.show('请先完成或终止当前批量刮削任务', 'info')
+      return
+    }
+    setIsCountingBatchAvatars(true)
+    try {
+      const count = await avatarAutoCropBatch.countAllAvatars()
+      if (count === 0) {
+        toast.show('当前没有可智能构图的演员头像', 'info')
+        return
+      }
+      setBatchConfirmCount(count)
+    } catch (error) {
+      toast.show((error as Error).message, 'error')
+    } finally {
+      setIsCountingBatchAvatars(false)
+    }
+  }
+
+  const startBatchAvatarCrop = async (): Promise<void> => {
+    setBatchConfirmCount(null)
+    if (scrapeBatchActive) {
+      toast.show('请先完成或终止当前批量刮削任务', 'info')
+      return
+    }
+    try {
+      const count = await avatarAutoCropBatch.startAllAvatars()
+      if (count === 0) toast.show('当前没有可智能构图的演员头像', 'info')
+    } catch (error) {
+      toast.show((error as Error).message, 'error')
+    }
+  }
+
+  return (
+    <>
       <SettingsCard
         className={styles.compositionCard}
         title="智能头像构图"
@@ -610,28 +566,18 @@ export default function AppearanceSettingsPanel({
           >
             <div className={styles.row}>
               <span className={styles.label}>居中基准</span>
-              <div
-                className={styles.segmented}
-                role="group"
-                aria-label="智能构图居中基准"
-              >
-                {CENTERING_MODE_OPTIONS.map((option) => {
-                  const active = avatarCompositionDraft.avatarCenteringMode === option.id
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      aria-pressed={active}
-                      disabled={isSavingAvatarComposition}
-                      onClick={() =>
-                        updateAvatarCompositionDraft({ avatarCenteringMode: option.id })
-                      }
-                    >
-                      {option.label}
-                    </button>
-                  )
-                })}
-              </div>
+              <SegmentedControl variant="subtle" className={styles.segmented} aria-label="智能构图居中基准">
+                {CENTERING_MODE_OPTIONS.map((option) => (
+                  <SegmentedOption
+                    key={option.id}
+                    selected={avatarCompositionDraft.avatarCenteringMode === option.id}
+                    disabled={isSavingAvatarComposition}
+                    onClick={() => updateAvatarCompositionDraft({ avatarCenteringMode: option.id })}
+                  >
+                    {option.label}
+                  </SegmentedOption>
+                ))}
+              </SegmentedControl>
             </div>
 
             <div className={styles.row}>
@@ -790,32 +736,98 @@ export default function AppearanceSettingsPanel({
           </p>
         </ConfirmModal>
       ) : null}
+    </>
+  )
+}
 
-      <SettingsCard
-        title="详情页背景"
-        hint="打开详情页时，用库里已有的图片做柔和背景。若你已单独设过背景，会优先保留你的选择。"
-      >
-        <SettingsToggleList>
-          <SettingsSwitchRow
-            title="影片详情"
-            description="用第一张样张图做背景"
-            checked={settings.videoDetailUseFirstSampleBackground}
-            onChange={(checked) => onPatchSettings({ videoDetailUseFirstSampleBackground: checked })}
-          />
-          <SettingsSwitchRow
-            title="演员详情"
-            description="用第一张写真做背景"
-            checked={settings.actressDetailUseFirstGalleryBackground}
-            onChange={(checked) => onPatchSettings({ actressDetailUseFirstGalleryBackground: checked })}
-          />
-        </SettingsToggleList>
-      </SettingsCard>
+function PrivacySettings({ settings, onPatchSettings }: AppearancePanelProps): JSX.Element {
+  const { syncPrivacyMode } = useTheme()
+  const [privacyScopesExpanded, setPrivacyScopesExpanded] = useState(false)
+  const [privacyDraft, setPrivacyDraft] = useState<PrivacyModeSettings>(() =>
+    clonePrivacySettings(settings)
+  )
+  const privacyDraftRef = useRef(privacyDraft)
+  const lastPersistedPrivacyRef = useRef(clonePrivacySettings(settings))
+  const privacyPersistQueueRef = useRef(Promise.resolve())
+  const privacyPersistPendingRef = useRef(0)
 
+  useEffect(() => {
+    if (privacyPersistPendingRef.current > 0) return
+    const incoming = clonePrivacySettings(settings)
+    lastPersistedPrivacyRef.current = incoming
+    if (privacySettingsEqual(privacyDraftRef.current, incoming)) return
+    privacyDraftRef.current = incoming
+    setPrivacyDraft(incoming)
+  }, [settings])
+
+  const privacyScopes = new Set(privacyDraft.privacyModeScopes)
+  const selectedScopeCount = PRIVACY_SCOPE_OPTIONS.filter((option) =>
+    privacyScopes.has(option.scope)
+  ).length
+
+  const scopeSummary = privacyDraft.privacyModeEnabled
+    ? `正在保护 ${selectedScopeCount} 项`
+    : selectedScopeCount ? `已选择 ${selectedScopeCount} 项，开启后生效` : '未选择范围，开启后默认保护全部'
+
+  const persistPrivacyDraft = (next: PrivacyModeSettings): void => {
+    const draft = clonePrivacySettings(next)
+    privacyDraftRef.current = draft
+    setPrivacyDraft(draft)
+    syncPrivacyMode(draft)
+    privacyPersistPendingRef.current += 1
+    privacyPersistQueueRef.current = privacyPersistQueueRef.current
+      .catch(() => undefined)
+      .then(async () => {
+        const snapshot = clonePrivacySettings(privacyDraftRef.current)
+        const saved = await onPatchSettings({
+          privacyModeEnabled: snapshot.privacyModeEnabled,
+          privacyModeScopes: snapshot.privacyModeScopes
+        })
+        if (saved === false) {
+          // A newer optimistic toggle may already supersede this snapshot; leave it alone.
+          if (!privacySettingsEqual(privacyDraftRef.current, snapshot)) return
+          const revert = clonePrivacySettings(lastPersistedPrivacyRef.current)
+          privacyDraftRef.current = revert
+          setPrivacyDraft(revert)
+          syncPrivacyMode(revert)
+          return
+        }
+        lastPersistedPrivacyRef.current = snapshot
+      })
+      .finally(() => {
+        privacyPersistPendingRef.current = Math.max(0, privacyPersistPendingRef.current - 1)
+      })
+  }
+
+  const togglePrivacyMode = (enabled: boolean): void => {
+    setPrivacyScopesExpanded(enabled)
+    const current = privacyDraftRef.current
+    persistPrivacyDraft({
+      privacyModeEnabled: enabled,
+      privacyModeScopes:
+        enabled && current.privacyModeScopes.length === 0
+          ? [...PRIVACY_MODE_SCOPES]
+          : [...current.privacyModeScopes]
+    })
+  }
+
+  const togglePrivacyScope = (scope: PrivacyModeScope, enabled: boolean): void => {
+    const nextScopes = new Set(privacyDraftRef.current.privacyModeScopes)
+    if (enabled) nextScopes.add(scope)
+    else nextScopes.delete(scope)
+    persistPrivacyDraft({
+      privacyModeScopes: Array.from(nextScopes),
+      privacyModeEnabled: nextScopes.size === 0 ? false : privacyDraftRef.current.privacyModeEnabled
+    })
+  }
+
+  return (
+    <>
       <SettingsCard
         className={styles.privacyCard}
         headerClassName={styles.privacyCardHeader}
         title="防窥模式"
-        hint="遮盖或隐藏敏感图片；仅影响显示，不修改本地文件。"
+        hint="仅遮盖或隐藏敏感图片，设置立即生效，原文件保持不变。"
         actions={
           <SettingsHeaderSwitch
             label="防窥模式"
@@ -827,6 +839,7 @@ export default function AppearanceSettingsPanel({
           <div
             className={styles.privacyDisclosure}
             data-expanded={privacyScopesExpanded || undefined}
+            data-enabled={privacyDraft.privacyModeEnabled}
           >
             <button
               type="button"
@@ -836,9 +849,7 @@ export default function AppearanceSettingsPanel({
               onClick={() => setPrivacyScopesExpanded((expanded) => !expanded)}
             >
               <span className={styles.privacyTitle}>保护范围</span>
-              <span className={styles.privacyMeta}>
-                已启用 {enabledPrivacyScopeCount} 项
-              </span>
+              <span className={styles.privacyMeta}>{scopeSummary}</span>
               <ChevronDown
                 {...UI_ICON_SM}
                 className={styles.privacyChevron}

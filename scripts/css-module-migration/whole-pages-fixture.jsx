@@ -1,4 +1,5 @@
 import React from 'react'
+import { modelState } from '../ui-regression/local-models.mjs'
 import { createRoot } from 'react-dom/client'
 import { createHashRouter, RouterProvider } from 'react-router-dom'
 import { DEFAULT_SETTINGS } from '@shared/settingsTypes'
@@ -12,7 +13,10 @@ import '../../apps/desktop/src/renderer/src/styles/global.css'
 window.React = React
 const params = new URLSearchParams(location.search)
 const state = params.get('state') ?? 'ready'
-const theme = params.get('theme') ?? 'graphite'
+const palette = params.get('theme') ?? 'graphite'
+const theme = palette.startsWith('glass-') ? 'graphite' : palette
+const appearanceMode = palette.startsWith('glass-') ? 'glass' : 'classic'
+const glassTone = palette === 'glass-night' ? 'night' : 'day'
 const scenario = params.get('scenario') ?? ''
 const pendingScenario = scenario.startsWith('pending-')
 const pluginDevScenario = scenario === 'plugin-dev'
@@ -21,7 +25,7 @@ const catalogState = stackScenario ? 'ready' : state
 window.fixtureCalls = []
 window.fixtureUnexpected = []
 const subscribe = () => () => {}
-const settings = { ...structuredClone(DEFAULT_SETTINGS), theme, actressDetailUseFirstGalleryBackground: false,
+const settings = { ...structuredClone(DEFAULT_SETTINGS), theme, appearanceMode, glassTone, actressDetailUseFirstGalleryBackground: false,
   mediaAssetsResolvedPath: '/fixture/图片资料/用于检查较长路径的合成目录', recoveryNotice: null,
   llmSecretStorage: { protection: 'secure', backend: 'fixture' } }
 const library = {
@@ -155,6 +159,7 @@ function catalog(items, query = {}, extra = {}, readState = catalogState) {
   return { items: matching.slice(offset, offset + limit), total: matching.length,
     offset, limit, readRevision: 'fixture-1', ...extra }
 }
+const forbidWrite = () => { throw new Error('Unexpected write in read-only page fixture') }
 const definitions = {
   desktop: { pointerTiming: async () => ({ doubleClickMs: 500, source: 'chromium' }) },
   metadataTranslation: { onApplied: subscribe, list: async () => ({ attention: 0 }) },
@@ -170,6 +175,8 @@ const definitions = {
     search: async query => catalog(videos, query) },
   mediaLibraries: { list: async () => [library], get: async () => library },
   settings: { get: async () => settings, getOverviewStats: async () => overview,
+    pickFolder: forbidWrite, getLocalModels: async () => modelState, onLocalModelsChanged: subscribe,
+    startupPassword: async input => input.action === 'status' ? { enabled: false } : forbidWrite(),
     getModelManagement: async () => {
       if (pluginDevScenario && state === 'loading') return new Promise(() => {})
       if (pluginDevScenario && state === 'error') throw new Error('开发工作区模型配置读取失败')
@@ -198,7 +205,8 @@ const definitions = {
       unscraped: page.total / 3, failed: page.total / 3 } }
   }, profile: async id => detail({ ...actressProfile, id }, scenario === 'stack-actress' && id === 2 ? state : catalogState),
     videoPage: async (id, query) => videoPage(query, scenario !== 'stack-actress' ? videos :
-      id === 2 ? videos.slice(0, 10) : Array.from({ length: 125 }, (_, index) => ({
+      // Three rows at the widest viewport, still short enough to reject the parent's offset of 60.
+      id === 2 ? videos.slice(0, 24) : Array.from({ length: 125 }, (_, index) => ({
         ...videos[index % videos.length], id: index + 1, code: `FIX-${String(index + 1).padStart(3, '0')}`
       }))),
     galleryPage: async (_id, query) => catalog([], query) },
@@ -215,20 +223,23 @@ const definitions = {
     getConflict: async () => detail(conflictGroup),
     listPlugins: async () => [], listPluginDetails: async () => [], onBatchProgress: subscribe,
     onAvatarAutoCropRequest: subscribe, batchCount: async () => 48 },
-  scan: { pagePendingQueue: async query => catalog(pendingScenario ? scanQueue : [], query, {}, pendingScenario ? 'ready' : catalogState),
+  scan: { getActive: async () => [], pagePendingQueue: async query => catalog(pendingScenario ? scanQueue : [], query, {}, pendingScenario ? 'ready' : catalogState),
     countPendingQueue: async () => pendingScenario ? scanQueue.length : 0,
     getPendingGroup: async () => detail(scanGroup), getPendingIdentity: async () => detail(resourceIdentity),
     getAuditHeader: async () => null, onProgress: subscribe, onStateChanged: subscribe },
   batchScrape: { getState: async () => ({ kind: null, progress: null, recoverable: true }) },
-  assetCrypto: { onProgress: subscribe },
+  assetCrypto: { onProgress: subscribe, setEnabled: forbidWrite },
+  assetStorage: { relocate: forbidWrite },
+  serverUpdate: { control: async input => input.action === 'connectionStatus'
+    ? { connection: null, connectionRestartRequired: false } : forbidWrite() },
   playlistImport: { onSnapshotChanged: subscribe },
   agentMetadata: { onSnapshotChanged: subscribe },
   pluginDev: { snapshot: async () => detail(pluginSnapshot), onAgentEvent: subscribe,
     releaseBrowser: async () => {}, discardUnrecoverableSessions: async () => {} },
   appUpdate: { getState: async () => ({ status: 'up-to-date', currentVersion: '0.8.0' }),
-    onStateChanged: subscribe },
+    onStateChanged: subscribe, openProjectPage: async () => true },
   thisComputer: { get: async () => ({ mode: 'local', remoteBaseUrl: null, closeToTray: false,
-    theme, playerPath: null, proxyUrl: '', proxyUrlEnabled: false, llmProxyUrl: '', llmProxyUrlEnabled: false }) },
+    theme, appearanceMode, glassTone, playerPath: null, proxyUrl: '', proxyUrlEnabled: false, llmProxyUrl: '', llmProxyUrlEnabled: false }) },
   backup: { control: async input => {
     if (input.action !== 'list') throw new Error(`Write command is not allowed: backup.${input.action}`)
     return { jobs: [] }
@@ -237,7 +248,7 @@ const definitions = {
     profiles: [{ id: 'portable-v1', label: '通用 / Kodi', description: '合成兼容格式说明' }],
     preferences: { ...DEFAULT_NFO_EXPORT_PREFERENCES } }), onProgress: subscribe, onState: subscribe },
   webAccess: { status: async () => ({ enabled: false, running: false, port: 8096, username: 'viewer',
-    hasPassword: false, urls: [], devices: [], pairingUntil: 0, pairingActivity: [], sessions: 0, error: null }) }
+    hasPassword: false, urls: [], devices: [], players: [], pairingUntil: 0, pairingActivity: [], sessions: 0, error: null }) }
 }
 // Unknown calls must fail even if a production hook catches the exception. Never silently
 // manufacture successful empty responses for an unimplemented contract or write command.

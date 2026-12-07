@@ -3,7 +3,7 @@ import SettingsActionLabel from './SettingsActionLabel'
 import Checkbox from '../../../../../../../packages/ui/src/Checkbox'
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { FileOutput, LoaderCircle, OctagonX } from 'lucide-react'
+import { FileOutput, OctagonX } from 'lucide-react'
 import type {
   NfoExportCollisionPolicy,
   NfoExportOptions,
@@ -19,7 +19,8 @@ import SelectControl from '../SelectControl'
 import { AppFormField } from '../FormPrimitives'
 import { UI_ICON_SM } from '../iconDefaults'
 import { shouldBlockNfoExportShortcut } from '@shared/nfoExportForegroundGuard'
-import { InteractionLayerOwner, useInteractionLayer } from '../../interaction/useInteractionLayer'
+import Modal from '../Modal'
+import DialogProgress, { ProgressFile } from '../DialogProgress'
 import { SettingsCard, SettingsDisclosure, SettingsStatusPill } from './SettingsPrimitives'
 import styles from './NfoExportPanel.module.css'
 
@@ -353,7 +354,7 @@ export default function NfoExportPanel({
       </SettingsCard>
       {modal && typeof document !== 'undefined'
         ? createPortal(
-            <ExportProgressModal modal={modal} onTerminate={terminate} onClose={closeReport} returnFocusRef={previewButtonRef} />,
+            <ExportProgressModal modal={modal} fileCount={preview?.summary.fileCount} onTerminate={terminate} onClose={closeReport} returnFocusRef={previewButtonRef} />,
             document.body
           )
         : null}
@@ -380,13 +381,13 @@ const dispositionLabels = {
 } satisfies Record<NfoExportReport['items'][number]['disposition'], string>
 
 /** Keep large export lists unmounted until opened, and render at most one page. */
-function ExportDetails({ title, count, defaultOpen = false, children }: {
+function ExportDetails({ title, count, report = false, children }: {
   title: string
   count: number
-  defaultOpen?: boolean
+  report?: boolean
   children: (start: number, end: number) => ReactNode
-}): JSX.Element {
-  const [open, setOpen] = useState(defaultOpen)
+}): JSX.Element | null {
+  const [open, setOpen] = useState(false)
   const [page, setPage] = useState(0)
   const pageSize = 50
   const start = page * pageSize
@@ -396,21 +397,25 @@ function ExportDetails({ title, count, defaultOpen = false, children }: {
     setPage(next)
     if (scrollRef.current) scrollRef.current.scrollTop = 0
   }
+  const rows = (report || open) && (
+    <>
+      <div ref={scrollRef} className={styles.fileTable} role="region" aria-label={title} tabIndex={0}>
+        {children(start, end)}
+      </div>
+      {count > pageSize && (
+        <div className={styles.pagination}>
+          <span aria-live="polite">{start + 1}–{end} / {count} 条</span>
+          <Button size="sm" variant="ghost" disabled={page === 0} onClick={() => changePage(page - 1)}>上一页</Button>
+          <Button size="sm" variant="ghost" disabled={end >= count} onClick={() => changePage(page + 1)}>下一页</Button>
+        </div>
+      )}
+    </>
+  )
+  if (report) return count ? <div className={styles.reportRows}>{rows}</div> : null
   return (
     <details className={styles.fileList} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className={styles.fileSummary}>{title}</summary>
-      {open ? (
-        <>
-          <div ref={scrollRef} className={styles.fileTable}>{children(start, end)}</div>
-          {count > pageSize ? (
-            <div className={styles.pagination}>
-              <span aria-live="polite">{start + 1}–{end} / {count} 条</span>
-              <Button size="sm" variant="ghost" disabled={page === 0} onClick={() => changePage(page - 1)}>上一页</Button>
-              <Button size="sm" variant="ghost" disabled={end >= count} onClick={() => changePage(page + 1)}>下一页</Button>
-            </div>
-          ) : null}
-        </>
-      ) : null}
+      {rows}
     </details>
   )
 }
@@ -484,15 +489,15 @@ export function ExportProgressModal({
   modal,
   onTerminate,
   onClose,
-  returnFocusRef
+  returnFocusRef,
+  fileCount
 }: {
   modal: ExportModalState
+  fileCount?: number
   onTerminate: () => Promise<void>
   onClose: () => void
   returnFocusRef?: RefObject<HTMLElement | null>
 }): JSX.Element {
-  const dialogRef = useRef<HTMLElement>(null)
-  const layer = useInteractionLayer({ rootRef: dialogRef, anchorRef: returnFocusRef, modal: true, blockShortcut: shouldBlockNfoExportShortcut })
   const progress = modal.progress
   const report = modal.report
   const reportTitle = report
@@ -501,61 +506,61 @@ export function ExportProgressModal({
         : report.failedCount > 0 ? '部分导出完成' : '导出完成'
     : '正在导出影片资料'
   const percent = progress?.total ? Math.round((progress.completed / progress.total) * 100) : 0
+  const hint = !report ? '导出期间请保持应用打开，其它操作暂时锁定。'
+    : report.terminated ? '已写入的文件保留，其余文件未继续写入。'
+      : report.failedCount > 0 ? '部分文件未能写入，请查看下方原因。'
+        : report.writtenCount === 0 ? '没有新增或覆盖文件，请查看逐项结果。'
+          : '影片资料和所选图片已保存到对应文件夹。'
+  // The plan is known at launch. Keep the heading and actions stationary across phases.
+  const longReport = (fileCount ?? report?.items.length ?? 0) > 4
   return (
-    <InteractionLayerOwner.Provider value={layer.owner}>
-    <div className={styles.backdrop} style={layer.style}>
-      <section
-        ref={dialogRef}
-        className={styles.modal}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="nfo-export-modal-title"
-        data-nfo-export-modal
-        tabIndex={-1}
-      >
-        <header className={styles.modalHeader}>
-          <span className={styles.modalIcon} aria-hidden>{report ? <FileOutput {...UI_ICON_SM} /> : <LoaderCircle {...UI_ICON_SM} />}</span>
-          <div>
-            <h3 className={styles.modalTitle} id="nfo-export-modal-title">{reportTitle}</h3>
-            <p className={styles.modalText}>{report ? (report.terminated ? '已写入的文件保留，其余文件未继续写入。' : report.failedCount > 0 ? '部分文件未能写入，请查看下方原因。' : report.writtenCount === 0 ? '没有新增或覆盖文件，请查看逐项结果。' : '影片资料和所选图片已保存到对应文件夹。') : '导出期间请保持应用打开，其它操作暂时锁定。'}</p>
+    <Modal
+      title={reportTitle}
+      hint={hint}
+      size="lg"
+      layout={longReport ? 'picker' : 'compact-form'}
+      bodyClassName={styles.taskBody}
+      returnFocusRef={returnFocusRef}
+      blockShortcut={shouldBlockNfoExportShortcut}
+      dismissible={false}
+      onCancel={onClose}
+      actions={report ? (
+        <Button variant="primary" onClick={onClose}>完成</Button>
+      ) : (
+        <Button variant="danger" disabled={modal.terminating || modal.taskId === 'pending'} onClick={() => void onTerminate()}>
+          <OctagonX {...UI_ICON_SM} aria-hidden />
+          <SettingsActionLabel reserve="正在停止…">{modal.terminating ? '正在停止…' : modal.error ? '重试停止' : '停止导出'}</SettingsActionLabel>
+        </Button>
+      )}
+    >
+      {report ? (
+        <>
+          <div className={styles.reportSummary}>
+            <span>写入 <strong>{report.writtenCount}</strong></span>
+            <span>跳过 / 未执行 <strong>{report.skippedCount}</strong></span>
+            <span>未能写入 <strong>{report.failedCount}</strong></span>
           </div>
-        </header>
-        {!report ? (
-          <>
-            <progress className={styles.modalProgress} max={progress?.total || 1} value={progress?.completed || 0} />
-            <div className={styles.progressCopy}>
-              <span className={styles.progressName}>{progress?.current?.displayName || '准备写入…'}</span>
-              <strong>{progress?.completed || 0} / {progress?.total || 0} · {percent}%</strong>
-            </div>
-            <SettingsFeedback message={modal.error || (modal.terminating ? '正在停止导出…' : '可停止导出，已写入的文件会保留。')} error={Boolean(modal.error)} detail={modal.error} />
-            <Button className={styles.modalAction} variant="danger" disabled={modal.terminating || modal.taskId === 'pending'} onClick={() => void onTerminate()}>
-              <OctagonX {...UI_ICON_SM} aria-hidden />
-              <SettingsActionLabel reserve="正在停止…">{modal.terminating ? '正在停止…' : modal.error ? '重试停止' : '停止导出'}</SettingsActionLabel>
-            </Button>
-          </>
-        ) : (
-          <>
-            <div className={styles.reportSummary}>
-              <span>写入 <strong>{report.writtenCount}</strong></span>
-              <span>跳过 / 未执行 <strong>{report.skippedCount}</strong></span>
-              <span>未能写入 <strong>{report.failedCount}</strong></span>
-            </div>
-            <ExportDetails title={`逐项结果 · ${report.items.length} 个`} count={report.items.length} defaultOpen={report.failedCount > 0}>
-              {(start, end) => report.items.slice(start, end).map((item) => (
-                <div key={item.id} className={styles.fileRow}>
-                  <span className={styles.fileName}>{item.displayName}{item.message ? ` — ${item.message}` : ''}</span>
-                  <span className={styles.fileMeta}>{fileKindLabels[item.kind]}</span>
-                  <strong className={styles.fileDisposition} data-action={item.disposition}>{dispositionLabels[item.disposition]}</strong>
-                </div>
-              ))}
-            </ExportDetails>
-            {report.writtenCount > 0 ? <p className={styles.muted}>可前往目标软件刷新本地资料或图片，让导出内容生效。</p> : null}
-            <Button className={styles.modalAction} variant="primary" onClick={onClose}>完成</Button>
-          </>
-        )}
-      </section>
-    </div>
-    </InteractionLayerOwner.Provider>
+          <ExportDetails title={`逐项结果 · ${report.items.length} 个`} count={report.items.length} report>
+            {(start, end) => report.items.slice(start, end).map((item) => (
+              <div key={item.id} className={styles.fileRow}>
+                <span className={styles.fileName}>{item.displayName}{item.message ? ` — ${item.message}` : ''}</span>
+                <span className={styles.fileMeta}>{fileKindLabels[item.kind]}</span>
+                <strong className={styles.fileDisposition} data-action={item.disposition}>{dispositionLabels[item.disposition]}</strong>
+              </div>
+            ))}
+          </ExportDetails>
+          {report.writtenCount > 0 ? <p className={styles.muted}>可前往目标软件刷新本地资料或图片，让导出内容生效。</p> : null}
+        </>
+      ) : (
+        <>
+          <DialogProgress label="影片资料导出进度" current={progress?.completed ?? 0} total={progress?.total ?? 0}>
+            <ProgressFile name={progress?.current?.displayName || '准备写入…'} />
+            <strong>{progress?.completed || 0} / {progress?.total || 0} · {percent}%</strong>
+          </DialogProgress>
+          <SettingsFeedback message={modal.error || (modal.terminating ? '正在停止导出…' : '可停止导出，已写入的文件会保留。')} error={Boolean(modal.error)} detail={modal.error} />
+        </>
+      )}
+    </Modal>
   )
 }
 

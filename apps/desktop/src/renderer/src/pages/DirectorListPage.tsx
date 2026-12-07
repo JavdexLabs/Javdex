@@ -3,7 +3,7 @@ import ListPage from '../components/ListPage'
 import ResultCount from '../components/ResultCount'
 import ContinuousGrid from '../components/ContinuousGrid'
 import FacetCard, { facetCardHeight } from '../components/FacetCard'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Clapperboard, Plus, SearchX } from 'lucide-react'
 import { useLocation, useMatch, useNavigate } from 'react-router-dom'
 import type { ClassificationListSortBy, DirectorUpdateInput } from '@shared/classificationTypes'
@@ -17,7 +17,6 @@ import SortSwitch, { type SortSwitchOption } from '../components/SortSwitch'
 import { useClassificationPage } from '../hooks/useClassificationPage'
 import { useListSurfaceRefetch } from '../hooks/useListSurfaceRefetch'
 import { useScrollContainerMemory } from '../hooks/useScrollContainerMemory'
-import { useToast } from '../components/Toast'
 import { UI_ICON_SM } from '../components/iconDefaults'
 import { CLASSIFICATION_PAGE_SIZE } from '../listView/listQueryParams'
 import { navigateToDirectorDetail } from '../listView/listNavigation'
@@ -33,20 +32,15 @@ const SORT_OPTIONS: SortSwitchOption<ClassificationListSortBy>[] = [
 export default function DirectorListPage(): JSX.Element {
   const navigate = useNavigate()
   const location = useLocation()
-  const toast = useToast()
   const [creating, setCreating] = useState(false)
   const detailOpen = Boolean(useMatch({ path: ROUTE_MATCH.directorDetailOpen, end: false }))
   const {
     query, queryHash, searchInput, setSearchInput, sortBy, sortDir, patchSort,
-    loading, total, offset, move, window
+    loading, total, offset, move, window, compact
   } = useClassificationPage('director', directorKeys.list, input => api.directors.page(input))
   const refetchSilent = useCallback(() => void query.refetch(), [query])
   useListSurfaceRefetch(detailOpen, refetchSilent)
   const { ref, showScrollToTop, scrollToTop } = useScrollContainerMemory(`facet:${queryHash}`, false)
-
-  useEffect(() => {
-    if (query.isError) toast.show(String(query.error), 'error')
-  }, [query.error, query.isError, toast])
 
   const create = async (input: DirectorUpdateInput): Promise<void> => {
     const id = await api.directors.create(input)
@@ -120,8 +114,8 @@ export default function DirectorListPage(): JSX.Element {
             description="可手动新增，或在影片编辑时就地创建。"
           />
         ) : (
-          <ContinuousGrid window={window} scope={`facet:${queryHash}`} label="分类" minWidth={200} itemHeight={width => facetCardHeight(width, 'director')} pageSize={CLASSIFICATION_PAGE_SIZE} initialIndex={offset} onAnchor={index => move(Math.floor(index / CLASSIFICATION_PAGE_SIZE) * CLASSIFICATION_PAGE_SIZE)} itemKey={item => item.id} renderItem={item => (
-            <FacetCard key={item.id} kind="director" name={item.mainName}
+          <ContinuousGrid window={window} scope={`facet:${queryHash}`} label="分类" minWidth={200} itemHeight={width => facetCardHeight(width, 'director', compact)} pageSize={CLASSIFICATION_PAGE_SIZE} initialIndex={offset} onAnchor={index => move(Math.floor(index / CLASSIFICATION_PAGE_SIZE) * CLASSIFICATION_PAGE_SIZE)} itemKey={item => item.id} renderItem={item => (
+            <FacetCard key={item.id} compact={compact} kind="director" name={item.mainName}
               imageUrl={assetUrl(item.imagePath ?? item.fallbackCoverPath, 640)}
               fallbackImage={!item.imagePath && Boolean(item.fallbackCoverPath)}
               placeholder={<Clapperboard {...UI_ICON_SM} aria-hidden />}

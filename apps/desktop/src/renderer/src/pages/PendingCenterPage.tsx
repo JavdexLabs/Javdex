@@ -284,7 +284,7 @@ export default function PendingCenterPage({ embedded = false }: { embedded?: boo
       <header className={styles.topbar}>
         <div className={styles.titleRow}>
           {embedded ? <span className={styles.count}>资料与资源归属</span> : <h1 className={styles.title}>待确认</h1>}
-          <span className={styles.count}>{loading ? '读取中…' : `${total} 项待处理`}</span>
+          <span className={styles.count}>{loading ? '读取中…' : scanError || actressError || scrapeError ? '数量读取失败' : `${total} 项待处理`}</span>
         </div>
         <div className={styles.filterRow}>
           <WorkbenchTabs

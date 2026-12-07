@@ -53,24 +53,8 @@
 }
 
 .emptyState {
-  align-items: flex-start;
-  min-height: 96px;
-  padding: 14px 12px;
-  line-height: var(--settings-lh, 1.45);
-  text-align: left;
-}
-
-.emptyStateDescription {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.emptyStateActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  min-height: 64px;
+  padding: 12px;
 }
 
 .compositeEntry strong {

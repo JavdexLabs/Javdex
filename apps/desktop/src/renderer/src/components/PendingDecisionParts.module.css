@@ -487,3 +487,74 @@
   outline: var(--focus-outline);
   outline-offset: -3px;
 }
+
+@media (height <= 760px) {
+  .question {
+    min-height: 0;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .question > div:where(:first-child),
+  .stepTitle > div {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+  }
+
+  .question > div > span {
+    overflow-wrap: anywhere;
+  }
+
+  .question h2 {
+    margin: 0;
+    font-size: 14px;
+  }
+
+  .question p {
+    flex-basis: 100%;
+    margin: 0;
+  }
+
+  .tabs {
+    margin: 4px 10px 0;
+  }
+
+  .panel {
+    padding: 8px 10px;
+    scroll-padding-block: 8px;
+  }
+
+  .stepTitle {
+    align-items: center;
+    margin-bottom: 6px;
+    gap: 8px;
+  }
+
+  .stepTitle > div {
+    flex: none;
+  }
+
+  .step + .step {
+    margin-top: 10px;
+    padding-top: 10px;
+  }
+
+  .confirm {
+    min-height: 54px;
+    padding: 6px 10px;
+    gap: 6px;
+  }
+
+  .confirmSummary {
+    flex-basis: 180px;
+  }
+
+  .choice {
+    min-height: 56px;
+    margin-top: 6px;
+    padding: 7px 10px;
+  }
+}

@@ -3,7 +3,7 @@ import ListPage from '../components/ListPage'
 import ResultCount from '../components/ResultCount'
 import ContinuousGrid from '../components/ContinuousGrid'
 import FacetCard, { facetCardHeight } from '../components/FacetCard'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useLocation, useMatch, useNavigate } from 'react-router-dom'
 import { Building2, Plus, SearchX } from 'lucide-react'
 import type {
@@ -51,18 +51,12 @@ export default function OrganizationListPage({ role }: Props): JSX.Element {
   const [createOpen, setCreateOpen] = useState(false)
   const {
     query: listQuery, queryHash, urlQ, searchInput, setSearchInput, sortBy, sortDir,
-    patchSort, loading, total, offset, move, window
+    patchSort, loading, total, offset, move, window, compact
   } = useClassificationPage(role, hash => organizationKeys.list(role, hash),
     input => api.organizations.page({ ...input, role }))
   const { ref: scrollRef, showScrollToTop, scrollToTop } = useScrollContainerMemory(
     `facet:${queryHash}`
   )
-
-  useEffect(() => {
-    if (listQuery.isError && listQuery.error) {
-      toast.show(String((listQuery.error as Error).message ?? listQuery.error), 'error')
-    }
-  }, [listQuery.error, listQuery.isError, toast])
 
   const refetchSilent = useCallback(() => void listQuery.refetch(), [listQuery])
   const dismissCreate = useCallback(() => setCreateOpen(false), [])
@@ -145,8 +139,8 @@ export default function OrganizationListPage({ role }: Props): JSX.Element {
             description={urlQ ? '调整搜索关键词后再试。' : '可手动新增，或在影片编辑时就地创建。'}
           />
         ) : (
-          <ContinuousGrid window={window} scope={`facet:${queryHash}`} label="分类" minWidth={200} itemHeight={width => facetCardHeight(width, 'organization')} pageSize={CLASSIFICATION_PAGE_SIZE} initialIndex={offset} onAnchor={index => move(Math.floor(index / CLASSIFICATION_PAGE_SIZE) * CLASSIFICATION_PAGE_SIZE)} itemKey={item => item.id} renderItem={item => (
-            <FacetCard key={item.id} kind="organization" name={item.mainName}
+          <ContinuousGrid window={window} scope={`facet:${queryHash}`} label="分类" minWidth={200} itemHeight={width => facetCardHeight(width, 'organization', compact)} pageSize={CLASSIFICATION_PAGE_SIZE} initialIndex={offset} onAnchor={index => move(Math.floor(index / CLASSIFICATION_PAGE_SIZE) * CLASSIFICATION_PAGE_SIZE)} itemKey={item => item.id} renderItem={item => (
+            <FacetCard key={item.id} compact={compact} kind="organization" name={item.mainName}
               imageUrl={assetUrl(item.imagePath ?? item.fallbackCoverPath, 640)}
               fallbackImage={!item.imagePath && Boolean(item.fallbackCoverPath)}
               placeholder={<Building2 {...UI_ICON_SM} />} videoCount={item.videoCount}

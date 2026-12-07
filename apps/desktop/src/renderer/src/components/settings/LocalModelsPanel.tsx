@@ -263,7 +263,7 @@ export default function LocalModelsPanel(): JSX.Element {
         else document.querySelector('[aria-label="存储与维护"]')?.scrollIntoView({ block: 'center' })
       }} />}
     </Modal>}
-    {requiredEnvironment && <Modal title="请先安装运行环境" confirmText="安装基础运行环境" busy={busy}
+    {requiredEnvironment && <Modal title="请先安装运行环境" layout="impact" confirmText="安装基础运行环境" busy={busy}
       confirmDisabled={working || anyInUse || state.checkingDependencies}
       onCancel={() => setRequiredEnvironment(null)} onConfirm={async () => {
         if (await execute({ action: 'prepare-runtime', group: requiredEnvironment, target: 'cpu' })) setRequiredEnvironment(null)
@@ -296,7 +296,7 @@ export default function LocalModelsPanel(): JSX.Element {
         {inspected.publisher === 'tencent' && <p>腾讯官方 GGUF，Apache-2.0。</p>}
       </SettingsDisclosure>
     </Modal>}
-    {deleting && <Modal title="删除模型精度" confirmText="删除此精度" danger busy={busy}
+    {deleting && <Modal title="删除模型精度" layout="short-form" confirmText="删除此精度" danger busy={busy}
       confirmDisabled={state.operation !== null || !deletingVariant || deletingVariant.inUse}
       onCancel={() => setDeleting(null)} onConfirm={async () => {
         if (await execute({ action: 'delete', model: deleting.model.id, variant: deleting.variant.id })) setDeleting(null)

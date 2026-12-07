@@ -6,12 +6,18 @@
   gap: 16px;
 }
 
+.formActions:has([data-save-pending]) {
+  --sticky-edge: 0 -1px var(--border-subtle);
+
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+}
+
 .libraryTabs {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--surface-popover, var(--surface-base));
-  backdrop-filter: var(--material-filter, none);
 }
 
 .header {

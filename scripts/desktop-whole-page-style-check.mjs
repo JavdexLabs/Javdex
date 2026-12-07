@@ -5,6 +5,7 @@ import path from 'node:path'
 import { createServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import { chromium } from 'playwright-core'
+import { checkSettingsPage } from './css-module-migration/settings-page-check.mjs'
 import { installStableScreenshots } from './lib/stable-screenshot.mjs'
 
 const repo = process.cwd()
@@ -21,7 +22,7 @@ const stackContexts = [
 const surfaces = [
   { name: 'library', route: '/libraries/3', search: '搜索', method: 'videos.list', ready: 'FIX-001', empty: '媒体库为空', error: '读取影片失败' },
   { name: 'actresses', route: '/actresses', search: '搜索演员', method: 'actresses.listPage', ready: '样式验收演员 1：长名称', empty: '暂无演员数据', error: '演员列表加载失败' },
-  { name: 'playlists', route: '/playlists', search: '搜索清单', method: 'playlists.listPage', ready: '样式验收清单 1：较长中文名称', empty: '暂无清单', error: '播放清单加载失败' },
+  { name: 'playlists', route: '/playlists', search: '搜索清单', method: 'playlists.listPage', ready: '样式验收清单 1：较长中文名称', empty: '暂无自定义清单', error: '播放清单加载失败' },
   ...[['director', '导演', 'directors'], ['series', '系列', 'series'], ['maker', '制作商', 'organizations'], ['publisher', '发行商', 'organizations']].map(([name, label, group]) =>
     ({ name, route: `/facet/${name}`, search: `搜索${label}`, method: `${group}.page`, ready: '样式验收分类 1：较长中文名称', empty: `暂无${label}资料`, error: `${label}加载失败` })),
   { name: 'pending', route: '/pending', ready: '没有待确认项', error: '待确认扫描读取失败', states: ['ready', 'loading', 'error'] },
@@ -37,23 +38,28 @@ const surfaces = [
     ready: '合成恢复消息', empty: '未配置模型', loading: '插件开发用途尚未配置可用模型。', error: '开发工作区模型配置读取失败' },
   { name: 'settings', route: '/settings/overview/status', ready: '影片刮削概览', states: ['ready'] },
   { name: 'appearance', route: '/settings/appearance/theme', ready: '封面比例', states: ['ready'] },
+  { name: 'avatar', route: '/settings/appearance/avatar', ready: '智能头像构图', states: ['ready'] },
+  { name: 'privacy', route: '/settings/appearance/privacy', ready: '保护范围', method: 'settings.startupPassword', states: ['ready'] },
+  { name: 'player', route: '/settings/storage/player', ready: '保存续播进度', method: 'thisComputer.get', states: ['ready'] },
+  { name: 'models-local', route: '/settings/models/local', ready: '存储与维护', method: 'settings.getLocalModels', states: ['ready'] },
   { name: 'plugins', route: '/settings/plugins/video', ready: '暂无影片插件', states: ['ready'] },
   { name: 'librarySettings', route: '/settings/library/sources?library=3', ready: '尚未添加来源目录', states: ['ready'] },
   ...[['general', '身份与侧栏显示'], ['scraping', '默认影片刮削器'], ['display', '媒体库列表默认值'], ['danger', '归档媒体库']].map(([tab, ready]) =>
     ({ name: `librarySettings-${tab}`, route: `/settings/library/${tab}?library=3`, ready, states: ['ready'] })),
   { name: 'actressPlugins', route: '/settings/plugins/actress', ready: '暂无演员插件', states: ['ready'] },
-  ...[['usage', '应用默认模型'], ['providers', '先选择下方提供商'], ['advanced', '当前没有可编辑的生成模型']].map(([tab, ready]) =>
+  ...[['usage', '应用默认模型'], ['providers', '配置连接，管理可用模型'], ['advanced', '配置连接，管理可用模型']].map(([tab, ready]) =>
     ({ name: `models-${tab}`, route: `/settings/models/${tab}`, ready, method: 'settings.getModelManagement', states: ['ready'] })),
+  { name: 'legacyConnection', route: '/settings/network/mode', ready: '资料库配置', method: 'thisComputer.get', states: ['ready'] },
   { name: 'catalogConnection', route: '/settings/storage/mode', ready: '资料库位置', method: 'thisComputer.get', states: ['ready'] },
   { name: 'storageAssets', route: '/settings/storage/assets', ready: '资源存储', states: ['ready'] },
   { name: 'backup', route: '/settings/storage/backup', ready: '操作记录 · 0', method: 'backup.control', states: ['ready'] },
   { name: 'nfoExport', route: '/settings/storage/export', ready: '一次性导出，不自动同步。', method: 'nfoExport.getOptions', states: ['ready'] },
   { name: 'webAccess', route: '/settings/network/web', ready: '服务配置', method: 'webAccess.status', states: ['ready'] },
-  { name: 'proxy', route: '/settings/network/proxy', ready: '刮削代理', states: ['ready'] },
+  { name: 'proxy', route: '/settings/network/proxy', ready: '默认连接', states: ['ready'] },
   { name: 'about', route: '/settings/about/info', ready: '项目信息', states: ['ready'] },
   { name: 'videoDetail', route: '/libraries/3/video/1', detail: true, back: '/libraries/3', method: 'videos.get', ready: '样式验收影片详情：较长中文标题', empty: '未找到该影片', error: '读取影片失败' },
-  { name: 'actressDetail', route: '/actresses/1', detail: true, back: '/actresses', method: 'actresses.profile', ready: '样式验收演员详情：较长中文名称', empty: '未找到该演员', error: '未找到该演员' },
-  { name: 'playlistDetail', route: '/playlists/1', detail: true, back: '/playlists', method: 'playlists.metadata', ready: '样式验收清单详情：较长中文名称', empty: '未找到该清单', error: '未找到该清单' },
+  { name: 'actressDetail', route: '/actresses/1', detail: true, back: '/actresses', method: 'actresses.profile', ready: '样式验收演员详情：较长中文名称', empty: '未找到该演员', error: '演员资料读取失败' },
+  { name: 'playlistDetail', route: '/playlists/1', detail: true, back: '/playlists', method: 'playlists.metadata', ready: '样式验收清单详情：较长中文名称', empty: '未找到该清单', error: '清单读取失败' },
   ...[['director', 'd', '导演', 'directors'], ['series', 's', '系列', 'series'], ['maker', 'o', '机构', 'organizations'], ['publisher', 'o', '机构', 'organizations']].map(([name, segment, label, group]) =>
     ({ name: `${name}Detail`, route: `/facet/${name}/${segment}/1`, detail: true, back: `/facet/${name}`, method: `${group}.get`, ready: '样式验收分类详情：较长中文名称', empty: `${label}不存在`, error: `${label}资料加载失败` })),
   ...stackContexts.map(context => ({ name: `stackVideo-${context.name}`, scenario: 'stack-video', detail: true,
@@ -65,14 +71,16 @@ const surfaces = [
     route: `${context.videoPrefix}/1/actress/2${context.name === 'actress' ? '?relatedVideoOffset=60' : context.query ?? ''}`, back: `${context.videoPrefix}/1`,
     backQuery: context.name === 'actress' ? { relatedVideoOffset: '60' } : context.query ? { q: 'FIX', lib: '3' } : undefined,
     backAbsentQuery: ['actressVideoOffset'], depth: context.depth + 1,
-    method: 'actresses.profile', ready: '样式验收演员详情：较长中文名称', empty: '未找到该演员', error: '未找到该演员' })),
+    method: 'actresses.profile', ready: '样式验收演员详情：较长中文名称', empty: '未找到该演员', error: '演员资料读取失败' })),
   { name: 'stackActress-pendingDirect', scenario: 'stack-actress', route: '/pending/actress/2', detail: true,
-    back: '/pending', depth: 1, method: 'actresses.profile', ready: '样式验收演员详情：较长中文名称', empty: '未找到该演员', error: '未找到该演员' }
+    back: '/pending', depth: 1, method: 'actresses.profile', ready: '样式验收演员详情：较长中文名称', empty: '未找到该演员', error: '演员资料读取失败' }
 ]
 // Explicit partial acceptance can leave an independently tracked business failure
 // red in the default run. Always disclose omissions; never silently skip a route.
 const skippedSurfaces = new Set((process.env.JAVDEX_WHOLE_PAGE_SKIP ?? '').split(',').map(name => name.trim()).filter(Boolean))
-for (const name of [...skippedSurfaces, ...(process.env.JAVDEX_WHOLE_PAGE ? [process.env.JAVDEX_WHOLE_PAGE] : [])]) {
+const requestedSurfaces = new Set((process.env.JAVDEX_WHOLE_PAGE ?? '').split(',').map(name => name.trim()).filter(Boolean))
+const themes = (process.env.JAVDEX_WHOLE_PAGE_THEMES ?? 'graphite,light').split(',')
+for (const name of [...skippedSurfaces, ...requestedSurfaces]) {
   assert.ok(surfaces.some(surface => surface.name === name), `Unknown whole-page surface: ${name}`)
 }
 let server, browser
@@ -89,8 +97,8 @@ try {
   await server.listen()
   browser = await chromium.launch({ channel: 'chrome', headless: true })
   const base = `http://127.0.0.1:${server.httpServer.address().port}/whole-pages.html`
-  for (const width of [1440, 1000]) for (const theme of ['graphite', 'light']) for (const surface of surfaces) {
-    if (process.env.JAVDEX_WHOLE_PAGE && process.env.JAVDEX_WHOLE_PAGE !== surface.name) continue
+  for (const width of [1440, 1000]) for (const theme of themes) for (const surface of surfaces) {
+    if (requestedSurfaces.size && !requestedSurfaces.has(surface.name)) continue
     if (skippedSurfaces.has(surface.name)) continue
     for (const state of surface.states ?? ['ready', 'empty', 'loading', 'error']) {
       const height = width === 1440 ? 900 : 640
@@ -119,6 +127,10 @@ try {
         else if (state === 'empty') await scope.getByText(surface.empty, { exact: false }).first().waitFor()
         else if (surface.loading) await scope.getByText(surface.loading, { exact: false }).first().waitFor()
         else await scope.getByRole('status').first().waitFor()
+        if (state === 'error' && ['actresses.profile', 'playlists.metadata'].includes(surface.method)) {
+          assert.equal(await scope.getByText(surface.empty, { exact: true }).count(), 0, id)
+          assert.ok(await scope.getByRole('button', { name: '重试', exact: true }).isEnabled(), id)
+        }
         const info = titleBar.locator('[data-detail-title]')
         const back = titleBar.getByRole('button', { name: '后退', exact: true })
         if (surface.detail) {
@@ -138,7 +150,7 @@ try {
         if (surface.detail && state === 'ready' && !videoDetail) {
           await scope.getByText('FIX-001', { exact: true }).first().waitFor()
           await info.getByText(surface.ready, { exact: true }).waitFor()
-          await info.getByText(surface.scenario === 'stack-actress' ? '共 10 部' : '共 48 部', { exact: true }).waitFor()
+          await info.getByText(surface.scenario === 'stack-actress' ? '共 24 部' : '共 48 部', { exact: true }).waitFor()
           assert.ok(await info.evaluate(el => el.scrollWidth <= el.clientWidth), id + ': title controls must fit')
           if (surface.name === 'playlistDetail') {
             const filter = info.getByRole('button', { name: '资源筛选', exact: true })
@@ -185,6 +197,11 @@ try {
           return { sidebarWidth: aside.width, documentWidth: document.documentElement.scrollWidth,
             documentHeight: document.documentElement.scrollHeight, viewportWidth: innerWidth, viewportHeight: innerHeight }
         })
+        if (surface.route.startsWith('/settings/') && surface.name !== 'pluginDev') {
+          metrics.settings = await checkSettingsPage({ page, name: surface.name, width, id, output })
+          const previous = results.find(item => item.width === width && item.metrics.settings)
+          if (previous) assert.deepEqual(metrics.settings.nav, previous.metrics.settings.nav, `${id}: setting navigation moved`)
+        }
         if (surface.depth) {
           metrics.detailDepth = await page.locator('[data-detail-pane]').count()
           assert.equal(metrics.detailDepth, surface.depth)

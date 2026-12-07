@@ -16,7 +16,11 @@ test('save failure preserves its controls and only reveals inline details on req
   const button = (name: string): TestRenderer.ReactTestInstance => renderer.root.findAllByType('button')
     .find(item => item.props['aria-label'] === name || renderedText(item) === name)!
   assert.equal(renderer.root.findAllByProps({ 'aria-label': '保存错误详情' }).length, 0)
-  act(() => button('保存失败').props.onClick())
+  const failure = button('保存失败')
+  assert.equal(renderedText(failure), '失败')
+  assert.equal(failure.props.title, '保存失败')
+  assert.equal(renderedText(renderer.root.findByProps({ role: 'alert' })), '保存失败')
+  act(() => failure.props.onClick())
   assert.equal(button('保存失败').props['aria-expanded'], true)
   assert.match(renderedText(renderer.root.findByProps({ 'aria-label': '保存错误详情' })), /当前修改已保留/)
   assert.equal(renderer.root.findAllByProps({ role: 'dialog' }).length, 0)
@@ -37,6 +41,10 @@ test('conflict action opens explanation instead of saving over an external updat
   let saves = 0
   let renderer!: TestRenderer.ReactTestRenderer
   act(() => { renderer = TestRenderer.create(<SettingsFormActions dirty={false} conflict saveDisabled onSave={() => { saves++ }} onCancel={() => {}} />) })
+  const conflict = renderer.root.findByProps({ 'aria-label': '配置冲突' })
+  assert.equal(renderedText(conflict), '冲突')
+  assert.equal(conflict.props.title, '配置冲突')
+  assert.equal(renderedText(renderer.root.findByProps({ role: 'alert' })), '配置冲突')
   const view = renderer.root.findAllByType('button').find(item => item.props['aria-label'] === '查看')!
   assert.equal(view.props.disabled, false)
   act(() => view.props.onClick())
@@ -57,7 +65,7 @@ test('technical details copy reports both success and failure without opening a 
   let renderer!: TestRenderer.ReactTestRenderer
   try {
     act(() => { renderer = TestRenderer.create(<SettingsFormActions dirty error="EROFS: read-only file system" onSave={() => {}} onCancel={() => {}} />) })
-    act(() => renderer.root.findAllByType('button').find(item => renderedText(item) === '保存失败')!.props.onClick())
+    act(() => renderer.root.findByProps({ 'aria-label': '保存失败' }).props.onClick())
     const copy = (): TestRenderer.ReactTestInstance => renderer.root.findByProps({ 'aria-label': '复制技术详情' })
     await act(async () => { await copy().props.onClick() })
     assert.equal(copied, 'EROFS: read-only file system')

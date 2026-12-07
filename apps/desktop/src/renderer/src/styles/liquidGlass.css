@@ -168,8 +168,6 @@
   --surface-popover: var(--surface-elevated);
   --page-header-background: var(--surface-chrome);
   --detail-actions-border-color: var(--border-subtle);
-  --actress-meta-card-background: var(--surface-sheet);
-  --actress-meta-card-shadow: var(--shadow-sheet);
   --motion-fast: 140ms cubic-bezier(0.2, 0.7, 0.2, 1);
   --motion-med: 210ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }

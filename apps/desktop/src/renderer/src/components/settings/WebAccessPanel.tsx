@@ -160,6 +160,7 @@ function WebAccessForm({
     save,
     discard: form.reset,
   });
+  const serviceOff = !status.enabled && !status.running && !status.error;
   const config = (
     <div ref={configuration}>
       <SettingsCard
@@ -287,10 +288,10 @@ function WebAccessForm({
       {config}
       <SettingsCard
         as="section"
-        aria-label="访问入口"
-        headerClassName={styles.cardHeader}
-        title={<span className={styles.sectionTitle}><Globe {...UI_ICON_SM} />访问入口</span>}
-        hint="在其他设备浏览和播放；媒体库管理仍在桌面端完成。"
+        aria-label={serviceOff ? "访问入口与设备配对" : "访问入口"}
+        headerClassName={serviceOff ? styles.inactiveHeader : styles.cardHeader}
+        title={<span className={styles.sectionTitle}><Globe {...UI_ICON_SM} />{serviceOff ? "访问入口与设备配对" : "访问入口"}</span>}
+        hint={serviceOff ? "开启并保存网页服务后，可查看访问地址、扫码或配对新设备。" : "在其他设备浏览和播放；媒体库管理仍在桌面端完成。"}
         actions={
           <div className={styles.actions}>
             <span role="status"><SettingsStatusPill status={status.running ? 'success' : status.error ? 'warning' : 'muted'}>
@@ -304,7 +305,7 @@ function WebAccessForm({
               onClick={() =>
                 void api.webAccess
                   .status()
-                  .then(onChange)
+                  .then(next => { setAddressFeedback(""); onChange(next) })
                   .catch((e) => setAddressFeedback(e.message))
               }
             />
@@ -313,31 +314,35 @@ function WebAccessForm({
           </div>
         }
       >
-        <div className={styles.accessBody}>
-          <div className={styles.accessToolbar}>
-            <div className={styles.addressSelect}><SelectControl aria-label="访问地址" value={url} disabled={!status.running || !url} onChange={e => { setSelectedUrl(e.target.value); setAddressFeedback("") }}>
-              {!url && <option value="">服务未运行</option>}
-              {status.urls.map(value => <option key={value} value={value}>{value}{value.includes('127.0.0.1') ? ' · 仅本机' : ''}</option>)}
-            </SelectControl></div>
-            <div className={styles.actions}>
-              <IconButton size="control" icon={addressFeedback === '地址已复制' ? <Check {...UI_ICON_SM} /> : <Copy {...UI_ICON_SM} />} label="复制访问地址" disabled={!status.running || !url} onClick={() => void navigator.clipboard.writeText(url).then(() => setAddressFeedback('地址已复制')).catch(() => setAddressFeedback(`复制失败，请手动复制：${url}`))} />
-              <IconButton size="control" icon={<ExternalLink {...UI_ICON_SM} />} label="打开访问地址" disabled={!status.running || !url} onClick={() => void api.externalLinks.open(url).catch(e => setAddressFeedback(e.message))} />
-              <Button size="sm" className={styles.iconLabel} disabled={!status.running || !url} onClick={() => setQrOpen(true)}><QrCode {...UI_ICON_SM} />扫码访问</Button>
+        {serviceOff ? (
+          addressFeedback && <div className={styles.inlineFeedback} role="status">{addressFeedback}</div>
+        ) : (
+          <div className={styles.accessBody}>
+            <div className={styles.accessToolbar}>
+              <div className={styles.addressSelect}><SelectControl aria-label="访问地址" value={url} disabled={!status.running || !url} onChange={e => { setSelectedUrl(e.target.value); setAddressFeedback("") }}>
+                {!url && <option value="">服务未运行</option>}
+                {status.urls.map(value => <option key={value} value={value}>{value}{value.includes('127.0.0.1') ? ' · 仅本机' : ''}</option>)}
+              </SelectControl></div>
+              <div className={styles.actions}>
+                <IconButton size="control" icon={addressFeedback === '地址已复制' ? <Check {...UI_ICON_SM} /> : <Copy {...UI_ICON_SM} />} label="复制访问地址" disabled={!status.running || !url} onClick={() => void navigator.clipboard.writeText(url).then(() => setAddressFeedback('地址已复制')).catch(() => setAddressFeedback(`复制失败，请手动复制：${url}`))} />
+                <IconButton size="control" icon={<ExternalLink {...UI_ICON_SM} />} label="打开访问地址" disabled={!status.running || !url} onClick={() => void api.externalLinks.open(url).catch(e => setAddressFeedback(e.message))} />
+                <Button size="sm" className={styles.iconLabel} disabled={!status.running || !url} onClick={() => setQrOpen(true)}><QrCode {...UI_ICON_SM} />扫码访问</Button>
+              </div>
+            </div>
+            <div className={styles.accessFeedback}>
+              <div className={styles.inlineFeedback} data-error={Boolean(status.error)} role="status">{addressFeedback || (helpOpen ? '其他设备需连接同一网络（例如同一个 Wi-Fi），不要使用仅本机地址。可切换其他地址尝试，并检查防火墙是否允许此端口。' : status.error || (!status.running ? '请在上方开启并保存。' : '此地址用于只读浏览与播放，首次访问需登录或配对。'))}</div>
+              <div className={styles.actions}><Button size="sm" variant="ghost" aria-expanded={helpOpen} onClick={() => setHelpOpen(!helpOpen)}>{helpOpen ? '收起说明' : '无法连接？'}</Button>
+                {addressFeedback && <Button size="sm" variant="ghost" onClick={() => setAddressFeedback("")}>关闭提示</Button>}</div>
             </div>
           </div>
-          <div className={styles.accessFeedback}>
-            <div className={styles.inlineFeedback} data-error={Boolean(status.error)} role="status">{addressFeedback || (helpOpen ? '其他设备需连接同一网络（例如同一个 Wi-Fi），不要使用仅本机地址。可切换其他地址尝试，并检查防火墙是否允许此端口。' : status.error || (!status.running ? '请在上方开启并保存。' : '此地址用于只读浏览与播放，首次访问需登录或配对。'))}</div>
-            <div className={styles.actions}><Button size="sm" variant="ghost" aria-expanded={helpOpen} onClick={() => setHelpOpen(!helpOpen)}>{helpOpen ? '收起说明' : '无法连接？'}</Button>
-              {addressFeedback && <Button size="sm" variant="ghost" onClick={() => setAddressFeedback("")}>关闭提示</Button>}</div>
-          </div>
-        </div>
+        )}
       </SettingsCard>
-      <WebDevices status={status} onChange={onChange} coordination={{ lock, revision: operationRevision,
+      <WebDevices hidePairing={serviceOff} status={status} onChange={onChange} coordination={{ lock, revision: operationRevision,
         busy: saving, onBusyChange: setDevicesBusy }} />
       {status.players && (
         <SettingsCard as="section" aria-label="Jellyfin 播放器"
           title={<span ref={playerHeading} tabIndex={-1}>Jellyfin 播放器</span>}
-          hint="使用上方的服务地址和网页访问账号登录。">
+          hint={serviceOff ? "开启网页服务后，可用网页访问账号登录。" : "使用上方的服务地址和网页访问账号登录。"}>
           {status.players.length === 0 ? <SettingsValueRow label="授权设备" value="暂无授权" />
             : <WebDeviceTable devices={status.players} label="播放器授权列表" actions={device =>
               <IconButton size="control" tone="danger" icon={<LogOut {...UI_ICON_SM} />}
@@ -349,7 +354,7 @@ function WebAccessForm({
         </SettingsCard>
       )}
       {player && (
-        <Modal title="撤销播放器授权" confirmText="撤销授权" danger
+        <Modal title="撤销播放器授权" layout="impact" confirmText="撤销授权" danger
           onCancel={() => setPlayer(null)}
           onConfirm={async () => {
             if (lock.current) throw new Error("网页服务正在处理操作，请稍后重试。");

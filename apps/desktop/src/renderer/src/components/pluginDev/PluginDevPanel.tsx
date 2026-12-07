@@ -1168,7 +1168,7 @@ export default function PluginDevPanel({
       {showClearHistoryModal && (
         <ConfirmModal
           title="清除会话并回到新建插件？"
-          confirmText={busy === 'clear-history' ? '清除中…' : '清除会话'}
+          confirmText="清除会话"
           danger
           busy={busy === 'clear-history'}
           onConfirm={() => void clearAgentHistory()}

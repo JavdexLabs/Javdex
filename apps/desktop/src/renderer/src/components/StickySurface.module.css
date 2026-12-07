@@ -1,0 +1,17 @@
+.surface {
+  container-type: scroll-state;
+}
+
+/* Paint behind the controls only while they overlap scrolling content. */
+@container scroll-state(stuck: top) or scroll-state(stuck: bottom) {
+  .surface::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: var(--surface-chrome, var(--surface-panel));
+    box-shadow: var(--sticky-edge, none);
+    backdrop-filter: var(--material-filter, none);
+    content: '';
+    pointer-events: none;
+  }
+}

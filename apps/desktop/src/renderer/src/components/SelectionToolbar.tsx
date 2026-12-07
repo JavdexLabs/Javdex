@@ -31,13 +31,13 @@ export default function SelectionToolbar({
 }: SelectionToolbarProps): JSX.Element {
   return (
     <div className={styles.root} role="toolbar" aria-label={'\u591a\u9009\u64cd\u4f5c'}>
-      <div className={styles.count}>{countLabel}</div>
+      <div className={styles.count} role="status" title={countLabel}>{countLabel}</div>
       <div className={styles.actions}>
         {actions.map((action) => (
           <Button
             key={action.key}
             type="button"
-
+            className={action.danger ? styles.destructive : undefined}
             size="sm"
             variant={action.danger ? 'danger' : action.primary ? 'primary' : 'default'}
             disabled={action.disabled}

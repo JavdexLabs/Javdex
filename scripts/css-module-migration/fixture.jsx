@@ -744,11 +744,11 @@ function AppearanceFixture({ variant }) {
     cancel: () => setBatch(current => ({ ...current, status: 'cancelling' }))
   }
   return <AvatarAutoCropBatchStateProvider value={avatarBatchAdapter}><main data-appearance-host style={{ padding: 24, display: 'grid', gridAutoRows: 'max-content', alignContent: 'start', gap: 16, overflow: 'auto', height: '100%' }}>
-    <DisplayModeProvider><AppearanceSettingsPanel settings={settings} appearance={appearance} scrapeBatchActive={false}
+    <DisplayModeProvider>{['theme', 'avatar', 'privacy'].map(tab => <AppearanceSettingsPanel key={tab} tab={tab} settings={settings} appearance={appearance} scrapeBatchActive={false}
       onAppearanceChange={next => { setAppearance(next); applyTheme(desktopPalette(next)); window.lastAppearanceTheme = next.theme }}
       onPatchSettings={async patch => { window.lastAppearancePatch = patch; if (rejectSave) return false; setSettings(current => ({ ...current, ...patch })); return true }}
       onOpenAvatarBatchDetails={() => { window.openedAppearanceLogs = true }}
-    /></DisplayModeProvider>
+    />)}</DisplayModeProvider>
   </main></AvatarAutoCropBatchStateProvider>
 }
 
@@ -936,12 +936,12 @@ function SettingsStatusCardsFixture() {
         <SettingsStatusCard icon={FolderOpen} label="媒体库" value="3 个媒体库" detail="4 个来源目录 · 1,280 部影片"
           onClick={() => { window.lastStatusCard = 'library' }} />
         <SettingsStatusCard icon={Clapperboard} label="影片刮削" value="尚未设置默认刮削插件" detail="2 个插件"
-          attention emphasizeValue onClick={() => { window.lastStatusCard = 'scraper' }} />
-        <SettingsStatusCard icon={Wifi} label="局域网访问" value="已启用" detailLines={['本机可访问', '地址已配置']}
+          attention onClick={() => { window.lastStatusCard = 'scraper' }} />
+        <SettingsStatusCard icon={Wifi} label="局域网访问" value="已启用" detail="本机可访问 · 地址已配置"
           onClick={() => { window.lastStatusCard = 'network' }} />
-        <SettingsStatusCard icon={Palette} label="外观" valueVariant="theme"
-          value={<span className={`theme-swatch theme-swatch-light ${settingsOverviewStyles.statusCardThemeSwatch}`} aria-hidden />}
-          detail="浅色" onClick={() => { window.lastStatusCard = 'theme' }} />
+        <SettingsStatusCard icon={Palette} label="外观" value="浅色"
+          swatch={<span className={`theme-swatch theme-swatch-light ${settingsOverviewStyles.statusCardThemeSwatch}`} aria-hidden />}
+          onClick={() => { window.lastStatusCard = 'theme' }} />
       </div>
     </SettingsPanel>
   </main>
@@ -1033,9 +1033,13 @@ const actressMetaFixture = {
   hip_cm: 88, cup_size: 'C', birth_date: '1998-01-01', debut_date: '2018-01-01', nationality: '日本',
   blood_type: 'A', zodiac: '摩羯座', profile_summary: '一段可复制的演员资料摘要。', links: []
 }
+function FixtureProfileDisclosure() {
+  const [expanded, setExpanded] = useState(false)
+  return <ActressProfileMeta actress={actressMetaFixture} expanded={expanded} onToggle={() => setExpanded(value => !value)} />
+}
 function ActressProfileMetaFixture() {
   return <div data-actress-meta-host style={{ display: 'flex', height: 600 }}>
-    <DetailScrollBody><ActressProfileMeta actress={actressMetaFixture} /></DetailScrollBody>
+    <DetailScrollBody><FixtureProfileDisclosure /></DetailScrollBody>
   </div>
 }
 function ActressHeaderFixture() {
@@ -1055,7 +1059,7 @@ function ActressHeaderFixture() {
           <div className={actressDetailStyles.actions}><DetailActionBar ariaLabel="演员操作" variant="inline" className={actressDetailStyles.stickyActions}
             actions={[{ key: 'edit', label: '编辑', icon: <span aria-hidden>✎</span>, onClick: () => {} }]} /></div>
         </div>
-        <ActressProfileMeta actress={actressMetaFixture} />
+        <FixtureProfileDisclosure />
       </div>
       <div className={actressDetailStyles.tabs} role="tablist" aria-label="演员详情内容">
         <button type="button" role="tab" aria-selected={tab === 'videos'} className={actressDetailStyles.tab} onClick={() => setTab('videos')}>出演作品</button>
@@ -1164,7 +1168,14 @@ function ActressTile() {
 const { DisplayModeProvider, useDisplayMode } = await import('../../apps/desktop/src/renderer/src/components/DisplayModeContext')
 function Covers() {
   const { setMode } = useDisplayMode()
-  return <main style={{ padding: 24 }}>
+  // Chrome has no Electron media protocol. Supply the fixture before PosterCard
+  // handles a failed image and replaces it with the missing-cover placeholder.
+  const loadCover = event => {
+    if (!event.target.src?.startsWith('media://fixture.svg')) return
+    event.stopPropagation()
+    event.target.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="200"><rect width="100" height="200" fill="teal"/></svg>')
+  }
+  return <main style={{ padding: 24 }} onErrorCapture={loadCover}>
     <button onClick={() => setMode('landscape')}>横版封面</button>
     <div style={{ display: 'flex', gap: 24, width: 600 }}>
       {[undefined, 180].map((height, index) => <div key={index} style={{ width: 260 }}>

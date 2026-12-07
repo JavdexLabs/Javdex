@@ -26,7 +26,7 @@ export default function SubtitleTaskBulkActions({ filter, tasks, disabled, execu
   return <div className={styles.bulkActions} role="group" aria-label="字幕任务快捷操作">
     {byFilter[filter].map(operation => {
       const { label, icon: Icon } = actions[operation]
-      return <Button key={operation} size="sm" variant="ghost" disabled={disabled || !tasks.some(job => canApplySubtitleBulkOperation(job.status, operation))}
+      return <Button key={operation} className={operation === 'remove-active' ? styles.removeActive : undefined} size="sm" variant="ghost" disabled={disabled || !tasks.some(job => canApplySubtitleBulkOperation(job.status, operation))}
         onClick={() => {
           const ids = tasks.filter(job => canApplySubtitleBulkOperation(job.status, operation)).map(job => job.id)
           if (operation === 'remove-active' || operation === 'clear-completed') setConfirm({ operation, ids })

@@ -4,7 +4,7 @@
 
 ## 切换与记忆
 
-在「设置 → 外观与隐私 → 界面模式」中先选模式，再选配色。选择立即预览并保存。切换时保留当前路由、筛选、编辑草稿、滚动位置与播放会话。概览同时展示模式、配色名称与预览色块。
+在「设置 → 外观与隐私 → 界面外观」中先选模式，再选配色。选择立即预览并保存。切换时保留当前路由、筛选、编辑草稿、滚动位置与播放会话。概览同时展示模式、配色名称与预览色块。
 
 | 模式 | 配色 | 首次使用 | 返回时 |
 | --- | --- | --- | --- |
@@ -40,7 +40,7 @@
 | 选中与焦点 | 亮面蓝色衬底、深蓝文字及轮廓 | 深青衬底、亮蓝文字及轮廓 |
 | 语义反馈 | 深红、深绿、琥珀棕 | 珊瑚红、薄荷绿、琥珀黄 |
 
-原始色值集中在 [liquidGlass.css](../apps/desktop/src/renderer/src/styles/liquidGlass.css)，按 OKLCH 分别设置两套亮度与彩度。保留 [styles.css](../apps/desktop/src/renderer/src/styles.css) 的经典色板。根节点 `data-theme` 使用四个原标识或 `glass-day`、`glass-night`。预览卡只绑定局部色板，窗口材质只在根节点启用。组件用语义变量，新增角色必须提供原有经典样式作为回退。
+原始色值集中在 [liquidGlass.css](../apps/desktop/src/renderer/src/styles/liquidGlass.css)，按 OKLCH 分别设置两套亮度与彩度。保留 [styles.css](../apps/desktop/src/renderer/src/styles.css) 的经典色板。根节点 `data-theme` 使用四个原标识或 `glass-day`、`glass-night`。预览卡只在色块内绑定局部色板，卡片文字和选中描边沿用当前界面配色，窗口材质只在根节点启用。组件用语义变量，新增角色必须提供原有经典样式作为回退。
 
 ### 层级与几何
 

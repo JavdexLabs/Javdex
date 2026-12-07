@@ -80,26 +80,23 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  gap: 6px;
-  background: color-mix(in srgb, var(--surface-control) 22%, transparent);
+  gap: 8px;
 }
 
-.editSection[data-variant='media'] {
-  padding-block: 10px;
+.editSection + .editSection {
+  padding-top: var(--form-field-gap);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .editForm {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--form-field-gap);
   min-width: 0;
 }
 
 .editForm[data-variant='relaxed'] {
-  gap: 12px;
+  gap: var(--form-section-gap);
 }
 
 .editFields {
@@ -128,8 +125,8 @@
 
 .editSectionTitle {
   margin: 0;
-  color: var(--text-muted);
-  font-size: 11px;
+  color: var(--text-primary);
+  font-size: 12px;
   font-weight: 600;
 }
 

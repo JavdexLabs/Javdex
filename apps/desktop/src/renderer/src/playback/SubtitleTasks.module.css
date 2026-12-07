@@ -472,3 +472,11 @@
     align-items: flex-start;
   }
 }
+
+.removeActive {
+  margin-inline-start: var(--form-field-gap);
+}
+
+.removeActive:enabled:is(:hover, :focus-visible) {
+  color: var(--text-danger);
+}

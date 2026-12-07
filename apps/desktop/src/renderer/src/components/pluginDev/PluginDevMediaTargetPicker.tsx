@@ -186,12 +186,11 @@ function TargetPickerSession({
     <Modal
       title={titleForKind(kind)}
 
-      size="lg"
-      className={styles.modal}
-      bodyClassName={styles.modalBody}
+      size="md"
+      layout="picker"
       bodyOverflow="hidden"
+      hideCancel
       confirmText="完成"
-      cancelText="关闭"
       onConfirm={close}
       onCancel={close}
     >

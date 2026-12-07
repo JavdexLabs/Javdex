@@ -25,6 +25,15 @@ async function waitForMain(window) {
   await window.waitForFunction(async () => Boolean(await window.api?.settings?.get()))
 }
 
+async function checkPasswordLayout(dialog, height) {
+  const metrics = await dialog.evaluate(el => {
+    const body = el.querySelector('[data-modal-part="body"]')
+    return { height: el.getBoundingClientRect().height, overflow: body.scrollHeight - body.clientHeight }
+  })
+  assert.equal(metrics.height, height)
+  assert.equal(metrics.overflow, 0, 'all password fields should be fully visible before validation')
+}
+
 async function enterPassword(window, value) {
   const input = window.getByLabel('启动密码', { exact: true })
   await input.fill(value)
@@ -43,14 +52,16 @@ try {
   application = await launch(userData)
   const main = await application.firstWindow()
   await waitForMain(main)
-  await main.evaluate(() => { window.location.hash = '/settings/appearance/theme' })
+  await main.evaluate(() => { window.location.hash = '/settings/appearance/privacy' })
   await main.getByRole('button', { name: '设置密码', exact: true }).click()
   const enable = main.getByRole('dialog', { name: '设置启动密码' })
+  await checkPasswordLayout(enable, 304)
   await enable.locator('input[name=password]').fill(original)
   await enable.locator('input[name=confirmation]').fill(original)
   await enable.getByRole('button', { name: '保存', exact: true }).click()
   await main.getByRole('button', { name: '修改密码', exact: true }).click()
   const change = main.getByRole('dialog', { name: '修改启动密码' })
+  await checkPasswordLayout(change, 352)
   await change.getByLabel('当前密码').fill(original)
   await change.locator('input[name=password]').fill(replacement)
   await change.locator('input[name=confirmation]').fill(replacement)
@@ -132,14 +143,15 @@ try {
     await waitForMain(freshMain)
   }
 
-  await freshMain.evaluate(() => { window.location.hash = '/settings/appearance/theme' })
+  await freshMain.evaluate(() => { window.location.hash = '/settings/appearance/privacy' })
   await freshMain.getByRole('button', { name: '关闭密码', exact: true }).click()
   const disable = freshMain.getByRole('dialog', { name: '关闭启动密码' })
+  await checkPasswordLayout(disable, 248)
   await disable.getByLabel('当前密码').fill(original)
-  await disable.getByRole('button', { name: '关闭', exact: true }).click()
+  await disable.getByRole('button', { name: '关闭启动密码', exact: true }).click()
   await disable.getByText('当前密码有误').waitFor()
   await disable.getByLabel('当前密码').fill(replacement)
-  await disable.getByRole('button', { name: '关闭', exact: true }).click()
+  await disable.getByRole('button', { name: '关闭启动密码', exact: true }).click()
   await freshMain.getByRole('button', { name: '设置密码', exact: true }).waitFor()
   assert.equal(fs.existsSync(path.join(freshProfile, passwordFile)), false)
 

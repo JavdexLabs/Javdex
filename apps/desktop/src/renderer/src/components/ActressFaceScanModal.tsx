@@ -1,4 +1,5 @@
 import Modal from './Modal'
+import DialogProgress, { ProgressFile } from './DialogProgress'
 import type { ActressFaceScanProgress, ActressFaceScanSummary } from '../actressFaceFilter/scanQueue'
 import { isActressFaceScanFailed } from '../actressFaceFilter/scanQueue'
 import Button from './Button'
@@ -34,8 +35,8 @@ export default function ActressFaceScanModal({
     <Modal
       title={title}
       hint={hint}
-
       size="sm"
+      layout="impact"
       dismissible={false}
       onCancel={onDone}
       actions={
@@ -43,10 +44,12 @@ export default function ActressFaceScanModal({
           <Button
             type="button"
             variant="ghost"
+            busy={cancelling}
+            aria-label={cancelling ? '正在取消…' : undefined}
             disabled={cancelling}
             onClick={onCancel}
           >
-            {cancelling ? '正在取消…' : '取消扫描'}
+            取消扫描
           </Button>
         ) : (
           <Button type="button" variant="primary" onClick={onDone}>
@@ -56,24 +59,17 @@ export default function ActressFaceScanModal({
       }
     >
       <div className={styles.root} aria-live="polite">
-        <progress
-          max={Math.max(1, progress.total)}
-          value={Math.min(progress.current, progress.total)}
-          aria-label="人脸识别进度"
-        />
-        <div className={styles.meta}>
-          <span>
-            已处理 {progress.current}/{progress.total}
-          </span>
+        <DialogProgress label="人脸识别进度" current={progress.current} total={progress.total}>
+          <span>已处理 {progress.current}/{progress.total}</span>
           <span>复用 {progress.reused}</span>
-        </div>
+        </DialogProgress>
         <div className={styles.stats}>
           <span>有脸 {progress.hasFace}</span>
           <span>无人脸 {progress.withoutFace}</span>
           <span>识别失败 {progress.failed}</span>
         </div>
         {progress.currentName && !completed ? (
-          <p className={styles.hint}>当前：{progress.currentName}</p>
+          <p className={styles.hint}>当前：<ProgressFile name={progress.currentName} /></p>
         ) : null}
         {summary && summary.failed > 0 ? (
           <>

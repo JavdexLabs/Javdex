@@ -848,6 +848,12 @@ describe('settings route contract', () => {
     assert.equal(settingsPath('network'), '/settings/network/web')
     assert.equal(settingsPath('network', 'web'), '/settings/network/web')
     assert.equal(resolveSettingsRoute('/settings/network/web').tab, 'web')
+    assert.equal(settingsPath('appearance'), '/settings/appearance/theme')
+    for (const [group, tab] of [['appearance', 'avatar'], ['appearance', 'privacy'], ['storage', 'player']] as const) {
+      const route = settingsPath(group, tab)
+      assert.equal(route, `/settings/${group}/${tab}`)
+      assert.equal(resolveSettingsRoute(route).tab, tab)
+    }
     assert.equal(settingsPath('storage'), '/settings/storage/mode')
     assert.equal(settingsPath('network', 'mode'), '/settings/storage/mode')
     assert.deepEqual(resolveSettingsRoute('/settings/network/mode'), {

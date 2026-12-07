@@ -16,6 +16,7 @@ import gemini from '../../assets/providers/gemini.png'
 import Button from '../Button'
 import type { ApplyModelManagementCommand } from './ModelSettingsPanel'
 import ProviderDetailModal from './ProviderDetailModal'
+import SettingsPanel from './SettingsPanel'
 import styles from './ModelProvidersPanel.module.css'
 
 const providerLogos: Record<string, string> = {
@@ -67,7 +68,7 @@ export default function ModelProvidersPanel({
 
   return (
     <div className={styles.stack}>
-      <section className={styles.panelCard}>
+      <SettingsPanel className={styles.panelCard}>
         <header className={styles.cardHeader}>
           <div>
             <h3 className={styles.sectionTitle}>提供商与模型</h3>
@@ -116,12 +117,12 @@ export default function ModelProvidersPanel({
               <ChevronRight size={16} className={styles.chevron} aria-hidden="true" />
             </button>
           ))}
-          {configured.length === 0 ? <div className={styles.empty}>{query.trim() ? '未找到匹配的已配置提供商。' : '先选择下方提供商，或添加自定义提供商，然后配置地址和密钥。'}</div> : null}
+          {configured.length === 0 ? <div className={styles.empty}>{query.trim() ? '未找到匹配的已配置提供商。' : available.length ? '先选择下方提供商，或添加自定义提供商，然后配置地址和密钥。' : '添加提供商后，在这里管理连接和模型。'}</div> : null}
         </div>
-      </section>
+      </SettingsPanel>
 
       {available.length > 0 ? (
-        <section className={styles.panelCard}>
+        <SettingsPanel className={styles.panelCard}>
           <header className={styles.availableHeader}>
             <h3 className={styles.sectionTitle}>可用供应商</h3>
             <span className={styles.providerCount}>{available.length} 个</span>
@@ -144,7 +145,7 @@ export default function ModelProvidersPanel({
               </button>
             ))}
           </div>
-        </section>
+        </SettingsPanel>
       ) : null}
 
       {targetProviderId ? (

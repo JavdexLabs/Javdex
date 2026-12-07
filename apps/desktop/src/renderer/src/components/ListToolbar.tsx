@@ -3,6 +3,7 @@ import styles from './ListToolbar.module.css'
 import SearchInput from './SearchInput'
 
 interface ListToolbarProps {
+  selection?: ReactNode
   leading?: ReactNode
   search?: {
     value: string
@@ -21,6 +22,7 @@ interface ListToolbarProps {
 }
 
 export default function ListToolbar({
+  selection,
   leading,
   search,
   title,
@@ -33,6 +35,7 @@ export default function ListToolbar({
       id={search.id}
       ref={search.inputRef}
       variant="toolbar"
+      disabled={Boolean(selection)}
       withAdornment={Boolean(search.endAdornment)}
       placeholder={search.placeholder}
       value={search.value}
@@ -43,7 +46,8 @@ export default function ListToolbar({
   ) : null
 
   return (
-    <div className={styles.root} data-navigation-only={(!search && !hasTitle) || undefined}
+    <div className={styles.root} data-selecting={Boolean(selection) || undefined} data-navigation-only={(!search && !hasTitle) || undefined}
+      data-count-only={(!leading && search && !controls && resultCount != null) || undefined}
       data-leading-search={(leading != null && search != null) || undefined}>
       {leading}
       {search ? (
@@ -65,6 +69,12 @@ export default function ListToolbar({
           {resultCount}
         </div>
       ) : null}
+      {selection && <div className={styles.selection}>{selection}</div>}
     </div>
   )
+}
+
+// Keep the current filter and maintenance rows in the layout while bulk actions own the toolbar.
+export function ListContext({ disabled, children }: { disabled: boolean; children: ReactNode }): JSX.Element {
+  return <fieldset className={styles.context} disabled={disabled}>{children}</fieldset>
 }

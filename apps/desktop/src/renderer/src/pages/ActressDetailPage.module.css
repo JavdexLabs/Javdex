@@ -1,7 +1,7 @@
 .layout {
   display: flex;
   flex-direction: column;
-  margin-bottom: 20px;
+  margin-bottom: 8px;
   gap: 14px;
 }
 
@@ -31,16 +31,19 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
-  gap: 28px;
+  gap: 22px;
 }
 
 .head {
   display: grid;
   min-width: 0;
-  gap: 8px;
+  gap: 5px;
 }
 
 .subtitle {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   margin: 0;
   color: var(--text-secondary);
   font-size: 14px;
@@ -55,39 +58,8 @@
 }
 
 .tabs {
-  display: inline-flex;
-  height: var(--control-h-sm);
-  margin: 8px 0 16px;
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--text-primary) 9%, var(--border-subtle));
-  border-radius: var(--radius-sm);
-  background: transparent;
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text-primary) 6%, transparent);
-}
-
-.tab {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  padding: 0 12px;
-  border: 0;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1;
-  transition: background var(--motion-fast), color var(--motion-fast);
-}
-
-.tab:hover {
-  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-  color: var(--text-primary);
-}
-
-.tab[aria-selected='true'] {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--text-accent);
-  font-weight: 700;
+  width: fit-content;
+  margin: 8px 0 12px;
 }
 
 @container detail-page (width <= 720px) {
@@ -99,5 +71,25 @@
 @container detail-page (width <= 480px) {
   .header {
     gap: 12px;
+  }
+}
+
+.summary {
+  display: -webkit-box;
+  margin: 2px 0 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+  user-select: text;
+}
+
+@media (height <= 720px) {
+  .avatarFrame .avatar[data-size='detail'] {
+    width: 124px;
+    height: 124px;
   }
 }

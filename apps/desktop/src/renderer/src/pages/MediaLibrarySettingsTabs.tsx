@@ -377,6 +377,7 @@ export function SourcesSettingsTab({
         </div>
         <Button
           className={styles.sourceAction}
+          variant={library.roots.length === 0 && !library.pendingCleanupJobCount ? 'primary' : 'default'}
           size="sm"
           disabled={formDisabled}
           onClick={() => void addRoots()}

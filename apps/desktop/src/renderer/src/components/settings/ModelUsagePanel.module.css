@@ -16,29 +16,6 @@
   grid-column: 1 / -1;
 }
 
-.assignmentCard {
-  padding: var(--settings-card-pad-y, 16px) var(--settings-card-pad-x, 18px);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
-}
-
-.cardHeader {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--settings-gap, 12px);
-  min-width: 0;
-  margin-bottom: 12px;
-}
-
-.sectionTitle {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: var(--settings-fs-title, 14px);
-  font-weight: var(--settings-fw-label, 600);
-}
-
 .sectionHint {
   margin: 3px 0 0;
   color: var(--text-muted);
@@ -215,39 +192,19 @@
   .inlineBindingStatus {
     grid-column: 1;
   }
-
-  .cardHeader {
-    align-items: stretch;
-    flex-direction: column;
-  }
 }
 
 @container subtitle-usage (width <= 750px) {
   .subtitleGrid {
     grid-template-columns: 1fr;
   }
-
-  .cardHeader {
-    align-items: stretch;
-    flex-direction: column;
-  }
 }
 
-.cardHeaderMain {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--form-label-gap);
-}
-
-.cardIcon {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  flex: none;
-  place-items: center;
-  border-radius: var(--radius-md);
-  background: var(--surface-control);
-  color: var(--text-secondary);
+.usageTitle {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--settings-gap-sm, 8px);
 }
 
 .statusBadge {

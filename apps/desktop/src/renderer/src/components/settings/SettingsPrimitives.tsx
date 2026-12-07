@@ -7,6 +7,7 @@ import EmptyState from '../EmptyState'
 import { AppFormField } from '../FormPrimitives'
 import { UI_ICON_SM } from '../iconDefaults'
 import Switch from '../Switch'
+import sticky from '../StickySurface.module.css'
 import styles from './SettingsPrimitives.module.css'
 import { SettingsSaveDetailsScope, SettingsSaveDetailsSlot } from './SettingsSaveDetailsScope'
 
@@ -75,7 +76,7 @@ export function SettingsCardHeader({
   className?: string
 }): JSX.Element {
   return (
-    <div className={`${styles.cardHead}${className ? ` ${className}` : ''}`}>
+    <div className={`${styles.cardHead} ${sticky.surface}${className ? ` ${className}` : ''}`}>
       <div className={styles.cardHeadCopy}>
         {title ? <h3>{title}</h3> : null}
         {hint ? <p className={styles.cardHint}>{hint}</p> : null}

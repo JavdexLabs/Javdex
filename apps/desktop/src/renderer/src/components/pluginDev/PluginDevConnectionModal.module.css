@@ -1,7 +1,3 @@
-.modal {
-  /* Size is supplied by the shared small-form Modal contract. */
-}
-
 .form {
   display: flex;
   flex-direction: column;
@@ -13,10 +9,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--surface-control);
+  padding-bottom: var(--form-section-gap);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .defaultCopy {
@@ -26,25 +20,21 @@
   min-width: 0;
 }
 
-.defaultCopy span {
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
 .defaultCopy strong {
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .defaultCopy small {
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .meta {
   display: grid;
-  flex: 1;
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--form-field-gap);
   margin: 0;
 }
 
@@ -53,10 +43,15 @@
   gap: 2px;
 }
 
+.meta div + div {
+  padding-left: var(--form-section-gap);
+  border-left: 1px solid var(--border-subtle);
+}
+
 .meta dt {
   margin: 0;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .meta dd {
@@ -64,6 +59,5 @@
   margin: 0;
   color: var(--text-secondary);
   font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }

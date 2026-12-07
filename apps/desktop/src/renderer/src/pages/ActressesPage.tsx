@@ -17,7 +17,7 @@ import { useRangeSelection } from '../hooks/useRangeSelection'
 import { useToast } from '../components/Toast'
 import ActressDeleteModal from '../components/ActressDeleteModal'
 import AppliedFilterBar, { type AppliedFilterItem } from '../components/AppliedFilterBar'
-import ListToolbar from '../components/ListToolbar'
+import ListToolbar, { ListContext } from '../components/ListToolbar'
 import SelectionToolbar from '../components/SelectionToolbar'
 import SortSwitch, { type SortSwitchOption } from '../components/SortSwitch'
 import ScrapeFieldsModal from '../components/ScrapeFieldsModal'
@@ -327,8 +327,7 @@ export default function ActressesPage(): JSX.Element {
 
   const unscrapedCount = overviewStats?.actresses.unscraped ?? 0
   const showUnscrapedBanner =
-    !unscrapedBannerHidden &&
-    !selectionMode &&
+    !unscrapedBannerHidden && !listQuery.error &&
     genderFilter === 'female' &&
     unscrapedCount > 0
 
@@ -441,162 +440,163 @@ export default function ActressesPage(): JSX.Element {
   return (
     <ListPage >
       <PageHeader>
-        {selectionMode ? (
-          <SelectionToolbar
-            countLabel={selectingRange ? `已选择 ${selectedCount} 位演员 · 正在读取范围…` : `已选择 ${selectedCount} 位演员 · Shift 连选`}
-            onClear={clearSelection}
-            actions={[
-              {
-                key: 'scrape',
-                label: '刮削元数据',
-                icon: <SearchCheck {...UI_ICON_SM} aria-hidden />,
-                disabled: selectingRange || anyBatchActive || !defaultScraper,
-                title: anyBatchActive
-                  ? '请先完成或终止当前批量刮削任务'
+        <ListToolbar
+          selection={selectionMode && (
+            <SelectionToolbar
+              countLabel={selectingRange ? `已选择 ${selectedCount} 位演员 · 正在读取范围…` : `已选择 ${selectedCount} 位演员 · Shift 连选`}
+              onClear={clearSelection}
+              actions={[
+                {
+                  key: 'scrape',
+                  label: '刮削元数据',
+                  icon: <SearchCheck {...UI_ICON_SM} aria-hidden />,
+                  disabled: selectingRange || anyBatchActive || !defaultScraper,
+                  title: anyBatchActive
+                    ? '请先完成或终止当前批量刮削任务'
+                    : !defaultScraper
+                      ? '请先在设置中配置默认演员刮削插件'
+                      : undefined,
+                  onClick: () => setShowBulkScrape(true)
+                },
+                {
+                  key: 'delete',
+                  label: '删除演员',
+                  icon: <Trash2 {...UI_ICON_SM} aria-hidden />,
+                  danger: true,
+                  disabled: selectingRange || selectedCount === 0,
+                  onClick: () => setConfirmBulkDelete(true)
+                }
+              ]}
+            />
+          )}
+          search={{
+            value: searchInput,
+            placeholder: '搜索演员名或别名…',
+            ariaLabel: '搜索演员',
+            onChange: setSearchInput
+          }}
+          controls={
+            <>
+              {pendingConflictCount > 0 ? (
+                <Button
+                  type="button"
+
+                  size="sm"
+                  className={styles.conflictEntry}
+                  onClick={() => navigate(pendingCenterPath({ type: 'actress' }))}
+                >
+                  <CircleAlert {...UI_ICON_SM} aria-hidden />
+                  待确认 {pendingConflictCount}
+                </Button>
+              ) : null}
+              <FilterPanelAnchor>
+                <FilterTrigger ref={filterBtnRef} open={filterOpen} active={hasAppliedFilters} onClick={() => setFilterOpen((open) => !open)} />
+                <ActressFilterPopover
+                  open={filterOpen}
+                  anchorRef={filterBtnRef}
+                  showFaceFilter={faceFilterAvailable}
+                  state={{ status: statusFilter, avatar: avatarFilter }}
+                  onChange={(patch: Partial<ActressFilterState>) => {
+                    const updates: Record<string, string | null | undefined> = {}
+                    if (patch.status !== undefined) {
+                      updates[LIST_PARAM.status] = actressStatusParam(patch.status)
+                    }
+                    if (patch.avatar !== undefined) {
+                      if (patch.avatar === 'without-face') {
+                        setFilterOpen(false)
+                        if (!faceFilterAvailable) {
+                          toast.show('远程资料库不支持本机人脸筛选', 'info')
+                        } else {
+                          void startFaceScan(avatarFilter)
+                        }
+                      } else {
+                        updates[LIST_PARAM.avatar] = actressAvatarParam(patch.avatar)
+                      }
+                    }
+                    if (Object.keys(updates).length > 0) patchParams(updates)
+                  }}
+                  onReset={resetFilters}
+                  onClose={() => setFilterOpen(false)}
+                />
+              </FilterPanelAnchor>
+              <SegmentedControl variant="toolbar" role="group" aria-label="性别筛选">
+                <SegmentedOption
+                  type="button"
+                  selected={genderFilter === 'female'}
+                  onClick={() => patchParams({ [LIST_PARAM.gender]: null })}
+                >
+                  女
+                </SegmentedOption>
+                <SegmentedOption
+                  type="button"
+                  selected={genderFilter === 'male'}
+                  onClick={() => patchParams({ [LIST_PARAM.gender]: 'male' })}
+                >
+                  男
+                </SegmentedOption>
+                <SegmentedOption
+                  type="button"
+                  selected={genderFilter === 'all'}
+                  onClick={() => patchParams({ [LIST_PARAM.gender]: 'all' })}
+                >
+                  全部
+                </SegmentedOption>
+              </SegmentedControl>
+              <SortSwitch
+                label="排序"
+                options={ACTRESS_SORT_OPTIONS}
+                quickValues={['video_count', 'gallery']}
+                value={sortBy}
+                dir={sortDir}
+                onChange={(nextSortBy, nextSortDir) =>
+                  patchParams({
+                    [LIST_PARAM.sort]: nextSortBy,
+                    [LIST_PARAM.dir]: nextSortDir
+                  })
+                }
+              />
+            </>
+          }
+          resultCount={
+            <ResultCount
+              width="media"
+              aria-live="polite"
+              fetching={isFetching && !loading && items.length > 0}
+            >
+              共 {loading || (listQuery.error && !listQuery.total) ? '…' : listQuery.total} 位
+            </ResultCount>
+          }
+        />
+
+        <ListContext disabled={selectionMode}>
+          {hasAppliedFilters && (
+            <AppliedFilterBar items={appliedFilters} onClear={resetFilters} />
+          )}
+
+          {showUnscrapedBanner ? (
+            <ListMaintenanceBanner
+              title={`全库 ${unscrapedCount} 位女演员资料未完善`}
+              detail={
+                actressBatchActive
+                  ? '批量刮削任务进行中，完成后将自动更新列表。'
+                  : '可批量补全头像、简介与身体数据。'
+              }
+              secondaryLabel="查看未刮削"
+              primaryLabel={actressBatchActive ? '刮削进行中…' : '一键刮削'}
+              onSecondary={() => patchParams({ [LIST_PARAM.status]: actressStatusParam('unscraped') })}
+              onPrimary={() => void startUnscrapedBatch()}
+              onDismiss={dismissUnscrapedBanner}
+              primaryDisabled={actressBatchActive || !defaultScraper}
+              primaryDisabledReason={
+                actressBatchActive
+                  ? '批量刮削任务进行中'
                   : !defaultScraper
                     ? '请先在设置中配置默认演员刮削插件'
-                    : undefined,
-                onClick: () => setShowBulkScrape(true)
-              },
-              {
-                key: 'delete',
-                label: '删除演员',
-                icon: <Trash2 {...UI_ICON_SM} aria-hidden />,
-                danger: true,
-                disabled: selectingRange || selectedCount === 0,
-                onClick: () => setConfirmBulkDelete(true)
+                    : undefined
               }
-            ]}
-          />
-        ) : (
-          <ListToolbar
-            search={{
-              value: searchInput,
-              placeholder: '搜索演员名或别名…',
-              ariaLabel: '搜索演员',
-              onChange: setSearchInput
-            }}
-            controls={
-              <>
-                {pendingConflictCount > 0 ? (
-                  <Button
-                    type="button"
-
-                    size="sm"
-                    className={styles.conflictEntry}
-                    onClick={() => navigate(pendingCenterPath({ type: 'actress' }))}
-                  >
-                    <CircleAlert {...UI_ICON_SM} aria-hidden />
-                    待确认 {pendingConflictCount}
-                  </Button>
-                ) : null}
-                <FilterPanelAnchor>
-                  <FilterTrigger ref={filterBtnRef} open={filterOpen} active={hasAppliedFilters} onClick={() => setFilterOpen((open) => !open)} />
-                  <ActressFilterPopover
-                    open={filterOpen}
-                    anchorRef={filterBtnRef}
-                    showFaceFilter={faceFilterAvailable}
-                    state={{ status: statusFilter, avatar: avatarFilter }}
-                    onChange={(patch: Partial<ActressFilterState>) => {
-                      const updates: Record<string, string | null | undefined> = {}
-                      if (patch.status !== undefined) {
-                        updates[LIST_PARAM.status] = actressStatusParam(patch.status)
-                      }
-                      if (patch.avatar !== undefined) {
-                        if (patch.avatar === 'without-face') {
-                          setFilterOpen(false)
-                          if (!faceFilterAvailable) {
-                            toast.show('远程资料库不支持本机人脸筛选', 'info')
-                          } else {
-                            void startFaceScan(avatarFilter)
-                          }
-                        } else {
-                          updates[LIST_PARAM.avatar] = actressAvatarParam(patch.avatar)
-                        }
-                      }
-                      if (Object.keys(updates).length > 0) patchParams(updates)
-                    }}
-                    onReset={resetFilters}
-                    onClose={() => setFilterOpen(false)}
-                  />
-                </FilterPanelAnchor>
-                <SegmentedControl variant="toolbar" role="group" aria-label="性别筛选">
-                  <SegmentedOption
-                    type="button"
-                    selected={genderFilter === 'female'}
-                    onClick={() => patchParams({ [LIST_PARAM.gender]: null })}
-                  >
-                    女
-                  </SegmentedOption>
-                  <SegmentedOption
-                    type="button"
-                    selected={genderFilter === 'male'}
-                    onClick={() => patchParams({ [LIST_PARAM.gender]: 'male' })}
-                  >
-                    男
-                  </SegmentedOption>
-                  <SegmentedOption
-                    type="button"
-                    selected={genderFilter === 'all'}
-                    onClick={() => patchParams({ [LIST_PARAM.gender]: 'all' })}
-                  >
-                    全部
-                  </SegmentedOption>
-                </SegmentedControl>
-                <SortSwitch
-                  label="排序"
-                  options={ACTRESS_SORT_OPTIONS}
-                  quickValues={['video_count', 'gallery']}
-                  value={sortBy}
-                  dir={sortDir}
-                  onChange={(nextSortBy, nextSortDir) =>
-                    patchParams({
-                      [LIST_PARAM.sort]: nextSortBy,
-                      [LIST_PARAM.dir]: nextSortDir
-                    })
-                  }
-                />
-              </>
-            }
-            resultCount={
-              <ResultCount
-                width="media"
-                aria-live="polite"
-                fetching={isFetching && !loading && items.length > 0}
-              >
-                共 {listQuery.total} 位
-              </ResultCount>
-            }
-          />
-        )}
-
-        {!selectionMode && hasAppliedFilters && (
-          <AppliedFilterBar items={appliedFilters} onClear={resetFilters} />
-        )}
-
-        {showUnscrapedBanner ? (
-          <ListMaintenanceBanner
-            title={`${unscrapedCount} 位女优资料未完善`}
-            detail={
-              actressBatchActive
-                ? '批量刮削任务进行中，完成后将自动更新列表。'
-                : '可批量补全头像、简介与身体数据。'
-            }
-            secondaryLabel="查看未刮削"
-            primaryLabel={actressBatchActive ? '刮削进行中…' : '一键刮削'}
-            onSecondary={() => patchParams({ [LIST_PARAM.status]: actressStatusParam('unscraped') })}
-            onPrimary={() => void startUnscrapedBatch()}
-            onDismiss={dismissUnscrapedBanner}
-            primaryDisabled={actressBatchActive || !defaultScraper}
-            primaryDisabledReason={
-              actressBatchActive
-                ? '批量刮削任务进行中'
-                : !defaultScraper
-                  ? '请先在设置中配置默认演员刮削插件'
-                  : undefined
-            }
-          />
-        ) : null}
+            />
+          ) : null}
+        </ListContext>
       </PageHeader>
 
       {selectionError && <div role="alert">{selectionError}</div>}
@@ -604,7 +604,7 @@ export default function ActressesPage(): JSX.Element {
           {loading ? (
             <EmptyState loading variant="page" />
           ) : listQuery.error && listQuery.total === 0 ? (
-            <EmptyState title="演员列表加载失败">
+            <EmptyState title="演员列表加载失败" description={listQuery.error instanceof Error ? listQuery.error.message : String(listQuery.error)}>
               <Button onClick={listQuery.retry}>重试</Button>
             </EmptyState>
           ) : listQuery.total === 0 ? (

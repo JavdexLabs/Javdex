@@ -68,7 +68,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
   const { mode, showResourceTypeBadges } = useDisplayMode()
   const cover = assetUrl(video.cover_path, 640)
   const badge = STATUS_BADGE[video.scraped_status]
-  const [tallCover, setTallCover] = useState(false)
+  const [tallCover, setTallCover] = useState<string | null>(null)
   const [failedCover, setFailedCover] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -83,10 +83,6 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
 
   useDismissOverlaysOnNavigate(dismissMenu, location.pathname)
 
-  useEffect(() => {
-    setTallCover(false)
-  }, [cover, mode])
-
   useEscapeKey(() => setMenuOpen(false), menuOpen)
 
   useEffect(() => {
@@ -100,7 +96,8 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
 
   const onCoverLoad = (e: React.SyntheticEvent<HTMLImageElement>): void => {
     const img = e.currentTarget
-    setTallCover(mode === 'landscape' && img.naturalHeight > img.naturalWidth)
+    // The same image stays mounted when switching between portrait and landscape.
+    setTallCover(img.naturalHeight > img.naturalWidth ? cover : null)
   }
 
   const openVideo = (event?: React.MouseEvent): void => {
@@ -144,6 +141,8 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
       data-selected={selected || undefined}
       data-menu-open={menuOpen || undefined}
       role="button"
+      aria-label={[video.code, video.title, badge?.text, video.has_pending_scrape && '待确认'].filter(Boolean).join(' · ')}
+      aria-pressed={selectionMode ? selected : undefined}
       tabIndex={0}
       onClick={openVideo}
       onKeyDown={onKeyDown}
@@ -160,19 +159,19 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
             alt=""
             loading="lazy"
             className={styles.cover}
-            data-tall={tallCover || undefined}
+            data-tall={tallCover === cover || undefined}
             onLoad={onCoverLoad}
             onError={() => setFailedCover(cover)}
           />
         ) : (
           <CoverPlaceholder><Film size={26} aria-hidden /></CoverPlaceholder>
         )}
-        {badge && <span className={styles.badge} data-status={badge.cls}>{badge.text}</span>}
-        {video.has_pending_scrape ? (
-          <span className={styles.badge} data-pending="true">
-            待确认
+        {(badge || video.has_pending_scrape) && (
+          <span className={styles.statuses}>
+            {video.has_pending_scrape && <span className={styles.badge} data-pending="true">待确认</span>}
+            {badge && <span className={styles.badge} data-status={badge.cls}>{badge.text}</span>}
           </span>
-        ) : null}
+        )}
         {showResourceTypeBadges && resourceBadges.visible.length > 0 ? (
           <span
             className={styles.resourceBadges}
@@ -200,7 +199,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
         {!selectionMode && onRemove && (
           <MediaTileActionButton
             action="delete"
-            className={styles.hoverControl}
+            className={`${styles.removeAction} ${styles.hoverControl}`}
             icon={<ListMinus {...UI_ICON_SM} />}
             label={`从清单移出 ${video.code}`}
             title="移出清单"
@@ -211,7 +210,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
             }}
           />
         )}
-        {!selectionMode && builtinActions && <BuiltinPlaylistButton video={video} kind="watch_later" className={`${styles.iconAction} ${styles.hoverControl}`} />}
+        {!selectionMode && builtinActions && <BuiltinPlaylistButton video={video} kind="watch_later" className={`${styles.iconAction} ${styles.watchAction} ${styles.hoverControl}`} />}
         {!selectionMode && builtinActions === 'all' && <BuiltinPlaylistButton video={video} kind="favorites" className={`${styles.iconAction} ${styles.hoverControl} ${styles.editAction}`} />}
         {!selectionMode && onEdit && builtinActions !== 'all' && (
           <IconButton

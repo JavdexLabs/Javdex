@@ -11,7 +11,7 @@ import type { ElectronApi } from '../../../preload/index'
 import { getDetailPosterScope } from '../listView/detailPosterScope'
 import { getDetailBackFallback, navigateBackFromVideoDetail, navigateToActressFromVideoDetail } from '../listView/listNavigation'
 
-let metadataResponse: ((id: number) => Promise<ActressProfile>) | null = null
+let metadataResponse: ((id: number) => Promise<ActressProfile | null>) | null = null
 let editResponse: (() => Promise<boolean>) | null = null
 let fail = false
 let hold: (() => Promise<unknown>) | null = null
@@ -303,4 +303,32 @@ it('does not reuse the prior actor page when an intervening actor request is sti
   assert.equal(renderer!.root.findAllByType(PosterCard).length, 0)
   await act(async () => finishA(page(1, 0)))
   assert.ok(renderer!.root.findAllByType(PosterCard).length > 0 && renderer!.root.findAllByType(PosterCard).length <= 12)
+})
+
+it('retries failed profile reads in place and reserves the missing message for null', async () => {
+  metadataResponse = async () => { throw new Error('profile timeout') }
+  await mount('/actresses/1?q=actor')
+  assert.match(text(renderer!.root), /演员资料读取失败.*profile timeout/)
+  assert.doesNotMatch(text(renderer!.root), /已被删除|未找到该演员/)
+  metadataResponse = async id => metadata(id)
+  await click('重试')
+  assert.equal(url, '/actresses/1?q=actor')
+  assert.match(text(renderer!.root), /Actor-1/)
+  assert.doesNotMatch(text(renderer!.root), /profile timeout/)
+  metadataResponse = async () => null
+  await act(async () => { navigate('/actresses/2') })
+  assert.match(text(renderer!.root), /未找到该演员/)
+  assert.doesNotMatch(text(renderer!.root), /演员资料读取失败/)
+})
+
+it('keeps the gallery selected while expanding and collapsing the profile', async () => {
+  metadataResponse = async id => ({ ...metadata(id), name_en: 'Stage name', height_cm: 168 })
+  await mount()
+  await click('写真')
+  await click('完整资料')
+  assert.match(text(renderer!.root), /基本资料/)
+  assert.equal(text(renderer!.root.findByProps({ role: 'tab', 'aria-selected': true })), '写真')
+  await click('收起资料')
+  assert.doesNotMatch(text(renderer!.root), /基本资料/)
+  assert.match(text(renderer!.root), /导入写真/)
 })

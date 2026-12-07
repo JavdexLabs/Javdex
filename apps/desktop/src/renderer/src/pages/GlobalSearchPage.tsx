@@ -10,6 +10,7 @@ import { LibraryBig, SearchX } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import Button from '../components/Button'
+import LibraryName from '../components/LibraryName'
 import EmptyState from '../components/EmptyState'
 import ListSurface from '../components/ListSurface'
 import ListToolbar from '../components/ListToolbar'
@@ -104,7 +105,7 @@ export default function GlobalSearchPage(): JSX.Element {
           resultCount={
             hasQuery ? (
               <ResultCount width="media" aria-live="polite">
-                共 {total} 部
+                共 {searching || (resultsQuery.error && !total) ? '…' : total} 部
               </ResultCount>
             ) : null
           }
@@ -132,10 +133,13 @@ export default function GlobalSearchPage(): JSX.Element {
               return (
                 <Button
                   key={library.id}
+                  title={library.name}
+                  aria-label={library.name}
                   className={styles.libraryFilter}
                   size="sm"
                   variant="ghost"
                   aria-pressed={selected}
+                  onFocus={event => event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })}
                   onClick={() => toggleLibrary(library.id)}
                 >
                   <span
@@ -143,7 +147,7 @@ export default function GlobalSearchPage(): JSX.Element {
                     style={mediaLibraryIdentityStyle(library.color)}
                     aria-hidden
                   />
-                  {library.name}
+                  <LibraryName name={library.name} />
                 </Button>
               )
             })}

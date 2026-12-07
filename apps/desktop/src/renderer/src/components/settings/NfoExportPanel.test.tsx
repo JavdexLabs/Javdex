@@ -314,6 +314,38 @@ describe('NFO export preview details', () => {
     }
   })
 
+  it('keeps the export layout through completion and exposes results without a disclosure', async () => {
+    const { ExportProgressModal } = await import('./NfoExportPanel')
+    for (const count of [3, 53]) {
+      const items = Array.from({ length: count }, (_, i) => ({
+        id: String(i), kind: 'nfo' as const, displayName: `file-${i}.nfo`, videoCode: `ABC-${i}`, disposition: 'written' as const
+      }))
+      const render = (modal: ExportModalState) => (
+        <ExportProgressModal fileCount={count} modal={modal} onTerminate={async () => undefined} onClose={() => undefined} />
+      )
+      const layout = count === 3 ? 'compact-form' : 'picker'
+      act(() => { renderer = TestRenderer.create(render(running())) })
+      assert.equal(renderer!.root.findByProps({ role: 'dialog' }).props['data-modal-layout'], layout)
+      assert.equal(renderer!.root.findByType('progress').props['aria-label'], '影片资料导出进度')
+      act(() => { renderer!.update(render({ ...running(), report: {
+        taskId: 'task', startedAt: '', finishedAt: '', terminated: false,
+        writtenCount: count, failedCount: 0, skippedCount: 0, items
+      } })) })
+      assert.equal(renderer!.root.findByProps({ role: 'dialog' }).props['data-modal-layout'], layout)
+      assert.equal(renderer!.root.findAllByType('details').length, 0)
+      const rows = () => renderer!.root.findByProps({ role: 'region' }).children
+      assert.equal(rows().length, Math.min(50, count))
+      if (count > 50) {
+        const next = renderer!.root.findAllByType('button').find(node => instanceText(node) === '下一页')!
+        act(() => { next.props.onClick() })
+        assert.equal(rows().length, 3)
+        assert.match(instanceText(renderer!.root), /file-52\.nfo/)
+        assert.equal(next.props.disabled, true)
+      }
+      act(() => { renderer!.unmount() })
+    }
+  })
+
   it('mounts only the opened page of a large warning list and keeps every warning reachable', async () => {
     const { PlanPreview } = await import('./NfoExportPanel')
     const preview = returnedPlan()

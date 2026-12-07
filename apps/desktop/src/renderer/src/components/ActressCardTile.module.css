@@ -3,7 +3,9 @@
   height: 100%;
 }
 
-.root .action {
+.root > .action[data-ui='icon-button'] {
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
   top: 6px;
   right: 6px;
 }

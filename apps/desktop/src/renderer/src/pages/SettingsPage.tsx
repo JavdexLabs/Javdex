@@ -17,6 +17,7 @@ import Modal from '../components/Modal'
 import AboutSettingsPanel from '../components/settings/AboutSettingsPanel'
 import BatchSettingsPanel from '../components/settings/BatchSettingsPanel'
 import NetworkSettingsPanel from '../components/settings/NetworkSettingsPanel'
+import PlayerSettingsPanel from '../components/settings/PlayerSettingsPanel'
 import CatalogConnectionPanel from '../components/settings/CatalogConnectionPanel'
 import PluginsSettingsPanel from '../components/settings/PluginsSettingsPanel'
 import StorageSettingsPanel from '../components/settings/StorageSettingsPanel'
@@ -738,6 +739,14 @@ export default function SettingsPage(): JSX.Element {
 
   ]
 
+  const dependentComposites = pluginDeleteTarget && !pluginDeleteTarget.composite
+    ? (pluginDeleteTarget.kind === 'video' ? videoCompositePlugins : actressCompositePlugins)
+        .filter(plugin => Object.values(plugin.fieldPluginMap ?? {}).includes(pluginDeleteTarget.name))
+    : []
+  const deletingDefault = pluginDeleteTarget && pluginDeleteTarget.name === (
+    pluginDeleteTarget.kind === 'video' ? settings.defaultScraper : settings.defaultActressScraper
+  )
+
   const pluginDevPage = (
     <SettingsPluginDevShell>
       <PluginDevPanel
@@ -869,8 +878,9 @@ export default function SettingsPage(): JSX.Element {
                 />
               )}
 
-              {activeGroup.id === 'appearance' && activeTab === 'theme' && (
+              {activeGroup.id === 'appearance' && (activeTab === 'theme' || activeTab === 'avatar' || activeTab === 'privacy') && (
                 <AppearanceSettingsPanel
+                  tab={activeTab}
                   settings={settings}
                   appearance={appearance}
                   onAppearanceChange={changeAppearance}
@@ -882,6 +892,7 @@ export default function SettingsPage(): JSX.Element {
 
               {activeGroup.id === 'storage' && activeTab === 'backup' && <BackupSettingsPanel />}
               {activeGroup.id === 'storage' && activeTab === 'mode' && <CatalogConnectionPanel />}
+              {activeGroup.id === 'storage' && activeTab === 'player' && <PlayerSettingsPanel />}
 
               {activeGroup.id === 'storage' && (activeTab === 'assets' || activeTab === 'export') && (
                 <StorageSettingsPanel
@@ -943,6 +954,7 @@ export default function SettingsPage(): JSX.Element {
           }
 
           size="xl"
+          layout="form"
           className={styles.batchDetailModal}
           bodyOverflow="hidden"
           hideActions
@@ -1172,17 +1184,18 @@ export default function SettingsPage(): JSX.Element {
       {pluginDeleteTarget && (
         <ConfirmModal
           title={pluginDeleteTarget.composite ? '删除组合插件' : '删除插件'}
-          confirmText="删除"
+          size="sm"
+          confirmText={pluginDeleteTarget.composite ? '删除组合插件' : '删除插件'}
           danger
           busy={Boolean(pluginBusy)}
           onCancel={() => setPluginDeleteTarget(null)}
           onConfirm={() => void confirmPluginDelete()}
         >
-          <p>
-            确定删除「{pluginDeleteTarget.name}」？
-            {pluginDeleteTarget.composite ? '组合配置' : '插件'}
-            删除后不可恢复。
-          </p>
+          <p>将删除「{pluginDeleteTarget.name}」{pluginDeleteTarget.composite ? '的组合配置' : '插件'}，此操作无法撤销。已刮削的资料会保留。</p>
+          {dependentComposites.length > 0 && (
+            <p>以下组合插件使用了它，请检查字段来源设置。{dependentComposites.map(plugin => `「${plugin.name}」`).join('、')}</p>
+          )}
+          {deletingDefault && <p>删除后将恢复系统默认刮削插件。</p>}
         </ConfirmModal>
       )}
     </>

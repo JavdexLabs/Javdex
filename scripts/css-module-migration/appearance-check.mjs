@@ -52,17 +52,15 @@ export async function checkAppearance({ page, name, width, theme, output }) {
     await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}${suffix}.png`), caret: 'hide' })
   }
   await host.getByRole('radiogroup', { name: '界面主题' }).waitFor()
-  const palettes = [
-    { background: 'rgb(32, 35, 41)', accent: 'rgb(90, 143, 200)', label: 'rgb(127, 176, 220)' },
-    { background: 'rgb(36, 33, 30)', accent: 'rgb(169, 150, 106)', label: 'rgb(196, 177, 124)' },
-    { background: 'rgb(30, 37, 45)', accent: 'rgb(99, 167, 173)', label: 'rgb(132, 193, 198)' },
-    { background: 'rgb(247, 248, 250)', accent: 'rgb(63, 111, 181)', label: 'rgb(63, 111, 181)' }
-  ]
-  for (let index = 0; index < palettes.length; index++) {
+  const accents = ['rgb(90, 143, 200)', 'rgb(169, 150, 106)', 'rgb(99, 167, 173)', 'rgb(63, 111, 181)']
+  for (let index = 0; index < accents.length; index++) {
     const radio = host.getByRole('radio').nth(index)
-    assert.equal(await radio.evaluate(el => getComputedStyle(el).backgroundColor), palettes[index].background)
-    assert.equal(await radio.locator('span').nth(1).evaluate(el => getComputedStyle(el).color), palettes[index].label)
+    const swatch = radio.locator('[data-theme]')
+    assert.ok((await swatch.evaluate(el => getComputedStyle(el).backgroundImage)).includes(accents[index]))
   }
+  const inactiveSurfaces = await host.getByRole('radio', { checked: false }).evaluateAll(items =>
+    items.map(item => getComputedStyle(item).backgroundColor))
+  assert.equal(new Set(inactiveSurfaces).size, 1, 'only the swatch previews an inactive palette')
   if (name === 'appearanceError') await preview.getByText('预览不可用', { exact: true }).waitFor()
   else if (name === 'appearancePending') await preview.getByText('检测中…', { exact: true }).waitFor()
   await image.evaluate(async el => {
@@ -84,8 +82,8 @@ export async function checkAppearance({ page, name, width, theme, output }) {
   assert.equal(await radios.nth(1).getAttribute('aria-checked'), 'true')
   await page.waitForFunction(color =>
     getComputedStyle(document.querySelector('[role="radio"][aria-checked="true"]')).borderTopColor === color,
-  palettes[1].accent)
-  assert.equal(await radios.nth(1).evaluate(el => getComputedStyle(el).borderTopColor), palettes[1].accent)
+  accents[1])
+  assert.equal(await radios.nth(1).evaluate(el => getComputedStyle(el).borderTopColor), accents[1])
   await snapshot('-theme')
   const glass = host.getByRole('button', { name: '液态玻璃', exact: true })
   const classic = host.getByRole('button', { name: '经典模式', exact: true })
@@ -124,6 +122,12 @@ export async function checkAppearance({ page, name, width, theme, output }) {
     await session.detach()
   }
   await classic.click()
+  const pageSize = host.getByRole('button', { name: '每页显示数量' })
+  await host.getByRole('button', { name: '滚动加载', exact: true }).click()
+  assert.ok(await pageSize.isDisabled())
+  await host.getByText('切换到翻页加载后可调整').waitFor()
+  await host.getByRole('button', { name: '翻页加载', exact: true }).click()
+  assert.ok(await pageSize.isEnabled())
   const ratio = host.getByRole('slider', { name: '智能头像构图范围' })
   await ratio.focus()
   await page.keyboard.press('ArrowRight')
@@ -136,10 +140,13 @@ export async function checkAppearance({ page, name, width, theme, output }) {
   await page.waitForFunction(() => window.lastAppearancePatch.avatarFaceRatio === 0.63)
   assert.equal(await page.evaluate(() => window.lastAppearancePatch.avatarCenteringMode), 'face')
   const privacy = host.getByRole('switch', { name: '防窥模式', exact: true })
+  await host.getByText('已选择 7 项，开启后生效').waitFor()
   await privacy.click()
+  await host.getByText('正在保护 7 项').waitFor()
   await host.getByRole('switch', { name: '封面', exact: true }).waitFor()
   await host.getByRole('switch', { name: '封面', exact: true }).click()
   assert.equal(await page.evaluate(() => window.lastAppearancePatch.privacyModeScopes.includes('covers')), false)
+  await host.getByText('正在保护 6 项').waitFor()
   const disclosure = host.getByRole('button', { name: /保护范围/ })
   const scopes = host.locator('[id="privacy-mode-scope-list"]')
   assert.equal(await scopes.getByRole('switch').count(), 7)
@@ -158,6 +165,13 @@ export async function checkAppearance({ page, name, width, theme, output }) {
   assert.equal(await disclosure.getAttribute('aria-expanded'), 'true')
   await scopes.getByRole('switch', { name: '图片编辑', exact: true }).scrollIntoViewIfNeeded()
   await snapshot('-privacy-end')
+  for (const scope of await scopes.getByRole('switch').all()) {
+    if (await scope.isChecked()) await scope.click()
+  }
+  await disclosure.getByText('未选择范围，开启后默认保护全部').waitFor()
+  assert.equal(await privacy.isChecked(), false)
+  await privacy.click()
+  await disclosure.getByText('正在保护 7 项').waitFor()
   await batch.scrollIntoViewIfNeeded()
   await host.getByRole('button', { name: '构图全部头像', exact: true }).click()
   const confirm = page.getByRole('dialog', { name: '批量智能构图', exact: true })

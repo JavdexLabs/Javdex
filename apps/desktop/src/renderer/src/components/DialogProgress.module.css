@@ -1,0 +1,56 @@
+.root {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.track {
+  display: block;
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border: none;
+  border-radius: var(--radius-pill);
+  appearance: none;
+  background: var(--surface-progress-track);
+  accent-color: var(--text-accent);
+}
+
+.track::-webkit-progress-bar {
+  background: var(--surface-progress-track);
+}
+
+.track::-webkit-progress-value {
+  border-radius: var(--radius-pill);
+  background: var(--text-accent);
+}
+
+.track:indeterminate {
+  appearance: auto;
+}
+
+.caption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--form-field-gap);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.file {
+  display: inline-flex;
+  min-width: 0;
+  overflow: hidden;
+  text-align: start;
+  user-select: text;
+}
+
+.file > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

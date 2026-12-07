@@ -65,17 +65,21 @@ export default function SettingsFormActions({
   const feedbackKey = JSON.stringify([error, conflict])
   useEffect(() => setExpandedKey(null), [error, conflict])
   const open = hasDetails && expandedKey === feedbackKey
+  useEffect(() => {
+    if (open && placement === 'header') host?.scrollIntoView?.({ block: 'nearest' })
+  }, [open, placement, host])
   const label = saving ? '保存中…' : conflict ? '配置冲突' : error ? '保存失败' : dirty ? '待保存' : idleLabel
+  const statusText = state === 'error' ? '失败' : state === 'conflict' ? '冲突' : label
   const actionLabel = conflict ? '查看' : error ? '重试' : saveLabel
   const toggle = (): void => setExpandedKey(open ? null : feedbackKey)
   const details = open ? <SaveDetails key={feedbackKey} id={detailId} error={error} conflict={conflict} /> : null
   const indicator = state === 'saved' ? <Check {...UI_ICON_SM} className={styles.indicator} data-state={state} aria-hidden /> : <Circle size={8} fill="currentColor" className={styles.indicator} data-state={state} aria-hidden />
   const status = hasDetails
-    ? <button type="button" className={styles.status} data-state={state} title={label} aria-expanded={open} aria-controls={open ? detailId : undefined} onClick={toggle}>
-      {indicator}<span className={styles.statusText}>{label}</span><ChevronDown {...UI_ICON_SM} className={styles.chevron} data-open={open} aria-hidden />
+    ? <button type="button" className={styles.status} data-state={state} title={label} aria-label={label} aria-expanded={open} aria-controls={open ? detailId : undefined} onClick={toggle}>
+      {indicator}<span className={styles.statusText}>{statusText}</span><ChevronDown {...UI_ICON_SM} className={styles.chevron} data-open={open} aria-hidden />
     </button>
     : <span className={styles.status} data-state={state} title={label}>{saving ? <LoaderCircle {...UI_ICON_SM} className={styles.spinner} aria-hidden /> : indicator}<span className={styles.statusText}>{label}</span></span>
-  return <div className={styles.root} data-placement={placement}>
+  return <div className={styles.root} data-placement={placement} data-save-pending={state !== 'saved' || undefined}>
     <div className={styles.actions}>
       {children}
       <div className={styles.toolbar} data-state={state} data-long-action={saveLabel.length > 2} role="group" aria-label="保存设置">

@@ -156,12 +156,23 @@
   margin-bottom: 14px;
 }
 
+.cardHead:has([data-save-pending]) {
+  --sticky-edge: 0 1px var(--border-subtle);
+
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin: -8px calc(-1 * var(--settings-card-pad-x, 18px)) 6px;
+  padding: 8px var(--settings-card-pad-x, 18px);
+}
+
 .cardHeadCopy {
   min-width: 0;
 }
 
 .cardHead h3 {
   margin: 0 0 4px;
+  color: var(--text-primary);
   font-size: var(--settings-fs-title, 14px);
   font-weight: var(--settings-fw-title, 700);
   line-height: var(--settings-lh-tight, 1.35);

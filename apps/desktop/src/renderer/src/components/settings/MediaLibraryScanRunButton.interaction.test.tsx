@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, it } from 'node:test'
 import React from 'react'
 import TestRenderer, { act } from 'react-test-renderer'
+import Button from '../Button'
 import MediaLibraryScanRunButton from './MediaLibraryScanRunButton'
 
 Object.defineProperty(globalThis, 'React', { configurable: true, value: React })
@@ -78,5 +79,13 @@ it('keeps the command disabled without an active source directory', () => {
   const button = renderer.root.findByType('button')
   assert.equal(button.props.disabled, true)
   assert.equal(button.props.title, '请先添加或启用来源目录')
-  assert.equal(nodeText(button).includes('执行待清理'), true)
+  assert.equal(renderer.root.findByType(Button).props.variant, 'default')
+  assert.equal(nodeText(button).includes('执行待清理'), false)
+  assert.equal(nodeText(button).includes('扫描并导入'), true)
+  const { scan } = renderer.root.findByType(MediaLibraryScanRunButton).props
+  renderer.update(<MediaLibraryScanRunButton scan={scan} formDisabled={false}
+    library={{ ...library, activeRootCount: 0, pendingCleanupJobCount: 1 }} />)
+  assert.equal(renderer.root.findByType('button').props.disabled, false)
+  assert.equal(renderer.root.findByType(Button).props.variant, 'primary')
+  assert.ok(nodeText(renderer.root.findByType('button')).includes('执行待清理'))
 })

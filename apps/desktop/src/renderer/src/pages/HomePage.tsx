@@ -6,6 +6,7 @@ import { useWindowedCatalog } from '../query/useWindowedCatalog'
 import { toScopedVideoCardPage, type ScopedVideoCard, type ScopedVideoCardPage } from '@shared/cardProjection'
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState
@@ -29,7 +30,9 @@ import { LIST_PARAM, patchSearchParams } from '../listView/listQueryParams'
 import { playlistDetailPath } from '../listView/playlistRoutes'
 import { mediaLibrarySettingsPath } from '../listView/mediaLibraryRoutes'
 import { settingsPath } from '../settings/settingsRoutes'
-import { ROUTE_MATCH } from '../listView/routePaths'
+import { ROUTE_MATCH, ROUTE_PATH } from '../listView/routePaths'
+import { globalSearchQueryHash } from '../listView/globalSearchState'
+import { getListScroll, setListScroll } from '../listView/listViewMemory'
 import { useBuiltinPlaylists } from '../hooks/usePlaylistBrowsePage'
 import { useListSurfaceRefetch } from '../hooks/useListSurfaceRefetch'
 import styles from './HomePage.module.css'
@@ -126,7 +129,28 @@ export default function HomePage(): JSX.Element {
     setSeed(activeDiscovery.seed)
   }
 
+  const openLibraryFilter = (): void => {
+    const params = new URLSearchParams({ [LIST_PARAM.q]: normalizedSearch })
+    const position = getListScroll(`home-search:${normalizedSearch}`)
+    setListScroll(`global-search:${globalSearchQueryHash(params)}`, position ?? { scrollTop: 0, visibleRowIndex: 0 })
+    navigate({ pathname: ROUTE_PATH.search, search: params.toString() })
+  }
+
   const snapshot = homeQuery.data
+  const discoveryGrid = useRef<HTMLDivElement>(null)
+  const [expanded, setExpanded] = useState(false)
+  const [columns, setColumns] = useState(1)
+  useLayoutEffect(() => {
+    const grid = discoveryGrid.current
+    if (!grid) return
+    // Count the actual auto-fill tracks so cover mode and sidebar changes stay in sync with CSS.
+    const measure = (): void => setColumns(getComputedStyle(grid).gridTemplateColumns.split(' ').length)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(grid)
+    return () => observer.disconnect()
+  }, [hasSearch, snapshot, mode, coverSize])
+
   const populatedLibrary = snapshot?.libraries.find(library => library.membershipCount > 0)
   const importLibrary = snapshot?.libraries.find(library => library.activeRootCount > 0)
     ?? snapshot?.libraries.find(library => library.isDefault)
@@ -159,10 +183,15 @@ export default function HomePage(): JSX.Element {
               </span>
             )
           }}
+          controls={hasSearch && (
+            <Button size="sm" variant="ghost" disabled={normalizedSearch !== urlSearch.trim()} onClick={openLibraryFilter}>
+              按媒体库筛选
+            </Button>
+          )}
           resultCount={
             hasSearch ? (
               <ResultCount width="media" aria-live="polite">
-                共 {searchSettled ? searchTotal : '…'} 部
+                共 {searchLoading || (searchQuery.error && !searchTotal) ? '…' : searchTotal} 部
               </ResultCount>
             ) : undefined
           }
@@ -246,18 +275,30 @@ export default function HomePage(): JSX.Element {
             <section className={styles.section} aria-labelledby="home-discovery-title">
               <div className={styles.sectionHeader}>
                 <h2 className={styles.sectionTitle} id="home-discovery-title">随机发现</h2>
-                {(snapshot.discovery.length > 0 || hasDiscoverySource) && <Button size="sm" disabled={homeQuery.isFetching} onClick={refreshDiscovery}>
-                  <RefreshCw {...UI_ICON_SM} aria-hidden />
-                  换一批
-                </Button>}
+                <div className={styles.discoveryActions}>
+                  {snapshot.discovery.length > columns && (
+                    <Button size="sm" variant="ghost" aria-expanded={expanded} aria-controls="home-discovery"
+                      onClick={() => setExpanded(value => !value)}>
+                      {expanded ? '收起' : '展开全部'}
+                    </Button>
+                  )}
+                  {(snapshot.discovery.length > 0 || hasDiscoverySource) && (
+                    <Button size="sm" disabled={homeQuery.isFetching} onClick={refreshDiscovery}>
+                      <RefreshCw {...UI_ICON_SM} aria-hidden />
+                      换一批
+                    </Button>
+                  )}
+                </div>
               </div>
               {snapshot.discovery.length > 0 ? (
                 <div
+                  id="home-discovery"
+                  ref={discoveryGrid}
                   className={styles.posterGrid}
                   data-cover-mode={mode}
                   data-cover-size={coverSize}
                 >
-                  {snapshot.discovery.map((video) => (
+                  {snapshot.discovery.slice(0, expanded ? undefined : columns).map((video) => (
                     <PosterCard
                       builtinActions="watch"
                       key={video.id}

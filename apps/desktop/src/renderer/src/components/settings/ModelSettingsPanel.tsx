@@ -7,6 +7,7 @@ import type { ModelManagementCommand, ModelManagementSnapshot } from '@shared/mo
 import { api } from '../../api'
 import { useToast } from '../Toast'
 import Button from '../Button'
+import { SettingsCard, SettingsRow } from './SettingsPrimitives'
 import ModelUsagePanel, { ModelAgentUsagePanel } from './ModelUsagePanel'
 import ModelProvidersPanel from './ModelProvidersPanel'
 import LocalModelsPanel from './LocalModelsPanel'
@@ -126,61 +127,24 @@ export default function ModelSettingsPanel({
             <div className={styles.usageStack}>
             {snapshot ? <>
               {!snapshot.connections.some((c) => c.status === 'ready') ? (
-                <section className={styles.onboarding}>
-                  <div>
-                    <h3 className={styles.onboardingTitle}>开始使用 AI 功能</h3>
-                    <p className={styles.onboardingHint}>
-                      AI 功能需要模型驱动。选择一种方式开始，之后随时可以在不同页签中添加更多服务与模型。
-                    </p>
-                  </div>
-                  <div className={styles.paths}>
-                    <div className={styles.pathCard}>
-                      <div className={styles.pathCardHeader}>
-                        <Cloud {...UI_ICON_SM} className={styles.pathCardIcon} />
-                        <span>连接云端服务</span>
-                      </div>
-                      <ul className={styles.pathList}>
-                        <li>使用 DeepSeek、OpenAI、Gemini 等在线模型</li>
-                        <li>需填写 API Key，通常按用量计费</li>
-                        <li>适合：翻译、插件开发助手、媒体库整理助手</li>
-                      </ul>
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        onClick={() =>
-                          navigate({
-                            pathname: settingsPath('models', 'providers'),
-                            search: location.search
-                          })
-                        }
-                      >
-                        连接云端服务
-                      </Button>
-                    </div>
-                    <div className={styles.pathCard}>
-                      <div className={styles.pathCardHeader}>
-                        <HardDrive {...UI_ICON_SM} className={styles.pathCardIcon} />
-                        <span>下载本地模型</span>
-                      </div>
-                      <ul className={styles.pathList}>
-                        <li>在本机离线运行，免 API Key、不上传数据</li>
-                        <li>需下载 1–5 GB 模型文件到本机</li>
-                        <li>适合：AI 字幕、本地标题与简介翻译</li>
-                      </ul>
-                      <Button
-                        size="sm"
-                        onClick={() =>
-                          navigate({
-                            pathname: settingsPath('models', 'local'),
-                            search: location.search
-                          })
-                        }
-                      >
-                        浏览本地模型
-                      </Button>
-                    </div>
-                  </div>
-                </section>
+                <SettingsCard as="section" title="开始使用 AI 功能">
+                  <SettingsRow
+                    title={<span className={styles.pathTitle}><Cloud {...UI_ICON_SM} aria-hidden />云端服务</span>}
+                    description="用 API Key 连接在线模型，支持翻译和开发、整理助手。通常按用量计费。"
+                  >
+                    <Button size="sm" onClick={() => navigate({ pathname: settingsPath('models', 'providers'), search: location.search })}>
+                      连接云端服务
+                    </Button>
+                  </SettingsRow>
+                  <SettingsRow
+                    title={<span className={styles.pathTitle}><HardDrive {...UI_ICON_SM} aria-hidden />本地模型</span>}
+                    description="下载模型后可离线生成字幕、翻译标题和简介，无需 API Key。"
+                  >
+                    <Button size="sm" onClick={() => navigate({ pathname: settingsPath('models', 'local'), search: location.search })}>
+                      浏览本地模型
+                    </Button>
+                  </SettingsRow>
+                </SettingsCard>
               ) : !snapshot.assignments.find((item) => item.workloadId === 'app-default')?.resolution
                 .ready ? (
                 <div className={styles.warning}>

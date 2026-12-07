@@ -37,7 +37,7 @@ async function checkGlassPhoto(page, tone) {
 
 export async function checkAppShell({ page, name, width, theme, output }) {
   const nav = page.locator('aside nav')
-  const library = nav.getByRole('link', { name: '当前媒体库：用于检查长名称截断' })
+  const library = nav.getByRole('link', { name: '当前媒体库：用于检查长名称截断，2 个来源待移除', exact: true })
   const badge = nav.getByRole('button', { name: '查看 9 项需要处理的事项' })
   await library.waitFor()
   await badge.waitFor()

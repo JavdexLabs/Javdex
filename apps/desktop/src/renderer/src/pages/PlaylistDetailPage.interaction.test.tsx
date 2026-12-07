@@ -254,18 +254,18 @@ it('requests a bounded thumbnail for a playlist card', async () => {
   assert.ok(renderer!.root.findAllByType('img').some(image => image.props.src === 'media://covers/card.jpg?size=640'))
 })
 
-it('shows built-in artwork and its source label, while a custom cover keeps priority', async () => {
+it('keeps built-in artwork and custom cover priority without redundant cover labels', async () => {
   metadataResponse = async id => ({ ...page(id), system_kind: 'favorites',
     cover_path: id === 2 ? 'playlist_covers/custom.png' : null, preview_cover_path: 'covers/video.jpg' })
   await mount()
   await resolveRequest(0, page(1))
   assert.ok(renderer!.root.findAllByType('img').some(image => /playlist-favorites\.png$/.test(image.props.src)))
-  assert.match(text(renderer!.root), /默认封面/)
+  assert.doesNotMatch(text(renderer!.root), /默认封面|暂无简介/)
   assert.doesNotMatch(text(renderer!.root), /自动封面/)
   await act(async () => navigate('/playlists/2'))
   await resolveRequest(1, page(2))
   assert.ok(renderer!.root.findAllByType('img').some(image => image.props.src === 'media://playlist_covers/custom.png'))
-  assert.match(text(renderer!.root), /自定义封面/)
+  assert.doesNotMatch(text(renderer!.root), /自定义封面/)
 })
 
 it('does not refresh an old playlist when its removal finishes after navigation', async () => {
@@ -382,4 +382,17 @@ it('refreshes the fallback cover with the new sort instead of reusing the old me
   await act(async () => renderer!.root.findByType(SortSwitch).props.onChange('release_date', 'asc'))
   await resolveRequest(1, page(1))
   assert.ok(renderer!.root.findAllByType('img').some(node => node.props.src === 'media://covers/release_date-asc.jpg'))
+})
+
+it('distinguishes a playlist read error from a missing record and retries the same route', async () => {
+  metadataResponse = async () => { throw new Error('playlist timeout') }
+  await mount('/playlists/1?q=keep')
+  assert.match(text(renderer!.root), /清单读取失败.*playlist timeout/)
+  assert.doesNotMatch(text(renderer!.root), /未找到该清单|已被删除/)
+  metadataResponse = async id => page(id)
+  await click('重试')
+  await resolveRequest(requests.length - 1, page(1))
+  assert.equal(url, '/playlists/1?q=keep')
+  assert.match(text(renderer!.root), /Playlist 1/)
+  assert.doesNotMatch(text(renderer!.root), /playlist timeout/)
 })

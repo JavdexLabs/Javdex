@@ -1,15 +1,11 @@
 /* Bind local preview roles to the existing theme palette, not inherited app roles. */
 .palette {
-  --theme-preview-background: var(--bg-2);
   --theme-preview-border: var(--border);
-  --theme-preview-muted: var(--text-2);
   --theme-preview-accent: var(--accent);
-  --theme-preview-label: var(--accent-hover);
   --theme-preview-swatch-base: var(--bg-1);
 }
 
 .palette[data-theme='light'] {
-  --theme-preview-label: var(--accent);
   --theme-preview-swatch-base: var(--bg-2);
 }
 
@@ -20,25 +16,33 @@
   flex-direction: column;
   gap: 6px;
   padding: 10px;
-  border: 1px solid var(--theme-preview-border);
-  border-radius: 8px;
-  background: var(--theme-preview-background);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control, var(--radius-md));
+  background: var(--surface-control);
   cursor: pointer;
   text-align: left;
-  transition: border-color 0.12s, background 0.12s;
+  transition: border-color var(--motion-fast), background var(--motion-fast);
 }
 
 .choice:hover {
-  border-color: var(--theme-preview-muted);
+  border-color: var(--border-strong);
+  background: var(--surface-control-hover);
 }
 
 .choice[aria-checked='true'] {
-  border-color: var(--theme-preview-accent);
+  border-color: var(--border-accent);
+  box-shadow: inset 0 0 0 1px var(--border-accent);
+  background: var(--surface-nav-selected, var(--surface-selected));
+}
+
+.choice:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: 2px;
 }
 
 .swatch {
-  height: 32px;
-  border-radius: 5px;
+  height: var(--control-h-sm);
+  border-radius: var(--radius-sm);
   border: 1px solid var(--theme-preview-border);
   background: linear-gradient(90deg, var(--theme-preview-swatch-base) 70%, var(--theme-preview-accent) 70%);
 }
@@ -47,14 +51,14 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: var(--theme-preview-label);
+  color: var(--text-primary);
   font-size: var(--settings-fs-body, 13px);
   font-weight: var(--settings-fw-label, 600);
   line-height: var(--settings-lh-tight, 1.35);
 }
 
 .hint {
-  color: var(--theme-preview-muted);
+  color: var(--text-secondary);
   font-size: var(--settings-fs-caption, 11px);
   line-height: var(--settings-lh, 1.45);
 }
@@ -83,18 +87,7 @@
 .check {
   position: absolute;
   inset: auto 10px 29px auto;
-  color: var(--theme-preview-label);
-}
-
-.choice[data-theme^='glass-'] {
-  background: var(--palette-scene);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--palette-edge);
-  overflow: hidden;
-}
-
-.choice[data-theme^='glass-'][aria-checked='true'] {
-  box-shadow: var(--palette-edge), 0 0 0 1px var(--theme-preview-accent);
+  color: var(--text-primary);
 }
 
 .swatch[data-theme^='glass-'] {

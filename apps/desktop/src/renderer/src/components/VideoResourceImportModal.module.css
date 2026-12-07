@@ -1,5 +1,5 @@
 .libraryDialog {
-  width: min(960px, calc(100vw - 48px));
+  width: min(960px, calc(100vw - var(--modal-viewport-inset)));
   height: min(640px, calc(100vh - var(--modal-viewport-inset)));
 }
 

@@ -371,3 +371,11 @@
   .command { width: var(--control-h-sm); }
   .commandText { display: none; }
 }
+
+.removeActive {
+  margin-inline-start: var(--form-field-gap);
+}
+
+.removeActive:enabled:is(:hover, :focus-visible) {
+  color: var(--text-danger);
+}

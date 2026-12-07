@@ -54,6 +54,7 @@ import {
   type MediaLibraryConfigKey,
   type MediaLibraryIdentityDraft
 } from '../mediaLibrarySettingsState'
+import sticky from '../components/StickySurface.module.css'
 import styles from './MediaLibrarySettingsPage.module.css'
 import {
   DisplaySettingsTab,
@@ -643,7 +644,7 @@ export function MediaLibrarySettingsContent({
           </div>
         </header>
 
-        <div className={styles.libraryTabs}>
+        <div className={`${styles.libraryTabs} ${sticky.surface}`}>
         <SettingsTabBar
           group="library"
           tabs={MEDIA_LIBRARY_SETTINGS_TABS.map((id) => ({
@@ -722,9 +723,11 @@ export function MediaLibrarySettingsContent({
             />
           ) : null}
           {!['sources', 'danger'].includes(tab) ? (
-            <SettingsFormActions dirty={identityForm.dirty || configForm.dirty} saving={busy === 'config' || busy === 'identity'} disabled={formDisabled} conflict={identityForm.conflict || configForm.conflict}
-              onSave={() => void (async () => { if (identityForm.dirty && !await saveIdentity()) return; if (configForm.dirty) await saveConfig(Object.keys(configDraft) as MediaLibraryConfigKey[], '媒体库规则已保存') })()}
-              onCancel={() => { identityForm.reset(); configForm.reset() }} />
+            <div className={`${styles.formActions} ${sticky.surface}`}>
+              <SettingsFormActions dirty={identityForm.dirty || configForm.dirty} saving={busy === 'config' || busy === 'identity'} disabled={formDisabled} conflict={identityForm.conflict || configForm.conflict}
+                onSave={() => void (async () => { if (identityForm.dirty && !await saveIdentity()) return; if (configForm.dirty) await saveConfig(Object.keys(configDraft) as MediaLibraryConfigKey[], '媒体库规则已保存') })()}
+                onCancel={() => { identityForm.reset(); configForm.reset() }} />
+            </div>
           ) : null}
         </section>
       </div>

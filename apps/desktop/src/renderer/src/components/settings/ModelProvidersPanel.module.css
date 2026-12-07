@@ -8,10 +8,6 @@
 
 .panelCard {
   min-width: 0;
-  padding: var(--settings-card-pad-y, 16px) var(--settings-card-pad-x, 18px);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
 }
 
 .cardHeader {
@@ -27,7 +23,7 @@
   margin: 0;
   color: var(--text-primary);
   font-size: var(--settings-fs-title, 14px);
-  font-weight: var(--settings-fw-label, 600);
+  font-weight: var(--settings-fw-title, 700);
 }
 
 .sectionHint {

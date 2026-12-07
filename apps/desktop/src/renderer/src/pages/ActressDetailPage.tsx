@@ -1,7 +1,7 @@
 import Button from '../components/Button'
 import { useActressVideoPage } from '../hooks/useActressVideoPage'
 import { useRelatedVideoOffset } from '../hooks/useRelatedVideoOffset'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Outlet, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom'
 import { Bot, Inbox, Pencil, SearchCheck, SearchX } from 'lucide-react'
@@ -25,6 +25,7 @@ import ScrapeFieldsModal from '../components/ScrapeFieldsModal'
 import ActressName from '../components/ActressName'
 import ActressAvatar from '../components/ActressAvatar'
 import ActressDeleteModal from '../components/ActressDeleteModal'
+import { WorkbenchTabs } from '../components/workbench/Workbench'
 import ActressGalleryPanel from '../components/ActressGalleryPanel'
 import ActressProfileMeta, {
   buildActressProfileStats,
@@ -76,8 +77,7 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
 
   const toast = useToast()
   const queryClient = useQueryClient()
-  const toastRef = useRef(toast)
-  toastRef.current = toast
+  const [loadError, setLoadError] = useState<string | null>(null)
   const { setBackground, clearBackground } = useAppBackground()
   const [actress, setActress] = useState<ActressProfile | null>(null)
   const [loading, setLoading] = useState(true)
@@ -92,6 +92,8 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
   const [actressDetailUseFirstGalleryBackground, setActressDetailUseFirstGalleryBackground] =
     useState(true)
   const [showScrapeFields, setShowScrapeFields] = useState(false)
+  const [profileExpanded, setProfileExpanded] = useState(false)
+  const tabId = useId()
   const [activeTab, setActiveTab] = useState<'gallery' | 'videos'>('videos')
   const {
     isOpen: avatarPreviewOpen,
@@ -121,8 +123,16 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
       else reloadWorks.current()
       return api.actresses
         .profile(actressId)
-        .then(value => { if (isCurrent()) setActress(value) })
-        .catch((e) => { if (isCurrent()) { setActress(null); toastRef.current.show(String(e.message ?? e), 'error') } })
+        .then(value => {
+          if (!isCurrent()) return
+          setLoadError(null)
+          setActress(value)
+        })
+        .catch((error: unknown) => {
+          if (!isCurrent()) return
+          setActress(null)
+          setLoadError((error instanceof Error ? error.message : '') || '请稍后重试。')
+        })
         .finally(() => {
           if (isCurrent()) setLoading(false)
         })
@@ -132,6 +142,7 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
   const agentMetadata = useAgentMetadataCollector()
 
   useEffect(() => {
+    setProfileExpanded(false)
     void load()
     return () => { metadataSequence.current += 1 }
   }, [actressId, load])
@@ -294,9 +305,11 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
         <DetailScrollBody scrollRef={scrollRef}>
           <EmptyState
             icon={<SearchX {...UI_ICON} aria-hidden />}
-            title="未找到该演员"
-            description="该演员可能已被删除或合并。"
-          />
+            title={loadError ? '演员资料读取失败' : '未找到该演员'}
+            description={loadError ?? '该演员可能已被删除或合并。'}
+          >
+            {loadError && <Button size="sm" onClick={() => void load()}>重试</Button>}
+          </EmptyState>
         </DetailScrollBody>
         {videoOverlay}
       </DetailPane>
@@ -307,6 +320,9 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
   const avatarPreview = assetUrl(actress.avatar_source_path) ?? assetUrl(actress.avatar_path)
   const profileSubtitle = buildActressProfileSubtitle(actress)
   const profileStats = buildActressProfileStats(actress)
+  const aliases = actress.aliases.filter(alias => alias.trim() &&
+    ![actress.main_name, actress.name_en, actress.name_zh].includes(alias))
+  const names = [profileSubtitle, ...aliases].filter(Boolean).join(' · ')
 
   const onAvatarKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
     if (!avatarPreview || !avatarPreviewEnabled || e.defaultPrevented) return
@@ -422,8 +438,8 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
               </h1>
               {profileActions}
             </div>
-            {profileSubtitle && <p className={styles.subtitle}>{profileSubtitle}</p>}
-            {profileStats.length > 0 && (
+            {!profileExpanded && names && <p className={styles.subtitle} title={names}>{names}</p>}
+            {!profileExpanded && profileStats.length > 0 && (
               <div className={styles.stats} aria-label="概要">
                 {profileStats.map((stat) => (
                   <DetailInfoChip key={stat} variant="stat">
@@ -432,65 +448,60 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
                 ))}
               </div>
             )}
+            {!profileExpanded && actress.profile_summary?.trim() && (
+              <p className={styles.summary}>{actress.profile_summary}</p>
+            )}
+            <ActressProfileMeta actress={actress} expanded={profileExpanded}
+              onToggle={() => setProfileExpanded(value => !value)} />
           </div>
         </div>
-
-        <ActressProfileMeta actress={actress} />
       </div>
 
-      <div className={styles.tabs} role="tablist" aria-label="演员详情内容">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'videos'}
-          className={styles.tab}
-          onClick={() => setActiveTab('videos')}
-        >
-          出演作品
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'gallery'}
-          className={styles.tab}
-          onClick={() => setActiveTab('gallery')}
-        >
-          写真
-        </button>
-      </div>
-
-      {activeTab === 'videos' ? (
-        works.loading ? <EmptyState loading /> : works.error && works.total === 0 ? (
-          <EmptyState variant="compact" title="关联影片加载失败" description={works.error}>
-            <Button onClick={works.reload}>重试</Button>
-          </EmptyState>
-        ) : !works.data || works.data.videos.length === 0 ? (
-          <EmptyState
-            variant="compact"
-            icon={<Inbox {...UI_ICON} aria-hidden />}
-            title="暂无关联影片"
-            description="影片刮削后会自动建立关联。"
-          />
+      <WorkbenchTabs
+        id={tabId}
+        className={styles.tabs}
+        label="演员详情内容"
+        value={activeTab}
+        items={[
+          { id: 'videos', label: '出演作品', panelId: `${tabId}-content` },
+          { id: 'gallery', label: '写真', panelId: `${tabId}-content` }
+        ]}
+        onChange={setActiveTab}
+      />
+      <div role="tabpanel" id={`${tabId}-content`} aria-labelledby={`${tabId}-${activeTab}`}>
+        {activeTab === 'videos' ? (
+          works.loading ? <EmptyState loading /> : works.error && works.total === 0 ? (
+            <EmptyState variant="compact" title="关联影片加载失败" description={works.error}>
+              <Button onClick={works.reload}>重试</Button>
+            </EmptyState>
+          ) : !works.data || works.data.videos.length === 0 ? (
+            <EmptyState
+              variant="compact"
+              icon={<Inbox {...UI_ICON} aria-hidden />}
+              title="暂无关联影片"
+              description="影片刮削后会自动建立关联。"
+            />
+          ) : (
+            <ContinuousPosterGrid
+              window={works.window}
+              initialIndex={relatedOffset}
+              onAnchor={moveRelated}
+              onOpen={video => navigateToActressWork(navigate, location, actressId, video.id, relatedOffset)}
+              scope={`actress-works:${actressId}`}
+            />
+          )
         ) : (
-          <ContinuousPosterGrid
-            window={works.window}
-            initialIndex={relatedOffset}
-            onAnchor={moveRelated}
-            onOpen={video => navigateToActressWork(navigate, location, actressId, video.id, relatedOffset)}
-            scope={`actress-works:${actressId}`}
+          <ActressGalleryPanel
+            key={actress.id}
+            actressId={actress.id}
+            revision={actress}
+            posterPath={actress.poster_path}
+            onChanged={() => {
+              void load({ silent: true })
+            }}
           />
-        )
-      ) : (
-        <ActressGalleryPanel
-          key={actress.id}
-          actressId={actress.id}
-          revision={actress}
-          posterPath={actress.poster_path}
-          onChanged={() => {
-            void load({ silent: true })
-          }}
-        />
-      )}
+        )}
+      </div>
       </DetailScrollBody>
 
       {avatarPreviewOpen && avatarPreview && (
@@ -580,14 +591,14 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
       {confirmClear && (
         <Modal
           title="清除元数据"
+          size="sm"
           danger
-          confirmText="清除"
-          onConfirm={() => {
-            void doClearMeta()
-          }}
+          confirmText="清除元数据"
+          onConfirm={doClearMeta}
           onCancel={() => setConfirmClear(false)}
         >
-          确定要清除「{actress.main_name}」的所有刮削元数据吗？将清空头像、写真、简介、三围、别名等资料（不影响主名、性别、影片关联与相关链接）。
+          <p>将清除「{actress.main_name}」的刮削资料，包括头像、写真、简介、三围和别名。</p>
+          <p>保留主名、性别、影片关联和相关链接。</p>
         </Modal>
       )}
 

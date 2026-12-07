@@ -7,6 +7,7 @@
   flex-shrink: 0;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control, var(--radius-md));
+  background: var(--surface-control);
   overflow: hidden;
   box-shadow: var(--shadow-control, none);
 }
@@ -30,7 +31,13 @@
   flex-shrink: 1;
 }
 
+.root[data-variant='subtle'] {
+  --segmented-font-size: var(--settings-fs-secondary, 12px);
+}
+
 .option {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -39,65 +46,89 @@
   min-width: var(--segmented-min-width);
   min-height: var(--target-min);
   height: var(--segmented-height, auto);
-  background: var(--surface-control);
+  background: transparent;
   border: none;
   color: var(--text-secondary);
   padding: var(--segmented-padding);
   font-size: var(--segmented-font-size);
-  transition: background var(--motion-fast), color var(--motion-fast);
+  transition: color var(--motion-fast);
 }
 
-.root:where([data-variant='subtle']) > .option {
-  font-size: var(--settings-fs-secondary, 12px);
+/* Inset only the painted surface so the full segment remains clickable. */
+.option::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 2px;
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+  transition: background var(--motion-fast);
 }
 
 .option + .option {
-  border-left: 1px solid var(--border-subtle);
+  border-inline-start: 1px solid transparent;
+}
+
+.option:where([aria-pressed='false']) + .option:where([aria-pressed='false'])::after {
+  content: '';
+  position: absolute;
+  inset-block: 25%;
+  inset-inline-start: -1px;
+  width: 1px;
+  background: var(--border-subtle);
+  pointer-events: none;
 }
 
 .option[aria-pressed='true'] {
-  background: var(--surface-primary, var(--accent));
   color: var(--text-on-accent);
 }
 
-.option[aria-pressed='true'] + .option,
-.option + .option[aria-pressed='true'] {
-  border-left-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+.option[aria-pressed='true']::before {
+  background: var(--surface-primary, var(--accent));
 }
 
-.root:where([data-variant='subtle']) > .option + .option {
-  border-left-color: transparent;
-}
-
-.root:where([data-variant='subtle']) > .option[aria-pressed='true'] {
-  border-radius: var(--radius-sm);
-  background: var(--surface-nav-selected, var(--surface-selected));
+:where(.root[data-variant='subtle']) > .option[aria-pressed='true'] {
   color: var(--nav-selected-text, var(--text-primary));
   font-weight: var(--nav-active-weight, inherit);
+}
+
+:where(.root[data-variant='subtle']) > .option[aria-pressed='true']::before {
+  background: var(--surface-nav-selected, var(--surface-selected));
   box-shadow: var(--shadow-nav-selected, inset 0 0 0 1px var(--border-accent));
 }
 
-.root:where([data-variant='subtle']) > .option:focus-visible {
+.option:focus-visible {
+  border-radius: var(--radius-control, var(--radius-md));
   outline: var(--focus-outline);
   outline-offset: -3px;
 }
 
-.root:where([data-variant='subtle']) > .option:disabled {
+:where(.root[data-variant='subtle']) > .option:disabled {
   cursor: not-allowed;
   opacity: 0.5;
 }
 
-.root:where([data-variant='subtle']) > .option:where(:not(:disabled)):hover {
-  background: var(--surface-control-hover);
+:where(.root[data-variant='subtle']) > .option:where(:not(:disabled)):hover {
   color: var(--text-primary);
 }
 
-.root:where([data-variant='subtle']) > .option:where([aria-pressed='true']:not(:disabled)):hover {
+:where(.root[data-variant='subtle']) > .option:where(:not(:disabled)):hover::before {
+  background: var(--surface-control-hover);
+}
+
+:where(.root[data-variant='subtle']) > .option:where([aria-pressed='true']:not(:disabled)):hover::before {
   background: var(--surface-selected);
 }
 
+@media (forced-colors: active) {
+  .option[aria-pressed='true']::before {
+    border: 1px solid Highlight;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .option {
+  .option,
+  .option::before {
     transition: none;
   }
 }

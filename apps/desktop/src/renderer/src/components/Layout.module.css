@@ -213,16 +213,7 @@
     color-mix(in srgb, var(--surface-base) 12%, transparent);
   --list-detail-shell-background: transparent;
   --list-detail-shell-shadow: var(--detail-pane-overlay-shadow);
-  --actress-meta-card-background: linear-gradient(
-    155deg,
-    color-mix(in srgb, var(--text-primary) 6%, transparent) 0%,
-    color-mix(in srgb, var(--surface-base) 12%, transparent) 50%,
-    color-mix(in srgb, var(--surface-base) 6%, transparent) 100%
-  );
   --actress-meta-card-border: color-mix(in srgb, var(--text-primary) 9%, var(--border-subtle));
-  --actress-meta-card-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--text-primary) 8%, transparent),
-    0 12px 32px color-mix(in srgb, var(--surface-base) 30%, transparent);
 }
 
 @media (width <= 1120px) {

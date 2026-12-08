@@ -37,6 +37,7 @@
 }
 
 .header {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--playback-gap);
@@ -44,6 +45,18 @@
   padding-inline: calc(var(--form-section-gap) + var(--window-safe-start)) calc(var(--form-section-gap) + var(--window-safe-end));
   flex-shrink: 0;
   border-bottom: 1px solid var(--border-subtle);
+}
+
+/* Center the divider in the inset before native controls, when present on this side. */
+:where(.root[data-presentation='expanded']) > .header::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: calc(var(--window-safe-end) + var(--form-section-gap) / 2);
+  block-size: calc(var(--control-h-sm) - var(--form-label-gap));
+  margin-block: auto;
+  border-inline-end: min(1px, var(--window-safe-end)) solid var(--text-muted);
+  pointer-events: none;
 }
 
 .heading {

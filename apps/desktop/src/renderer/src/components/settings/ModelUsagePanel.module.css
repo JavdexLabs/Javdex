@@ -8,8 +8,24 @@
 .inheritedModel {
   display: flex;
   align-items: center;
-  min-height: var(--control-h-md);
+  min-height: var(--control-h-sm);
+  gap: var(--settings-gap-sm, 8px);
+  user-select: text;
+}
+
+.inheritedModel > svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.inheritedModel strong {
   color: var(--text-primary);
+  font-weight: var(--settings-fw-label, 600);
+}
+
+.modelProvider {
+  color: var(--text-muted);
+  font-size: var(--settings-fs-secondary, 12px);
 }
 
 .advanced {

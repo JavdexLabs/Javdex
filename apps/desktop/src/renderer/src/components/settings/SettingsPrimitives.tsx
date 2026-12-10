@@ -242,14 +242,16 @@ export function SettingsRow({ title, description, children }: {
 }
 
 /** Read-only configuration is text, never a disabled form control. */
-export function SettingsValueRow({ label, value, actions }: {
+export function SettingsValueRow({ label, value, actions, fieldClassName }: {
   label: ReactNode
   value: ReactNode
   actions?: ReactNode
+  /** Match a neighbouring form field's stacked label and spacing. */
+  fieldClassName?: string
 }): JSX.Element {
   return (
-    <div className={styles.valueRow}>
-      <span className={styles.valueLabel}>{label}</span>
+    <div className={fieldClassName ?? styles.valueRow}>
+      <span className={fieldClassName ? undefined : styles.valueLabel}>{label}</span>
       <div className={styles.valueContent}>{value}</div>
       {actions ? <div className={styles.valueActions}>{actions}</div> : null}
     </div>

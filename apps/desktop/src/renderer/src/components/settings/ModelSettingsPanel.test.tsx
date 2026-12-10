@@ -5,7 +5,8 @@ import TestRenderer, { act, type ReactTestRendererJSON } from 'react-test-render
 import type { ModelManagementCommand, ModelManagementSnapshot } from '@shared/modelManagementTypes'
 import ModelAdvancedPanel from './ModelAdvancedPanel'
 import ModelProvidersPanel from './ModelProvidersPanel'
-import ModelUsagePanel from './ModelUsagePanel'
+import ModelUsagePanel, { ModelAgentUsagePanel } from './ModelUsagePanel'
+import { SettingsValueRow } from './SettingsPrimitives'
 import ProviderDetailModal from './ProviderDetailModal'
 import SelectControl from '../SelectControl'
 import ConfirmModal from '../ConfirmModal'
@@ -148,6 +149,46 @@ function text(): string {
 }
 
 describe('Model management v2 panels', () => {
+  it('shows the inherited model once and keeps distinct connection names visible', () => {
+    const current = snapshot()
+    const modelName = 'DeepSeek V4.1 Flash'
+    current.assignments[1].resolution = { ready: true, modelName, providerName: 'DeepSeek' }
+    current.assignments[2].resolution = { ready: true, modelName, providerName: 'DeepSeek Gateway' }
+    act(() => {
+      renderer = TestRenderer.create(
+        <ModelAgentUsagePanel snapshot={current} busy={false} apply={async () => true} />
+      )
+    })
+
+    const [plugin, library] = renderer!.root.findAllByType(SettingsValueRow)
+    assert.equal(renderedText(plugin), '实际模型DeepSeek V4.1 Flash')
+    assert.equal(renderedText(library), '实际模型DeepSeek V4.1 Flash · DeepSeek Gateway')
+    assert.equal(plugin.findAllByType(SelectControl).length, 0)
+  })
+
+  it('previews the application default when switching sources without saving the change', () => {
+    const current = snapshot()
+    const plugin = current.assignments[1]
+    plugin.model = { mode: 'explicit', modelRef: 'model:ready:second' }
+    plugin.resolution = { ...plugin.resolution, modelRef: 'model:ready:second', modelName: 'Second Model' }
+    const commands: ModelManagementCommand[] = []
+    act(() => {
+      renderer = TestRenderer.create(
+        <ModelAgentUsagePanel snapshot={current} busy={false}
+          apply={async (command) => { commands.push(command); return true }} />
+      )
+    })
+
+    const card = renderer!.root.findAllByType('section')[0]
+    const source = card.findAllByType(SelectControl)[0]
+    act(() => source.props.onChange({ target: { value: 'inherit-default' } }))
+    assert.equal(renderedText(card.findByType(SettingsValueRow)), '实际模型First Model · Ready Provider')
+    act(() => card.findByProps({ 'aria-label': '取消更改' }).props.onClick())
+    assert.equal(card.findAllByType(SettingsValueRow).length, 0)
+    assert.equal(card.findAllByType(SelectControl)[1].props.value, 'model:ready:second')
+    assert.deepEqual(commands, [])
+  })
+
   it('keeps workload edits local until the explicit save action', () => {
     const commands: unknown[] = []
     act(() => {

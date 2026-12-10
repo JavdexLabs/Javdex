@@ -1,15 +1,17 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { Sparkles, Bot } from 'lucide-react'
+import { Bot, Box, Sparkles } from 'lucide-react'
 import type {
   ModelManagementSnapshot,
   ModelWorkloadAssignmentView,
   ModelWorkloadId,
+  ModelWorkloadResolution,
   WorkloadModelSelection
 } from '@shared/modelManagementTypes'
 import SettingsFormActions from './SettingsFormActions'
 import ModelUsageTitle from './ModelUsageTitle'
 import { useSettingsDraft } from '../../settings/useSettingsDraft'
 import { useSettingsFormGuard } from '../../settings/SettingsLeaveGuard'
+import { UI_ICON } from '../iconDefaults'
 import SelectControl from '../SelectControl'
 import type { ApplyModelManagementCommand } from './ModelSettingsPanel'
 import styles from './ModelUsagePanel.module.css'
@@ -57,6 +59,29 @@ function ModelSelect({
   )
 }
 
+function InheritedModel({ resolution }: { resolution?: ModelWorkloadResolution }): JSX.Element {
+  const model = resolution?.modelName?.trim()
+  const provider = resolution?.providerName?.trim()
+  const repeatedProvider = provider && model?.toLowerCase().startsWith(provider.toLowerCase()) &&
+    (model.length === provider.length || /[\s./:_-]/.test(model[provider.length]))
+
+  return (
+    <SettingsValueRow
+      fieldClassName={styles.field}
+      label="实际模型"
+      value={
+        <div className={styles.inheritedModel}>
+          <Box {...UI_ICON} />
+          <span>
+            {model ? <strong>{model}</strong> : '未配置默认模型'}
+            {provider && !repeatedProvider && <span className={styles.modelProvider}> · {provider}</span>}
+          </span>
+        </div>
+      }
+    />
+  )
+}
+
 function AgentAssignmentCard({
   snapshot,
   assignment,
@@ -78,6 +103,9 @@ function AgentAssignmentCard({
   const [saveError, setSaveError] = useState<string | null>(null)
   const title = assignment.workloadId === 'plugin-developer' ? '插件开发 Agent' : '媒体库整理 Agent'
   const inherited = draft.model.mode === 'inherit-default'
+  const inheritedResolution = assignment.model.mode === 'inherit-default'
+    ? assignment.resolution
+    : snapshot.assignments.find((item) => item.workloadId === 'app-default')?.resolution
   const selectedRef =
     draft.model.mode === 'explicit' ? draft.model.modelRef : (assignment.resolution.modelRef ?? '')
   const updateSelection = (mode: WorkloadModelSelection['mode'], modelRef = selectedRef): void => {
@@ -146,16 +174,20 @@ function AgentAssignmentCard({
             <option value="explicit">独立指定</option>
           </SelectControl>
         </label>
-        {inherited ? <SettingsValueRow label="实际模型" value={`${assignment.resolution.providerName ?? '未配置'} · ${assignment.resolution.modelName ?? '未选择'}`} /> : <label className={styles.field}>
-          <span>实际模型</span>
+        {inherited ? (
+          <InheritedModel resolution={inheritedResolution} />
+        ) : (
+          <label className={styles.field}>
+            <span>实际模型</span>
             <ModelSelect
               snapshot={snapshot}
               value={selectedRef}
-              disabled={inherited || busy || saving}
+              disabled={busy || saving}
               agentOnly
               onChange={(modelRef) => updateSelection('explicit', modelRef)}
             />
-        </label>}
+          </label>
+        )}
         <div className={styles.advanced}><SettingsDisclosure title="高级参数 · 思考强度、超时与上下文">
           <div className={styles.gridTwo}>
             <label className={styles.field}>

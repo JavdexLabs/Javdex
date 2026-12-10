@@ -915,7 +915,11 @@ function PluginConfigFixture({ variant }) {
       ...(builtin ? { serviceConfig: { serverUrl: 'https://server.test/prefix', useScrapeProxy: false,
         keepFirstCandidate: false, hasToken: true, secretProtection: 'secure' } } : {}) }}
       onSave={() => { window.lastPluginConfigAction = 'save' }} onCancel={() => { window.lastPluginConfigAction = 'cancel' }}
-      onTestService={async () => ({ app: 'metatube', version: '1.4.0', dbVersion: '42', movieProviderCount: 3 })} />
+      onClearService={async () => { window.lastPluginConfigAction = 'clear' }}
+      onTestService={async () => {
+        if (window.fixtureMetaTubeTestError) throw new Error(window.fixtureMetaTubeTestError)
+        return { app: 'metatube', version: '1.4.0', dbVersion: '42', movieProviderCount: 3 }
+      }} />
   </main>
 }
 function ScrapeCoverageFixture() {

@@ -171,22 +171,25 @@ describe('MetaTube plugin settings', () => {
 
   it('tests the current draft without changing the token mode', async () => {
     const tested: ScraperServiceConfigInput[] = []
-    renderEditor(publicConfig, () => {}, async (input) => {
+    const result = { app: 'metatube' as const, version: 'v1.4.0', dbVersion: '42', movieProviderCount: 3 }
+    let completeTest!: (value: typeof result) => void
+    const pending = new Promise<typeof result>((resolve) => { completeTest = resolve })
+    renderEditor(publicConfig, () => {}, (input) => {
       tested.push(input)
-      return {
-        app: 'metatube',
-        version: 'v1.4.0',
-        dbVersion: '42',
-        movieProviderCount: 3
-      }
+      return pending
     })
 
+    act(() => button('测试连接').props.onClick())
+    assert.equal(button('测试连接').props['aria-busy'], true)
+    assert.equal(button('测试连接').props.disabled, true)
+    assert.match(text(), /正在测试服务连接/)
     await act(async () => {
-      button('测试连接').props.onClick()
-      await Promise.resolve()
-      await Promise.resolve()
+      completeTest(result)
+      await pending
     })
     assert.deepEqual(tested[0]?.tokenUpdate, { mode: 'keep' })
+    assert.equal(button('测试连接').props['aria-busy'], false)
+    assert.equal(button('测试连接').props.disabled, false)
     assert.match(text(), /连接成功 · v1.4.0 · DB 42 · 3 个影片源/)
   })
 
@@ -203,6 +206,9 @@ describe('MetaTube plugin settings', () => {
       .find((item) => item.props['aria-label'] === '只保留第一个候选')
     assert.ok(toggle)
     assert.equal(toggle.props.checked, false)
+    const descriptionId = toggle.props['aria-describedby']
+    assert.equal(typeof descriptionId, 'string')
+    assert.match(renderedText(renderer!.root.findByProps({ id: descriptionId })), /不再进入待确认/)
 
     act(() => button('保存').props.onClick())
     assert.equal(saved[0]?.keepFirstCandidate, false)

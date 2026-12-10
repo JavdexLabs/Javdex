@@ -46,24 +46,6 @@
   font-size: 12px;
 }
 
-.checkboxField {
-  display: inline-flex;
-  gap: 8px;
-  align-items: center;
-  min-height: var(--control-h-sm);
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.switchBlock {
-  display: grid;
-  gap: 6px;
-}
-
-.switchHint {
-  margin: 0;
-}
-
 .warning,
 .error,
 .success {
@@ -89,10 +71,26 @@
   color: var(--text-accent);
 }
 
+.serviceTestRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--form-label-gap) var(--form-field-gap);
+  min-width: 0;
+  padding-top: var(--form-label-gap);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.serviceFeedback {
+  flex: 1 1 calc(var(--control-h-sm) * 9);
+  min-width: 0;
+}
+
 .serviceActions {
   display: flex;
-  justify-content: flex-end;
-  gap: 8px;
+  flex: 0 0 auto;
+  gap: var(--form-label-gap);
+  margin-inline-start: auto;
 }
 
 .form {
@@ -168,6 +166,10 @@
   border-radius: var(--radius-md);
   overflow: hidden;
   background: color-mix(in srgb, var(--surface-control) 35%, transparent);
+}
+
+.serviceGrid > .toggleList {
+  margin-top: 0;
 }
 
 .captionBlock {

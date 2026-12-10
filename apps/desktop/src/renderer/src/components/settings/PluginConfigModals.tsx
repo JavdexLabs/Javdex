@@ -1,5 +1,4 @@
 import TextInput from '../TextInput'
-import Switch from '../Switch'
 import SettingsSwitchRow from '../SettingsSwitchRow'
 import { useMemo, useRef, useState } from 'react'
 import type {
@@ -379,20 +378,14 @@ export function PluginConfigModal({
                     <option value="scrape">使用刮削连接设置</option>
                   </SelectControl>
                 </label>
-                <div className={styles.switchBlock}>
-                  <label className={styles.checkboxField}>
-                    <Switch
-                      checked={keepFirstCandidate}
-                      disabled={saving}
-                      aria-label="只保留第一个候选"
-                      aria-describedby="metatube-first-candidate-hint"
-                      onChange={(event) => setKeepFirstCandidate(event.target.checked)}
-                    />
-                    <span>只保留第一个候选</span>
-                  </label>
-                  <p id="metatube-first-candidate-hint" className={`${styles.fieldHint} ${styles.switchHint}`}>
-                    多个来源返回同番号时，只刮削搜索结果中的第一个，不再进入待确认。
-                  </p>
+                <div className={styles.toggleList}>
+                  <SettingsSwitchRow
+                    title="只保留第一个候选"
+                    description="多个来源返回同番号时，只刮削搜索结果中的第一个，不再进入待确认。"
+                    checked={keepFirstCandidate}
+                    disabled={saving}
+                    onChange={setKeepFirstCandidate}
+                  />
                 </div>
               </div>
 
@@ -408,32 +401,35 @@ export function PluginConfigModal({
                   HTTP 可能暴露查询番号{willHaveToken ? '和访问令牌' : ''}；远程服务建议使用 HTTPS。
                 </p>
               )}
-              <SettingsFeedback error={Boolean(testError)} detail={testError}
-                message={testingService ? '正在测试服务连接…' : testError || (testResult
-                  ? `连接成功 · ${testResult.version} · DB ${testResult.dbVersion} · ${testResult.movieProviderCount} 个影片源`
-                  : '测试当前填写的服务地址与凭据。')} />
-              <div className={styles.serviceActions}>
-                {serviceConfig.serverUrl && onClearService && (
+              <div className={styles.serviceTestRow}>
+                <div className={styles.serviceFeedback}>
+                  <SettingsFeedback error={Boolean(testError)} detail={testError}
+                    message={testingService ? '正在测试服务连接…' : testError || (testResult
+                      ? `连接成功 · ${testResult.version} · DB ${testResult.dbVersion} · ${testResult.movieProviderCount} 个影片源`
+                      : '测试当前填写的服务地址与凭据。')} />
+                </div>
+                <div className={styles.serviceActions}>
+                  {serviceConfig.serverUrl && onClearService && (
+                    <Button
+                      type="button"
+                      variant="dangerGhost"
+                      size="sm"
+                      disabled={saving || testingService}
+                      onClick={() => setConfirmation('clear')}
+                    >
+                      清除配置
+                    </Button>
+                  )}
                   <Button
                     type="button"
-                    variant="danger"
                     size="sm"
-                    disabled={saving || testingService}
-                    onClick={() => {
-                      setConfirmation('clear')
-                    }}
+                    busy={testingService}
+                    disabled={saving || !serverUrl.trim()}
+                    onClick={() => void testService()}
                   >
-                    清除配置
+                    测试连接
                   </Button>
-                )}
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={saving || testingService || !serverUrl.trim()}
-                  onClick={() => void testService()}
-                >
-                  测试连接
-                </Button>
+                </div>
               </div>
             </section>
           )}

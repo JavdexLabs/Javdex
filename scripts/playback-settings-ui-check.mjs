@@ -5,7 +5,7 @@ import path from 'node:path'
 import { createServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import { chromium } from 'playwright-core'
-import { openPlaybackSettings, closePlaybackSettings, selectPlaybackSetting, playbackSettingLabels } from './playback-settings-ui.mjs'
+import { dockPlayback, stopPlayback, openPlaybackSettings, closePlaybackSettings, selectPlaybackSetting, playbackSettingLabels } from './playback-settings-ui.mjs'
 
 // Actual production PlaybackPanel; synthetic RPC only. No native media or
 // software packages are read/downloaded by this development regression.
@@ -36,6 +36,17 @@ try {
     }
     await page.getByRole('button', { name: '播放设置', exact: true }).waitFor()
     assert.deepEqual(errors, [], 'the actual production player must have initialized')
+    if (!fullscreen) {
+      const header = page.locator('[data-playback-session] > header')
+      const back = header.getByRole('button', { name: '返回', exact: true })
+      assert.equal(await header.getByRole('button').count(), 1)
+      assert.equal(await header.evaluate(el => getComputedStyle(el, '::after').content), 'none')
+      assert.ok(await back.evaluate(button => {
+        const icon = button.getBoundingClientRect()
+        const heading = button.nextElementSibling.getBoundingClientRect()
+        return icon.right < heading.left && Math.abs(icon.y + icon.height / 2 - heading.y - heading.height / 2) < 1
+      }), 'Back sits to the left and is centered on the two-line heading')
+    }
     await openPlaybackSettings(page)
     const audioLabels = await playbackSettingLabels(page, '音轨')
     assert.match(audioLabels.find(label => label.startsWith('Main')), /eng.*2 声道/)
@@ -107,15 +118,16 @@ try {
       await page.getByRole('button', { name: '退出全屏', exact: true }).click()
       await page.getByRole('button', { name: '全屏', exact: true }).click()
       await page.mouse.move(viewport.width / 2, 5)
-      await page.getByRole('button', { name: '收起到底栏', exact: true }).click()
+      await dockPlayback(page)
       await page.getByRole('button', { name: '恢复展开', exact: true }).click()
-      await page.getByRole('button', { name: '停止播放', exact: true }).click()
-      await page.getByRole('dialog', { name: '内置播放器', exact: true }).waitFor({ state: 'hidden' })
+      await stopPlayback(page)
+      await page.locator('[data-playback-session]').waitFor({ state: 'detached' })
       assert.deepEqual((await page.evaluate(() => window.fixtureCommands)).slice(10), [
         { kind: 'seek', seconds: 29 }, { kind: 'volume', value: 55 }, { kind: 'seek', relative: true, seconds: 5 },
         { kind: 'pause', paused: false }, { kind: 'pause', paused: true }, { kind: 'mute', muted: true },
         { kind: 'presentation', value: 'expanded' }, { kind: 'presentation', value: 'fullscreen' },
-        { kind: 'presentation', value: 'docked' }, { kind: 'presentation', value: 'expanded' }, { kind: 'stop' }
+        { kind: 'presentation', value: 'docked' }, { kind: 'presentation', value: 'expanded' },
+        { kind: 'presentation', value: 'docked' }, { kind: 'stop' }
       ])
     }
     assert.deepEqual(errors, [])
@@ -288,7 +300,7 @@ try {
 
   const dockedPage = await browser.newPage({ viewport: { width: 1280, height: 800 } })
   await dockedPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/playback-settings.html`)
-  await dockedPage.getByRole('button', { name: '收起到底栏', exact: true }).click()
+  await dockedPage.getByRole('button', { name: '返回', exact: true }).press('Enter')
   await dockedPage.getByRole('region', { name: '内置播放器', exact: true }).waitFor()
   await dockedPage.evaluate(() => document.activeElement?.blur())
   const dockedCommands = await dockedPage.evaluate(() => window.fixtureCommands.length)

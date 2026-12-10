@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { ChevronDown, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Volume2, VolumeX, X, SlidersHorizontal, PanelTop } from 'lucide-react'
+import { ChevronLeft, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Volume2, VolumeX, X, SlidersHorizontal, PanelTop } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { PlaybackControl } from '@shared/desktop/playback'
 import { isHttpStrmResource } from '@shared/videoResourceLinks'
@@ -384,9 +384,9 @@ export default function PlaybackPanel(): JSX.Element | null {
       }}>
       {!docked && <header ref={header} className={styles.header} hidden={!headerShown && !rendererFullscreen}
         data-chrome-visible={headerShown} aria-hidden={rendererFullscreen && !headerShown || undefined} data-playback-overlay-surface={rendererFullscreen || undefined}>
+        <IconButton className={styles.back} size="control" icon={<ChevronLeft size={18} />} label="返回"
+          title={state.phase === 'error' ? '返回并关闭播放器' : '返回并收起到底栏'} onClick={presentationHistory.returnToPage} />
         <div className={styles.heading}><span className={styles.title} title={playbackTitle}>{playbackTitle}</span><span className={styles.caption}>{sourceLabel}</span></div>
-        <IconButton icon={<ChevronDown size={18} />} label="收起到底栏" disabled={state.phase === 'error'} onClick={() => transport({ kind: 'presentation', value: 'docked' })} />
-        <IconButton icon={<X size={18} />} label="停止播放" onClick={() => transport({ kind: 'stop' })} />
       </header>}
       <div className={styles.middle}>
         {state.phase === 'error' ? <div className={styles.failure}>

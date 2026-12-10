@@ -27,38 +27,48 @@
 }
 
 .root[data-presentation='docked'] {
+  --dock-inset: var(--window-inset, var(--chrome-inset, 0px));
+
   flex-shrink: 0;
-  height: calc(var(--control-h-md) * 3 - var(--chrome-inset, 0px));
-  margin: 0 var(--chrome-inset, 0) var(--chrome-inset, 0);
-  border-top: 1px solid var(--rail-divider, var(--border-subtle));
+  height: calc(var(--control-h-md) * 3 - var(--dock-inset));
+  margin: 0 var(--dock-inset) var(--dock-inset);
+  border-top: 1px solid var(--border-chrome, var(--border-subtle));
   border-radius: var(--radius-sheet, 0);
   background: var(--surface-chrome, var(--surface-panel));
-  box-shadow: var(--shadow-header, none);
+  box-shadow: var(--shadow-chrome, none);
   gap: var(--playback-gap);
   padding: var(--focus-ring-space);
 }
 
 .header {
-  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--playback-gap);
-  padding-block: var(--form-label-gap);
-  padding-inline: calc(var(--form-section-gap) + var(--window-safe-start)) calc(var(--form-section-gap) + var(--window-safe-end));
+  gap: var(--form-field-gap);
+  min-height: var(--window-controls-height, auto);
+  padding-block: var(--focus-ring-space);
+  padding-inline: calc(var(--form-field-gap) + var(--window-safe-start)) calc(var(--form-section-gap) + var(--window-safe-end));
   flex-shrink: 0;
   border-bottom: 1px solid var(--border-subtle);
 }
 
-/* Center the divider in the inset before native controls, when present on this side. */
-:where(.root[data-presentation='expanded']) > .header::after {
-  content: '';
-  position: absolute;
-  inset-block: 0;
-  inset-inline-end: calc(var(--window-safe-end) + var(--form-section-gap) / 2);
-  block-size: calc(var(--control-h-sm) - var(--form-label-gap));
-  margin-block: auto;
-  border-inline-end: min(1px, var(--window-safe-end)) solid var(--text-muted);
-  pointer-events: none;
+.header > .back {
+  --icon-glyph-size: 18px;
+
+  width: var(--control-h-md);
+  height: var(--control-h-md);
+  border-radius: var(--radius-nav, var(--radius-md));
+  background: var(--surface-chrome, var(--surface-panel));
+  box-shadow: var(--shadow-chrome, inset 0 0 0 1px var(--border-subtle));
+  app-region: no-drag;
+}
+
+.header > .back:hover {
+  background: var(--surface-hover);
+}
+
+.header > .back:active {
+  background: var(--surface-selected);
+  color: var(--text-accent);
 }
 
 .heading {

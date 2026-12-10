@@ -4,6 +4,7 @@ import path from 'node:path'
 import { closeAcceptance, recordAcceptanceCleanup, createAcceptanceDirectory, launchAcceptance, nativeEvidence, seedAcceptanceCatalog, waitForState } from './playback-acceptance-support.mjs'
 import { prepareMediaFixtures } from './playback-media-fixtures.mjs'
 import { checkBitmapSubtitlePixels, checkComplexSubtitlePixels } from './playback-subtitle-checks.mjs'
+import { stopPlayback } from './playback-settings-ui.mjs'
 
 assert.ok(['darwin', 'win32', 'linux'].includes(process.platform), 'unsupported desktop acceptance host')
 const fixtures = prepareMediaFixtures()
@@ -29,7 +30,7 @@ try {
     await waitForState(page, state => state?.phase === 'playing' && state.position > 0.6, 'subtitle fixture starts')
     report.checks.push(index === 0 && !bitmapOnly ? await checkComplexSubtitlePixels(application, page, fixtures.directory, 'local-complex-ass')
       : await checkBitmapSubtitlePixels(application, page, fixtures.directory, 'local-pgs'))
-    await page.getByRole('button', { name: '停止播放', exact: true }).click()
+    await stopPlayback(page)
     await waitForState(page, state => state === null, 'subtitle test stop')
     assert.equal((await nativeEvidence(application)).alive, false)
   }

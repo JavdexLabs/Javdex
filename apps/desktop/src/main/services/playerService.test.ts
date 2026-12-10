@@ -150,16 +150,21 @@ describe('PlayerService', () => {
     assert.equal(spawned.length, files.length)
   })
 
-  it('routes STRM streams to the chosen player and reveals only the source file', async () => {
+  it('opens the STRM URL through the chosen player and reveals its source file', async () => {
     const builtin: unknown[] = []
+    const opened: string[] = []
     const spawned: unknown[] = []
+    const probed: string[] = []
     const revealed: string[] = []
+    let systemFails = false
+    let externalStarts = 0
     let useSystemPlayer = true
     let playerPreference: 'builtin' | 'external' = 'builtin'
+    const sourcePath = '/library/ABC-001.strm'
     const strm = resource({
       kind: 'web',
-      locator: 'https://cdn.example/play?token=secret&format=original',
-      strm_source_path: '/library/ABC-001.strm'
+      locator: 'https://cdn.example/play?token=a%2Fb&format=original',
+      strm_source_path: sourcePath
     })
     const service = createPlayerService({
       getMediaLibrary: () => ({ status: 'active' }) as never,
@@ -168,26 +173,42 @@ describe('PlayerService', () => {
       getVideoResourceInLibrary: () => strm,
       readPlayerPreference: async () => playerPreference,
       readExternalPlayer: async () => ({ playerPath: '/video/player', useSystemPlayer }),
-      fileExists: (filePath) => filePath === strm.strm_source_path,
+      fileExists: filePath => { probed.push(filePath); return filePath === sourcePath },
+      openPath: async () => assert.fail('Playback should open the link from the STRM resource'),
       openBuiltin: async (target) => { builtin.push(target); return { ok: true } },
       spawnPlayer: async (program, args) => { spawned.push({ program, args }); return { ok: true } },
-      openExternal: async () => { assert.fail('HTTP STRM must not fall back to the browser') },
+      openExternal: async url => {
+        opened.push(url)
+        if (systemFails) throw new Error('No URL handler')
+      },
+      externalStarted: async () => { externalStarts++ },
       showItemInFolder: (filePath) => revealed.push(filePath)
     })
 
     assert.deepEqual(await service.playVideo(strm.library_id, strm.video_id), { ok: true })
     assert.deepEqual(await service.openResource(strm.library_id, strm.id), { ok: true })
     assert.deepEqual(builtin, Array(2).fill({ libraryId: strm.library_id, videoId: strm.video_id, resourceId: strm.id }))
-    assert.deepEqual(await service.openResource(strm.library_id, strm.id, strm.video_id, 'external'), {
-      ok: false, error: 'STRM 需要使用内置播放器，或手动指定支持网络播放的外部播放器'
-    })
-    assert.deepEqual(spawned, [])
-    useSystemPlayer = false
+    assert.deepEqual(opened, [])
+    assert.deepEqual(await service.openResource(strm.library_id, strm.id, strm.video_id, 'external'), { ok: true })
     playerPreference = 'external'
     assert.deepEqual(await service.playVideo(strm.library_id, strm.video_id), { ok: true })
+    assert.deepEqual(opened, [strm.locator, strm.locator])
+
+    systemFails = true
+    assert.deepEqual(await service.openResource(strm.library_id, strm.id), {
+      ok: false, error: '系统无法打开该资源'
+    })
+    assert.deepEqual(opened, [strm.locator, strm.locator, strm.locator])
+    assert.deepEqual(spawned, [])
+    assert.equal(externalStarts, 2)
+
+    useSystemPlayer = false
+    assert.deepEqual(await service.playVideo(strm.library_id, strm.video_id), { ok: true })
     assert.deepEqual(spawned, [{ program: '/video/player', args: [strm.locator] }])
+    assert.deepEqual(probed, [])
     assert.deepEqual(service.revealResource(strm.library_id, strm.id), { ok: true })
-    assert.deepEqual(revealed, [strm.strm_source_path])
+    assert.deepEqual(probed, [sourcePath])
+    assert.deepEqual(revealed, [sourcePath])
   })
 
   it('opens the primary direct resource with the system URL handler', async () => {
@@ -224,19 +245,22 @@ describe('PlayerService', () => {
     assert.equal(calls, 1)
   })
 
-  it('hands Magnet resources to the registered system protocol handler', async () => {
+  it('hands Magnet and ED2K link resources to the system protocol handlers', async () => {
+    const links = [
+      resource({ kind: 'magnet', locator: 'magnet:?xt=urn:btih:abcdef1234567890' }),
+      resource({ id: 4, kind: 'ed2k', locator: 'ed2k://|file|example.mp4|100|abcdef1234567890|/' })
+    ]
     const opened: string[] = []
     const service = createPlayerService({
       getMediaLibrary: () => ({ status: 'active' }) as never,
-      getVideoResourceInLibrary: () =>
-        resource({ kind: 'magnet', locator: 'magnet:?xt=urn:btih:abcdef1234567890', strm_source_path: '/library/magnet.strm' }),
-      openExternal: async (url) => {
-        opened.push(url)
-      }
+      getVideoResourceInLibrary: (_libraryId, resourceId) => links.find(link => link.id === resourceId) ?? null,
+      fileExists: () => assert.fail('Protocol links should not probe a local path'),
+      openPath: async () => assert.fail('Protocol links should not open a local file'),
+      openExternal: async url => { opened.push(url) }
     })
 
-    assert.deepEqual(await service.openResource(1, 3), { ok: true })
-    assert.deepEqual(opened, ['magnet:?xt=urn:btih:abcdef1234567890'])
+    for (const link of links) assert.deepEqual(await service.openResource(1, link.id), { ok: true })
+    assert.deepEqual(opened, links.map(link => link.locator))
   })
 
   it('rejects every playback and reveal entry point before reading an archived or missing library', async () => {
@@ -452,6 +476,8 @@ describe('PlayerService', () => {
       }, assets: { grantPlayback: async () => assert.fail('STRM does not require a Javdex play grant') } } as never,
       readPlayerPreference: async () => preference,
       readExternalPlayer: async () => ({ playerPath, useSystemPlayer: true }),
+      fileExists: () => assert.fail('Remote STRM files are not local paths'),
+      openPath: async () => assert.fail('Use the URL for remote STRM playback'),
       openExternal: async url => { opened.push(url) },
       spawnPlayer: async (program, args) => { spawned.push({ program, args }); return { ok: true } }
     })

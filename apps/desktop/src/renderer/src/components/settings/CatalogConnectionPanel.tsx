@@ -585,7 +585,7 @@ export default function CatalogConnectionPanel(): JSX.Element {
                 </Button>
               </div> : null}
               <p id={playerProgramHintId} className={styles.playerNote}>{useSystemPlayer
-                ? '本机视频按各文件格式的系统关联打开。'
+                ? '本机视频按文件关联打开，STRM 链接由系统默认应用打开。'
                 : remoteCatalog ? '远程原片需要能打开网络取流链接的播放器。'
                 : missingPlayerPath ? '请选择程序或输入绝对路径。'
                 : '本机视频统一交给指定程序打开。'}</p>

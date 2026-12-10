@@ -105,13 +105,23 @@ export function createPlayerService(
     return null
   }
 
+  async function openExternalLink(locator: string): Promise<PlayResult> {
+    try {
+      await openExternal(locator)
+      return { ok: true }
+    } catch {
+      return { ok: false, error: '系统无法打开该资源' }
+    }
+  }
+
   async function openExternalStrm(resource: VideoResource, current: () => boolean): Promise<PlayResult> {
     let locator: string
     try { locator = strmPlaybackUrl(resource.locator) }
     catch (error) { return { ok: false, error: playbackFailure(error, 'strmUrl').message } }
     const { playerPath, useSystemPlayer = !playerPath } = await readExternalPlayer()
     if (!current()) return staleResult()
-    if (!playerPath || (catalog?.mode !== 'remote' && useSystemPlayer)) {
+    if (catalog?.mode !== 'remote' && useSystemPlayer) return openExternalLink(locator)
+    if (!playerPath) {
       return { ok: false, error: 'STRM 需要使用内置播放器，或手动指定支持网络播放的外部播放器' }
     }
     return spawnPlayer(playerPath, [locator])
@@ -131,12 +141,7 @@ export function createPlayerService(
       const error = await openPath(resource.locator)
       return error ? { ok: false, error } : { ok: true }
     }
-    try {
-      await openExternal(resource.locator)
-      return { ok: true }
-    } catch {
-      return { ok: false, error: '系统无法打开该资源' }
-    }
+    return openExternalLink(resource.locator)
   }
 
   async function openPreferred(resource: VideoResource, libraryId: number, videoId: number, current: () => boolean, player?: 'external'): Promise<PlayResult> {
@@ -169,23 +174,13 @@ export function createPlayerService(
     current: () => boolean
   ): Promise<PlayResult> {
     if (resource.kind === 'web' || resource.kind === 'magnet' || resource.kind === 'ed2k') {
-      try {
-        await openExternal(resource.locator)
-        return { ok: true }
-      } catch {
-        return { ok: false, error: '系统无法打开该资源' }
-      }
+      return openExternalLink(resource.locator)
     }
     if (resource.kind === 'direct') {
       const { playerPath } = await readExternalPlayer()
       if (!current()) return staleResult()
       if (playerPath) return spawnPlayer(playerPath, [resource.locator])
-      try {
-        await openExternal(resource.locator)
-        return { ok: true }
-      } catch {
-        return { ok: false, error: '系统无法打开该资源' }
-      }
+      return openExternalLink(resource.locator)
     }
     const { playerPath } = await readExternalPlayer()
     if (!current()) return staleResult()

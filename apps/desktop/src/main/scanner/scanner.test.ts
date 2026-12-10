@@ -814,8 +814,7 @@ describe('scanFolders', () => {
     const existingPath = path.join(root, 'existing.mp4')
     const strmPath = path.join(library, 'STALE-001.strm')
     fs.writeFileSync(existingPath, 'existing')
-    const infoHash = '1234567890abcdef1234567890abcdef12345678'
-    fs.writeFileSync(strmPath, `magnet:?xt=urn:btih:${infoHash}&dn=Old`)
+    fs.writeFileSync(strmPath, 'https://example.test/old.mp4?token=hidden')
     const db = initDatabaseAtPath(path.join(root, 'library.db'))
     const { videoId } = insertTestVideoWithFile(db, {
       code: 'STALE-001',
@@ -831,20 +830,21 @@ describe('scanFolders', () => {
         { resourceId: group.resources[0].id, target: { kind: 'existing' as const, videoId } }
       ]
     }
-    fs.writeFileSync(strmPath, `magnet:?xt=urn:btih:${infoHash}&dn=New`)
+    const newLocator = 'https://example.test/new.mp4?token=hidden'
+    fs.writeFileSync(strmPath, newLocator)
 
     assert.throws(() => resolvePendingScanGroup(group.id, resolution), /已变化.*已刷新/)
     assert.equal(listVideoResources(videoId).length, 1)
     const refreshed = listPendingScanGroups()[0]
-    assert.equal(refreshed.resources[0].targetDisplay, 'Magnet · New')
-    assert.doesNotMatch(JSON.stringify(refreshed), /btih|1234567890abcdef/i)
+    assert.equal(refreshed.resources[0].targetDisplay, 'example.test / new.mp4')
+    assert.doesNotMatch(JSON.stringify(refreshed), /token=hidden/)
 
     const resolved = resolvePendingScanGroup(refreshed.id, resolution)
     assert.equal(resolved.assignedResources, 1)
     assert.equal(listVideoResources(videoId).length, 2)
     assert.equal(
       listVideoResources(videoId).find((resource) => resource.strm_source_path)?.locator,
-      `magnet:?xt=urn:btih:${infoHash}&dn=New`
+      newLocator
     )
   })
 
@@ -888,10 +888,8 @@ describe('scanFolders', () => {
     getDb()
       .prepare('UPDATE video_resources SET display_name = ?, size_bytes = ? WHERE id = ?')
       .run('用户名称', 987654321, original.id)
-    fs.writeFileSync(
-      sourcePath,
-      'magnet:?xt=urn:btih:ABCDEF0123456789ABCDEF0123456789&dn=Changed'
-    )
+    const newLocator = 'https://example.test/watch?id=changed'
+    fs.writeFileSync(sourcePath, newLocator)
 
     const result = await scanFolders([library], undefined, { minImportDurationSeconds: null })
     const updated = listVideoResources(videoId)[0]
@@ -900,8 +898,8 @@ describe('scanFolders', () => {
     assert.equal(updated.id, original.id)
     assert.equal(updated.video_id, original.video_id)
     assert.equal(updated.is_primary, 1)
-    assert.equal(updated.kind, 'magnet')
-    assert.match(updated.locator, /^magnet:/)
+    assert.equal(updated.kind, 'web')
+    assert.equal(updated.locator, newLocator)
     assert.equal(updated.strm_source_path, sourcePath)
     assert.equal(updated.display_name, '用户名称')
     assert.equal(updated.size_bytes, 987654321)
@@ -912,34 +910,38 @@ describe('scanFolders', () => {
     const library = path.join(root, 'library')
     fs.mkdirSync(library, { recursive: true })
     const boundPath = path.join(library, 'KEEP-001.strm')
-    const newInvalidPath = path.join(library, 'BAD-001.strm')
+    const magnetPath = path.join(library, 'BAD-001.strm')
+    const ed2kPath = path.join(library, 'BAD-002.strm')
     fs.writeFileSync(boundPath, 'https://example.test/keep.mp4')
     initDatabaseAtPath(path.join(root, 'library.db'))
     await scanFolders([library], undefined, { minImportDurationSeconds: null })
     const videoId = listVideos({}).items[0].id
     const original = listVideoResources(videoId)[0]
     fs.writeFileSync(boundPath, 'https://example.test/one\nhttps://example.test/two')
-    fs.writeFileSync(newInvalidPath, 'plugin://unsafe/target')
+    fs.writeFileSync(magnetPath, 'magnet:?xt=urn:btih:ABCDEF0123456789ABCDEF0123456789&dn=Example')
+    fs.writeFileSync(ed2kPath, 'ed2k://|file|Example.mp4|1024|ABCDEF0123456789ABCDEF0123456789|/')
 
     const failed = await scanFolders([library], undefined, { minImportDurationSeconds: null })
 
-    assert.equal(failed.failed, 2)
+    assert.equal(failed.failed, 3)
     assert.deepEqual(
       failed.strmFailures.map((failure) => [failure.sourcePath, failure.code]).sort(),
       [
         [boundPath, 'multiple_targets'],
-        [newInvalidPath, 'unsupported_target']
+        [magnetPath, 'unsupported_target'],
+        [ed2kPath, 'unsupported_target']
       ].sort()
     )
     assert.equal(listVideos({}).total, 1)
     assert.equal(listVideoResources(videoId)[0].locator, original.locator)
 
     fs.writeFileSync(boundPath, 'https://example.test/recovered.mp4')
-    fs.writeFileSync(newInvalidPath, 'https://example.test/new.mp4')
+    fs.writeFileSync(magnetPath, 'https://example.test/new.mp4')
+    fs.writeFileSync(ed2kPath, 'http://example.test/another.mp4')
     const recovered = await scanFolders([library], undefined, { minImportDurationSeconds: null })
     assert.equal(recovered.failed, 0)
     assert.equal(recovered.refreshed, 1)
-    assert.equal(recovered.imported, 1)
+    assert.equal(recovered.imported, 2)
   })
 
   it('relocates STRM only when the complete filename and target identify one missing source', async () => {

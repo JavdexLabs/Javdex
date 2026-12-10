@@ -1,7 +1,7 @@
 import path from 'node:path'
 import fs from 'node:fs'
-import type { ExternalVideoResourceKind } from '@shared/videoTypes'
-import { normalizeExternalVideoResource } from '@shared/videoResourceLinks'
+import type { LinkVideoResourceKind } from '@shared/videoTypes'
+import { inferHttpVideoResourceKind, normalizeHttpVideoResource } from '@shared/videoResourceLinks'
 
 export const MAX_STRM_BYTES = 1024 * 1024
 
@@ -17,7 +17,7 @@ const STRM_ERROR_MESSAGES: Record<StrmParseErrorCode, string> = {
   invalid_utf8: 'STRM 文件不是有效的 UTF-8 文本',
   missing_target: 'STRM 文件没有有效目标',
   multiple_targets: 'STRM 文件包含多个目标',
-  unsupported_target: 'STRM 目标协议不受支持'
+  unsupported_target: 'STRM 仅支持 HTTP(S) 链接'
 }
 
 export class StrmParseError extends Error {
@@ -28,7 +28,7 @@ export class StrmParseError extends Error {
 }
 
 export interface ParsedStrmTarget {
-  kind: ExternalVideoResourceKind
+  kind: LinkVideoResourceKind
   locator: string
   targetKey: string
 }
@@ -59,11 +59,11 @@ export function parseStrmContent(
   if (targets.length !== 1) throw new StrmParseError('multiple_targets')
 
   try {
-    const normalized = normalizeExternalVideoResource(targets[0])
+    const { locator, resourceKey } = normalizeHttpVideoResource(targets[0])
     return {
-      kind: normalized.kind,
-      locator: normalized.locator,
-      targetKey: normalized.resourceKey
+      kind: inferHttpVideoResourceKind(locator),
+      locator,
+      targetKey: resourceKey
     }
   } catch {
     throw new StrmParseError('unsupported_target')

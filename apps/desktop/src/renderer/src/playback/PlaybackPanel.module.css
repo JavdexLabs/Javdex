@@ -28,8 +28,10 @@
 
 .root[data-presentation='docked'] {
   flex-shrink: 0;
-  height: calc(var(--control-h-md) * 3);
-  border-top: 1px solid var(--border-subtle);
+  height: calc(var(--control-h-md) * 3 - var(--chrome-inset, 0px));
+  margin: 0 var(--chrome-inset, 0) var(--chrome-inset, 0);
+  border-top: 1px solid var(--rail-divider, var(--border-subtle));
+  border-radius: var(--radius-sheet, 0);
   background: var(--surface-chrome, var(--surface-panel));
   box-shadow: var(--shadow-header, none);
   gap: var(--playback-gap);
@@ -153,6 +155,10 @@
   padding: var(--focus-ring-space);
 }
 
+:where(.root[data-presentation='docked']) .video {
+  border-radius: var(--radius-control, 0);
+}
+
 .controls {
   display: flex;
   flex-direction: column;
@@ -163,6 +169,8 @@
 }
 
 .transport {
+  --icon-button-radius: var(--radius-nav, var(--radius-sm));
+
   display: flex;
   align-items: center;
   gap: var(--focus-ring-space);
@@ -195,6 +203,8 @@
 }
 
 .quickSelect {
+  --radius-control: var(--radius-nav, var(--radius-md));
+
   min-width: calc(var(--control-h-sm) * 2.5);
 }
 
@@ -230,6 +240,12 @@
   border-top: 0;
   max-width: calc(var(--control-h-md) * 9);
   align-content: center;
+}
+
+@media (width <= 1120px) {
+  :where(:root[data-theme^='glass-']) .root[data-presentation='docked'] > .resume {
+    max-width: calc(var(--control-h-md) * 6);
+  }
 }
 
 .progress {

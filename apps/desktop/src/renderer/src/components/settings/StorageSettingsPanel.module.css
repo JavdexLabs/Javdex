@@ -17,6 +17,7 @@
 
 .grid {
   display: grid;
+  align-items: start;
   grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.75fr);
   gap: 10px;
 }
@@ -130,7 +131,6 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: auto;
 }
 
 .actionButton {
@@ -183,7 +183,8 @@
   align-items: center;
   gap: 9px;
   min-width: 0;
-  padding-top: 2px;
+  padding-top: var(--form-field-gap);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .kindList {

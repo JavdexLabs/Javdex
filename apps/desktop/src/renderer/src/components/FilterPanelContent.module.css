@@ -4,13 +4,13 @@
 
 .shell {
   position: absolute;
-  top: calc(100% + 8px);
+  top: calc(100% + var(--form-label-gap));
   left: 0;
   z-index: 60;
   display: flex;
   flex-direction: column;
   width: min(380px, calc(100vw - 48px));
-  max-height: min(calc(100vh - 96px), calc(100dvh - 96px));
+  max-height: calc(var(--filter-space, 100dvh) - 2 * var(--form-label-gap));
   padding: 0;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-overlay);
@@ -34,7 +34,8 @@
 }
 
 .header {
-  padding: 12px 16px;
+  margin-inline: var(--sheet-divider-inset, 0);
+  padding: 12px calc(var(--form-section-gap) - var(--sheet-divider-inset, 0px));
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -90,7 +91,8 @@
   justify-content: flex-end;
   align-items: center;
   gap: 10px;
-  padding: 10px 16px 12px;
-  background: var(--surface-control);
+  margin-inline: var(--sheet-divider-inset, 0);
+  padding: 10px calc(var(--form-section-gap) - var(--sheet-divider-inset, 0px)) 12px;
+  background: var(--surface-inline, var(--filter-footer-background, var(--surface-control)));
   border-top: 1px solid var(--border-subtle);
 }

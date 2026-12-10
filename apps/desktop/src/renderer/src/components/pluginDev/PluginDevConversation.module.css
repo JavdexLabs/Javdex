@@ -153,7 +153,7 @@
   margin-top: 0;
   padding: 8px 0 0;
   border-top: 1px solid var(--border-subtle);
-  background: var(--surface-control);
+  background: var(--surface-inline, var(--surface-control));
 }
 
 .chatMessage {
@@ -192,11 +192,13 @@
 
 .chatActions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--focus-ring-space) 10px;
   width: 100%;
   min-width: 0;
+  white-space: nowrap;
 }
 
 .chatActions > span {
@@ -205,13 +207,29 @@
   line-height: 1.4;
 }
 
+.chatActions[data-compact] > span {
+  flex-basis: 100%;
+}
+
 .chatActionEnd {
   position: relative;
   display: flex;
+  margin-inline-start: auto;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
   min-width: 0;
+}
+
+.sessionActions {
+  display: grid;
+  gap: var(--focus-ring-space);
+  padding: var(--form-label-gap);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-overlay);
+  background: var(--surface-popover, var(--surface-panel));
+  box-shadow: var(--shadow-elevated);
+  backdrop-filter: var(--material-filter, none);
 }
 
 .userPrompt {
@@ -575,6 +593,7 @@
 }
 
 .contextCard {
+  white-space: normal;
   position: absolute;
   right: 0;
   bottom: calc(100% + 8px);

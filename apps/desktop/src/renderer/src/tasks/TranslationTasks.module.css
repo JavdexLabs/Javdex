@@ -84,8 +84,8 @@
   align-items: center;
   margin-inline-start: auto;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  border-radius: var(--radius-control, var(--radius-md));
+  background: var(--surface-chrome, var(--surface-panel));
 }
 
 .bulkActions > button { gap: 6px; }
@@ -111,10 +111,14 @@
 .results {
   width: 100%;
   table-layout: fixed;
+
+  /* Keep the sticky header inside the rounded table without adding a scroll container. */
+  overflow: clip;
   border: 1px solid var(--border-subtle);
   border-spacing: 0;
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-sheet, var(--surface-panel));
+  box-shadow: var(--shadow-sheet, none);
   text-align: start;
   font-size: 13px;
   color-scheme: var(--table-color-scheme, dark);

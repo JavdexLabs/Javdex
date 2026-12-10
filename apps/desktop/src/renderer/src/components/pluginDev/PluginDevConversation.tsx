@@ -1,6 +1,6 @@
 import TextArea from '../TextArea'
-import { useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react'
-import { Bot, BrainCircuit, Download, Trash2 } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { Bot, BrainCircuit, Download, Ellipsis, Trash2 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import type {
   PluginDevAgentContextStats,
@@ -14,7 +14,10 @@ import { formatToolLabel, toolCategory } from './pluginDevFormat'
 import PluginDevAgentEmpty from './PluginDevAgentEmpty'
 import { UI_ICON_SM } from '../iconDefaults'
 import { agentPhaseLabel, type PluginDevConversationItem } from './types'
+import { useElementSize } from '../../hooks/useElementSize'
 import Button from '../Button'
+import IconButton from '../IconButton'
+import FloatingLayer from '../FloatingLayer'
 import styles from './PluginDevConversation.module.css'
 
 type ReasoningItem = Extract<PluginDevConversationItem, { type: 'reasoning' }>
@@ -205,6 +208,15 @@ export default function PluginDevConversation({
   onApprovalDecision: (decision: 'approve' | 'deny') => void
   onExportWorkLog: () => void
 }): JSX.Element {
+  const { ref: actionsRef, width: actionsWidth } = useElementSize<HTMLDivElement>()
+  const compactActions = actionsWidth > 0 && actionsWidth < 540
+  const moreRef = useRef<HTMLButtonElement>(null)
+  const firstActionRef = useRef<HTMLButtonElement>(null)
+  const [actionsOpen, setActionsOpen] = useState(false)
+  useEffect(() => {
+    if (!compactActions || !visible) setActionsOpen(false)
+  }, [compactActions, visible])
+
   const logRef = useRef<HTMLDivElement | null>(null)
   const visibleRef = useRef(visible)
   const followTailRef = useRef(true)
@@ -275,6 +287,40 @@ export default function PluginDevConversation({
         : agentStatus === 'cancelled' || agentStatus === 'failed' || agentStatus === 'completed'
           ? '补充问题或继续指示，将继承上方对话上下文…'
           : '描述调试问题或指示，将基于当前插件代码开始调试…'
+
+  const runSessionAction = (action: () => void): void => {
+    // A confirmation opened by the action must restore focus to a mounted button.
+    moreRef.current?.focus()
+    setActionsOpen(false)
+    action()
+  }
+  const canExport = canExportWorkLog && !exportWorkLogBusy
+  const sessionActions = (
+    <>
+      <Button
+        ref={canClearHistory ? firstActionRef : undefined}
+        variant="ghost"
+        size="sm"
+        disabled={!canClearHistory}
+        title="关闭全部历史会话，下次进入时不再自动恢复"
+        onClick={() => runSessionAction(onClearHistory)}
+      >
+        <Trash2 {...UI_ICON_SM} aria-hidden />
+        {clearHistoryBusy ? '清除中…' : '清除会话'}
+      </Button>
+      <Button
+        ref={!canClearHistory ? firstActionRef : undefined}
+        variant="ghost"
+        size="sm"
+        disabled={!canExport}
+        title="导出完整 Agent 工作日志（JSON）"
+        onClick={() => runSessionAction(onExportWorkLog)}
+      >
+        <Download {...UI_ICON_SM} aria-hidden />
+        {exportWorkLogBusy ? '导出中…' : '导出日志'}
+      </Button>
+    </>
+  )
 
   const currentInteraction = pendingApproval ? (
     <div className={styles.userPrompt} role="status" aria-live="polite">
@@ -484,7 +530,7 @@ export default function PluginDevConversation({
               }
             }}
           />
-          <div className={styles.chatActions}>
+          <div ref={actionsRef} className={styles.chatActions} data-compact={compactActions || undefined}>
             <span>{agentRunning ? '任务运行中' : 'Enter 发送 · Ctrl+Enter 换行'}</span>
             <div className={styles.chatActionEnd}>
               <div
@@ -581,29 +627,32 @@ export default function PluginDevConversation({
                   ) : null}
                 </div>
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={!canClearHistory}
-                title="关闭全部历史会话，下次进入时不再自动恢复"
-                onClick={onClearHistory}
-              >
-                <Trash2 {...UI_ICON_SM} aria-hidden />
-                {clearHistoryBusy ? '清除中…' : '清除会话'}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-
-                size="sm"
-                disabled={!canExportWorkLog || exportWorkLogBusy}
-                title="导出完整 Agent 工作日志（JSON）"
-                onClick={onExportWorkLog}
-              >
-                <Download {...UI_ICON_SM} aria-hidden />
-                {exportWorkLogBusy ? '导出中…' : '导出日志'}
-              </Button>
+              {compactActions ? (
+                <>
+                  <IconButton
+                    ref={moreRef}
+                    icon={<Ellipsis {...UI_ICON_SM} />}
+                    label="更多会话操作"
+                    aria-haspopup="dialog"
+                    aria-expanded={actionsOpen}
+                    disabled={!canClearHistory && !canExport}
+                    onClick={() => setActionsOpen(open => !open)}
+                  />
+                  <FloatingLayer
+                    open={actionsOpen && visible}
+                    anchorRef={moreRef}
+                    initialFocusRef={firstActionRef}
+                    side="top"
+                    align="end"
+                    className={styles.sessionActions}
+                    role="dialog"
+                    ariaLabel="会话操作"
+                    onClose={() => setActionsOpen(false)}
+                  >
+                    {sessionActions}
+                  </FloatingLayer>
+                </>
+              ) : sessionActions}
               {agentRunning ? (
                 <Button
                   type="button"

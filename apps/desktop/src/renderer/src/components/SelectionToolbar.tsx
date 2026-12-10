@@ -2,6 +2,7 @@ import { X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import Button from './Button'
 import IconButton from './IconButton'
+import { useTheme } from './ThemeProvider'
 import { UI_ICON_SM } from './iconDefaults'
 import styles from './SelectionToolbar.module.css'
 
@@ -29,6 +30,7 @@ export default function SelectionToolbar({
   clearLabel = '\u53d6\u6d88\u9009\u62e9',
   onClear
 }: SelectionToolbarProps): JSX.Element {
+  const secondary = useTheme().appearance.appearanceMode === 'glass' ? 'ghost' : 'default'
   return (
     <div className={styles.root} role="toolbar" aria-label={'\u591a\u9009\u64cd\u4f5c'}>
       <div className={styles.count} role="status" title={countLabel}>{countLabel}</div>
@@ -39,7 +41,7 @@ export default function SelectionToolbar({
             type="button"
             className={action.danger ? styles.destructive : undefined}
             size="sm"
-            variant={action.danger ? 'danger' : action.primary ? 'primary' : 'default'}
+            variant={action.danger ? 'danger' : action.primary ? 'primary' : secondary}
             disabled={action.disabled}
             title={action.title}
             onClick={action.onClick}

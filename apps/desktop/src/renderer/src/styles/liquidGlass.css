@@ -116,6 +116,9 @@
   --radius-overlay: 19px;
   --radius-nav: var(--radius-pill);
   --chrome-inset: 12px;
+  --sheet-divider-inset: var(--form-field-gap);
+  --surface-inline: transparent;
+  --shadow-inline-action: none;
   --chrome-padding: 12px;
   --workspace-margin: auto;
   --rail-radius: 23px;

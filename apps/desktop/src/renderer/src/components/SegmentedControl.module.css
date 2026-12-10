@@ -6,7 +6,7 @@
   display: inline-flex;
   flex-shrink: 0;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control, var(--radius-md));
+  border-radius: var(--radius-nav, var(--radius-md));
   background: var(--surface-control);
   overflow: hidden;
   box-shadow: var(--shadow-control, none);
@@ -60,7 +60,7 @@
   position: absolute;
   z-index: -1;
   inset: 2px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-nav, var(--radius-sm));
   pointer-events: none;
   transition: background var(--motion-fast);
 }
@@ -98,7 +98,7 @@
 }
 
 .option:focus-visible {
-  border-radius: var(--radius-control, var(--radius-md));
+  border-radius: var(--radius-nav, var(--radius-md));
   outline: var(--focus-outline);
   outline-offset: -3px;
 }

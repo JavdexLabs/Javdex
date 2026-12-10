@@ -15,7 +15,7 @@
   height: var(--control-h-sm);
   padding-block: var(--focus-ring-space);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-nav, var(--radius-md));
   background: var(--surface-control);
   transition: border-color var(--motion-med);
 }

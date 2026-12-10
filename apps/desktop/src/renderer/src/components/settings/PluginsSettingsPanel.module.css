@@ -12,8 +12,8 @@
   gap: 8px;
   padding: 10px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-sheet, var(--surface-panel));
 }
 
 .toolbarSearch,
@@ -48,8 +48,8 @@
   gap: var(--settings-gap, 12px);
   padding: var(--settings-gap, 12px);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-elevated);
+  border-radius: var(--radius-control, var(--radius-md));
+  background: var(--surface-sheet, var(--surface-elevated));
 }
 
 .emptyState {

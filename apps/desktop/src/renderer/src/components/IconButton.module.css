@@ -9,7 +9,7 @@
   min-height: var(--target-min);
   padding: 0;
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--icon-button-radius, var(--radius-sm));
   appearance: none;
   background: transparent;
   color: inherit;

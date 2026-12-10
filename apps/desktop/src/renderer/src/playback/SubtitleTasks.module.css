@@ -33,8 +33,8 @@
   align-items: center;
   margin-inline-start: auto;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  border-radius: var(--radius-control, var(--radius-md));
+  background: var(--surface-chrome, var(--surface-panel));
 }
 
 .bulkActions > button {
@@ -48,8 +48,9 @@
 
 .list {
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-sheet, var(--surface-panel));
+  box-shadow: var(--shadow-sheet, none);
 }
 
 .columns, .rowMain {

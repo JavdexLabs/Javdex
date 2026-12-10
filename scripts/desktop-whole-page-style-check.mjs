@@ -20,6 +20,7 @@ const stackContexts = [
     ({ name, videoPrefix: `/facet/${name}/${segment}/1`, back: `/facet/${name}/${segment}/1`, depth: 2 }))
 ]
 const surfaces = [
+  { name: 'home', route: '/', method: 'home.load', ready: '近期添加', states: ['ready'] },
   { name: 'library', route: '/libraries/3', search: '搜索', method: 'videos.list', ready: 'FIX-001', empty: '媒体库为空', error: '读取影片失败' },
   { name: 'actresses', route: '/actresses', search: '搜索演员', method: 'actresses.listPage', ready: '样式验收演员 1：长名称', empty: '暂无演员数据', error: '演员列表加载失败' },
   { name: 'playlists', route: '/playlists', search: '搜索清单', method: 'playlists.listPage', ready: '样式验收清单 1：较长中文名称', empty: '暂无自定义清单', error: '播放清单加载失败' },
@@ -223,6 +224,21 @@ try {
         assert.equal(metrics.documentHeight, height, `${id}: outer scroll instead of pane scroll`)
         assert.deepEqual(await page.evaluate(() => window.fixtureUnexpected), [], `${id}: unknown API calls`)
         assert.deepEqual(errors, [], `${id}: browser exceptions`)
+        if (surface.name === 'home') {
+          const recent = page.locator('#home-recent')
+          const discovery = page.locator('#home-discovery')
+          const toggle = page.locator('button[aria-controls="home-recent"]')
+          const columns = await recent.evaluate(grid => getComputedStyle(grid).gridTemplateColumns.split(' ').length)
+          const cards = grid => grid.locator('[data-video-card]').count()
+          assert.equal(await cards(recent), columns, `${id}: recent starts with one row`)
+          assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+          await toggle.click()
+          assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
+          assert.equal(await cards(recent), 12)
+          assert.equal(await cards(discovery), columns, `${id}: discovery stays collapsed`)
+          await toggle.press('Enter')
+          assert.equal(await cards(recent), columns, `${id}: recent collapses again`)
+        }
         if (surface.search && state === 'ready') {
           const input = page.getByRole('searchbox', { name: surface.search, exact: true })
           await input.focus()

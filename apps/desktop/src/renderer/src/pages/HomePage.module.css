@@ -122,7 +122,7 @@
   }
 }
 
-.discoveryActions {
+.sectionActions {
   display: flex;
   align-items: center;
   gap: var(--form-label-gap);

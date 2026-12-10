@@ -5,6 +5,7 @@ import ResultCount from '../components/ResultCount'
 import { useWindowedCatalog } from '../query/useWindowedCatalog'
 import { toScopedVideoCardPage, type ScopedVideoCard, type ScopedVideoCardPage } from '@shared/cardProjection'
 import {
+  type ReactNode,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -38,7 +39,7 @@ import { useListSurfaceRefetch } from '../hooks/useListSurfaceRefetch'
 import styles from './HomePage.module.css'
 import { homeKeys } from '../query/queryKeys'
 import { HOME_GLOBAL_SEARCH_ID } from '../globalSearchShortcut'
-import type { HomeSnapshot } from '@shared/catalogTypes'
+import type { HomeSnapshot, ScopedVideo } from '@shared/catalogTypes'
 
 const HOME_SEARCH_PAGE_SIZE = 120
 
@@ -48,6 +49,59 @@ function HomeBuiltinPlaylists(): JSX.Element {
   const detailOpen = Boolean(useMatch(ROUTE_MATCH.homeVideoOpen))
   useListSurfaceRefetch(detailOpen, lists.reload)
   return <BuiltinPlaylistSection lists={lists} onOpen={id => navigate(playlistDetailPath(id))} />
+}
+
+interface HomePosterSectionProps {
+  id: string
+  title: string
+  videos: ScopedVideo[]
+  expanded: boolean
+  onToggle: () => void
+  actions?: ReactNode
+  empty: ReactNode
+}
+
+function HomePosterSection({
+  id, title, videos, expanded, onToggle, actions, empty
+}: HomePosterSectionProps): JSX.Element {
+  const { mode, coverSize } = useDisplayMode()
+  const gridRef = useRef<HTMLDivElement>(null)
+  const [columns, setColumns] = useState(1)
+  const hasVideos = videos.length > 0
+
+  useLayoutEffect(() => {
+    const grid = gridRef.current
+    if (!grid) return
+    // Count the actual auto-fill tracks so cover mode and sidebar changes stay in sync with CSS.
+    const measure = (): void => setColumns(getComputedStyle(grid).gridTemplateColumns.split(' ').length)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(grid)
+    return () => observer.disconnect()
+  }, [hasVideos, mode, coverSize])
+
+  return (
+    <section className={styles.section} aria-labelledby={`${id}-title`}>
+      <div className={styles.sectionHeader}>
+        <h2 className={styles.sectionTitle} id={`${id}-title`}>{title}</h2>
+        <div className={styles.sectionActions}>
+          {videos.length > columns && (
+            <Button size="sm" variant="ghost" aria-expanded={expanded} aria-controls={id} onClick={onToggle}>
+              {expanded ? '收起' : '展开全部'}
+            </Button>
+          )}
+          {actions}
+        </div>
+      </div>
+      {hasVideos ? (
+        <div id={id} ref={gridRef} className={styles.posterGrid} data-cover-mode={mode} data-cover-size={coverSize}>
+          {videos.slice(0, expanded ? undefined : columns).map(video => (
+            <PosterCard builtinActions="watch" key={video.id} video={video} detailLibraryId={video.preferredLibraryId} />
+          ))}
+        </div>
+      ) : empty}
+    </section>
+  )
 }
 
 function createDiscoverySeed(): string {
@@ -75,7 +129,6 @@ async function loadHomeSnapshot(seed: string): Promise<HomeSnapshot> {
 }
 
 export default function HomePage(): JSX.Element {
-  const { mode, coverSize } = useDisplayMode()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const searchRef = useRef<HTMLInputElement>(null)
@@ -83,6 +136,8 @@ export default function HomePage(): JSX.Element {
   const [search, setSearch] = useState(urlSearch)
   const debouncedSearch = useDebounce(search, 300)
   const [seed, setSeed] = useState(() => activeDiscovery.seed)
+  const [discoveryExpanded, setDiscoveryExpanded] = useState(false)
+  const [recentExpanded, setRecentExpanded] = useState(false)
   const scroll = useScrollContainerMemory(`home:${seed}`)
 
   useEffect(() => {
@@ -137,20 +192,6 @@ export default function HomePage(): JSX.Element {
   }
 
   const snapshot = homeQuery.data
-  const discoveryGrid = useRef<HTMLDivElement>(null)
-  const [expanded, setExpanded] = useState(false)
-  const [columns, setColumns] = useState(1)
-  useLayoutEffect(() => {
-    const grid = discoveryGrid.current
-    if (!grid) return
-    // Count the actual auto-fill tracks so cover mode and sidebar changes stay in sync with CSS.
-    const measure = (): void => setColumns(getComputedStyle(grid).gridTemplateColumns.split(' ').length)
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(grid)
-    return () => observer.disconnect()
-  }, [hasSearch, snapshot, mode, coverSize])
-
   const populatedLibrary = snapshot?.libraries.find(library => library.membershipCount > 0)
   const importLibrary = snapshot?.libraries.find(library => library.activeRootCount > 0)
     ?? snapshot?.libraries.find(library => library.isDefault)
@@ -272,74 +313,34 @@ export default function HomePage(): JSX.Element {
             </EmptyState>
           ) : snapshot ? (
             <>
-            <section className={styles.section} aria-labelledby="home-discovery-title">
-              <div className={styles.sectionHeader}>
-                <h2 className={styles.sectionTitle} id="home-discovery-title">随机发现</h2>
-                <div className={styles.discoveryActions}>
-                  {snapshot.discovery.length > columns && (
-                    <Button size="sm" variant="ghost" aria-expanded={expanded} aria-controls="home-discovery"
-                      onClick={() => setExpanded(value => !value)}>
-                      {expanded ? '收起' : '展开全部'}
-                    </Button>
-                  )}
-                  {(snapshot.discovery.length > 0 || hasDiscoverySource) && (
-                    <Button size="sm" disabled={homeQuery.isFetching} onClick={refreshDiscovery}>
-                      <RefreshCw {...UI_ICON_SM} aria-hidden />
-                      换一批
-                    </Button>
-                  )}
-                </div>
-              </div>
-              {snapshot.discovery.length > 0 ? (
-                <div
-                  id="home-discovery"
-                  ref={discoveryGrid}
-                  className={styles.posterGrid}
-                  data-cover-mode={mode}
-                  data-cover-size={coverSize}
-                >
-                  {snapshot.discovery.slice(0, expanded ? undefined : columns).map((video) => (
-                    <PosterCard
-                      builtinActions="watch"
-                      key={video.id}
-                      video={video}
-                      detailLibraryId={video.preferredLibraryId}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <EmptyState
-                  variant="compact"
-                  title="暂无可发现的影片"
-                  description={hasDiscoverySource ? '点击「换一批」查看已导入的影片。' : '可在媒体库的显示设置中开启首页发现。'}
-                />
-              )}
-            </section>
-
-            <section className={styles.section} aria-labelledby="home-recent-title">
-              <div className={styles.sectionHeader}>
-                <h2 className={styles.sectionTitle} id="home-recent-title">近期添加</h2>
-              </div>
-              {snapshot.recent.length > 0 ? (
-                <div
-                  className={styles.posterGrid}
-                  data-cover-mode={mode}
-                  data-cover-size={coverSize}
-                >
-                  {snapshot.recent.map((video) => (
-                    <PosterCard
-                      builtinActions="watch"
-                      key={video.id}
-                      video={video}
-                      detailLibraryId={video.preferredLibraryId}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <EmptyState variant="compact" title="还没有近期添加" />
-              )}
-            </section>
-
+              <HomePosterSection
+                id="home-discovery"
+                title="随机发现"
+                videos={snapshot.discovery}
+                expanded={discoveryExpanded}
+                onToggle={() => setDiscoveryExpanded(value => !value)}
+                actions={(snapshot.discovery.length > 0 || hasDiscoverySource) && (
+                  <Button size="sm" disabled={homeQuery.isFetching} onClick={refreshDiscovery}>
+                    <RefreshCw {...UI_ICON_SM} aria-hidden />
+                    换一批
+                  </Button>
+                )}
+                empty={(
+                  <EmptyState
+                    variant="compact"
+                    title="暂无可发现的影片"
+                    description={hasDiscoverySource ? '点击「换一批」查看已导入的影片。' : '可在媒体库的显示设置中开启首页发现。'}
+                  />
+                )}
+              />
+              <HomePosterSection
+                id="home-recent"
+                title="近期添加"
+                videos={snapshot.recent}
+                expanded={recentExpanded}
+                onToggle={() => setRecentExpanded(value => !value)}
+                empty={<EmptyState variant="compact" title="还没有近期添加" />}
+              />
             </>
           ) : null}
           <HomeBuiltinPlaylists />

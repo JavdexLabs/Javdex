@@ -1,10 +1,13 @@
 import { useEffect, useRef, useSyncExternalStore, type Ref } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Moon, PanelLeft, Search, Sun } from 'lucide-react'
+import type { MediaLibrary } from '@shared/mediaLibraryTypes'
 import { interactionLayers } from '../interaction/interactionLayers'
 import AppBrand from './AppBrand'
 import IconButton from './IconButton'
 import { UI_ICON } from './iconDefaults'
+import { mediaLibraryIdentityStyle } from './mediaLibraryIdentity'
+import { NavIcon } from './NavIcons'
 import { useTheme } from './ThemeProvider'
 import { useToast } from './Toast'
 import styles from './WindowTitleBar.module.css'
@@ -31,7 +34,7 @@ function subscribeHistory(listener: () => void): () => void {
 }
 
 interface WindowTitleBarProps {
-  title: string
+  title: string | Pick<MediaLibrary, 'name' | 'icon' | 'color'>
   titleHostRef: Ref<HTMLDivElement>
   onBackFallback?: () => void
   sidebarHidden: boolean
@@ -103,7 +106,14 @@ export default function WindowTitleBar({
           title={mac ? '前进（⌘]）' : '前进（Alt+→）'} disabled={!canGoForward} onClick={() => navigate(1)} />
       </div>
       <div className={styles.heading}>
-        <span className={styles.title}>{title === '首页' && !showBrand ? 'Javdex' : title}</span>
+        {typeof title === 'string' ? (
+          <span className={styles.title}>{title === '首页' && !showBrand ? 'Javdex' : title}</span>
+        ) : (
+          <span className={styles.library} title={title.name} style={mediaLibraryIdentityStyle(title.color)}>
+            <span className={styles.libraryIcon} aria-hidden><NavIcon name={title.icon} /></span>
+            <span className={styles.title}>{title.name}</span>
+          </span>
+        )}
         <div ref={titleHostRef} className={styles.accessory} />
       </div>
       <div className={styles.cluster} role="group" aria-label="窗口快捷操作">

@@ -122,7 +122,6 @@
   --chrome-padding: 12px;
   --workspace-margin: auto;
   --rail-radius: 23px;
-  --rail-divider: transparent;
   --brand-tracking: 0.025em;
   --nav-section-border-width: 0;
   --nav-list-pad: 0;
@@ -140,10 +139,15 @@
   --nav-selected-text: var(--text-accent);
   --field-placeholder: var(--text-muted);
   --border-field-hover: var(--text-secondary);
-  --shadow-elevated-rail: var(--palette-edge), inset 0 0 0 1px var(--border-subtle), 0 8px 20px -8px var(--palette-shadow);
-  --shadow-window-controls: var(--palette-edge), inset 0 0 0 1px var(--border-subtle), 0 3px 9px -3px var(--palette-shadow);
-  --shadow-header: var(--palette-edge), inset 0 0 0 1px var(--border-subtle), 0 5px 16px -8px var(--palette-shadow);
-  --page-header-border: transparent;
+
+  /* Keep the classic border space. The inset stroke draws the entire glass edge once. */
+  --border-chrome: transparent;
+  --shadow-chrome:
+    inset 0 1px 0 var(--palette-rim),
+    inset 0 0 0 1px var(--border-subtle),
+    0 1px 2px -1px var(--palette-deep-shadow),
+    0 6px 16px -6px var(--palette-shadow);
+  --page-header-border: var(--border-chrome);
   --surface-button: linear-gradient(155deg, var(--palette-shine), transparent 85%), var(--surface-control);
   --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 31%, transparent);
   --shadow: 0 4px 12px var(--palette-shadow), 0 16px 42px -12px var(--palette-deep-shadow);
@@ -165,12 +169,9 @@
   --material-filter: none;
   --tile-filter: none;
   --surface-chrome: var(--surface-panel);
-  --surface-sidebar: var(--surface-panel);
-  --surface-detail-actions: var(--surface-elevated);
   --surface-sheet: var(--surface-panel);
   --surface-popover: var(--surface-elevated);
   --page-header-background: var(--surface-chrome);
-  --detail-actions-border-color: var(--border-subtle);
   --motion-fast: 140ms cubic-bezier(0.2, 0.7, 0.2, 1);
   --motion-med: 210ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }
@@ -181,7 +182,7 @@
   }
 }
 
-/* Only navigation and floating layers sample the backdrop. Long lists use painted surfaces. */
+/* Persistent navigation and toolbars share the dock's painted glass. Overlays can blur content underneath. */
 @supports (backdrop-filter: blur(1px)) {
   @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
     :root[data-theme^='glass-'] {
@@ -198,13 +199,9 @@
         );
       --surface-control: var(--palette-control);
       --material-filter: blur(22px) saturate(135%);
-      --sidebar-filter: blur(16px) saturate(125%);
-      --detail-actions-filter: blur(8px) saturate(115%);
       --dialog-filter: blur(7px) saturate(112%);
       --material-reflection: linear-gradient(145deg, var(--palette-shine), transparent 32%, transparent 76%, var(--palette-shine) 138%);
       --surface-chrome: var(--material-reflection), color-mix(in srgb, var(--surface-panel) 63%, transparent);
-      --surface-sidebar: var(--material-reflection), color-mix(in srgb, var(--surface-panel) 50%, transparent);
-      --surface-detail-actions: color-mix(in srgb, var(--surface-panel) 20%, transparent);
       --surface-sheet: var(--material-reflection), color-mix(in srgb, var(--surface-panel) 78%, transparent);
       --surface-popover: var(--material-reflection), color-mix(in srgb, var(--surface-panel) 93%, transparent);
     }
@@ -223,6 +220,7 @@
     --text-muted: var(--text-primary);
     --text-secondary: var(--text-primary);
     --border-subtle: var(--border-field);
+    --shadow-chrome: inset 0 0 0 1px var(--border-subtle);
     --shadow-nav-selected: inset 0 0 0 2px var(--border-accent);
   }
 }

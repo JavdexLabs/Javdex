@@ -6,11 +6,7 @@
   gap: 12px 16px;
 }
 
-/* Keep the scope and its search field together when the commands wrap. */
-.root[data-leading-search] {
-  flex-wrap: wrap;
-}
-
+/* Leave space for the leading content beside the home search field. */
 .root[data-leading-search] > :is(.searchWrap, input) {
   flex-basis: 160px;
 }
@@ -137,6 +133,23 @@
 }
 
 @media (width <= 1120px) {
+  .root[data-selecting] > :not(.selection, .end) {
+    visibility: visible;
+  }
+}
+
+/* The library's full command group needs its own row before the window breakpoint. */
+@container library-header (width < 960px) {
+  .root {
+    flex-wrap: wrap;
+  }
+
+  .end {
+    width: 100%;
+    padding-left: 0;
+    border-left: 0;
+  }
+
   .root[data-selecting] > :not(.selection, .end) {
     visibility: visible;
   }

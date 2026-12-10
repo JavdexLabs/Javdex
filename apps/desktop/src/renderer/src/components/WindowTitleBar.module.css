@@ -2,10 +2,10 @@
   display: flex;
   flex: 0 0 var(--window-bar-height);
   align-items: center;
-  gap: var(--form-field-gap);
   min-width: 0;
   margin-inline-start: calc(-1 * var(--sidebar-space));
-  padding: 2px calc(var(--window-safe-end) + var(--chrome-inset, 16px)) 0 0;
+  padding-inline-end: calc(var(--window-safe-end) + var(--chrome-inset, 16px));
+  padding-block-end: calc(var(--window-bar-height) - var(--window-controls-height));
   color: var(--text-primary);
   user-select: none;
   app-region: drag;
@@ -21,6 +21,7 @@
   align-items: center;
   justify-content: flex-end;
   flex: 0 0 max(var(--sidebar-space), calc(var(--window-safe-start) + 54px));
+  margin-inline-end: var(--window-history-gap, var(--form-field-gap));
   padding-inline: max(var(--window-safe-start), 20px) 12px;
 }
 
@@ -44,8 +45,7 @@
   padding: 2px;
   border-radius: var(--radius-nav, var(--radius-md));
   background: var(--surface-chrome, var(--surface-panel));
-  box-shadow: var(--shadow-window-controls, inset 0 0 0 1px var(--border-subtle));
-  backdrop-filter: var(--material-filter, none);
+  box-shadow: var(--shadow-chrome, inset 0 0 0 1px var(--border-subtle));
   app-region: no-drag;
 }
 
@@ -69,11 +69,24 @@
   flex: 1;
   min-width: 0;
   align-items: center;
+  margin-inline: var(--form-field-gap);
   gap: var(--form-field-gap);
 }
 
+.library {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--form-label-gap);
+}
+
+.libraryIcon {
+  flex: none;
+  color: var(--media-library-color, var(--text-muted));
+}
+
 .title {
-  flex-shrink: 0;
+  min-width: 0;
   max-width: 100%;
   overflow: hidden;
   font-size: 15px;

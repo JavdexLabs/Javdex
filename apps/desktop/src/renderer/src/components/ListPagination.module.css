@@ -57,10 +57,10 @@
   height: 30px;
   padding: 2px;
   gap: 2px;
-  border: 1px solid var(--rail-divider, var(--border-subtle));
+  border: 1px solid var(--border-chrome, var(--border-subtle));
   border-radius: var(--radius-nav, var(--radius-md));
   background: var(--surface-chrome, var(--surface-control));
-  box-shadow: var(--shadow-window-controls, none);
+  box-shadow: var(--shadow-chrome, none);
 }
 
 .pagerTrack[data-digits='3'] {

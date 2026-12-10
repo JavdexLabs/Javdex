@@ -26,14 +26,37 @@ try {
   const sidebar = page.locator('#desktop-sidebar')
   const drag = () => bar.evaluate(el => getComputedStyle(el).getPropertyValue('app-region'))
   const checkBounds = async () => {
-    const { available, buttons, width, totalWidth } = await bar.evaluate(el => ({
+    const { available, buttons, toolbarItems, width, totalWidth, totalHeight } = await bar.evaluate(el => ({
       available: navigator.windowControlsOverlay.getTitlebarAreaRect().toJSON(),
       buttons: [...el.querySelectorAll('button')].map(b => b.getBoundingClientRect().toJSON()),
+      toolbarItems: [...el.children, ...el.querySelectorAll('[aria-label="Javdex"]')]
+        .map(item => item.getBoundingClientRect().toJSON()),
       width: el.getBoundingClientRect().width,
-      totalWidth: innerWidth
+      totalWidth: innerWidth,
+      totalHeight: innerHeight
     }))
-    assert.equal(width, totalWidth)
+    assert.equal(Math.round(width), totalWidth)
     assert.ok(available.width > 0)
+    const center = available.top + available.height / 2
+    for (const rect of [...toolbarItems, ...buttons]) {
+      assert.ok(Math.abs(rect.top + rect.height / 2 - center) <= 1, 'Align with the native window controls')
+    }
+    // The sidebar slides in from the left on mount and when reopened.
+    await sidebar.evaluate(async el => {
+      await Promise.all(el.getAnimations().map(animation => animation.finished))
+    })
+    const rail = await sidebar.boundingBox()
+    if (rail) {
+      const history = await bar.getByRole('group', { name: '浏览历史' }).boundingBox()
+      assert.ok(Math.abs(rail.y - history.y) <= 1, 'Align the glass sidebar and navigation top edges')
+      const gapBeside = history.x - (rail.x + rail.width)
+      assert.ok(Math.abs(gapBeside - rail.x) <= 1, 'Match the sidebar gap to the outer inset')
+      const titleBar = await bar.boundingBox()
+      const gapBelow = titleBar.y + titleBar.height - history.y - history.height
+      assert.ok(Math.abs(gapBelow - Math.max(8, history.y)) <= 1, 'Keep a compact gap below the native title bar controls')
+      const bottom = totalHeight - rail.y - rail.height
+      assert.ok(Math.abs(rail.x - rail.y) <= 1 && Math.abs(bottom - rail.y) <= 1, 'Equal glass sidebar insets')
+    }
     for (const rect of buttons) {
       assert.ok(rect.left >= available.left && rect.right <= available.right, 'Avoid the native window controls')
     }
@@ -44,7 +67,8 @@ try {
 
   await button('切换到夜晚配色').waitFor()
   await win.evaluate(w => w.setContentSize(1000, 640))
-  await page.waitForFunction(() => innerWidth === 1000)
+  // At fractional display scales Electron rounds through physical pixels.
+  await page.waitForFunction(() => Math.abs(innerWidth - 1000) <= 1)
   await checkBounds()
   await sidebar.getByRole('link', { name: '演员', exact: true }).click()
   await page.waitForURL(/#\/actresses/)

@@ -81,6 +81,40 @@ const surfaces = [
 const skippedSurfaces = new Set((process.env.JAVDEX_WHOLE_PAGE_SKIP ?? '').split(',').map(name => name.trim()).filter(Boolean))
 const requestedSurfaces = new Set((process.env.JAVDEX_WHOLE_PAGE ?? '').split(',').map(name => name.trim()).filter(Boolean))
 const themes = (process.env.JAVDEX_WHOLE_PAGE_THEMES ?? 'graphite,light').split(',')
+
+async function checkGlassChrome(page, titleBar, scope, surface, id) {
+  const expected = await page.evaluate(() => {
+    const swatch = document.createElement('div')
+    swatch.style.background = 'var(--surface-chrome)'
+    swatch.style.boxShadow = 'var(--shadow-chrome)'
+    document.body.append(swatch)
+    const { backgroundColor, backgroundImage, boxShadow } = getComputedStyle(swatch)
+    swatch.remove()
+    return { backgroundColor, backgroundImage, boxShadow, extraBorder: false, backdropFilter: 'none', opacity: '1' }
+  })
+  assert.notEqual(expected.boxShadow, 'none', `${id}: glass chrome needs a visible edge`)
+  const panels = [
+    page.locator('#desktop-sidebar'),
+    titleBar.getByRole('group', { name: '浏览历史', exact: true }),
+    titleBar.getByRole('group', { name: '窗口快捷操作', exact: true })
+  ]
+  if (surface.detail) panels.push(scope.getByRole('toolbar', { name: /操作$/ }))
+  if (surface.name === 'library') panels.push(page.getByRole('searchbox', { name: surface.search, exact: true }).locator('../..'))
+  if (surface.name === 'appearance') panels.push(page.getByRole('navigation', { name: '设置分类' }))
+  for (const panel of panels) {
+    const actual = await panel.evaluate(async el => {
+      // The rail fades in on mount, including a short transition with reduced motion.
+      await Promise.all(el.getAnimations().map(animation => animation.finished))
+      const style = getComputedStyle(el)
+      const { backgroundColor, backgroundImage, boxShadow, backdropFilter, opacity } = style
+      const extraBorder = ['Top', 'Right', 'Bottom', 'Left'].some(side =>
+        parseFloat(style[`border${side}Width`]) > 0 && style[`border${side}Color`] !== 'rgba(0, 0, 0, 0)')
+      return { backgroundColor, backgroundImage, boxShadow, extraBorder, backdropFilter, opacity }
+    })
+    assert.deepEqual(actual, expected, `${id}: ${panel} must match the docked player surface`)
+  }
+}
+
 for (const name of [...skippedSurfaces, ...requestedSurfaces]) {
   assert.ok(surfaces.some(surface => surface.name === name), `Unknown whole-page surface: ${name}`)
 }
@@ -187,6 +221,7 @@ try {
             await info.getByText('共 48 部', { exact: true }).waitFor()
           }
         }
+        if (theme.startsWith('glass-') && state === 'ready') await checkGlassChrome(page, titleBar, scope, surface, id)
         await page.screenshot({ path: path.join(output, `${id}.png`), caret: 'hide' })
         // Keep the independently discovered error-contract mismatch red-capable;
         // the geometry matrix does not claim that every business message is correct.
@@ -195,7 +230,7 @@ try {
         }
         const metrics = await page.evaluate(() => {
           const aside = document.querySelector('aside').getBoundingClientRect()
-          return { sidebarWidth: aside.width, documentWidth: document.documentElement.scrollWidth,
+          return { sidebarWidth: aside.width, sidebarLeft: aside.left, documentWidth: document.documentElement.scrollWidth,
             documentHeight: document.documentElement.scrollHeight, viewportWidth: innerWidth, viewportHeight: innerHeight }
         })
         if (surface.route.startsWith('/settings/') && surface.name !== 'pluginDev') {
@@ -219,7 +254,8 @@ try {
               getComputedStyle(el).opacity === '0' && getComputedStyle(el).pointerEvents === 'none')))
           assert.equal(stacked, true, `${id}: parent detail must be visually and pointer obscured`)
         }
-        assert.equal(metrics.sidebarWidth, width > 1120 ? 210 : 176)
+        const sidebarSpace = (width > 1120 ? 210 : 176) + (theme.startsWith('glass-') ? 12 : 0)
+        assert.equal(metrics.sidebarLeft + metrics.sidebarWidth, sidebarSpace, `${id}: sidebar moved the workspace`)
         assert.equal(metrics.documentWidth, width, `${id}: horizontal overflow`)
         assert.equal(metrics.documentHeight, height, `${id}: outer scroll instead of pane scroll`)
         assert.deepEqual(await page.evaluate(() => window.fixtureUnexpected), [], `${id}: unknown API calls`)
@@ -241,6 +277,40 @@ try {
         }
         if (surface.search && state === 'ready') {
           const input = page.getByRole('searchbox', { name: surface.search, exact: true })
+          if (surface.name === 'library') {
+            const libraryName = '样式验收媒体库：较长中文名称'
+            await titleBar.getByText(libraryName, { exact: true }).waitFor()
+            assert.equal(await titleBar.getByText('媒体库', { exact: true }).count(), 0)
+            assert.equal(await page.locator('main').getByText(libraryName, { exact: true }).count(), 0)
+            for (const testWidth of width === 1440 ? [1128, 1440] : [width]) {
+              await page.setViewportSize({ width: testWidth, height })
+              const toolbar = await input.evaluate(search => {
+                const row = search.parentElement
+                const commands = search.nextElementSibling
+                const field = search.getBoundingClientRect()
+                const filter = commands.querySelector('button').getBoundingClientRect()
+                const count = commands.querySelector('[data-width="media"]').getBoundingClientRect()
+                const bounds = row.getBoundingClientRect()
+                const header = row.parentElement.getBoundingClientRect()
+                const sidebar = document.querySelector('#desktop-sidebar').getBoundingClientRect()
+                return { stacked: filter.top >= field.bottom, divider: getComputedStyle(commands).borderLeftWidth,
+                  outerGapDifference: innerWidth - header.right - sidebar.left,
+                  sidebarGapDifference: header.left - sidebar.right - sidebar.left,
+                  searchInset: field.left - bounds.left, searchGap: bounds.right - field.right,
+                  filterInset: filter.left - bounds.left, countGap: bounds.right - count.right }
+              })
+              assert.ok(Math.abs(toolbar.searchInset) < 1, `${id}: search starts the library toolbar at ${testWidth}px`)
+              assert.ok(Math.abs(toolbar.outerGapDifference) < 1, `${id}: match library and sidebar window insets at ${testWidth}px`)
+              assert.ok(Math.abs(toolbar.sidebarGapDifference) < 1, `${id}: match the middle gap to the window inset at ${testWidth}px`)
+              assert.equal(toolbar.stacked, testWidth !== 1440, `${id}: unexpected command row at ${testWidth}px`)
+              assert.ok(Math.abs(toolbar.countGap) < 1)
+              if (toolbar.stacked) {
+                assert.equal(toolbar.divider, '0px')
+                assert.ok(Math.abs(toolbar.searchGap) < 1 && Math.abs(toolbar.filterInset) < 1,
+                  `${id}: wrapped library search and commands must span the header at ${testWidth}px`)
+              }
+            }
+          }
           await input.focus()
           await page.keyboard.press('Tab')
           const focus = await page.evaluate(() => {

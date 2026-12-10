@@ -3,11 +3,11 @@
 
   --toolbar-control-h: var(--control-h-md);
 
-  margin: 0 var(--chrome-inset, 0) 0;
+  margin-inline: var(--window-inset, var(--chrome-inset, 0));
   padding: var(--chrome-padding, 16px 24px 12px);
   border-radius: var(--radius-sheet, 0);
   border-bottom: 1px solid var(--page-header-border, var(--border-subtle));
   background: var(--page-header-background, color-mix(in srgb, var(--surface-base) 92%, var(--surface-panel)));
-  box-shadow: var(--shadow-header, none);
+  box-shadow: var(--shadow-chrome, none);
   transition: background var(--motion-med), border-color var(--motion-med);
 }

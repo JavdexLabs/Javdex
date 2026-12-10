@@ -11,7 +11,7 @@
   padding: var(--chrome-padding, 16px 24px 12px);
   border-radius: var(--radius-sheet, 0);
   border-bottom: 1px solid var(--page-header-border, var(--border-subtle));
-  box-shadow: var(--shadow-header, none);
+  box-shadow: var(--shadow-chrome, none);
   background: var(--surface-chrome, var(--surface-base));
   container-type: inline-size;
 }

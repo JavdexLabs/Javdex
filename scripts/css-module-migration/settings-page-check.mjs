@@ -16,7 +16,7 @@ function contrast(foreground, background) {
   return (Math.max(text, bg) + 0.05) / (Math.min(text, bg) + 0.05)
 }
 
-// Sample painted padding on both ends of the control, including gradients and translucent fills.
+// Sample both ends at mid-height so inset rounded outlines do not skew the fill contrast.
 async function checkContrast(button, name) {
   const foreground = await button.evaluate(el => {
     const ctx = new OffscreenCanvas(1, 1).getContext('2d')
@@ -26,7 +26,7 @@ async function checkContrast(button, name) {
   })
   const { data, info } = await sharp(await button.screenshot()).removeAlpha().raw().toBuffer({ resolveWithObject: true })
   const ratio = Math.min(...[9, info.width - 10].map(x => {
-    const offset = (info.width * 5 + x) * info.channels
+    const offset = (info.width * Math.floor(info.height / 2) + x) * info.channels
     return contrast(foreground, data.subarray(offset, offset + 3))
   }))
   assert.ok(ratio >= 4.5, `${name} contrast ${ratio.toFixed(2)}`)

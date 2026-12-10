@@ -107,15 +107,20 @@ export async function checkAppearance({ page, name, width, theme, output }) {
   assert.equal(await palette(), 'glass-night')
   if (width === 1440 && theme === 'graphite') {
     const session = await page.context().newCDPSession(page)
-    const filters = () => page.evaluate(() => {
+    const surfaces = () => page.evaluate(() => {
       const style = getComputedStyle(document.documentElement)
-      return ['--material-filter', '--dialog-filter', '--sidebar-filter', '--detail-actions-filter']
-        .map(key => style.getPropertyValue(key).trim() || 'none')
+      const token = name => style.getPropertyValue(name).trim()
+      return {
+        solidChrome: token('--surface-chrome') === token('--surface-panel'),
+        filters: [token('--material-filter'), token('--dialog-filter') || 'none']
+      }
     })
-    for (const filter of await filters()) assert.match(filter, /blur/)
+    const glassSurfaces = await surfaces()
+    assert.equal(glassSurfaces.solidChrome, false)
+    for (const filter of glassSurfaces.filters) assert.match(filter, /blur/)
     for (const [name, value] of [['prefers-reduced-transparency', 'reduce'], ['prefers-contrast', 'more']]) {
       await session.send('Emulation.setEmulatedMedia', { features: [{ name, value }] })
-      for (const filter of await filters()) assert.equal(filter, 'none')
+      assert.deepEqual(await surfaces(), { solidChrome: true, filters: ['none', 'none'] }, name)
       await checkGlassContrast(page)
     }
     await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })

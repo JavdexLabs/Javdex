@@ -30,7 +30,19 @@ import { mediaLibraryIdentityStyle } from './mediaLibraryIdentity'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
 import { SidebarNavIcon, SidebarNavLabel, SidebarNavLink, SidebarNavRow } from './SidebarNav'
 
-export default function MediaLibraryNav(): JSX.Element {
+export function useNavigationLibraries() {
+  const { catalogReadsEnabled } = useDesktopSession()
+  return useQuery({
+    queryKey: mediaLibraryKeys.fullList(),
+    queryFn: () => api.mediaLibraries.list({ includeArchived: true }),
+    staleTime: 10_000,
+    enabled: catalogReadsEnabled
+  })
+}
+
+export default function MediaLibraryNav({ librariesQuery }: {
+  librariesQuery: ReturnType<typeof useNavigationLibraries>
+}): JSX.Element {
   const location = useLocation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -42,13 +54,7 @@ export default function MediaLibraryNav(): JSX.Element {
   useEffect(() => {
     if (activeLibraryId) rememberMediaLibrarySettingsLibraryId(activeLibraryId)
   }, [activeLibraryId])
-  const { catalogReadsEnabled, session } = useDesktopSession()
-  const librariesQuery = useQuery({
-    queryKey: mediaLibraryKeys.fullList(),
-    queryFn: () => api.mediaLibraries.list({ includeArchived: true }),
-    staleTime: 10_000,
-    enabled: catalogReadsEnabled
-  })
+  const { session } = useDesktopSession()
   const activeLibraries = (librariesQuery.data ?? []).filter(
     (library) => library.status === 'active'
   )

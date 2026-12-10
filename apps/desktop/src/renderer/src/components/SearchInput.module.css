@@ -34,7 +34,7 @@
 .root[data-variant='toolbar'] {
   box-sizing: border-box;
   min-width: 160px;
-  max-width: min(420px, 48vw);
+  max-width: var(--toolbar-search-max-width, min(420px, 48vw));
   height: var(--toolbar-control-h, var(--control-h-md));
   min-height: var(--toolbar-control-h, var(--control-h-md));
   padding: 0 14px 0 36px;

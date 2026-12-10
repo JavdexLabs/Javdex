@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNo
 import { resolveMediaSrc } from '../api'
 import { getDetailPosterScope } from '../listView/detailPosterScope'
 import { getDetailBackFallback } from '../listView/listNavigation'
+import { parseMediaLibraryRoute } from '../listView/mediaLibraryRoutes'
 import { clearListScrollForPrimaryNav } from '../listView/listViewMemory'
 import {
   primaryListRoot,
@@ -20,7 +21,7 @@ import { useTheme } from './ThemeProvider'
 import { usePluginDevLeaveGuard } from './pluginDev/PluginDevLeaveGuard'
 import { NavIcon, type NavIconName } from './NavIcons'
 import { ROUTE_PATH } from '../listView/routePaths'
-import MediaLibraryNav from './MediaLibraryNav'
+import MediaLibraryNav, { useNavigationLibraries } from './MediaLibraryNav'
 import { type PendingInboxBadgeValue } from '../pendingInboxState'
 import {
   isGlobalSearchShortcut,
@@ -171,6 +172,11 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
   const { getBackground } = useAppBackground()
   const { isOpen: imagePreviewOpen } = useImagePreviewOverlay()
   const { privacyMode } = useTheme()
+  const librariesQuery = useNavigationLibraries()
+  const libraryRoute = parseMediaLibraryRoute(location.pathname)
+  const titleLibrary = libraryRoute?.kind === 'list'
+    ? librariesQuery.data?.find(library => library.id === libraryRoute.libraryId)
+    : undefined
   const facetActive = NAV_FACETS.some((n) => location.pathname.startsWith(n.to))
   const detailScope = getDetailPosterScope(location.pathname)
   const background = getBackground(detailScope)
@@ -224,7 +230,7 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
         <nav className={styles.nav}>
           <div className={styles.browseNav}>
             <NavItems items={NAV_MAIN.slice(0, 1)} />
-            <MediaLibraryNav />
+            <MediaLibraryNav librariesQuery={librariesQuery} />
             <div role="group" aria-label="全局浏览">
               <NavItems items={NAV_MAIN.slice(1)} />
               <div className={styles.group} data-active={facetActive || undefined}>
@@ -243,7 +249,7 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
       </aside>
       <div className={styles.workspace}>
         <WindowTitleBar
-          title={windowTitle(location.pathname, detailScope)}
+          title={titleLibrary ?? windowTitle(location.pathname, detailScope)}
           titleHostRef={setTitleHost}
           onBackFallback={getDetailBackFallback(navigate, location, detailScope)}
           sidebarHidden={sidebarHidden}

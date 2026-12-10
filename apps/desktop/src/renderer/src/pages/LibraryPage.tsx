@@ -84,7 +84,6 @@ import { mediaLibraryKeys, videoKeys } from '../query/queryKeys'
 import { invalidateVideoLibraryQueries } from '../query/invalidateLibraryQueries'
 import { useBatchScrapeActivity } from '../hooks/useBatchScrapeActivity'
 import ListMaintenanceBanner from '../components/ListMaintenanceBanner'
-import { mediaLibraryIdentityStyle } from '../components/mediaLibraryIdentity'
 import EmptyState from '../components/EmptyState'
 import ListSurface from '../components/ListSurface'
 import SelectionToolbar from '../components/SelectionToolbar'
@@ -100,7 +99,6 @@ import {
   MAINTENANCE_HINT_KEYS
 } from '../utils/maintenanceHints'
 import Button from '../components/Button'
-import { NavIcon } from '../components/NavIcons'
 import styles from './LibraryPage.module.css'
 import { mediaLibrarySurfaceMode } from './mediaLibrarySurfaceState'
 import { rememberRecentMediaLibraryId } from '../listView/recentMediaLibrary'
@@ -715,18 +713,6 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
       <ListPage >
         <PageHeader>
           <ListToolbar
-            leading={
-              <div
-                className={styles.identity}
-                style={mediaLibraryIdentityStyle(library.color)}
-                title={library.name}
-              >
-                <span className={styles.identityIcon} aria-hidden>
-                  <NavIcon name={library.icon} />
-                </span>
-                <span className={styles.identityName}>{library.name}</span>
-              </div>
-            }
             title="已归档媒体库"
             controls={
               <Button
@@ -762,7 +748,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
 
   return (
     <ListPage >
-      <PageHeader>
+      <PageHeader className={styles.header}>
         <ListToolbar
           selection={selectionMode && (
             <SelectionToolbar
@@ -807,20 +793,6 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
               ]}
             />
           )}
-          leading={
-            library ? (
-              <div
-                className={styles.identity}
-                style={mediaLibraryIdentityStyle(library.color)}
-                title={library.name}
-              >
-                <span className={styles.identityIcon} aria-hidden>
-                  <NavIcon name={library.icon} />
-                </span>
-                <span className={styles.identityName}>{library.name}</span>
-              </div>
-            ) : undefined
-          }
           search={{
             value: searchInput,
             placeholder: '搜索番号、标题或演员（含别名）…',

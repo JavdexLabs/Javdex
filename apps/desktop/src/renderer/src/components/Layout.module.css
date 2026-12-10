@@ -8,7 +8,16 @@
 .root {
   --sidebar-width: 210px;
   --sidebar-space: calc(var(--sidebar-width) + var(--chrome-inset, 0px));
-  --window-bar-height: 56px;
+  --window-bar-max-height: 56px;
+  --window-bar-height: var(--window-bar-max-height);
+  --window-controls-height: clamp(
+    var(--control-h-md),
+    env(titlebar-area-height, var(--window-bar-max-height)),
+    var(--window-bar-max-height)
+  );
+
+  /* Use the space above the title bar controls between the glass surfaces too. */
+  --window-inset: min(var(--chrome-inset, 0px), (var(--window-controls-height) - var(--control-h-md)) / 2);
 
   position: relative;
   display: flex;
@@ -22,6 +31,11 @@
   user-select: none;
 }
 
+:where(:root[data-theme^='glass-']) .root {
+  --window-history-gap: var(--window-inset);
+  --window-bar-height: max(var(--window-controls-height), var(--window-inset) + var(--control-h-md) + var(--form-label-gap));
+}
+
 .root[data-sidebar-hidden] {
   --sidebar-space: 0px;
 }
@@ -31,19 +45,21 @@
 }
 
 .sidebar {
+  /* Extend only the surface, keeping navigation in place. */
+  --rail-extension: calc(var(--chrome-inset, 0px) - var(--window-inset));
+
   position: relative;
   z-index: 1;
-  width: var(--sidebar-width);
+  width: calc(var(--sidebar-width) + var(--rail-extension));
   flex-shrink: 0;
-  margin: var(--chrome-inset, 0) 0 var(--chrome-inset, 0) var(--chrome-inset, 0);
+  margin: var(--window-inset) 0 var(--window-inset) var(--window-inset);
   border-radius: var(--rail-radius, 0);
-  background: var(--surface-sidebar, var(--surface-panel));
-  box-shadow: var(--shadow-elevated-rail, none);
-  backdrop-filter: var(--sidebar-filter, none);
-  border-right: 1px solid var(--rail-divider, var(--border-subtle));
+  background: var(--surface-chrome, var(--surface-panel));
+  box-shadow: var(--shadow-chrome, none);
+  border-right: 1px solid var(--border-chrome, var(--border-subtle));
   display: flex;
   flex-direction: column;
-  padding: calc(var(--window-bar-height) - var(--chrome-inset, 0px) + 6px) 12px 12px;
+  padding: calc(var(--window-bar-max-height) - var(--window-inset) + 6px) 12px 12px;
   transition: opacity var(--motion-fast), translate var(--motion-med);
 }
 
@@ -74,8 +90,8 @@
 .root[data-background='true'] > .sidebar {
   --surface-sidebar-group: transparent;
 
-  background: var(--surface-sidebar, color-mix(in srgb, var(--surface-panel) 68%, transparent));
-  border-right-color: var(--rail-divider, color-mix(in srgb, var(--border-subtle) 72%, transparent));
+  background: var(--surface-chrome, color-mix(in srgb, var(--surface-panel) 68%, transparent));
+  border-right-color: var(--border-chrome, color-mix(in srgb, var(--border-subtle) 72%, transparent));
 }
 
 .nav {
@@ -83,6 +99,7 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  margin: 0 0 var(--rail-extension) var(--rail-extension);
 }
 
 .spacer {
@@ -199,7 +216,7 @@
   --list-page-background: var(--workspace-background, color-mix(in srgb, var(--surface-base) 34%, transparent));
   --detail-scroll-background: var(--list-page-background);
   --page-header-background: transparent;
-  --page-header-border: color-mix(in srgb, var(--border-subtle) 58%, transparent);
+  --page-header-border: var(--border-chrome, color-mix(in srgb, var(--border-subtle) 58%, transparent));
   --detail-pane-overlay-background: transparent;
   --detail-pane-overlay-shadow: var(--shadow-photo-frame, inset 0 0 0 1px color-mix(in srgb, var(--border-subtle) 58%, transparent));
   --detail-actions-border-color: color-mix(in srgb, var(--text-primary) 13%, transparent);

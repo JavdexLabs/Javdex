@@ -38,12 +38,28 @@ it('a late startup snapshot cannot overwrite authentication failure; recovery pr
   }
   try {
     await act(async () => { renderer = TestRenderer.create(<DesktopSessionProvider><Draft /></DesktopSessionProvider>) })
+    assert.equal(renderer!.root.findByType('span').children[0], 'starting')
     await act(async () => notify(snapshot('authInvalid')))
     await act(async () => { resolveInitial(snapshot('available')); await initial })
     assert.equal(renderer!.root.findByType('span').children[0], 'authInvalid')
     await act(async () => notify(snapshot('available', 2)))
     assert.equal(renderer!.root.findByType('span').children[0], 'available')
     assert.equal(renderer!.root.findByType('input').props.value, '未保存的演员姓名')
+  } finally { Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow }) }
+})
+
+it('keeps catalog reads disabled if the initial session request fails', async () => {
+  const originalWindow = globalThis.window
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { api: { metadataTranslation, desktop: {
+    getSession: async () => { throw new Error('connection unavailable') }
+  } } } })
+  function Status(): JSX.Element {
+    const { session, catalogReadsEnabled, capabilities } = useDesktopSession()
+    return <span>{[session.state, catalogReadsEnabled, capabilities.editCatalog.allowed, session.message].join('/')}</span>
+  }
+  try {
+    await act(async () => { renderer = TestRenderer.create(<DesktopSessionProvider><Status /></DesktopSessionProvider>) })
+    assert.equal(renderer!.root.findByType('span').children[0], 'disconnected/false/false/connection unavailable')
   } finally { Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow }) }
 })
 
@@ -74,7 +90,14 @@ it('reloads a mounted home query when the initial remote session arrives', async
     capabilities: {} as DesktopSessionSnapshot['capabilities']
   })
   let calls = 0
+  let catalogReads = 0
   function HomeQuery(): JSX.Element {
+    const { catalogReadsEnabled } = useDesktopSession()
+    useQuery({
+      queryKey: ['media-libraries', 'startup-regression'],
+      queryFn: async () => ++catalogReads,
+      enabled: catalogReadsEnabled
+    })
     const result = useQuery({
       queryKey: ['home', 'startup-regression'],
       queryFn: async () => {
@@ -102,6 +125,7 @@ it('reloads a mounted home query when the initial remote session arrives', async
     )
   })
   assert.equal(calls, 1)
+  assert.equal(catalogReads, 0)
   assert.equal(text(), 'loading')
 
   await act(async () => {
@@ -114,4 +138,12 @@ it('reloads a mounted home query when the initial remote session arrives', async
   await act(async () => onSessionChanged(snapshot(3)))
   assert.equal(calls, 3)
   await waitForText('loaded-3')
+
+  const readsBeforeDisconnect = catalogReads
+  assert.ok(readsBeforeDisconnect > 0)
+  const offline = snapshot(4)
+  offline.session.state = 'disconnected'
+  await act(async () => onSessionChanged(offline))
+  await waitForText('loaded-4')
+  assert.equal(catalogReads, readsBeforeDisconnect)
 })

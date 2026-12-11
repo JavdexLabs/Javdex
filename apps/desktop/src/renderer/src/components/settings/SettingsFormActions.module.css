@@ -256,20 +256,20 @@ button.status:hover {
 }
 
 .technical {
+  --copy-width: 100px;
+
   position: relative;
   margin-top: var(--form-field-gap);
   border-top: 1px solid var(--border-subtle);
-  padding-top: var(--settings-gap-sm, 8px);
 }
 
 .technical summary {
   display: flex;
-  height: var(--control-h-sm);
+  min-height: var(--control-h-md);
   align-items: center;
   gap: var(--settings-gap-sm, 8px);
-  padding-right: 110px;
+  padding-inline: var(--form-field-gap);
   color: var(--text-secondary);
-  cursor: pointer;
   font-size: var(--settings-fs-secondary, 12px);
   list-style: none;
 }
@@ -286,16 +286,15 @@ button.status:hover {
   transform: none;
 }
 
-.technical summary:focus-visible {
-  outline: var(--focus-outline);
-  outline-offset: 1px;
+.technical[open] summary {
+  margin-inline-end: calc(var(--copy-width) + var(--form-label-gap));
 }
 
 .copy {
   position: absolute;
   right: 0;
-  top: var(--settings-gap-sm, 8px);
-  width: 100px;
+  top: calc((var(--control-h-md) - var(--control-h-sm)) / 2);
+  width: var(--copy-width);
   gap: var(--settings-gap-sm, 8px);
 }
 

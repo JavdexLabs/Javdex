@@ -21,6 +21,7 @@ import type { ModelManagementSnapshot } from '@shared/modelManagementTypes'
 import { NETWORK_PROXY_ROUTE_LABELS, networkProxySettings } from '@shared/networkProxy'
 import type { BatchProgress } from '@shared/batchScrapeTypes'
 import { api } from '../../api'
+import { useDesktopSession } from '../../desktop/DesktopSessionContext'
 import { UI_ICON_SM } from '../iconDefaults'
 import { useToast } from '../Toast'
 import { useLibraryOverviewStats } from '../../hooks/useLibraryOverviewStats'
@@ -103,8 +104,7 @@ interface SettingsOverviewPanelProps {
   actressConflictGroupCount: number
   mediaLibraryCount: number
   mediaLibraryRootCount: number
-  mediaLibrariesLoading: boolean
-  mediaLibrariesError: boolean
+  mediaLibrariesStatus: 'pending' | 'error' | 'success' | 'unavailable'
   statsRefreshKey?: number
   onNavigate: (group: SettingsGroup, tab?: SettingsTab, hash?: string) => void
   onOpenMediaLibrarySettings: () => void
@@ -360,8 +360,7 @@ export default function SettingsOverviewPanel({
   actressConflictGroupCount,
   mediaLibraryCount,
   mediaLibraryRootCount,
-  mediaLibrariesLoading,
-  mediaLibrariesError,
+  mediaLibrariesStatus,
   statsRefreshKey = 0,
   onNavigate,
   onOpenMediaLibrarySettings,
@@ -383,6 +382,7 @@ export default function SettingsOverviewPanel({
 }: SettingsOverviewPanelProps): JSX.Element {
   const toast = useToast()
   const { stats, isLoading: statsLoading } = useLibraryOverviewStats(statsRefreshKey)
+  const { catalogReadsEnabled } = useDesktopSession()
   const [modelManagement, setModelManagement] = useState<ModelManagementSnapshot | null>(null)
   const [modelManagementError, setModelManagementError] = useState<string | null>(null)
   const [webAccess, setWebAccess] = useState<WebAccessStatus | null>(null)
@@ -417,6 +417,17 @@ export default function SettingsOverviewPanel({
   )?.resolution
 
   const videoTotal = stats?.videos.total ?? 0
+  const libraryStatus = {
+    pending: { value: '读取中…', detail: '正在读取独立媒体库配置' },
+    unavailable: { value: '暂不可用', detail: '查看资料库连接' },
+    error: { value: '读取失败', detail: '无法读取独立媒体库状态' },
+    success: {
+      value: `${mediaLibraryCount} 个媒体库`,
+      detail: mediaLibraryRootCount > 0
+        ? `${mediaLibraryRootCount} 个来源目录${stats ? ` · ${formatCount(videoTotal)} 部影片` : ''}`
+        : '添加来源目录'
+    }
+  }[mediaLibrariesStatus]
   const actressFemaleTotal = stats?.actresses.female ?? 0
   const videoScraped = stats?.videos.scraped ?? 0
   const actressScraped = stats?.actresses.scraped ?? 0
@@ -522,23 +533,9 @@ export default function SettingsOverviewPanel({
           <SettingsStatusCard
             icon={FolderOpen}
             label="媒体库"
-            value={
-              mediaLibrariesError
-                ? '读取失败'
-                : mediaLibrariesLoading
-                  ? '读取中…'
-                  : `${mediaLibraryCount} 个媒体库`
-            }
-            detail={
-              mediaLibrariesError
-                ? '无法读取独立媒体库状态'
-                : mediaLibrariesLoading
-                ? '正在读取独立媒体库配置'
-                : mediaLibraryRootCount > 0
-                  ? `${mediaLibraryRootCount} 个来源目录 · ${formatCount(videoTotal)} 部影片`
-                  : '添加来源目录'
-            }
-            attention={mediaLibrariesError || (!mediaLibrariesLoading && mediaLibraryRootCount === 0)}
+            {...libraryStatus}
+            attention={mediaLibrariesStatus === 'error' || mediaLibrariesStatus === 'unavailable' ||
+              (mediaLibrariesStatus === 'success' && mediaLibraryRootCount === 0)}
             onClick={onOpenMediaLibrarySettings}
           />
           <SettingsStatusCard
@@ -603,7 +600,7 @@ export default function SettingsOverviewPanel({
         </div>
       </SettingsPanel>
 
-      <div className={styles.mediaGrid} data-settings-media-grid>
+      {catalogReadsEnabled && <div className={styles.mediaGrid} data-settings-media-grid>
         <SettingsPanel className={styles.mediaCard} aria-label="影片刮削概览">
           <div className={styles.mediaHead}>
             <h3 className={styles.mediaTitle}>影片刮削概览</h3>
@@ -725,7 +722,7 @@ export default function SettingsOverviewPanel({
             onDiscard={onDiscardActressBatch}
           />
         </SettingsPanel>
-      </div>
+      </div>}
 
       <SettingsPanel aria-label="Agent 工具">
         <SettingsPanelTitle standalone>Agent 工具</SettingsPanelTitle>

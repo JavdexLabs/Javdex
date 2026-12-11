@@ -64,6 +64,8 @@
 }
 
 .disclosure {
+  --disclosure-chevron-size: 12px;
+
   min-width: 0;
   border-top: 1px solid var(--border-subtle);
 }
@@ -72,12 +74,11 @@
   display: flex;
   min-height: var(--control-h-md);
   align-items: center;
-  padding-block: 8px;
-  gap: 8px;
-  border-radius: var(--radius-sm);
+  padding: var(--form-label-gap) var(--form-field-gap);
+  gap: var(--form-label-gap);
   color: var(--text-secondary);
   font-size: var(--settings-fs-secondary, 12px);
-  cursor: pointer;
+  overflow-wrap: anywhere;
   list-style: none;
 }
 
@@ -85,18 +86,14 @@
   display: none;
 }
 
-.disclosureSummary:hover {
+.disclosureSummary:hover,
+.disclosure[open] > .disclosureSummary {
   color: var(--text-primary);
-  background: var(--surface-control-hover);
-}
-
-.disclosureSummary:focus-visible {
-  outline: var(--focus-outline);
-  outline-offset: -2px;
 }
 
 .disclosureChevron {
-  flex: 0 0 auto;
+  flex: 0 0 var(--disclosure-chevron-size);
+  color: var(--text-muted);
   transform: rotate(var(--disclosure-rotation, 0deg));
   transition: transform var(--motion-fast);
 }
@@ -108,7 +105,8 @@
 .disclosureBody {
   display: grid;
   min-width: 0;
-  padding: 4px 0 12px 22px;
+  padding: 4px 0 var(--form-field-gap);
+  padding-inline-start: calc(var(--form-field-gap) + var(--disclosure-chevron-size) + var(--form-label-gap));
   gap: 10px;
   color: var(--text-muted);
   font-size: var(--settings-fs-secondary, 12px);

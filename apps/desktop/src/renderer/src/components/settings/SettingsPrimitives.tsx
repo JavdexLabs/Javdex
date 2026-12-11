@@ -4,6 +4,7 @@ import { ChevronRight, Minus, Plus } from 'lucide-react'
 import type { SettingsGroup, SettingsTab, SettingsTabItem } from '../../settings/settingsRoutes'
 import { settingsTabDomId, settingsTabPanelDomId } from '../../settings/settingsRoutes'
 import EmptyState from '../EmptyState'
+import disclosureRow from '../DisclosureRow.module.css'
 import { AppFormField } from '../FormPrimitives'
 import { UI_ICON_SM } from '../iconDefaults'
 import Switch from '../Switch'
@@ -267,7 +268,10 @@ export function SettingsDisclosure({ title, children, defaultOpen = false, class
 }): JSX.Element {
   return (
     <details className={`${styles.disclosure}${className ? ` ${className}` : ''}`} open={defaultOpen || undefined}>
-      <summary className={styles.disclosureSummary}><ChevronRight className={styles.disclosureChevron} {...UI_ICON_SM} aria-hidden /><span>{title}</span></summary>
+      <summary className={`${disclosureRow.trigger} ${styles.disclosureSummary}`}>
+        <ChevronRight className={styles.disclosureChevron} {...UI_ICON_SM} aria-hidden />
+        <span>{title}</span>
+      </summary>
       <div className={styles.disclosureBody}>{children}</div>
     </details>
   )

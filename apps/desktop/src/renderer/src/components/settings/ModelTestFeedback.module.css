@@ -20,21 +20,8 @@
   list-style: none;
 }
 
-.statusRow[data-interactive] {
-  cursor: pointer;
-}
-
 .statusRow::-webkit-details-marker {
   display: none;
-}
-
-.statusRow:focus-visible {
-  outline: var(--focus-outline);
-  outline-offset: -2px;
-}
-
-.statusRow[data-interactive]:hover {
-  background: var(--surface-control-hover);
 }
 
 .statusIcon {

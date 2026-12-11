@@ -3,6 +3,8 @@ import { modelState } from '../ui-regression/local-models.mjs'
 import { createRoot } from 'react-dom/client'
 import { createHashRouter, RouterProvider } from 'react-router-dom'
 import { DEFAULT_SETTINGS } from '@shared/settingsTypes'
+import { EMPTY_DESKTOP_SESSION } from '@shared/desktop/session'
+import { DESKTOP_CAPABILITY_ACTIONS } from '@shared/desktop/capabilities'
 import { DEFAULT_MEDIA_LIBRARY_CONFIG } from '@shared/mediaLibraryTypes'
 import { actressProfileSchema, scopedVideoDetailSchema } from '@shared/catalogDetailSchemas'
 import { DEFAULT_NFO_EXPORT_PREFERENCES } from '@shared/nfoExportTypes'
@@ -39,6 +41,7 @@ const library = {
 }
 const videos = Array.from({ length: 48 }, (_, index) => ({
   id: index + 1, code: `FIX-${String(index + 1).padStart(3, '0')}`,
+  release_date: ['2025-03-07', '2024-11', '2023', null][index % 4],
   title: `样式验收影片 ${index + 1}：用于检查较长中文标题及网格边界`, cover_path: null,
   scraped_status: index % 3, has_pending_scrape: false, resource_kinds: ['local'],
   preferredLibraryId: 3, membershipAddedAt: '2026-09-30',
@@ -261,6 +264,21 @@ const definitions = {
     preferences: { ...DEFAULT_NFO_EXPORT_PREFERENCES } }), onProgress: subscribe, onState: subscribe },
   webAccess: { status: async () => ({ enabled: false, running: false, port: 8096, username: 'viewer',
     hasPassword: false, urls: [], devices: [], players: [], pairingUntil: 0, pairingActivity: [], sessions: 0, error: null }) }
+}
+if (scenario === 'catalog-disconnected') {
+  let sessionState = 'disconnected'
+  const snapshot = () => ({
+    session: { ...EMPTY_DESKTOP_SESSION, state: sessionState, mode: 'remote', catalogId: 'fixture', generation: 2 },
+    capabilities: Object.fromEntries(DESKTOP_CAPABILITY_ACTIONS.map(action => [action, {
+      action, allowed: sessionState === 'available', reason: sessionState
+    }]))
+  })
+  definitions.desktop.getSession = async () => snapshot()
+  definitions.desktop.reconnect = async () => { sessionState = 'available'; return snapshot() }
+  definitions.desktop.onSessionChanged = listener => {
+    window.fixtureDisconnectCatalog = () => { sessionState = 'disconnected'; listener(snapshot()) }
+    return () => { delete window.fixtureDisconnectCatalog }
+  }
 }
 // Unknown calls must fail even if a production hook catches the exception. Never silently
 // manufacture successful empty responses for an unimplemented contract or write command.

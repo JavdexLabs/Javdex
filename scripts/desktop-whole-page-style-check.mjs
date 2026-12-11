@@ -39,6 +39,7 @@ const surfaces = [
   { name: 'pluginDev', scenario: 'plugin-dev', route: '/settings/plugin-dev', method: 'pluginDev.snapshot',
     ready: '合成恢复消息', empty: '未配置模型', loading: '插件开发用途尚未配置可用模型。', error: '开发工作区模型配置读取失败' },
   { name: 'settings', route: '/settings/overview/status', ready: '影片刮削概览', states: ['ready'] },
+  { name: 'settings-offline', scenario: 'catalog-disconnected', route: '/settings/overview/status', ready: '查看资料库连接', states: ['ready'] },
   { name: 'appearance', route: '/settings/appearance/theme', ready: '封面比例', states: ['ready'] },
   { name: 'avatar', route: '/settings/appearance/avatar', ready: '智能头像构图', states: ['ready'] },
   { name: 'privacy', route: '/settings/appearance/privacy', ready: '保护范围', method: 'settings.startupPassword', states: ['ready'] },
@@ -453,6 +454,13 @@ try {
             const feedback = page.locator('#plugin-dev-panel-conversation').getByRole('textbox')
             await feedback.fill('合成反馈草稿：只检查输入，不发送。')
             assert.equal(await feedback.inputValue(), '合成反馈草稿：只检查输入，不发送。')
+            await back.click()
+            const leave = page.getByRole('dialog', { name: '未安装的插件更改', exact: true })
+            await leave.getByRole('button', { name: '留在本页', exact: true }).click()
+            assert.equal(await feedback.inputValue(), '合成反馈草稿：只检查输入，不发送。')
+            await back.click()
+            await leave.getByRole('button', { name: '仍要离开', exact: true }).click()
+            await page.waitForURL(/#\/settings\/plugins\/video$/)
           } else if (surface.pending === 'scan') {
             const confirm = page.getByRole('button', { name: '确认全部分配', exact: true })
             assert.equal(await confirm.isDisabled(), true)

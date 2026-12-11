@@ -117,21 +117,11 @@
   gap: 7px;
   min-height: var(--control-h-md);
   padding: 4px 12px;
-  cursor: pointer;
   list-style: none;
 }
 
 .warningsSummary::-webkit-details-marker {
   display: none;
-}
-
-.warningsSummary:hover {
-  background: var(--surface-control-hover);
-}
-
-.warningsSummary:focus-visible {
-  outline: var(--focus-outline);
-  outline-offset: -3px;
 }
 
 .warningsChevron {

@@ -14,42 +14,6 @@
   gap: 10px;
 }
 
-.breadcrumb {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  margin-bottom: 8px;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.breadcrumb strong {
-  color: var(--text-primary);
-  font-weight: 700;
-}
-
-.backLink {
-  min-height: var(--control-h-sm);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-accent);
-  font-size: var(--settings-fs-secondary, 12px);
-  font-weight: var(--settings-fw-title, 700);
-  cursor: pointer;
-}
-
-.shellSettings .backLink {
-  font-size: var(--settings-fs-caption, 11px);
-  line-height: var(--settings-lh, 1.45);
-}
-
-.backLink:hover {
-  color: var(--text-primary);
-}
-
 .toolbar {
   flex-wrap: wrap;
   min-height: 48px;

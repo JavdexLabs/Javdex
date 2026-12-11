@@ -267,11 +267,49 @@
   padding: 6px 8px 8px;
 }
 
-.code {
+.codeRow {
+  display: flex;
+  align-items: baseline;
   font-size: 11px;
-  color: var(--accent-hover);
-  font-weight: 700;
   margin-bottom: 2px;
+}
+
+.code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-accent);
+  font-weight: 700;
+}
+
+/* Only the space left by the code is available to the date. */
+.dateSpace {
+  flex: 1 0 0;
+  min-width: 0;
+  container: poster-date / inline-size;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.releaseDate,
+.monthSuffix,
+.daySuffix {
+  display: none;
+}
+
+@container poster-date (min-width: calc(4ch + 6px)) {
+  .releaseDate { display: inline; }
+}
+
+@container poster-date (min-width: calc(7ch + 6px)) {
+  .monthSuffix { display: inline; }
+}
+
+@container poster-date (min-width: calc(10ch + 6px)) {
+  .daySuffix { display: inline; }
 }
 
 .title {

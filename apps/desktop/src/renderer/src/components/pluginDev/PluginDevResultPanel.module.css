@@ -156,19 +156,16 @@
   border-top: 1px solid var(--border-subtle);
 }
 
-.resultCase summary {
-  min-height: 28px;
-  padding: 6px 9px;
+.resultCase > summary {
+  display: flex;
+  min-height: var(--control-h-sm);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--form-label-gap);
+  padding: var(--form-label-gap) var(--form-field-gap);
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 600;
-  cursor: pointer;
-}
-
-.resultCase > summary {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
 }
 
 .statusOk {

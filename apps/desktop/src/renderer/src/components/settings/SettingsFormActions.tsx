@@ -2,6 +2,7 @@ import { useContext, useEffect, useId, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown, Circle, CircleAlert, Copy, LoaderCircle, Undo2 } from 'lucide-react'
 import Button from '../Button'
+import disclosureRow from '../DisclosureRow.module.css'
 import { UI_ICON_SM } from '../iconDefaults'
 import { SettingsSaveDetailsContext } from './SettingsSaveDetailsScope'
 import styles from './SettingsFormActions.module.css'
@@ -31,7 +32,7 @@ function SaveDetails({ id, error, conflict }: { id: string; error?: string | nul
     <p className={styles.reason}>{conflict ? '其他位置已更新这组配置。当前修改已保留。' : `${errorReason(error ?? '')} 当前修改已保留。`}</p>
     <p className={styles.suggestion}>{conflict ? '请先记录需要保留的修改，再点击撤销读取最新配置，核对后重新修改并保存。' : '可点击保存操作重试，或撤销更改恢复已保存的配置。'}</p>
     {technical ? <details className={styles.technical}>
-      <summary><ChevronDown {...UI_ICON_SM} className={styles.technicalChevron} aria-hidden />技术详情</summary>
+      <summary className={disclosureRow.trigger}><ChevronDown {...UI_ICON_SM} className={styles.technicalChevron} aria-hidden />技术详情</summary>
       <Button size="sm" variant="ghost" className={styles.copy} onClick={() => void copy()} aria-label="复制技术详情" title={copyStatus}>
         <Copy {...UI_ICON_SM} aria-hidden /><span aria-live="polite">{copyStatus}</span>
       </Button>

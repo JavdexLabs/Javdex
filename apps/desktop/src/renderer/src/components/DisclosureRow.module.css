@@ -1,0 +1,39 @@
+.trigger {
+  position: relative;
+  isolation: isolate;
+  cursor: pointer;
+}
+
+/* The whole row is clickable, including the space next to the divider. */
+.trigger::before {
+  position: absolute;
+  z-index: -1;
+  inset: 4px;
+  border-radius: var(--radius-sm);
+  content: '';
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  .trigger:hover::before {
+    background-color: color-mix(in srgb, var(--surface-control-hover) 72%, transparent);
+  }
+}
+
+.trigger:active::before {
+  background-color: var(--surface-control-hover);
+}
+
+.trigger:focus-visible {
+  outline: none;
+}
+
+.trigger:focus-visible::before {
+  border: var(--focus-outline);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .trigger::before {
+    transition: background-color var(--motion-fast);
+  }
+}

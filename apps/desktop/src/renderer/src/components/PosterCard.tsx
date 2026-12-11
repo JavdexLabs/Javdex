@@ -22,6 +22,22 @@ const STATUS_BADGE: Record<number, { text: string; cls: string } | null> = {
   2: { text: '刮削失败', cls: 'failed' }
 }
 
+function formatCardReleaseDate(value: string | null | undefined): string | undefined {
+  if (!value) return
+  const date = value.trim().split(/[T ](?=\d{2}:\d{2})/, 1)[0]
+  const parts = /^(\d{4})(?:[-./](\d{1,2})(?:[-./](\d{1,2}))?)?$/.exec(date)
+    ?? /^(\d{4})年(?:(\d{1,2})月(?:(\d{1,2})日?)?)?$/.exec(date)
+  if (!parts || parts[1] === '0000') return
+  const [, year, month, day] = parts
+  if (!month) return year
+  if (Number(month) < 1 || Number(month) > 12) return
+  const yearMonth = `${year}-${month.padStart(2, '0')}`
+  if (!day) return yearMonth
+  const lastDay = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate()
+  if (Number(day) < 1 || Number(day) > lastDay) return
+  return `${yearMonth}-${day.padStart(2, '0')}`
+}
+
 export interface PosterCardProps<TVideo extends VideoCard = Video> {
   video: TVideo
   className?: string
@@ -67,6 +83,8 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
   const location = useLocation()
   const { mode, showResourceTypeBadges } = useDisplayMode()
   const cover = assetUrl(video.cover_path, 640)
+  const releaseDate = formatCardReleaseDate(video.release_date)
+  const releaseDescription = releaseDate && `发行日期 ${releaseDate}`
   const badge = STATUS_BADGE[video.scraped_status]
   const [tallCover, setTallCover] = useState<string | null>(null)
   const [failedCover, setFailedCover] = useState<string | null>(null)
@@ -142,6 +160,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
       data-menu-open={menuOpen || undefined}
       role="button"
       aria-label={[video.code, video.title, badge?.text, video.has_pending_scrape && '待确认'].filter(Boolean).join(' · ')}
+      aria-description={releaseDescription}
       aria-pressed={selectionMode ? selected : undefined}
       tabIndex={0}
       onClick={openVideo}
@@ -282,7 +301,19 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
         )}
       </div>
       <div className={styles.meta}>
-        <div className={styles.code} data-video-code>{video.code}</div>
+        <div className={styles.codeRow}>
+          <span className={styles.code} data-video-code title={video.code}>{video.code}</span>
+          {releaseDate && (
+            <span className={styles.dateSpace}>
+              <time className={styles.releaseDate} dateTime={releaseDate} title={releaseDescription}>
+                {releaseDate.slice(0, 4)}
+                {releaseDate.length > 4 && (
+                  <span className={releaseDate.length === 7 ? styles.monthSuffix : styles.daySuffix}>{releaseDate.slice(4)}</span>
+                )}
+              </time>
+            </span>
+          )}
+        </div>
         <div className={styles.title}>{video.title || '— 待刮削 —'}</div>
       </div>
     </div>

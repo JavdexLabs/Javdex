@@ -93,6 +93,28 @@ try {
   await button('全局搜索').click()
   await page.waitForFunction(() => document.activeElement?.id === 'home-global-search')
   await checkBounds()
+
+  await sidebar.getByRole('link', { name: '默认媒体库', exact: true }).click()
+  const toolbar = page.getByRole('group', { name: '媒体库工具栏' })
+  for (const mode of ['glass', 'classic']) {
+    if (mode === 'classic') {
+      await page.evaluate(() => window.api.settings.update({ appearanceMode: 'classic' }))
+      await page.reload()
+      await page.waitForFunction(() => document.documentElement.dataset.theme === 'warm')
+    }
+    for (const name of ['筛选', '封面显示']) {
+      const trigger = toolbar.getByRole('button', { name, exact: true })
+      const panel = page.getByRole('dialog', { name, exact: true })
+      await trigger.click()
+      await panel.waitFor()
+      assert.equal(await drag(), 'no-drag', `${mode}: let title bar clicks dismiss ${name}`)
+      if (name === '筛选') await bar.getByText('默认媒体库', { exact: true }).click()
+      else await bar.click()
+      await panel.waitFor({ state: 'hidden' })
+      assert.equal(await drag(), 'drag', `${mode}: restore window dragging after ${name} closes`)
+    }
+  }
+
   assert.deepEqual(errors, [])
   console.log('Desktop window chrome smoke passed on', process.platform)
 } finally {

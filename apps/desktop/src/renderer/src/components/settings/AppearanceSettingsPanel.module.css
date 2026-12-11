@@ -377,20 +377,9 @@
   min-height: var(--target-min);
   padding: 9px var(--settings-card-pad-x, 18px);
   border: 0;
-  background: color-mix(in srgb, var(--surface-control) 26%, transparent);
+  background: transparent;
   color: var(--text-primary);
   text-align: left;
-  transition: background var(--motion-fast);
-}
-
-.privacyTrigger:hover {
-  background: color-mix(in srgb, var(--surface-control-hover) 55%, transparent);
-}
-
-.privacyTrigger:focus-visible {
-  position: relative;
-  z-index: 1;
-  box-shadow: inset var(--focus-ring);
 }
 
 .privacyTitle {

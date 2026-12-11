@@ -1,4 +1,4 @@
-import { useLocation, useNavigate } from 'react-router-dom'
+import { matchPath, useLocation, useNavigate } from 'react-router-dom'
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { resolveMediaSrc } from '../api'
 import { getDetailPosterScope } from '../listView/detailPosterScope'
@@ -21,6 +21,7 @@ import { useTheme } from './ThemeProvider'
 import { usePluginDevLeaveGuard } from './pluginDev/PluginDevLeaveGuard'
 import { NavIcon, type NavIconName } from './NavIcons'
 import { ROUTE_PATH } from '../listView/routePaths'
+import { settingsPath } from '../settings/settingsRoutes'
 import MediaLibraryNav, { useNavigationLibraries } from './MediaLibraryNav'
 import { type PendingInboxBadgeValue } from '../pendingInboxState'
 import {
@@ -57,7 +58,7 @@ const NAV_BOTTOM: NavItem[] = [
 ]
 
 function isPluginDevPath(pathname: string): boolean {
-  return pathname === ROUTE_PATH.settingsPluginDev
+  return Boolean(matchPath(ROUTE_PATH.settingsPluginDev, pathname))
 }
 
 function windowTitle(pathname: string, scope: string | null): string {
@@ -179,6 +180,9 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
     : undefined
   const facetActive = NAV_FACETS.some((n) => location.pathname.startsWith(n.to))
   const detailScope = getDetailPosterScope(location.pathname)
+  const backFallback = isPluginDevPath(location.pathname)
+    ? () => navigate({ pathname: settingsPath('plugins'), search: location.search }, { replace: true })
+    : getDetailBackFallback(navigate, location, detailScope)
   const background = getBackground(detailScope)
   const privacyHidesBackground =
     privacyMode.privacyModeEnabled &&
@@ -251,7 +255,7 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
         <WindowTitleBar
           title={titleLibrary ?? windowTitle(location.pathname, detailScope)}
           titleHostRef={setTitleHost}
-          onBackFallback={getDetailBackFallback(navigate, location, detailScope)}
+          onBackFallback={backFallback}
           sidebarHidden={sidebarHidden}
           onSidebarChange={setSidebarHidden}
           onSearch={openGlobalSearch}

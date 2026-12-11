@@ -11,8 +11,8 @@
   app-region: drag;
 }
 
-/* Electron needs literal app-region values. Drag regions ignore overlay z-index. */
-:where(body:has([aria-modal='true'])) .bar {
+/* Let outside clicks reach open dialogs before the title bar resumes native dragging. */
+:where(body:has([aria-modal='true'], [role='dialog']:not([hidden]))) .bar {
   app-region: no-drag;
 }
 

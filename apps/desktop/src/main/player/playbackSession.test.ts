@@ -53,6 +53,7 @@ test('cancelling graphics readiness cannot resolve a media grant or create a lat
   f.session.stop(); ready()
   assert.equal(await opening, false)
   assert.equal(f.resolves(), 0); assert.equal(f.loads.length, 0); assert.equal(f.session.snapshot(), null)
+  assert.equal(f.focuses(), 0); assert.deepEqual(f.presentations, []); assert.deepEqual(f.events, [])
 })
 
 test('the latest open wins while graphics readiness is pending', async () => {

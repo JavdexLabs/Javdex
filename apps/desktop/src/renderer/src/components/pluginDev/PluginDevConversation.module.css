@@ -322,20 +322,12 @@
   padding: 6px 10px;
   color: var(--text-muted);
   font-size: 11px;
-  cursor: pointer;
   list-style: none;
   user-select: none;
 }
 
 .reasoningSummary:hover {
-  background: var(--surface-control-hover);
   color: var(--text-secondary);
-}
-
-.reasoningSummary:focus-visible {
-  outline: var(--focus-outline);
-  outline-offset: -2px;
-  box-shadow: var(--focus-ring);
 }
 
 .reasoningSummary::-webkit-details-marker {

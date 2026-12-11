@@ -15,6 +15,7 @@ import type {
 } from '@shared/nfoExportTypes'
 import { api } from '../../api'
 import Button from '../Button'
+import disclosureRow from '../DisclosureRow.module.css'
 import SelectControl from '../SelectControl'
 import { AppFormField } from '../FormPrimitives'
 import { UI_ICON_SM } from '../iconDefaults'
@@ -414,7 +415,7 @@ function ExportDetails({ title, count, report = false, children }: {
   if (report) return count ? <div className={styles.reportRows}>{rows}</div> : null
   return (
     <details className={styles.fileList} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className={styles.fileSummary}>{title}</summary>
+      <summary className={`${disclosureRow.trigger} ${styles.fileSummary}`}>{title}</summary>
       {rows}
     </details>
   )

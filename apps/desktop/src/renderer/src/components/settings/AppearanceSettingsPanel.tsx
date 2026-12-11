@@ -44,6 +44,7 @@ import Button from '../Button'
 import SettingsToggleList from '../SettingsToggleList'
 import { AppearancePicker } from './ThemePreview'
 import styles from './AppearanceSettingsPanel.module.css'
+import disclosureRow from '../DisclosureRow.module.css'
 import SettingsFormActions from './SettingsFormActions'
 import StartupPasswordSettings from './StartupPasswordSettings'
 import { useSettingsDraft } from '../../settings/useSettingsDraft'
@@ -807,7 +808,7 @@ function PrivacySettings({ settings, onPatchSettings }: AppearancePanelProps): J
           >
             <button
               type="button"
-              className={styles.privacyTrigger}
+              className={`${disclosureRow.trigger} ${styles.privacyTrigger}`}
               aria-expanded={privacyScopesExpanded}
               aria-controls="privacy-mode-scope-list"
               onClick={() => setPrivacyScopesExpanded((expanded) => !expanded)}

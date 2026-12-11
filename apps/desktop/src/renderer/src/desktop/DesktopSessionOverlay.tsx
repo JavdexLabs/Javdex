@@ -45,11 +45,9 @@ function descriptionFor(session: DesktopSession): string {
 }
 
 export default function DesktopSessionOverlay(): JSX.Element | null {
-  const { session, reconnect } = useDesktopSession()
+  const { session } = useDesktopSession()
   const location = useLocation()
   const navigate = useNavigate()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const onSettings = location.pathname.startsWith('/settings')
   const blocking = !sessionAllowsCatalogReads(session) && session.state !== 'starting'
 
@@ -72,29 +70,37 @@ export default function DesktopSessionOverlay(): JSX.Element | null {
     </div></ScrollViewport>
   </div>
 
+  return <div className={styles.overlay} role="alert"><CatalogConnectionState fill /></div>
+}
+
+export function CatalogConnectionState({ fill = false }: { fill?: boolean }): JSX.Element {
+  const { session, reconnect } = useDesktopSession()
+  const navigate = useNavigate()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  if (session.state === 'starting') return <EmptyState loading title={titleFor(session)} />
   return (
-    <div className={styles.overlay} role="alert">
-      <EmptyState variant="fill" title={titleFor(session)} description={descriptionFor(session)}>
-        <div className={styles.actions}>
-          <Button onClick={() => navigate(settingsPath('storage', 'mode'))}>打开连接设置</Button>
-          {session.state === 'disconnected' ? (
-            <Button
-              variant="ghost"
-              disabled={busy}
-              onClick={() => {
-                setBusy(true)
-                setError(null)
-                void reconnect()
-                  .catch((reason) => setError((reason as Error).message))
-                  .finally(() => setBusy(false))
-              }}
-            >
-              重新连接
-            </Button>
-          ) : null}
-        </div>
-        {error ? <p className={styles.error}>{error}</p> : null}
-      </EmptyState>
-    </div>
+    <EmptyState variant={fill ? 'fill' : 'page'} title={titleFor(session)} description={descriptionFor(session)}>
+      <div className={styles.actions}>
+        <Button onClick={() => navigate(settingsPath('storage', 'mode'))}>打开连接设置</Button>
+        {session.state === 'disconnected' ? (
+          <Button
+            variant="ghost"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true)
+              setError(null)
+              void reconnect()
+                .catch((reason) => setError((reason as Error).message))
+                .finally(() => setBusy(false))
+            }}
+          >
+            重新连接
+          </Button>
+        ) : null}
+      </div>
+      {error ? <p className={styles.error}>{error}</p> : null}
+    </EmptyState>
   )
 }

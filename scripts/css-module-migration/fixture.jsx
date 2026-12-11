@@ -575,10 +575,6 @@ function PluginDevWorkspaceFixture({ settings = false }) {
     className={settings ? `${settingsWorkspaceStyles.root} ${settingsWorkspaceStyles.pluginDevPage}` : undefined}
     style={{ height: 600, padding: 24, boxSizing: 'border-box', display: 'flex', containerType: 'inline-size', containerName: 'settings-workspace' }}>
     <WorkbenchShell className={`${pluginDevPanelStyles.shell}${settings ? ` ${pluginDevPanelStyles.shellSettings}` : ''}`} style={{ width: '100%', minHeight: 0 }}>
-      <nav className={pluginDevPanelStyles.breadcrumb} aria-label="当前位置">
-        <button className={pluginDevPanelStyles.backLink} type="button">设置</button><span>/</span>
-        <button className={pluginDevPanelStyles.backLink} type="button">刮削插件</button><span>/</span><strong>开发助手</strong>
-      </nav>
       <WorkbenchToolbar className={pluginDevPanelStyles.toolbar}>
         <div className={pluginDevPanelStyles.toolbarStart}>
           <div className={`${pluginDevPanelStyles.kindToggle} ${pluginDevPanelStyles.toolbarKindToggle}`} role="group" aria-label="插件类型">
@@ -1003,7 +999,7 @@ function SettingsOverviewFixture({ empty = false }) {
     <SettingsOverviewPanel settings={settings} theme={document.documentElement.dataset.theme} themeLabel="当前主题" notices={notices}
       videoPluginCount={2} actressPluginCount={1} videoBatch={null} actressBatch={null} anyBatchActive={false}
       videoBatchPct={0} actressPct={0} actressConflictGroupCount={empty ? 0 : 3}
-      mediaLibraryCount={1} mediaLibraryRootCount={empty ? 0 : 2} mediaLibrariesLoading={false} mediaLibrariesError={false}
+      mediaLibraryCount={1} mediaLibraryRootCount={empty ? 0 : 2} mediaLibrariesStatus="success"
       onNavigate={(...args) => { window.lastSettingsOverviewAction = ['navigate', ...args] }}
       onOpenMediaLibrarySettings={() => { window.lastSettingsOverviewAction = ['libraries'] }}
       onOpenAgentTool={() => { window.lastSettingsOverviewAction = ['agent'] }}
@@ -1191,7 +1187,8 @@ function Covers() {
     <button onClick={() => void persistCoverMode('landscape')}>横版封面</button>
     <div style={{ display: 'flex', gap: 24, width: 600 }}>
       {[undefined, 180].map((height, index) => <div key={index} style={{ width: 260 }}>
-        <PosterCard video={{ id: index + 1, code: `COVER-${index}`, title: '封面验证', cover_path: 'fixture.svg', scraped_status: 0 }} thumbHeight={height} />
+        <PosterCard video={{ id: index + 1, code: index === 0 ? 'COVER-0' : 'ARCHIVE-0123',
+          release_date: index === 0 ? '2024-02-29' : '2025-03', title: '封面验证', cover_path: 'fixture.svg', scraped_status: 0 }} thumbHeight={height} />
       </div>)}
     </div>
   </main>

@@ -40,6 +40,28 @@ async function checkStickySurface(control, stuck) {
   })
 }
 
+async function checkDisclosureHover(page, trigger) {
+  await trigger.scrollIntoViewIfNeeded()
+  const sample = async () => {
+    const { data, info } = await sharp(await trigger.screenshot({ scale: 'css' }))
+      .removeAlpha().raw().toBuffer({ resolveWithObject: true })
+    const pixel = (x, y) => {
+      const start = (y * info.width + x) * info.channels
+      return Array.from(data.subarray(start, start + 3))
+    }
+    const x = Math.floor(info.width * 0.6)
+    const y = Math.floor(info.height / 2)
+    return { size: [info.width, info.height], edge: [pixel(x, 2), pixel(x, info.height - 3), pixel(2, y)], fill: pixel(x, y) }
+  }
+  await page.mouse.move(0, 0)
+  const idle = await sample()
+  await trigger.hover()
+  const hovered = await sample()
+  assert.deepEqual(hovered.size, idle.size)
+  assert.deepEqual(hovered.edge, idle.edge, 'Hover must leave space between the fill and the divider')
+  assert.notDeepEqual(hovered.fill, idle.fill, 'The middle of the row must visibly respond to hover')
+}
+
 export async function checkSettingsPage({ page, name, width, id, output }) {
   if (name === 'models-advanced' || name === 'legacyConnection') {
     const target = name === 'models-advanced' ? '/settings/models/providers' : '/settings/storage/mode'
@@ -98,6 +120,29 @@ export async function checkSettingsPage({ page, name, width, id, output }) {
     assert.equal(metrics.columns, width === 1440 ? 4 : 2)
     metrics.cardHeight = (await cards.first().boundingBox()).height
     assert.ok(metrics.cardHeight <= 76)
+  } else if (name === 'settings-offline') {
+    const card = scroller.getByRole('button').filter({ hasText: '查看资料库连接' })
+    assert.equal(await scroller.getByText('媒体库尚未配置来源目录').count(), 0)
+    assert.equal(await scroller.getByText('0 个媒体库').count(), 0)
+    assert.equal(await scroller.getByRole('button', { name: '高级刮削' }).count(), 0)
+    await card.click()
+    await page.waitForURL(/#\/settings\/storage\/mode$/)
+    await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '媒体库', exact: true }).click()
+    await scroller.getByText('无法连接远程资料库', { exact: true }).waitFor()
+    assert.equal(await scroller.getByRole('button', { name: '新建媒体库' }).count(), 0)
+    const fullListReads = () => page.evaluate(() => window.fixtureCalls.filter(call =>
+      call.name === 'mediaLibraries.list' && call.args[0]?.includeArchived).length)
+    assert.equal(await fullListReads(), 0)
+    await scroller.getByRole('button', { name: '重新连接' }).click()
+    await scroller.getByRole('tab', { name: '常规' }).click()
+    const libraryName = scroller.getByRole('textbox', { name: '媒体库名称' })
+    await libraryName.fill('重连后保留的草稿')
+    await page.evaluate(() => window.fixtureDisconnectCatalog())
+    await scroller.getByText('无法连接远程资料库', { exact: true }).waitFor()
+    assert.equal(await libraryName.count(), 0)
+    await scroller.getByRole('button', { name: '重新连接' }).click()
+    await libraryName.waitFor()
+    assert.equal(await libraryName.inputValue(), '重连后保留的草稿')
   } else if (name === 'appearance') {
     metrics.ratios = {}
     for (const label of ['界面模式', '封面显示方式', '封面大小', '列表加载方式']) {
@@ -106,8 +151,17 @@ export async function checkSettingsPage({ page, name, width, id, output }) {
       metrics.ratios[label] = await checkContrast(group.getByRole('button', { pressed: true }), label)
     }
     assert.equal(await page.getByRole('switch', { name: '防窥模式' }).count(), 0)
+  } else if (name === 'models-usage') {
+    const row = scroller.locator('summary').filter({ hasText: '高级参数' }).first()
+    await checkDisclosureHover(page, row)
+    await row.click({ position: { x: 2, y: 2 } })
+    assert.ok(await row.evaluate(el => el.parentElement.open), 'The clear edge is part of the hit target')
+    await row.press('Space')
+    assert.equal(await row.evaluate(el => el.parentElement.open), false)
   } else if (name === 'privacy') {
-    await page.getByRole('button', { name: /已选择 7 项，开启后生效/ }).click()
+    const row = page.getByRole('button', { name: /已选择 7 项，开启后生效/ })
+    await checkDisclosureHover(page, row)
+    await row.click()
     assert.equal(await page.getByRole('switch', { name: '防窥模式', exact: true }).isChecked(), false)
     assert.equal(await page.locator('#privacy-mode-scope-list').getByRole('switch', { checked: true }).count(), 7)
     await capture('scopes')

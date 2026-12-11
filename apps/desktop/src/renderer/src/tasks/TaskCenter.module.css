@@ -218,11 +218,11 @@
 .logs {
   margin-top: 16px;
   border-top: 1px solid var(--border-subtle);
-  padding-top: 12px;
 }
 
 .logs > summary {
-  cursor: pointer;
+  min-height: var(--control-h-sm);
+  padding: var(--form-label-gap) var(--form-field-gap);
   color: var(--text-secondary);
   font-size: 12px;
 }

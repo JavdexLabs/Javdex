@@ -79,16 +79,20 @@ const trayTones = new Map([
   ['#1880be', '#808080'],
   ['#fff', '#000000'] // Knock out the entire triangle, including the face behind it.
 ])
-const trayMask = Buffer.from(source.toString().replace(/fill="([^"]+)"/g, (_, color) => {
+const trayFaces = source.toString().replace(/fill="([^"]+)"/g, (_, color) => {
   if (!trayTones.has(color)) throw new Error(`Missing menu bar tone for ${color}`)
   return `fill="${trayTones.get(color)}"`
-}))
-for (const [suffix, size] of [['', 16], ['@2x', 32]]) {
-  const alpha = await sharp(trayMask).resize(size, size).flatten({ background: '#000' })
-    .extractChannel('red').raw().toBuffer()
-  const png = await sharp({ create: { width: size, height: size, channels: 3, background: '#000' } })
-    .joinChannel(alpha, { raw: { width: size, height: size, channels: 1 } })
-    .withMetadata({ density: 72 * size / 16 }).png().toBuffer()
+})
+// Center the original silhouette (x 125–945, y 36–988) in a 16 × 18 pt slot.
+// At 56 source units per point the mark is 17 pt tall, with half a point above and below.
+const trayMask = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="18" viewBox="87 8 896 1008">${trayFaces}</svg>`)
+for (const [suffix, scale] of [['', 1], ['@2x', 2]]) {
+  const density = 72 * scale
+  const { data: alpha, info: { width, height } } = await sharp(trayMask, { density })
+    .flatten({ background: '#000' }).extractChannel('red').raw().toBuffer({ resolveWithObject: true })
+  const png = await sharp({ create: { width, height, channels: 3, background: '#000' } })
+    .joinChannel(alpha, { raw: { width, height, channels: 1 } })
+    .withMetadata({ density }).png().toBuffer()
   await write(`resources/trayTemplate${suffix}.png`, png)
 }
 console.log('Generated application and menu bar icons')

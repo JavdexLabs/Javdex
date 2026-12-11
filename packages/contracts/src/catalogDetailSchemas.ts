@@ -91,6 +91,9 @@ export const videoSchema = z.object({
 export const videoCardSchema = videoSchema.pick({
   id: true, code: true, title: true, cover_path: true, scraped_status: true,
   has_pending_scrape: true, resource_kinds: true, is_favorite: true, is_watch_later: true
+}).extend({
+  // Older servers omit the date from compact card responses.
+  release_date: videoSchema.shape.release_date.optional()
 })
 
 export const videoResourceSchema = z.object({

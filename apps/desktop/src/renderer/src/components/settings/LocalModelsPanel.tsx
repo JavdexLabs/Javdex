@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { AudioLines, ChevronDown, ChevronRight, Download, Ellipsis, FileSearch, FolderInput, FolderOutput, Link, Settings2, TextCursorInput, Trash2, Wrench } from 'lucide-react'
 import type { LocalModelCommand, LocalModelGroup, LocalModelId, LocalModelSnapshot, LocalModelVariantView, LocalModelView } from '@shared/desktop/localModels'
 import Button from '../Button'
+import disclosureRow from '../DisclosureRow.module.css'
 import FloatingLayer from '../FloatingLayer'
 import IconButton from '../IconButton'
 import Modal from '../Modal'
@@ -130,14 +131,14 @@ function ModelFamily({ model, state, busy, execute, requestDelete, requestDetail
     if (expanded && targetVariant) targetRef.current?.scrollIntoView?.({ block: 'nearest' })
   }, [expanded, targetVariant])
   return <article className={styles.family} aria-label={`${model.name} 模型文件`}>
-    <Button variant="ghost" className={styles.familyHeader} aria-label={`${model.name} 精度列表`} data-model-family-header={model.id}
+    <button type="button" className={`${disclosureRow.trigger} ${styles.familyHeader}`} aria-label={`${model.name} 精度列表`} data-model-family-header={model.id}
       aria-expanded={expanded} aria-controls={tableId} aria-describedby={model.obsolete ? `${tableId}-lifecycle` : undefined} onClick={onToggle}>
       {expanded ? <ChevronDown {...UI_ICON_SM} /> : <ChevronRight {...UI_ICON_SM} />}
       <strong className={styles.familyName}>{model.name}</strong>
       {model.obsolete && <span id={`${tableId}-lifecycle`}><SettingsStatusPill status="muted">过时</SettingsStatusPill></span>}
       <span className={styles.familySummary}>{model.purpose} · {model.variants.length} 个精度 · 已下载 {model.variants.filter(variant => variant.installed).length}
         {model.variants.some(variant => variant.hasFiles && !variant.installed) && ` · 未完成 ${model.variants.filter(variant => variant.hasFiles && !variant.installed).length}`}</span>
-    </Button>
+    </button>
     {expanded && <div className={styles.tableScroll} id={tableId} role="region" aria-label={`${model.name} 精度表格，可横向滚动`} tabIndex={0}>
       <table className={styles.table} aria-label={`${model.name} 精度列表`}>
         <colgroup><col className={styles.precisionColumn} /><col className={styles.fileColumn} /><col className={styles.purposeColumn} />

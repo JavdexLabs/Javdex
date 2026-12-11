@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, TriangleAlert } from 'lucide-react'
 import Button from './Button'
+import disclosureRow from './DisclosureRow.module.css'
 import FloatingLayer from './FloatingLayer'
 import { UI_ICON_SM } from './iconDefaults'
 import { WorkbenchStatusPill } from './workbench'
@@ -59,7 +60,7 @@ export function PendingWarnings({ warnings }: { warnings: string[] }): JSX.Eleme
   if (warnings.length === 0) return null
   return (
     <details className={styles.warnings}>
-      <summary className={styles.warningsSummary}>
+      <summary className={`${disclosureRow.trigger} ${styles.warningsSummary}`}>
         <TriangleAlert {...UI_ICON_SM} />
         <span>处理提示 · {warnings.length} 条</span>
         <ChevronDown className={styles.warningsChevron} {...UI_ICON_SM} />

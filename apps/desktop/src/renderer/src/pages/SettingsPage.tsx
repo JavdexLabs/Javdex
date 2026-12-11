@@ -60,6 +60,7 @@ import type { UpdateCheckState } from '@shared/updateTypes'
 import Button from '../components/Button'
 import MediaLibraryCreateModal from '../components/MediaLibraryCreateModal'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
+import { CatalogConnectionState } from '../desktop/DesktopSessionOverlay'
 import {
   withVideoBatchFilterScope,
   withVideoBatchRequestScope
@@ -97,7 +98,7 @@ function summarizeReleaseNotes(notes: string): string {
 }
 
 export default function SettingsPage(): JSX.Element {
-  const { session } = useDesktopSession()
+  const { session, catalogReadsEnabled, capabilities } = useDesktopSession()
   const queryClient = useQueryClient()
   const toast = useToast()
   const navigate = useNavigate()
@@ -160,14 +161,17 @@ export default function SettingsPage(): JSX.Element {
   const mediaLibrariesQuery = useQuery({
     queryKey: mediaLibraryKeys.activeList(),
     queryFn: () => api.mediaLibraries.list(),
+    enabled: catalogReadsEnabled,
     refetchOnMount: 'always'
   })
   const mediaLibrarySettingsQuery = useQuery({
     queryKey: mediaLibraryKeys.fullList(),
     queryFn: () => api.mediaLibraries.list({ includeArchived: true }),
-    enabled: activeGroup.id === 'library',
+    enabled: activeGroup.id === 'library' && catalogReadsEnabled,
     refetchOnMount: 'always'
   })
+  const mediaLibrariesStatus = catalogReadsEnabled ? mediaLibrariesQuery.status
+    : session.state === 'starting' ? 'pending' : 'unavailable'
   const requestedSettingsLibraryId = parseMediaLibrarySettingsLibraryId(location.search)
   const rememberedSettingsLibraryId = peekMediaLibrarySettingsLibraryId()
   const mediaLibrarySettingsLibraries = mediaLibrarySettingsQuery.data ?? []
@@ -190,7 +194,7 @@ export default function SettingsPage(): JSX.Element {
   }, [requestedSettingsLibraryId])
 
   useEffect(() => {
-    if (activeGroup.id !== 'library' || !selectedSettingsLibrary) return
+    if (activeGroup.id !== 'library' || !catalogReadsEnabled || !selectedSettingsLibrary) return
     rememberMediaLibrarySettingsLibraryId(selectedSettingsLibrary.id)
     const canonical = mediaLibrarySettingsPath(
       selectedSettingsLibrary.id,
@@ -201,6 +205,7 @@ export default function SettingsPage(): JSX.Element {
   }, [
     activeGroup.id,
     activeMediaLibrarySettingsTab,
+    catalogReadsEnabled,
     location.pathname,
     location.search,
     navigate,
@@ -233,6 +238,7 @@ export default function SettingsPage(): JSX.Element {
   const actressConflictSummaryQuery = useQuery({
     queryKey: actressKeys.conflictSummary(),
     queryFn: () => api.actressScrape.conflictSummary(),
+    enabled: catalogReadsEnabled,
     refetchInterval: 3000
   })
   const actressConflictGroupCount = actressConflictSummaryQuery.data?.groupCount ?? 0
@@ -666,8 +672,13 @@ export default function SettingsPage(): JSX.Element {
     mediaLibraries[0] ??
     null
   const openMediaLibrarySettings = (): void => {
+    if (mediaLibrariesStatus === 'unavailable') {
+      navigateSettings('storage', 'mode')
+      return
+    }
     if (!overviewMediaLibrarySettingsTarget) {
-      setCreateLibraryOpen(true)
+      if (mediaLibrariesStatus === 'success' && capabilities.editCatalog.allowed) setCreateLibraryOpen(true)
+      else navigateSettings('library')
       return
     }
     navigate(mediaLibrarySettingsPath(overviewMediaLibrarySettingsTarget.id, 'sources'))
@@ -711,7 +722,7 @@ export default function SettingsPage(): JSX.Element {
           }
         ]
       : []),
-    ...(mediaLibrariesQuery.isError
+    ...(mediaLibrariesStatus === 'error'
       ? [
           {
             tone: 'warning' as const,
@@ -723,7 +734,7 @@ export default function SettingsPage(): JSX.Element {
             actionLabel: '重新读取'
           }
         ]
-      : !mediaLibrariesQuery.isLoading && mediaLibraryRootCount === 0
+      : mediaLibrariesStatus === 'success' && mediaLibraryRootCount === 0
       ? [
           {
             tone: 'warning' as const,
@@ -789,8 +800,7 @@ export default function SettingsPage(): JSX.Element {
                   actressConflictGroupCount={actressConflictGroupCount}
                   mediaLibraryCount={mediaLibraries.length}
                   mediaLibraryRootCount={mediaLibraryRootCount}
-                  mediaLibrariesLoading={mediaLibrariesQuery.isLoading}
-                  mediaLibrariesError={mediaLibrariesQuery.isError}
+                  mediaLibrariesStatus={mediaLibrariesStatus}
                   onNavigate={navigateSettings}
                   onOpenMediaLibrarySettings={openMediaLibrarySettings}
                   onOpenAgentTool={(toolId) => {
@@ -814,19 +824,9 @@ export default function SettingsPage(): JSX.Element {
               )}
 
               {activeGroup.id === 'library' &&
-                (mediaLibrarySettingsQuery.isLoading ? (
-                  <EmptyState loading title="正在读取媒体库…" />
-                ) : mediaLibrarySettingsQuery.isError ? (
-                  <EmptyState
-                    title="媒体库读取失败"
-                    description="暂时无法读取媒体库配置。"
-                  >
-                    <Button
-                      size="sm"
-                      onClick={() => void mediaLibrarySettingsQuery.refetch()}
-                    >
-                      重新读取
-                    </Button>
+                (catalogReadsEnabled && mediaLibrarySettingsQuery.isError ? (
+                  <EmptyState title="媒体库读取失败" description="暂时无法读取媒体库配置。">
+                    <Button size="sm" onClick={() => void mediaLibrarySettingsQuery.refetch()}>重新读取</Button>
                   </EmptyState>
                 ) : selectedSettingsLibrary ? (
                   <MediaLibrarySettingsContent
@@ -842,11 +842,15 @@ export default function SettingsPage(): JSX.Element {
                     }
                     onTabKeyDown={onSettingsTabKeyDown}
                   />
+                ) : !catalogReadsEnabled ? (
+                  <CatalogConnectionState />
+                ) : mediaLibrarySettingsQuery.isPending ? (
+                  <EmptyState loading title="正在读取媒体库…" />
                 ) : (
                   <EmptyState
                     title="尚未配置媒体库"
                     description="创建媒体库并添加影片所在的文件夹，然后扫描导入。"
-                  ><Button variant="primary" onClick={() => setCreateLibraryOpen(true)}>新建媒体库</Button></EmptyState>
+                  ><Button variant="primary" disabled={!capabilities.editCatalog.allowed} onClick={() => setCreateLibraryOpen(true)}>新建媒体库</Button></EmptyState>
                 ))}
 
               {activeGroup.id === 'plugins' && (

@@ -47,7 +47,7 @@ it('owns settings presentation explicitly and restores standalone classes when c
     await act(async () => renderer.update(panel()))
     assert.equal(classes('shell').includes(styles.shellSettings), false)
     assert.equal(classes('main').includes(styles.mainSettings), false)
-    assert.equal(renderer.root.findAllByType('button').filter(button => text(button) === '设置').length, 1)
+    assert.equal(part('shell').props['aria-label'], '插件开发助手')
   } finally {
     await act(async () => renderer.unmount())
   }

@@ -45,6 +45,30 @@ before(async () => { Grid = (await import('./VirtualPosterGrid')).default })
 afterEach(() => { act(() => renderer?.unmount()); client?.clear() })
 const video = (id: number): VideoCard => ({ id, code: `TEST-${id}`, title: '测试影片', cover_path: null, scraped_status: 1 })
 
+it('preserves the local release date and its recorded precision in film cards', async () => {
+  const cases = [
+    ['2024-02-29T23:00:00-08:00', '2024-02-29'],
+    ['2025年3月', '2025-03'],
+    ['2024年2月29日', '2024-02-29'],
+    ['2023', '2023'],
+    ['2025-02-29', null],
+    ['2025日', null],
+    [null, null]
+  ] as const
+  const videos = cases.map(([release_date], index) => ({ ...video(index + 1), release_date }))
+  client = new QueryClient()
+  await act(async () => {
+    renderer = TestRenderer.create(<QueryClientProvider client={client}><MemoryRouter>
+      <Grid videos={videos} />
+    </MemoryRouter></QueryClientProvider>, { createNodeMock: () => viewport })
+  })
+  for (const [index, [, date]] of cases.entries()) {
+    const card = renderer!.root.findByProps({ 'aria-label': `TEST-${index + 1} · 测试影片` })
+    assert.deepEqual(card.findAllByType('time').map(time => time.props.dateTime), date ? [date] : [])
+    assert.equal(card.props['aria-description'], date ? `发行日期 ${date}` : undefined)
+  }
+})
+
 it('resizes film cards while keeping actress cards and columns stable at the same viewport width', async () => {
   const { DisplayModeProvider } = await import('./DisplayModeContext')
   const { default: CoverSizeSwitch } = await import('./CoverSizeSwitch')

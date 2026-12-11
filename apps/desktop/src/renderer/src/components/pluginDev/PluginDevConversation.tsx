@@ -16,6 +16,7 @@ import { UI_ICON_SM } from '../iconDefaults'
 import { agentPhaseLabel, type PluginDevConversationItem } from './types'
 import { useElementSize } from '../../hooks/useElementSize'
 import Button from '../Button'
+import disclosureRow from '../DisclosureRow.module.css'
 import IconButton from '../IconButton'
 import FloatingLayer from '../FloatingLayer'
 import styles from './PluginDevConversation.module.css'
@@ -49,7 +50,7 @@ function ReasoningBlock({ item }: { item: ReasoningItem }): JSX.Element {
       aria-busy={item.streaming || undefined}
     >
       <summary
-        className={styles.reasoningSummary}
+        className={`${disclosureRow.trigger} ${styles.reasoningSummary}`}
         title="模型供应商返回的 reasoning 内容"
       >
         <span className={styles.reasoningHead}>

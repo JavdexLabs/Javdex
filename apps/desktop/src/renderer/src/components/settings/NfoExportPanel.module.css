@@ -229,27 +229,18 @@
 .fileList {
   min-width: 0;
   border-top: 1px solid var(--border-subtle);
-  padding-top: 6px;
 }
 
 .fileSummary {
-  min-height: 24px;
-  padding-block: 5px;
-  cursor: pointer;
+  min-height: var(--control-h-md);
+  padding: var(--form-label-gap) var(--form-field-gap);
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 700;
-  border-radius: var(--radius-sm);
 }
 
 .fileSummary:hover {
   color: var(--text-primary);
-  background: var(--surface-control-hover);
-}
-
-.fileSummary:focus-visible {
-  outline: var(--focus-outline);
-  outline-offset: 2px;
 }
 
 .pagination {

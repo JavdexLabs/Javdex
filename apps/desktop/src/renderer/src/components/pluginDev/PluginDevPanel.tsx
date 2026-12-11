@@ -990,31 +990,11 @@ export default function PluginDevPanel({
             : llmReady ? undefined : 'waiting'
 
   return (
-    <WorkbenchShell className={`${styles.shell}${presentation === 'settings' ? ` ${styles.shellSettings}` : ''}`}>
-      <nav className={styles.breadcrumb} aria-label="当前位置">
-        <button
-          type="button"
-          className={styles.backLink}
-          onClick={() => leaveGuard.requestLeave(() => navigate(settingsPath('overview')))}
-        >
-          设置
-        </button>
-        <span>/</span>
-        <button
-          type="button"
-          className={styles.backLink}
-          onClick={() =>
-            leaveGuard.requestLeave(() =>
-              navigate(settingsPath('plugins', 'video'))
-            )
-          }
-        >
-          刮削插件
-        </button>
-        <span>/</span>
-        <strong>开发助手</strong>
-      </nav>
-
+    <WorkbenchShell
+      role="region"
+      aria-label="插件开发助手"
+      className={`${styles.shell}${presentation === 'settings' ? ` ${styles.shellSettings}` : ''}`}
+    >
       <WorkbenchToolbar className={styles.toolbar}>
         <div className={styles.toolbarStart}>
           <div

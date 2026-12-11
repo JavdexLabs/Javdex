@@ -2081,12 +2081,28 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
     if (name === 'covers') {
       const thumbs = page.locator('[data-mode]')
       await thumbs.first().waitFor()
+      const cards = page.locator('[data-video-card]')
+      const dates = cards.locator('time')
+      const firstTitle = cards.first().getByText('封面验证')
+      const titleHeight = (await firstTitle.boundingBox()).height
+      assert.deepEqual(await dates.allInnerTexts(), ['2024-02-29', '2025-03'])
+      await cards.evaluateAll(els => els.forEach(el => { el.parentElement.style.width = '112px' }))
+      await dates.nth(1).waitFor({ state: 'hidden' })
+      assert.ok(await dates.first().isVisible())
+      assert.equal(await dates.first().innerText(), '2024')
+      assert.equal(await dates.first().getAttribute('datetime'), '2024-02-29')
+      assert.equal(await cards.nth(1).getAttribute('aria-description'), '发行日期 2025-03')
+      assert.ok(await cards.nth(1).locator('[data-video-code]').evaluate(el => el.scrollWidth <= el.clientWidth))
+      assert.equal((await firstTitle.boundingBox()).height, titleHeight)
+      await cards.evaluateAll(els => els.forEach(el => { el.parentElement.style.width = '260px' }))
+      await dates.nth(1).waitFor()
       assert.equal(await thumbs.first().evaluate(el => getComputedStyle(el).aspectRatio), '7 / 10')
       assert.equal((await thumbs.nth(1).boundingBox()).height, 180)
       await page.waitForFunction(() => document.querySelectorAll('[data-video-card] img[data-tall="true"]').length === 2)
       assert.equal(await page.locator('[data-video-card] img').first().evaluate(el => getComputedStyle(el).objectFit), 'cover')
       await page.getByRole('button', { name: '横版封面', exact: true }).click()
       await page.waitForFunction(() => document.querySelector('[data-mode]')?.getAttribute('data-mode') === 'landscape')
+      assert.deepEqual(await dates.allInnerTexts(), ['2024-02-29', '2025-03'])
       await page.waitForFunction(() => {
         const [numerator, denominator = '1'] = getComputedStyle(document.querySelector('[data-mode]')).aspectRatio.split('/')
         return Math.abs(Number(numerator) / Number(denominator) - 800 / 538) < 0.001

@@ -21,6 +21,7 @@ import SettingsFormActions from '../components/settings/SettingsFormActions'
 import Button from '../components/Button'
 import RemoteRootPicker from './RemoteRootPicker'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
+import { CatalogConnectionState } from '../desktop/DesktopSessionOverlay'
 import EmptyState from '../components/EmptyState'
 import { NavIcon } from '../components/NavIcons'
 import SelectControl from '../components/SelectControl'
@@ -96,7 +97,7 @@ export function MediaLibrarySettingsContent({
   onTabKeyDown: KeyboardEventHandler<HTMLDivElement>
 }): JSX.Element {
   const navigate = useNavigate()
-  const { session } = useDesktopSession()
+  const { session, catalogReadsEnabled } = useDesktopSession()
   const [remoteRootOpen, setRemoteRootOpen] = useState(false)
   const toast = useToast()
   const queryClient = useQueryClient()
@@ -107,14 +108,16 @@ export function MediaLibrarySettingsContent({
   )
   const libraryQuery = useQuery({
     queryKey,
-    queryFn: () => api.mediaLibraries.get(libraryId)
+    queryFn: () => api.mediaLibraries.get(libraryId),
+    enabled: catalogReadsEnabled
   })
   const activeLibrariesQuery = useQuery({
     queryKey: ['media-libraries', 'list', 'active'],
-    queryFn: () => api.mediaLibraries.list()
+    queryFn: () => api.mediaLibraries.list(),
+    enabled: catalogReadsEnabled
   })
   const scan = useMediaLibraryScanController(libraryId, {
-    loadLatest: tab === 'sources'
+    loadLatest: catalogReadsEnabled && tab === 'sources'
   })
   const library = libraryQuery.data ?? null
   const identityForm = useSettingsDraft<MediaLibraryIdentityDraft | null>(library ? identityDraftFromLibrary(library) : null)
@@ -516,6 +519,7 @@ export function MediaLibrarySettingsContent({
     }
   }
 
+  if (!catalogReadsEnabled) return <CatalogConnectionState />
   const loadState = mediaLibrarySettingsLoadState({
     isLoading: libraryQuery.isLoading,
     isError: libraryQuery.isError,

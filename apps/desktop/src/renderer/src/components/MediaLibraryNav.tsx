@@ -54,7 +54,7 @@ export default function MediaLibraryNav({ librariesQuery }: {
   useEffect(() => {
     if (activeLibraryId) rememberMediaLibrarySettingsLibraryId(activeLibraryId)
   }, [activeLibraryId])
-  const { session } = useDesktopSession()
+  const { session, capabilities, catalogReadsEnabled } = useDesktopSession()
   const activeLibraries = (librariesQuery.data ?? []).filter(
     (library) => library.status === 'active'
   )
@@ -109,7 +109,7 @@ export default function MediaLibraryNav({ librariesQuery }: {
         <div className={styles.groupHeader}>
           <div className={styles.groupTitle}>
             <span>媒体库</span>
-            {!librariesQuery.isLoading && !librariesQuery.isError ? (
+            {catalogReadsEnabled && librariesQuery.isSuccess ? (
               <span className={styles.groupCount} aria-hidden>
                 {activeLibraries.length}
               </span>
@@ -119,12 +119,17 @@ export default function MediaLibraryNav({ librariesQuery }: {
             className={styles.addButton}
             size="sm"
             label="新建媒体库"
+            disabled={!catalogReadsEnabled || !capabilities.editCatalog.allowed}
             icon={<Plus {...UI_ICON_SM} />}
             onClick={() => setCreateOpen(true)}
           />
         </div>
         <div className={styles.list} aria-label="媒体库列表">
-          {librariesQuery.isLoading ? (
+          {!catalogReadsEnabled ? (
+            <div className={styles.status} role="status">
+              {session.state === 'starting' ? '正在连接…' : '资料库暂不可用'}
+            </div>
+          ) : librariesQuery.isPending ? (
             <div className={styles.status} role="status">
               正在读取…
             </div>

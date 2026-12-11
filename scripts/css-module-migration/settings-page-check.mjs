@@ -136,6 +136,7 @@ export async function checkSettingsPage({ page, name, width, id, output }) {
     await scroller.getByRole('button', { name: '重新连接' }).click()
     await scroller.getByRole('tab', { name: '常规' }).click()
     const libraryName = scroller.getByRole('textbox', { name: '媒体库名称' })
+    const savedName = await libraryName.inputValue()
     await libraryName.fill('重连后保留的草稿')
     await page.evaluate(() => window.fixtureDisconnectCatalog())
     await scroller.getByText('无法连接远程资料库', { exact: true }).waitFor()
@@ -143,6 +144,13 @@ export async function checkSettingsPage({ page, name, width, id, output }) {
     await scroller.getByRole('button', { name: '重新连接' }).click()
     await libraryName.waitFor()
     assert.equal(await libraryName.inputValue(), '重连后保留的草稿')
+    assert.ok(await fullListReads() >= 2)
+
+    await page.evaluate(() => window.fixtureDisconnectCatalog('replacement-catalog'))
+    await scroller.getByText('无法连接远程资料库', { exact: true }).waitFor()
+    await scroller.getByRole('button', { name: '重新连接' }).click()
+    await libraryName.waitFor()
+    assert.equal(await libraryName.inputValue(), savedName)
   } else if (name === 'appearance') {
     metrics.ratios = {}
     for (const label of ['界面模式', '封面显示方式', '封面大小', '列表加载方式']) {

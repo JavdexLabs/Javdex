@@ -73,4 +73,21 @@ it('applies changes immediately, serializes writes and rolls back to the last co
   assert.equal(dataset.theme, 'glass-day')
   assert.deepEqual(readCachedAppearance(), day)
   assert.equal(dataset.privacyCovers, 'true')
+
+  await act(async () => {
+    first = current.setAppearance(classic)
+    second = current.setAppearance(night)
+  })
+  await act(async () => {
+    requests[2].reject()
+    await first
+  })
+  assert.equal(dataset.theme, 'glass-night')
+  assert.deepEqual(readCachedAppearance(), day)
+  await act(async () => {
+    requests[3].accept()
+    await second
+  })
+  assert.deepEqual(current.appearance, night)
+  assert.deepEqual(readCachedAppearance(), night)
 })

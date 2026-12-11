@@ -5,9 +5,10 @@ function equal<T>(a: T, b: T): boolean {
 }
 
 /** Keep in-progress edits when another settings group refreshes the saved snapshot. */
-export function useSettingsDraft<T>(saved: T) {
+export function useSettingsDraft<T>(saved: T, hasSavedSnapshot = true) {
   const [state, setState] = useState({ baseline: saved, draft: saved, conflict: false })
   useEffect(() => {
+    if (!hasSavedSnapshot) return
     setState((current) => {
       if (equal(current.baseline, saved)) return current
       if (equal(current.draft, current.baseline) || equal(current.draft, saved)) {
@@ -34,7 +35,7 @@ export function useSettingsDraft<T>(saved: T) {
       }
       return { ...current, baseline: saved, conflict: true }
     })
-  }, [saved])
+  }, [saved, hasSavedSnapshot])
   return {
     draft: state.draft,
     dirty: !equal(state.draft, state.baseline),
@@ -44,7 +45,10 @@ export function useSettingsDraft<T>(saved: T) {
         ...current,
         draft: typeof next === 'function' ? (next as (value: T) => T)(current.draft) : next
       })),
-    reset: (): void => setState({ baseline: saved, draft: saved, conflict: false }),
+    reset: (): void => setState((current) => {
+      const baseline = hasSavedSnapshot ? saved : current.baseline
+      return { baseline, draft: baseline, conflict: false }
+    }),
     accept: (next: T, submitted: T = next): void =>
       setState((current) => ({
         baseline: next,

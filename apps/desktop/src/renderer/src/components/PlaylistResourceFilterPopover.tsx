@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react'
+import { useRef, type RefObject } from 'react'
 import type { VideoResourceFilter } from '@shared/videoTypes'
 import FilterPanelContent from './FilterPanelContent'
 import FloatingLayer from './FloatingLayer'
@@ -22,37 +22,28 @@ export default function PlaylistResourceFilterPopover({
   onChange,
   onClose
 }: PlaylistResourceFilterPopoverProps): JSX.Element | null {
-  useEffect(() => {
-    if (!open) return
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
-      onClose()
-      anchorRef.current?.focus()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [anchorRef, onClose, open])
-
-  const closeAndRestoreFocus = (): void => {
-    onClose()
-    window.requestAnimationFrame(() => anchorRef.current?.focus())
-  }
+  const firstOption = useRef<HTMLInputElement | null>(null)
 
   return (
     <FloatingLayer
       id={id}
       open={open}
       anchorRef={anchorRef}
+      initialFocusRef={firstOption}
       side="bottom"
       align="end"
       offset={8}
       className={styles.popover}
       role="dialog"
       ariaLabel="清单影片资源筛选"
-      onClose={closeAndRestoreFocus}
+      onClose={onClose}
     >
-      <FilterPanelContent title="资源筛选" onReset={() => onChange([])} onClose={closeAndRestoreFocus}>
-        <VideoResourceFilterFieldset value={value} onChange={onChange} />
+      <FilterPanelContent title="资源筛选" onReset={() => onChange([])} onClose={onClose}>
+        <VideoResourceFilterFieldset
+          fieldsetRef={fieldset => { firstOption.current = fieldset?.querySelector('input[type="checkbox"]') ?? null }}
+          value={value}
+          onChange={onChange}
+        />
       </FilterPanelContent>
     </FloatingLayer>
   )

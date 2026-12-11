@@ -83,10 +83,9 @@ export function ThemeProvider({ children }: { children: ReactNode }): JSX.Elemen
           savedThemeRef.current = next
           cacheAppearance(next)
         } catch (error) {
-          if (revision === themeRevisionRef.current) {
-            applyTheme(desktopPalette(savedThemeRef.current))
-            setAppearanceState(savedThemeRef.current)
-          }
+          if (revision !== themeRevisionRef.current) return
+          applyTheme(desktopPalette(savedThemeRef.current))
+          setAppearanceState(savedThemeRef.current)
           throw error
         }
       })

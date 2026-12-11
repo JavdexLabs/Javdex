@@ -6,6 +6,7 @@ import { lazy, useCallback, useEffect, useRef, useState, type RefObject } from '
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import type { ActressBatchScrapeScope, ActressBatchScrapeStatus, ActressScrapeField, ActressScrapeUpdateMode, VideoBatchScrapeStatus, VideoScrapeField, VideoScrapeTranslation, VideoScrapeUpdateMode } from '@shared/scrapeTypes'
 import type { AppSettings, SettingsSnapshot } from '@shared/settingsTypes'
+import type { MediaLibrarySummary } from '@shared/mediaLibraryTypes'
 import type { BatchProgress } from '@shared/batchScrapeTypes'
 import { ACTRESS_BATCH_SCRAPE_SCOPE_OPTIONS, ACTRESS_BATCH_SCRAPE_STATUS_OPTIONS, ACTRESS_SCRAPE_FIELD_OPTIONS, ACTRESS_SCRAPE_UPDATE_MODE_OPTIONS, ALL_ACTRESS_SCRAPE_FIELDS, ALL_VIDEO_SCRAPE_FIELDS, VIDEO_BATCH_SCRAPE_STATUS_OPTIONS, VIDEO_SCRAPE_FIELD_OPTIONS, VIDEO_SCRAPE_UPDATE_MODE_OPTIONS } from '@shared/scrapeTypes'
 import { useDismissOverlaysOnNavigate } from '../hooks/useDismissOverlaysOnNavigate'
@@ -174,7 +175,19 @@ export default function SettingsPage(): JSX.Element {
     : session.state === 'starting' ? 'pending' : 'unavailable'
   const requestedSettingsLibraryId = parseMediaLibrarySettingsLibraryId(location.search)
   const rememberedSettingsLibraryId = peekMediaLibrarySettingsLibraryId()
-  const mediaLibrarySettingsLibraries = mediaLibrarySettingsQuery.data ?? []
+  const catalogIdentity = JSON.stringify([session.mode, session.catalogId])
+  const settingsLibraries = mediaLibrarySettingsQuery.data
+  // Reconnect clears the query cache. Keep the draft owner mounted for the same catalog.
+  const lastSettingsLibraries = useRef<{ catalogIdentity: string; libraries: MediaLibrarySummary[] } | null>(null)
+  useEffect(() => {
+    if (catalogReadsEnabled && settingsLibraries) {
+      lastSettingsLibraries.current = { catalogIdentity, libraries: settingsLibraries }
+    } else if (lastSettingsLibraries.current?.catalogIdentity !== catalogIdentity) {
+      lastSettingsLibraries.current = null
+    }
+  }, [catalogIdentity, catalogReadsEnabled, settingsLibraries])
+  const mediaLibrarySettingsLibraries = settingsLibraries ??
+    (lastSettingsLibraries.current?.catalogIdentity === catalogIdentity ? lastSettingsLibraries.current.libraries : [])
   const selectedSettingsLibrary =
     mediaLibrarySettingsLibraries.find((library) => library.id === requestedSettingsLibraryId) ??
     mediaLibrarySettingsLibraries.find((library) => library.id === rememberedSettingsLibraryId) ??
@@ -194,7 +207,7 @@ export default function SettingsPage(): JSX.Element {
   }, [requestedSettingsLibraryId])
 
   useEffect(() => {
-    if (activeGroup.id !== 'library' || !catalogReadsEnabled || !selectedSettingsLibrary) return
+    if (activeGroup.id !== 'library' || !catalogReadsEnabled || !settingsLibraries || !selectedSettingsLibrary) return
     rememberMediaLibrarySettingsLibraryId(selectedSettingsLibrary.id)
     const canonical = mediaLibrarySettingsPath(
       selectedSettingsLibrary.id,
@@ -209,7 +222,8 @@ export default function SettingsPage(): JSX.Element {
     location.pathname,
     location.search,
     navigate,
-    selectedSettingsLibrary
+    selectedSettingsLibrary,
+    settingsLibraries
   ])
   const {
     videoBatch,
@@ -420,7 +434,6 @@ export default function SettingsPage(): JSX.Element {
   const changeAppearance = async (next: DesktopAppearance): Promise<void> => {
     try {
       await setAppearance(next)
-      setSettings((s) => (s ? { ...s, ...next } : s))
     } catch (error) {
       toast.show(`主题未保存：${(error as Error).message}`, 'error')
     }
@@ -824,13 +837,9 @@ export default function SettingsPage(): JSX.Element {
               )}
 
               {activeGroup.id === 'library' &&
-                (catalogReadsEnabled && mediaLibrarySettingsQuery.isError ? (
-                  <EmptyState title="媒体库读取失败" description="暂时无法读取媒体库配置。">
-                    <Button size="sm" onClick={() => void mediaLibrarySettingsQuery.refetch()}>重新读取</Button>
-                  </EmptyState>
-                ) : selectedSettingsLibrary ? (
+                (selectedSettingsLibrary ? (
                   <MediaLibrarySettingsContent
-                    key={selectedSettingsLibrary.id}
+                    key={`${catalogIdentity}:${selectedSettingsLibrary.id}`}
                     libraryId={selectedSettingsLibrary.id}
                     tab={activeMediaLibrarySettingsTab}
                     libraries={mediaLibrarySettingsLibraries}
@@ -844,6 +853,10 @@ export default function SettingsPage(): JSX.Element {
                   />
                 ) : !catalogReadsEnabled ? (
                   <CatalogConnectionState />
+                ) : mediaLibrarySettingsQuery.isError ? (
+                  <EmptyState title="媒体库读取失败" description="暂时无法读取媒体库配置。">
+                    <Button size="sm" onClick={() => void mediaLibrarySettingsQuery.refetch()}>重新读取</Button>
+                  </EmptyState>
                 ) : mediaLibrarySettingsQuery.isPending ? (
                   <EmptyState loading title="正在读取媒体库…" />
                 ) : (

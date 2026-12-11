@@ -1,3 +1,4 @@
+import type { Ref } from 'react'
 import Checkbox from '../../../../../../packages/ui/src/Checkbox'
 import type { VideoResourceFilter } from '@shared/videoTypes'
 import { VIDEO_RESOURCE_FILTER_ORDER } from '../listView/listQueryParams'
@@ -5,17 +6,19 @@ import { VIDEO_RESOURCE_FILTER_LABELS } from './videoResourcePresentation'
 import styles from './VideoResourceFilterFieldset.module.css'
 
 interface VideoResourceFilterFieldsetProps {
+  fieldsetRef?: Ref<HTMLFieldSetElement>
   value: VideoResourceFilter[]
   onChange: (value: VideoResourceFilter[]) => void
 }
 
 /** Shared resource-kind OR filter used by library and playlist surfaces. */
 export default function VideoResourceFilterFieldset({
+  fieldsetRef,
   value,
   onChange
 }: VideoResourceFilterFieldsetProps): JSX.Element {
   return (
-    <fieldset className={styles.root}>
+    <fieldset className={styles.root} ref={fieldsetRef}>
       <legend className={styles.label}>资源类型</legend>
       <div className={styles.grid}>
         {VIDEO_RESOURCE_FILTER_ORDER.map((kind) => {

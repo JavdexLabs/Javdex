@@ -120,8 +120,12 @@ export function MediaLibrarySettingsContent({
     loadLatest: catalogReadsEnabled && tab === 'sources'
   })
   const library = libraryQuery.data ?? null
-  const identityForm = useSettingsDraft<MediaLibraryIdentityDraft | null>(library ? identityDraftFromLibrary(library) : null)
-  const configForm = useSettingsDraft<MediaLibraryConfigValues | null>(library ? configDraftFromLibrary(library.config) : null)
+  const identityForm = useSettingsDraft<MediaLibraryIdentityDraft | null>(
+    library ? identityDraftFromLibrary(library) : null, library != null
+  )
+  const configForm = useSettingsDraft<MediaLibraryConfigValues | null>(
+    library ? configDraftFromLibrary(library.config) : null, library != null
+  )
   const { draft: identityDraft, setDraft: setIdentityDraft } = identityForm
   const { draft: configDraft, setDraft: setConfigDraft } = configForm
   const immediateConfigMutationPendingRef = useRef(false)

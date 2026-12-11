@@ -274,16 +274,28 @@ const definitions = {
 }
 if (scenario === 'catalog-disconnected') {
   let sessionState = 'disconnected'
+  let generation = 2
+  let catalogId = 'fixture'
+  let nextCatalogId = catalogId
   const snapshot = () => ({
-    session: { ...EMPTY_DESKTOP_SESSION, state: sessionState, mode: 'remote', catalogId: 'fixture', generation: 2 },
+    session: { ...EMPTY_DESKTOP_SESSION, state: sessionState, mode: 'remote', catalogId, generation },
     capabilities: Object.fromEntries(DESKTOP_CAPABILITY_ACTIONS.map(action => [action, {
       action, allowed: sessionState === 'available', reason: sessionState
     }]))
   })
   definitions.desktop.getSession = async () => snapshot()
-  definitions.desktop.reconnect = async () => { sessionState = 'available'; return snapshot() }
+  definitions.desktop.reconnect = async () => {
+    generation += 1
+    catalogId = nextCatalogId
+    sessionState = 'available'
+    return snapshot()
+  }
   definitions.desktop.onSessionChanged = listener => {
-    window.fixtureDisconnectCatalog = () => { sessionState = 'disconnected'; listener(snapshot()) }
+    window.fixtureDisconnectCatalog = (reconnectCatalog = catalogId) => {
+      nextCatalogId = reconnectCatalog
+      sessionState = 'disconnected'
+      listener(snapshot())
+    }
     return () => { delete window.fixtureDisconnectCatalog }
   }
 }

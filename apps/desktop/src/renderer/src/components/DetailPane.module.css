@@ -31,7 +31,6 @@
   font-size: 13px;
   font-weight: 550;
   text-overflow: ellipsis;
-  app-region: no-drag;
 }
 
 .count {
@@ -45,7 +44,6 @@
   --toolbar-control-radius: var(--radius-nav, var(--radius-md));
   --radius-control: var(--toolbar-control-radius);
   --surface-button: var(--surface-chrome, var(--surface-elevated));
-  --surface-control: var(--surface-chrome, var(--surface-panel));
 
   display: flex;
   align-items: center;

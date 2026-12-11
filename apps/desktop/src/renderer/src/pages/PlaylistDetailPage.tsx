@@ -287,6 +287,7 @@ export default function PlaylistDetailPage(): JSX.Element {
             variant={glass ? 'ghost' : 'default'}
             aria-label={filterLabel}
             title={filterLabel}
+            aria-haspopup="dialog"
             aria-expanded={resourceFilterOpen}
             aria-controls={`playlist-resource-filter-${detail.id}`}
             onClick={() => setResourceFilterOpen((open) => !open)}

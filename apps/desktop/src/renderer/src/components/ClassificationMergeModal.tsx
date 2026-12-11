@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ArrowRight, SearchX } from 'lucide-react'
+import { SearchX } from 'lucide-react'
 import { useQuery, type QueryKey } from '@tanstack/react-query'
 import type { ClassificationMergeInput } from '@shared/classificationTypes'
 import {
@@ -11,6 +11,7 @@ import { ClassificationChoiceEmpty, ClassificationChoiceList, ClassificationChoi
 import SearchInput from './SearchInput'
 import styles from './ClassificationMergeModal.module.css'
 import Modal from './Modal'
+import MergePreview from './MergePreview'
 import { UI_ICON_SM } from './iconDefaults'
 
 interface MergeEntity {
@@ -103,32 +104,25 @@ export default function ClassificationMergeModal<
       size="md"
       layout="form"
       className={styles.modal}
-      confirmText={merging ? '合并中…' : '确认合并'}
+      confirmText="确认合并"
+      actionHint={selected && `保留「${target.mainName}」`}
       confirmDisabled={!input}
       busy={merging}
       danger
       onCancel={onCancel}
-      onConfirm={() => void submit()}
+      onConfirm={submit}
     >
       <div className={styles.body}>
-        <div className={styles.flow} aria-label={`${entityLabel}合并方向`}>
-          <article
-            className={styles.card}
-            data-highlighted={Boolean(selected)}
-          >
-            <span className={styles.badge}>来源 · 并入后删除</span>
-            {renderIcon()}
-            <strong>{selected?.mainName ?? '尚未选择来源'}</strong>
-            <small>{selected ? sourceMeta(selected) : `从下方候选中选择${sourceNoun}`}</small>
-          </article>
-          <ArrowRight className={styles.arrow} {...UI_ICON_SM} aria-hidden />
-          <article className={styles.card} data-highlighted>
-            <span className={styles.badge}>目标 · 保留</span>
-            {renderIcon()}
-            <strong>{target.mainName}</strong>
-            <small>{targetMeta(target)}</small>
-          </article>
-        </div>
+        <MergePreview
+          label={`${entityLabel}合并方向`}
+          empty={!selected}
+          source={{
+            image: renderIcon(),
+            name: selected?.mainName ?? '尚未选择来源',
+            detail: selected ? sourceMeta(selected) : `从下方候选中选择${sourceNoun}`
+          }}
+          target={{ image: renderIcon(), name: target.mainName, detail: targetMeta(target) }}
+        />
 
         <section className={styles.picker} aria-label={`选择来源${entityLabel}`}>
           <div className={styles.sectionHead}>
@@ -147,7 +141,7 @@ export default function ClassificationMergeModal<
             onChange={(event) => setSearchInput(event.target.value)}
             autoFocus
           />
-          <ClassificationChoiceList>
+          <ClassificationChoiceList className={styles.candidates}>
             {candidatesQuery.isLoading ? (
               <ClassificationChoiceEmpty loading />
             ) : candidatesQuery.isError ? (

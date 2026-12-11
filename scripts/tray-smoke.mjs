@@ -28,7 +28,7 @@ try {
       return original.call(this, menu)
     }
   })
-  await page.evaluate(() => { window.location.hash = '/settings/appearance/theme' })
+  await page.evaluate(() => { window.location.hash = '/settings/appearance/privacy' })
   const toggle = page.getByRole('switch', { name: '关闭窗口后最小化到系统托盘' })
   await toggle.click()
   await page.waitForFunction(async () => (await window.api.settings.get()).closeToTray)

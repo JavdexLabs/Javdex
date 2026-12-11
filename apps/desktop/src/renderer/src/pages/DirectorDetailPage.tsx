@@ -1,7 +1,5 @@
-import PageHeader from '../components/PageHeader'
 import ListPage from '../components/ListPage'
-import DetailPane, { DetailPaneOverlay } from '../components/DetailPane'
-import ResultCount from '../components/ResultCount'
+import DetailPane, { DetailPaneOverlay, DetailTitleInfo } from '../components/DetailPane'
 import ContinuousPosterGrid from '../components/ContinuousPosterGrid'
 import { useCallback, useMemo, useState } from 'react'
 import { Clapperboard, Pencil, SearchX } from 'lucide-react'
@@ -15,14 +13,12 @@ import type {
 import type { VideoQuery } from '@shared/videoTypes'
 import { api, assetUrl } from '../api'
 import { expectedClassificationVersion } from '@shared/protocol/versions'
-import BackButton from '../components/BackButton'
 import ClassificationImageModal from '../components/ClassificationImageModal'
 import ClassificationDeleteModal from '../components/ClassificationDeleteModal'
 import DirectorMergeModal from '../components/DirectorMergeModal'
 import DirectorEditModal from '../components/DirectorEditModal'
 import EmptyState from '../components/EmptyState'
 import ListSurface from '../components/ListSurface'
-import ListToolbar from '../components/ListToolbar'
 import { useToast } from '../components/Toast'
 import { UI_ICON_SM } from '../components/iconDefaults'
 import { useCatalogVideoPage } from '../query/useCatalogVideoPage'
@@ -130,23 +126,13 @@ export default function DirectorDetailPage(): JSX.Element {
   if (!director) return state(<EmptyState icon={<SearchX {...UI_ICON_SM} />} title="导演不存在" />)
   const image = assetUrl(director.imagePath ?? director.fallbackCoverPath)
   return (
-    <DetailPane stacked={stacked}>
+    <DetailPane
+      stacked={stacked}
+      titleAccessory={
+        <DetailTitleInfo name={director.mainName} total={videoPage.known ? total : null} />
+      }
+    >
       <ListPage>
-        <PageHeader>
-          <ListToolbar
-            leading={
-              <BackButton
-                variant="inline"
-                onClick={() => navigateToFacetList(navigate, location, 'director')}
-              />
-            }
-            resultCount={
-              <ResultCount width="media">
-                共 {total} 部
-              </ResultCount>
-            }
-          />
-        </PageHeader>
         <ClassificationDetailSurface
           scrollRef={scroll.ref}
           showScrollToTop={scroll.showScrollToTop}

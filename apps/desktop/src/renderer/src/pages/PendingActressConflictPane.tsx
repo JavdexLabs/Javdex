@@ -17,6 +17,7 @@ import { resolveMediaSrc } from '../api'
 import ActressAvatar from '../components/ActressAvatar'
 import Button from '../components/Button'
 import ConfirmModal from '../components/ConfirmModal'
+import Modal from '../components/Modal'
 import EmptyState from '../components/EmptyState'
 import IconButton from '../components/IconButton'
 import StatusText from '../components/StatusText'
@@ -354,17 +355,16 @@ export default function PendingActressConflictPane({
   const overlays = (
     <>
       {otherOwner.open ? (
-        <ConfirmModal
+        <Modal
           title="选择其他演员"
+          hint="选择拟定归属后，将返回处理页确认名称变更。"
           size="md"
           className={styles.ownerPickerModal}
           bodyClassName={styles.ownerModalBody}
-          confirmText="选好后返回处理页确认"
-          confirmDisabled
-          onConfirm={() => undefined}
+          hideActions
+          bodyOverflow="hidden"
           onCancel={otherOwner.close}
         >
-          <p>这里只选择拟定归属；不会在弹窗内提交名称变更。</p>
           <div className={styles.ownerPicker}>
             <SearchInput
               type="search"
@@ -407,14 +407,15 @@ export default function PendingActressConflictPane({
             </div>
 
           </div>
-        </ConfirmModal>
+        </Modal>
       ) : null}
 
       {editName.open && selectedGroup && editSourceType ? (
         <ConfirmModal
           title="修改本条返回名称"
           size="sm"
-          confirmText={resolving ? '处理中…' : '确认修改'}
+          layout="short-form"
+          confirmText="确认修改"
           confirmDisabled={
             !editName.canSubmit ||
             editInspectionPending ||
@@ -470,15 +471,12 @@ export default function PendingActressConflictPane({
 
       {replacement.kind && selectedGroup ? (
         <ConfirmModal
-          title={
-            replacement.kind === 'illegal'
-              ? `从本组删除「${selectedGroup.displayName}」`
-              : `确认归属给「${proposedOwner?.mainName ?? ''}」`
-          }
+          title={replacement.kind === 'illegal' ? '从本组删除名称' : '确认名称归属'}
+          layout={replacement.claimants.length > 1 ? 'picker' : 'short-form'}
           size="sm"
           danger={replacement.kind === 'illegal'}
           confirmText={
-            resolving ? '处理中…' : replacement.kind === 'illegal' ? '确认从本组删除' : '确认名称归属'
+            replacement.kind === 'illegal' ? '确认从本组删除' : '确认名称归属'
           }
           confirmDisabled={!replacement.canSubmit}
           busy={resolving}
@@ -488,11 +486,11 @@ export default function PendingActressConflictPane({
         >
           {replacement.kind === 'illegal' ? (
             <div>
-              <p>这会删除该名称的现有归属和全部相关名称声明，并从本组所有待确认结果中排除该名称。</p>
+              <p>将从本组删除「{selectedGroup.displayName}」的现有归属和全部相关名称声明，并从本组所有待确认结果中排除该名称。</p>
               <p>其他有效资料继续写回原目标演员；不会保存黑名单、错误记录或长期规则。</p>
             </div>
           ) : (
-            <p>该名称当前是下列演员的主名。转移归属前，请为每位演员指定替代主名；所有更改将通过同一事务提交。</p>
+            <p>将「{selectedGroup.displayName}」归给「{proposedOwner?.mainName}」。请为下列演员指定替代主名，所有更改将一起保存。</p>
           )}
           {replacement.claimants.map((claimant, index) => {
             const error = replacement.errors[claimant.actressId]
@@ -532,7 +530,7 @@ export default function PendingActressConflictPane({
         <ConfirmModal
           title={selectedGroup?.status === 'applicable' ? '丢弃这份结果' : '丢弃这份错误匹配'}
           danger
-          confirmText={discard.busy ? '丢弃中…' : '确认丢弃'}
+          confirmText="确认丢弃"
           busy={discard.busy}
           closeDisabled={discard.busy}
           onConfirm={discard.confirm}

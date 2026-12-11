@@ -1,15 +1,15 @@
 .root {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   height: var(--toolbar-control-h);
   min-height: var(--toolbar-control-h);
-  padding: 3px 8px 3px 14px;
+  padding: 1px 4px 1px 12px;
   border: 1px solid var(--border-accent);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control, var(--radius-md));
   box-sizing: border-box;
   background: color-mix(in srgb, var(--surface-selected) 78%, var(--surface-base));
-  box-shadow: var(--focus-ring);
+  box-shadow: var(--shadow-inline-action, var(--focus-ring));
   overflow: hidden;
 }
 
@@ -33,8 +33,8 @@
 
 .actions > [data-ui='button'] {
   box-sizing: border-box;
-  height: calc(var(--toolbar-control-h, var(--control-h-md)) - 8px);
-  min-height: var(--workspace-button-min-height, calc(var(--toolbar-control-h, var(--control-h-md)) - 8px));
+  height: var(--control-h-sm);
+  min-height: var(--workspace-button-min-height, var(--control-h-sm));
   padding-block: 0;
   gap: 6px;
   white-space: nowrap;
@@ -44,10 +44,10 @@
   --icon-glyph-size: 15px;
 
   flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
-  min-height: 28px;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  min-width: var(--control-h-sm);
+  min-height: var(--control-h-sm);
   border: 0;
   background: transparent;
   color: var(--text-secondary);
@@ -59,8 +59,16 @@
   color: var(--text-primary);
 }
 
+.destructive {
+  margin-inline-start: 8px;
+}
+
 @media (width <= 1120px) {
   .actions {
-    overflow: hidden;
+    gap: 4px;
+  }
+
+  .actions > [data-ui='button'] {
+    padding-inline: 8px;
   }
 }

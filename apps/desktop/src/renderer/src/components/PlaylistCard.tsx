@@ -21,9 +21,7 @@ export default function PlaylistCard({ item, active, onOpen, compact = false }: 
       <div className={styles.main}>
         <div className={styles.name}>{item.system_kind === 'favorites' ? '收藏' : item.name}</div>
         <div className={styles.meta}>{item.video_count} 部影片{compact && item.local_kind === 'recently_played' ? ' · 仅此设备' : ''}</div>
-        {!compact && <div className={`${styles.description}${item.description ? '' : ` ${styles.emptyDescription}`}`}>
-          {item.description || '暂无简介'}
-        </div>}
+        {!compact && item.description && <div className={styles.description}>{item.description}</div>}
       </div>
     </button>
   )

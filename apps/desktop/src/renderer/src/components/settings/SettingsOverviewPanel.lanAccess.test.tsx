@@ -98,8 +98,7 @@ it('places LAN access after the library card and jumps each status card to its s
           actressConflictGroupCount={0}
           mediaLibraryCount={1}
           mediaLibraryRootCount={1}
-          mediaLibrariesLoading={false}
-          mediaLibrariesError={false}
+          mediaLibrariesStatus="success"
           onNavigate={(group, tab, hash) => navigated.push([group, tab, hash])}
           onOpenMediaLibrarySettings={() => openedLibrary.push(1)}
           onOpenAgentTool={() => {}}

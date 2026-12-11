@@ -1,0 +1,284 @@
+/* Each preview owns its palette. Only the document can opt into the material system. */
+[data-theme='glass-day'] {
+  color-scheme: light;
+  --table-color-scheme: light;
+  --bg-0: oklch(96.4% 0.009 236);
+  --bg-1: oklch(99.3% 0.003 233);
+  --bg-2: white;
+  --bg-3: oklch(87% 0.023 238);
+  --border: oklch(39% 0.046 244 / 19%);
+  --text-0: oklch(24% 0.034 249);
+  --text-1: oklch(37% 0.039 246);
+  --text-2: oklch(43% 0.034 247);
+  --accent: oklch(46% 0.134 246);
+  --accent-hover: oklch(40% 0.125 246);
+  --accent-soft: oklch(58% 0.13 235 / 14%);
+  --danger: oklch(47% 0.181 20);
+  --success: oklch(43% 0.101 161);
+  --warn: oklch(45% 0.109 63);
+  --surface-hover: oklch(93% 0.017 234);
+  --scrollbar-thumb-hover: oklch(68% 0.034 239);
+  --code-keyword: oklch(43% 0.173 296);
+  --code-string: oklch(42% 0.096 150);
+  --code-number: oklch(46% 0.138 43);
+  --code-function: oklch(44% 0.159 257);
+  --palette-sky: oklch(84% 0.085 242);
+  --palette-aqua: oklch(88% 0.077 185);
+  --palette-pearl: oklch(90% 0.052 63);
+  --palette-photo-base: var(--bg-2);
+  --palette-photo-tint: 67%;
+  --rating-filled: oklch(43% 0.095 65);
+  --surface-progress-track: oklch(64% 0.014 246);
+  --palette-shine: oklch(100% 0 0 / 66%);
+  --palette-rim: oklch(100% 0 0 / 90%);
+  --palette-ink: oklch(33% 0.064 235 / 11%);
+  --palette-on-accent: white;
+  --palette-scrim: oklch(21% 0.042 250 / 32%);
+  --palette-control: oklch(99.6% 0.003 240 / 81%);
+  --palette-field-border: oklch(55% 0.034 240);
+  --palette-shadow: oklch(34% 0.053 238 / 12%);
+  --palette-deep-shadow: oklch(28% 0.05 246 / 19%);
+}
+
+[data-theme='glass-night'] {
+  color-scheme: dark;
+  --bg-0: oklch(20% 0.016 249);
+  --bg-1: oklch(24% 0.018 247);
+  --bg-2: oklch(29% 0.021 246);
+  --bg-3: oklch(39% 0.024 242);
+  --border: oklch(93% 0.038 232 / 17%);
+  --text-0: oklch(97.5% 0.005 240);
+  --text-1: oklch(87% 0.018 233);
+  --text-2: oklch(77% 0.026 236);
+  --accent: oklch(80% 0.115 230);
+  --accent-hover: oklch(87% 0.091 222);
+  --accent-soft: oklch(78% 0.111 228 / 18%);
+  --danger: oklch(79% 0.13 15);
+  --success: oklch(82% 0.123 162);
+  --warn: oklch(83% 0.12 77);
+  --surface-hover: oklch(35% 0.033 239);
+  --scrollbar-thumb-hover: oklch(56% 0.038 237);
+  --code-keyword: oklch(80% 0.115 306);
+  --code-string: oklch(85% 0.113 157);
+  --code-number: oklch(82% 0.121 58);
+  --code-function: oklch(80% 0.107 248);
+  --palette-sky: oklch(42% 0.085 247);
+  --palette-aqua: oklch(40% 0.068 193);
+  --palette-pearl: oklch(37% 0.049 31);
+  --palette-photo-base: color-mix(in srgb, var(--bg-0) 40%, black);
+  --palette-photo-tint: 65%;
+  --rating-filled: oklch(84% 0.15 86);
+  --surface-progress-track: oklch(55% 0.018 245);
+  --palette-shine: oklch(92% 0.04 226 / 10%);
+  --palette-rim: oklch(98% 0.012 227 / 23%);
+  --palette-ink: oklch(8% 0.018 243 / 28%);
+  --palette-on-accent: oklch(20% 0.041 249);
+  --palette-scrim: oklch(8% 0.016 252 / 58%);
+  --palette-control: oklch(34% 0.022 241 / 76%);
+  --palette-field-border: oklch(63% 0.034 238);
+  --palette-shadow: oklch(6% 0.015 247 / 23%);
+  --palette-deep-shadow: oklch(6% 0.015 246 / 44%);
+}
+
+[data-theme^='glass-'] {
+  --palette-edge: inset 0 1px 0 var(--palette-rim), inset 0 -1px 0 var(--palette-ink);
+  --palette-scene:
+    radial-gradient(ellipse 66% 95% at 0% -15%, color-mix(in oklab, var(--palette-sky) 80%, transparent), transparent),
+    radial-gradient(ellipse 56% 75% at 104% 0%, color-mix(in oklab, var(--palette-pearl) 73%, transparent), transparent),
+    radial-gradient(ellipse 64% 90% at 85% 112%, color-mix(in oklab, var(--palette-aqua) 68%, transparent), transparent),
+    var(--bg-0);
+}
+
+:root[data-theme^='glass-'] {
+  --desktop-canvas:
+    radial-gradient(ellipse 83% 110% at 106% 129%, transparent 66%, var(--palette-shine) 66.15%, transparent 66.6%),
+    radial-gradient(ellipse 109% 151% at -24% 124%, transparent 63%, color-mix(in srgb, var(--palette-shine) 60%, transparent) 63.12%, transparent 64%),
+    var(--palette-scene);
+  --workspace-background: transparent;
+  --list-detail-shell-background: transparent;
+  --detail-pane-overlay-background: transparent;
+  --surface-photo-veil: var(--surface-base);
+  --surface-control: var(--bg-2);
+  --surface-danger: color-mix(in srgb, var(--danger) 10%, var(--surface-panel));
+  --surface-success: color-mix(in srgb, var(--success) 10%, var(--surface-panel));
+  --surface-media-warning: oklch(43% 0.104 63);
+  --surface-media-danger: oklch(45% 0.174 20);
+  --text-on-accent: var(--palette-on-accent);
+  --border-field: var(--palette-field-border);
+  --thumb-gradient-start: var(--bg-2);
+  --thumb-gradient-end: var(--bg-3);
+  --rating-empty: var(--text-muted);
+  --modal-backdrop: var(--palette-scrim);
+  --surface-blocking-overlay: var(--modal-backdrop);
+  --radius-sm: 8px;
+  --radius-lg: 13px;
+  --radius-control: 11px;
+  --radius-search: var(--radius-pill);
+  --radius-sheet: 16px;
+  --radius-overlay: 19px;
+  --radius-nav: var(--radius-pill);
+  --chrome-inset: 12px;
+  --sheet-divider-inset: var(--form-field-gap);
+  --surface-inline: transparent;
+  --shadow-inline-action: none;
+  --chrome-padding: 12px;
+  --workspace-margin: auto;
+  --rail-radius: 23px;
+  --brand-tracking: 0.025em;
+  --nav-section-border-width: 0;
+  --nav-list-pad: 0;
+  --nav-section-padding: 0;
+  --nav-row-height: 37px;
+  --nav-row-gap: 2px;
+  --nav-label-size: 13.5px;
+  --nav-item-padding: 12px;
+  --nav-section-gap: 10px;
+  --nav-icon-weight: 1.75;
+  --nav-divider-inset: 10px;
+  --nav-ink: var(--text-accent);
+  --nav-active-weight: 650;
+  --nav-selected-border: transparent;
+  --nav-selected-text: var(--text-accent);
+  --field-placeholder: var(--text-muted);
+  --border-field-hover: var(--text-secondary);
+
+  /* Keep the classic border space. The inset stroke draws the entire glass edge once. */
+  --border-chrome: transparent;
+  --shadow-chrome:
+    inset 0 1px 0 var(--palette-rim),
+    inset 0 0 0 1px var(--border-subtle),
+    0 1px 2px -1px var(--palette-deep-shadow),
+    0 6px 16px -6px var(--palette-shadow);
+  --page-header-border: var(--border-chrome);
+  --surface-button: linear-gradient(155deg, var(--palette-shine), transparent 85%), var(--surface-control);
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 31%, transparent);
+  --shadow: 0 4px 12px var(--palette-shadow), 0 16px 42px -12px var(--palette-deep-shadow);
+  --shadow-elevated: var(--palette-edge), var(--shadow);
+  --shadow-floating-control: var(--palette-edge), 0 4px 12px var(--palette-shadow);
+  --shadow-sheet: 0 2px 7px -5px var(--palette-shadow);
+  --shadow-tile: none;
+  --shadow-control: var(--palette-edge), 0 1px 3px var(--palette-shadow);
+  --shadow-field: inset 0 1px 3px var(--palette-ink), 0 1px 0 var(--palette-shine);
+  --shadow-primary: inset 0 1px 0 var(--palette-rim), 0 2px 6px color-mix(in srgb, var(--accent) 24%, transparent);
+  --shadow-status-card-hover-color: var(--palette-shadow);
+  --surface-primary: linear-gradient(170deg, var(--accent), color-mix(in srgb, var(--accent) 72%, var(--accent-hover)));
+  --surface-nav-selected: linear-gradient(120deg, var(--surface-elevated), color-mix(in srgb, var(--accent) 21%, var(--surface-panel)));
+  --shadow-nav-selected: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent), var(--shadow-control);
+  --surface-sidebar-group: transparent;
+  --surface-switch: var(--border-field);
+  --surface-switch-thumb: white;
+  --surface-switch-on: var(--accent);
+  --material-filter: none;
+  --tile-filter: none;
+  --surface-chrome: var(--surface-panel);
+  --surface-sheet: var(--surface-panel);
+  --surface-popover: var(--surface-elevated);
+  --page-header-background: var(--surface-chrome);
+  --motion-fast: 140ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  --motion-med: 210ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* Expanded playback and its portaled menus keep the same neutral surround in both tones. */
+@scope (:root[data-theme^='glass-']) {
+  [data-control-surface='playback'] {
+    color-scheme: dark;
+    color: var(--text-primary);
+    --surface-base: oklch(18% 0.003 248);
+    --surface-panel: oklch(23% 0.004 248);
+    --surface-elevated: oklch(28% 0.005 248);
+    --surface-control: oklch(32% 0.006 248);
+    --surface-control-hover: oklch(39% 0.008 248);
+    --surface-hover: var(--surface-control-hover);
+    --surface-button: var(--surface-control);
+    --surface-chrome: var(--surface-control);
+    --surface-popover: var(--surface-panel);
+    --desktop-canvas: var(--surface-base);
+    --text-primary: var(--text-on-media);
+    --text-secondary: oklch(87% 0.008 248);
+    --text-muted: oklch(75% 0.009 248);
+    --accent: oklch(81% 0.105 230);
+    --accent-hover: oklch(88% 0.08 228);
+    --text-accent: var(--accent);
+    --text-on-accent: var(--surface-base);
+    --surface-primary: var(--accent);
+    --surface-selected: color-mix(in srgb, var(--accent) 17%, var(--surface-panel));
+    --border-field: oklch(64% 0.012 248);
+    --border-field-hover: var(--text-muted);
+    --border-strong: var(--border-field);
+    --border-subtle: color-mix(in srgb, var(--text-primary) 19%, var(--surface-panel));
+    --border-accent: var(--accent);
+    --field-placeholder: var(--text-muted);
+    --text-success: oklch(84% 0.095 160);
+    --text-warning: oklch(84% 0.11 80);
+    --danger: oklch(80% 0.12 15);
+    --text-danger: var(--danger);
+    --surface-switch: var(--border-field);
+    --surface-switch-on: var(--accent);
+    --surface-switch-thumb: var(--text-on-media);
+    --focus-outline: 2px solid var(--accent);
+    --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+    --shadow-sheet: none;
+    --shadow-control: none;
+    --shadow-chrome: inset 0 0 0 1px var(--border-subtle);
+  }
+}
+
+@media (prefers-contrast: more) {
+  @scope (:root[data-theme^='glass-']) {
+    [data-control-surface='playback'] {
+      --text-secondary: var(--text-primary);
+      --text-muted: var(--text-primary);
+      --border-subtle: var(--border-field);
+    }
+  }
+}
+
+@media (width <= 1120px) {
+  :root[data-theme^='glass-'] {
+    --nav-item-padding: 10px;
+  }
+}
+
+/* Persistent navigation and toolbars share the dock's painted glass. Overlays can blur content underneath. */
+@supports (backdrop-filter: blur(1px)) {
+  @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+    :root[data-theme^='glass-'] {
+      /* One continuous tint behind the rail, its margins, the title bar and the page. */
+      --text-photo-secondary: color-mix(in srgb, var(--text-primary) 62%, var(--text-secondary));
+      --text-photo-muted: color-mix(in srgb, var(--text-primary) 65%, var(--text-muted));
+      --text-photo-accent: color-mix(in srgb, var(--text-accent) 78%, var(--text-primary));
+      --surface-photo-veil:
+        radial-gradient(ellipse 33% 48% at 85% 34%, color-mix(in srgb, var(--palette-photo-base) 62%, transparent), transparent),
+        linear-gradient(
+          180deg,
+          color-mix(in srgb, var(--palette-photo-base) calc(var(--palette-photo-tint) + 6%), transparent),
+          color-mix(in srgb, var(--palette-photo-base) var(--palette-photo-tint), transparent) 22% 50%,
+          color-mix(in srgb, var(--palette-photo-base) calc(var(--palette-photo-tint) + 9%), transparent)
+        );
+      --surface-control: var(--palette-control);
+      --material-filter: blur(22px) saturate(135%);
+      --dialog-filter: blur(7px) saturate(112%);
+      --material-reflection: linear-gradient(145deg, var(--palette-shine), transparent 32%, transparent 76%, var(--palette-shine) 138%);
+      --surface-chrome: var(--material-reflection), color-mix(in srgb, var(--surface-panel) 63%, transparent);
+      --surface-sheet: color-mix(in srgb, var(--surface-panel) 84%, transparent);
+      --surface-popover: var(--material-reflection), color-mix(in srgb, var(--surface-panel) 93%, transparent);
+    }
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root[data-theme^='glass-'] {
+    --surface-selected: color-mix(in srgb, var(--accent) 15%, var(--surface-panel));
+    --desktop-canvas: var(--surface-base);
+  }
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  :root[data-theme^='glass-'] {
+    --text-muted: var(--text-primary);
+    --text-secondary: var(--text-primary);
+    --border-subtle: var(--border-field);
+    --shadow-chrome: inset 0 0 0 1px var(--border-subtle);
+    --shadow-nav-selected: inset 0 0 0 2px var(--border-accent);
+  }
+}

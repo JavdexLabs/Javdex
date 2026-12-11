@@ -1,4 +1,3 @@
-import ResultCount from '../components/ResultCount'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation, useMatch, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Filter, Import, Inbox, Pencil, SearchX, Trash2 } from 'lucide-react'
@@ -27,9 +26,10 @@ import { UI_ICON } from '../components/iconDefaults'
 import { useDismissOverlaysOnNavigate } from '../hooks/useDismissOverlaysOnNavigate'
 import RelatedLinksList from '../components/RelatedLinksList'
 import Button from '../components/Button'
+import { useTheme } from '../components/ThemeProvider'
 import PlaylistCover from '../components/PlaylistCover'
 import { playlistCoverSource } from '../components/playlistCoverSource'
-import DetailPane, { DetailPaneOverlay } from '../components/DetailPane'
+import DetailPane, { DetailPaneOverlay, DetailTitleInfo } from '../components/DetailPane'
 import styles from './PlaylistDetailPage.module.css'
 import titleStyles from '../components/DetailTitle.module.css'
 import PlaylistResourceFilterPopover from '../components/PlaylistResourceFilterPopover'
@@ -48,6 +48,7 @@ const PLAYLIST_VIDEO_SORT_OPTIONS: SortSwitchOption<PlaylistVideoSortBy>[] = [
 ]
 
 export default function PlaylistDetailPage(): JSX.Element {
+  const glass = useTheme().appearance.appearanceMode === 'glass'
   const { playlistId: playlistIdParam } = useParams()
   const playlistId = Number(playlistIdParam)
   const recent = playlistId === RECENT_PLAYBACK_LIST_ID
@@ -118,8 +119,9 @@ export default function PlaylistDetailPage(): JSX.Element {
       setLoadedKey(loadKey)
     } catch (e) {
       if (sequence !== requestSequence.current || activeLoadKey.current !== loadKey) return
-      toast.show(String((e as Error).message), 'error')
-      setLoadError((e as Error).message)
+      const message = (e instanceof Error ? e.message : '') || '请稍后重试。'
+      if (recent && displayedMetadataKey.current === metadataKey) toast.show(message, 'error')
+      setLoadError(message)
       setRecentLoadedScope(recentScope)
       if (!recent || displayedMetadataKey.current !== metadataKey) setDetail(null)
     } finally {
@@ -251,13 +253,13 @@ export default function PlaylistDetailPage(): JSX.Element {
   if (!detail) {
     return (
       <DetailPane stacked={videoStackOpen}>
-        <DetailScrollBody onBack={() => navigateToPlaylistList(navigate, location)}>
+        <DetailScrollBody>
           <EmptyState
             icon={<SearchX {...UI_ICON} aria-hidden />}
-            title={recent && loadError ? '本机最近播放加载失败' : '未找到该清单'}
-            description={recent && loadError ? loadError : '该播放清单可能已被删除。'}
+            title={loadError ? (recent ? '本机最近播放加载失败' : '清单读取失败') : '未找到该清单'}
+            description={loadError ?? '该播放清单可能已被删除。'}
           >
-            {recent && loadError && <Button onClick={() => void loadDetail()}>重试</Button>}
+            {loadError && <Button onClick={() => void loadDetail()}>重试</Button>}
           </EmptyState>
         </DetailScrollBody>
         {videoOverlay}
@@ -266,18 +268,53 @@ export default function PlaylistDetailPage(): JSX.Element {
   }
 
   const cover = playlistCoverSource(detail)
+  const filterLabel = resourceFilters.length ? `资源筛选 · ${resourceFilters.length}` : '资源筛选'
 
   return (
-    <DetailPane stacked={videoStackOpen}>
-      <DetailScrollBody onBack={() => navigateToPlaylistList(navigate, location)}>
-
+    <DetailPane
+      stacked={videoStackOpen}
+      titleAccessory={
+        <DetailTitleInfo
+          name={detail.name}
+          total={videos.page?.unfilteredTotal ?? null}
+          matched={resourceFilters.length > 0 ? videos.total : undefined}
+        >
+          {resourceFilteringAllowed && <Button
+            ref={resourceFilterButtonRef}
+            className={styles.filter}
+            type="button"
+            size="sm"
+            variant={glass ? 'ghost' : 'default'}
+            aria-label={filterLabel}
+            title={filterLabel}
+            aria-expanded={resourceFilterOpen}
+            aria-controls={`playlist-resource-filter-${detail.id}`}
+            onClick={() => setResourceFilterOpen((open) => !open)}
+          >
+            <Filter {...UI_ICON} aria-hidden />
+            <span className={styles.filterLabel}>{filterLabel}</span>
+          </Button>}
+          {recent ? <span>按最近播放 · 最新在前</span> : detail.system_kind === 'watch_later' ? <span>按加入时间 · 最早在前</span> : <SortSwitch
+            label="清单影片排序"
+            options={PLAYLIST_VIDEO_SORT_OPTIONS}
+            value={videoSortBy}
+            dir={videoSortDir}
+            compact
+            onChange={(nextSortBy, nextSortDir) => {
+              setVideoSortBy(nextSortBy)
+              setVideoSortDir(nextSortDir)
+            }}
+          />}
+        </DetailTitleInfo>
+      }
+    >
+      <DetailScrollBody>
           <div className={styles.root} data-playlist-detail>
-            <div className={styles.head}>
+            <div className={styles.head} data-builtin={Boolean(recent || detail.system_kind) || undefined}>
               <PlaylistCover variant="detail" playlist={detail} />
               <div className={styles.main}>
                 <div className={titleStyles.heading}>
                   <div className={titleStyles.identity}>
-                    <div className={styles.kicker}>清单</div>
                     <h1 className={titleStyles.title}>{detail.name}</h1>
                   </div>
                   <DetailActionBar
@@ -314,8 +351,7 @@ export default function PlaylistDetailPage(): JSX.Element {
                   />
                 </div>
                 <div className={styles.metaRow}>
-                  <span className={styles.metaBadge}>{(videos.page?.unfilteredTotal ?? 0)} 部影片</span>
-                  <span className={styles.metaBadge}>{cover.kind === 'custom' ? '自定义封面' : cover.kind === 'builtin' ? '默认封面' : '自动封面'}</span>
+                  {recent && <span className={styles.metaBadge}>仅此设备</span>}
                   {detail.system_kind === 'watch_later' && <label className={styles.playbackToggle}>
                     播放后移除
                     <Switch aria-label="播放后移除" checked={detail.remove_after_play === 1} disabled={savingPlayback}
@@ -333,49 +369,8 @@ export default function PlaylistDetailPage(): JSX.Element {
                       }} />
                   </label>}
                 </div>
-                {detail.description ? (
-                  <p className={styles.description}>{detail.description}</p>
-                ) : (
-                  <p className={styles.description}>暂无简介</p>
-                )}
+                {!recent && detail.description && <p className={styles.description}>{detail.description}</p>}
                 <RelatedLinksList links={detail.links ?? []} />
-              </div>
-            </div>
-
-            <div className={styles.sectionHead}>
-              <div className={styles.sectionTitle}>
-                影片
-                {resourceFilters.length > 0 && (videos.page?.unfilteredTotal ?? 0) > 0 ? (
-                  <span>
-                    匹配 {videos.total} / 共 {(videos.page?.unfilteredTotal ?? 0)} 部
-                  </span>
-                ) : null}
-              </div>
-              <div className={styles.sectionControls}>
-                {resourceFilteringAllowed && <Button
-                  ref={resourceFilterButtonRef}
-                  type="button"
-                  size="sm"
-                  aria-expanded={resourceFilterOpen}
-                  aria-controls={`playlist-resource-filter-${detail.id}`}
-                  onClick={() => setResourceFilterOpen((open) => !open)}
-                >
-                  <Filter {...UI_ICON} aria-hidden />
-                  资源筛选{resourceFilters.length > 0 ? ` · ${resourceFilters.length}` : ''}
-                </Button>}
-                {recent ? <span>按最近播放 · 最新在前</span> : detail.system_kind === 'watch_later' ? <span>按加入时间 · 最早在前</span> : <SortSwitch
-                  label="清单影片排序"
-                  options={PLAYLIST_VIDEO_SORT_OPTIONS}
-                  value={videoSortBy}
-                  dir={videoSortDir}
-                  compact
-                  onChange={(nextSortBy, nextSortDir) => {
-                    setVideoSortBy(nextSortBy)
-                    setVideoSortDir(nextSortDir)
-                  }}
-                />}
-                <ResultCount stable={false}>{videos.total}</ResultCount>
-
               </div>
             </div>
 
@@ -427,7 +422,7 @@ export default function PlaylistDetailPage(): JSX.Element {
         <Modal
           title={recent ? '清空本机最近播放' : '删除播放清单'}
           danger
-          confirmText={recent ? '清空' : '删除'}
+          confirmText={recent ? '清空记录' : '删除清单'}
           busy={clearing}
           onConfirm={() => void deletePlaylist()}
           onCancel={() => setConfirmDelete(false)}
@@ -440,7 +435,8 @@ export default function PlaylistDetailPage(): JSX.Element {
         <Modal
           title="移出影片"
           danger
-          confirmText={removingVideoId === videoRemoveTarget.id ? '移出中…' : '移出'}
+          confirmText="移出"
+          busy={removingVideoId === videoRemoveTarget.id}
           confirmDisabled={removingVideoId !== null}
           onConfirm={() => void removeVideo(videoRemoveTarget)}
           onCancel={() => setVideoRemoveTarget(null)}

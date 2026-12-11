@@ -92,7 +92,8 @@ export function useWindowedCatalog<T extends { id: number }, P extends Page<T>>(
   const refetchSilent = () => { for (const result of results) if (result.isStale) void result.refetch() }
   const lastOffset = Math.max(...state.offsets)
   const window: CatalogWindow<T> = { total, getItem, onVisibleRange, readRange, retry, error: results.some(result => result.isError) }
-  return { items, total, window, page: latest, loading: enabled && !totalRef.current.known && !results.some(result => result.isError),
+  return { items, total, knownTotal: totalRef.current.known ? total : undefined, window, page: latest,
+    loading: enabled && !totalRef.current.known && !window.error,
     isFetching: results.some(result => result.isFetching), error: results.find(result => result.error)?.error,
     hasMore: lastOffset + (pageMap.get(lastOffset)?.items.length ?? pageSize) < total,
     loadMore: () => onVisibleRange(lastOffset + pageSize, lastOffset + pageSize),

@@ -19,7 +19,7 @@ import { UI_ICON, UI_ICON_SM } from '../iconDefaults'
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl'
 import SelectControl from '../SelectControl'
 import TextInput from '../TextInput'
-import { SettingsCard } from './SettingsPrimitives'
+import { SettingsCard, SettingsSectionBlock } from './SettingsPrimitives'
 import SettingsFormActions from './SettingsFormActions'
 import styles from './NetworkSettingsPanel.module.css'
 
@@ -228,21 +228,21 @@ export default function NetworkSettingsPanel({ settings, onSaved }: {
   }
   const overrideCount = Object.keys(draft.overrides).length
   return (
-    <div className={styles.panel}>
-      <SettingsCard
-        title="默认连接"
-        hint="适用于未单独指定连接方式的功能"
-        headerClassName={styles.defaultHeader}
-        actions={<SettingsFormActions
-          placement="header"
-          dirty={form.dirty}
-          saving={saving}
-          error={error}
-          conflict={form.conflict}
-          onSave={() => void save()}
-          onCancel={reset}
-        />}
-      >
+    <SettingsCard
+      title="网络代理"
+      hint="未单独设置的功能使用默认连接。所有更改一起保存。"
+      className={styles.panel}
+      actions={<SettingsFormActions
+        placement="header"
+        dirty={form.dirty}
+        saving={saving}
+        error={error}
+        conflict={form.conflict}
+        onSave={() => void save()}
+        onCancel={reset}
+      />}
+    >
+      <SettingsSectionBlock title="默认连接">
         <ProxyConnectionRow
           route={draft.default}
           defaultRoute={draft.default}
@@ -250,27 +250,27 @@ export default function NetworkSettingsPanel({ settings, onSaved }: {
           disabled={saving}
           validateAddress={error === INVALID_ADDRESS}
         />
-      </SettingsCard>
-      <SettingsCard
-        as="section"
-        aria-label="按功能设置"
-        title="按功能设置"
-        actions={<span className={styles.featureSummary}>{overrideCount ? `${overrideCount} 项单独设置` : '全部继承默认连接'}</span>}
-      >
-        <div className={styles.featureRows}>
-          {NETWORK_PROXY_FEATURES.map((feature) => (
-            <ProxyConnectionRow
-              key={feature}
-              feature={feature}
-              route={draft.overrides[feature]}
-              defaultRoute={draft.default}
-              onChange={(route) => change(feature, route)}
-              disabled={saving}
-              validateAddress={error === INVALID_ADDRESS}
-            />
-          ))}
-        </div>
-      </SettingsCard>
-    </div>
+      </SettingsSectionBlock>
+      <section aria-label="按功能设置" className={styles.features}>
+        <SettingsSectionBlock
+          title="按功能设置"
+          actions={<span className={styles.featureSummary}>{overrideCount ? `${overrideCount} 项单独设置` : '全部继承默认连接'}</span>}
+        >
+          <div className={styles.featureRows}>
+            {NETWORK_PROXY_FEATURES.map((feature) => (
+              <ProxyConnectionRow
+                key={feature}
+                feature={feature}
+                route={draft.overrides[feature]}
+                defaultRoute={draft.default}
+                onChange={(route) => change(feature, route)}
+                disabled={saving}
+                validateAddress={error === INVALID_ADDRESS}
+              />
+            ))}
+          </div>
+        </SettingsSectionBlock>
+      </section>
+    </SettingsCard>
   )
 }

@@ -15,7 +15,7 @@
 .root::before {
   position: absolute;
   z-index: -1;
-  inset: 4px 0;
+  inset: 0;
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--surface-control-hover) 55%, transparent);
   opacity: 0;

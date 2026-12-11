@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Outlet, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom'
-import { Bot, ListPlus, Pencil, Play, SearchCheck, SearchX } from 'lucide-react'
+import { Bot, FileVideo, Link2, ListPlus, Pencil, Play, SearchCheck, SearchX } from 'lucide-react'
 import type {
   Video,
   VideoResourceDetail
@@ -15,8 +15,9 @@ import { normalizeVideoCode } from '@shared/videoCode'
 import { api, assetUrl } from '../api'
 import { useToast } from '../components/Toast'
 import Modal from '../components/Modal'
+import VideoMergeChoice from '../components/VideoMergeChoice'
 import CoverPlaceholder from '../components/CoverPlaceholder'
-import { AppFormField, EditFormFields } from '../components/FormPrimitives'
+import { AppFormField } from '../components/FormPrimitives'
 import SelectControl from '../components/SelectControl'
 import TextInput from '../components/TextInput'
 import EditMetadataModal from '../components/EditMetadataModal'
@@ -35,6 +36,7 @@ import {
   getVideoScrapeStatusLabel
 } from '../components/VideoDetailMeta'
 import VideoDetailRatings from '../components/VideoDetailRatings'
+import { ProgressFile } from '../components/DialogProgress'
 import ImagePreviewLightbox from '../components/ImagePreviewLightbox'
 import { useHistoryBackedImagePreviewState } from '../components/ImagePreviewOverlayContext'
 import DetailActionBar from '../components/DetailActionBar'
@@ -42,7 +44,7 @@ import DetailPane, { DetailPaneOverlay } from '../components/DetailPane'
 import DetailSectionTitle from '../components/DetailSectionTitle'
 import { DetailSection, DetailSectionCount, DetailSectionHead } from '../components/DetailSection'
 import EmptyState from '../components/EmptyState'
-import { UI_ICON } from '../components/iconDefaults'
+import { UI_ICON, UI_ICON_MD } from '../components/iconDefaults'
 import { useAppBackground } from '../components/AppBackgroundContext'
 import ActressAvatar from '../components/ActressAvatar'
 import type { VideoEditInput } from '@shared/videoTypes'
@@ -73,6 +75,7 @@ import VideoResourceImportModal from '../components/VideoResourceImportModal'
 import VideoResourceMoveModal from '../components/VideoResourceMoveModal'
 import DirectorScrapeChoiceModal from '../components/DirectorScrapeChoiceModal'
 import Button from '../components/Button'
+import { VIDEO_RESOURCE_KIND_LABELS } from '../components/videoResourcePresentation'
 import { mediaLibraryVideoDetailPath } from '../listView/mediaLibraryRoutes'
 import VideoLibraryMembershipBadges from '../components/VideoLibraryMembershipBadges'
 import VideoDeleteImpact from '../components/VideoDeleteImpact'
@@ -165,6 +168,7 @@ export default function DetailPage(): JSX.Element {
   const [video, setVideo] = useState<ScopedVideoDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const resourcesRef = useRef<HTMLDivElement>(null)
   const detailRequestRef = useRef(0)
   const detailScopeKey = `${detailRouteSource}:${requestedLibraryId}:${videoId}`
   const currentDetailScopeRef = useRef(detailScopeKey)
@@ -186,6 +190,7 @@ export default function DetailPage(): JSX.Element {
   const [showMaintenanceInfo, setShowMaintenanceInfo] = useState(false)
   const [showResourceImport, setShowResourceImport] = useState(false)
   const [correctCode, setCorrectCode] = useState('')
+  const [correctError, setCorrectError] = useState('')
   const [correcting, setCorrecting] = useState(false)
   const [tallCover, setTallCover] = useState(false)
   const {
@@ -601,15 +606,17 @@ export default function DetailPage(): JSX.Element {
 
   const openCorrectImport = (): void => {
     setCorrectCode(video?.code ?? '')
+    setCorrectError('')
     setShowCorrectImport(true)
   }
 
   const doCorrectImport = async (discardPendingScrape = false): Promise<void> => {
     const trimmed = correctCode.trim()
     if (!trimmed) {
-      toast.show('番号不能为空', 'error')
+      setCorrectError('番号不能为空')
       return
     }
+    setCorrectError('')
     setCorrecting(true)
     try {
       const res = await api.videos.correctImport(videoId, trimmed, discardPendingScrape)
@@ -635,7 +642,8 @@ export default function DetailPage(): JSX.Element {
       invalidateVideos()
       void load({ silent: true })
     } catch (e) {
-      toast.show(String((e as Error).message), 'error')
+      setConfirmDiscardForCorrect(false)
+      setCorrectError(String((e as Error).message ?? e))
     } finally {
       setCorrecting(false)
     }
@@ -644,7 +652,7 @@ export default function DetailPage(): JSX.Element {
   if (loading) {
     return (
       <DetailPane stacked={actressStackOpen}>
-        <DetailScrollBody onBack={() => navigateBackFromVideoDetail(navigate, location)}>
+        <DetailScrollBody>
           <EmptyState loading />
         </DetailScrollBody>
       </DetailPane>
@@ -653,7 +661,7 @@ export default function DetailPage(): JSX.Element {
   if (!video) {
     return (
       <DetailPane stacked={actressStackOpen}>
-        <DetailScrollBody onBack={() => navigateBackFromVideoDetail(navigate, location)}>
+        <DetailScrollBody>
           <EmptyState
             icon={<SearchX {...UI_ICON} aria-hidden />}
             title={loadError ? '读取影片失败' : '未找到该影片'}
@@ -667,26 +675,29 @@ export default function DetailPage(): JSX.Element {
   }
 
   const codeParts = splitVideoCode(video.code)
-  const hasPrimaryResource = video.resources.some((resource) => Boolean(resource.is_primary))
+  const primaryResource = video.resources.find(resource => resource.is_primary)
+  const hasPrimaryResource = Boolean(primaryResource)
+  const primaryKindLabel = primaryResource && VIDEO_RESOURCE_KIND_LABELS[primaryResource.kind]
+  const primaryName = primaryResource?.display_name?.trim() || (primaryResource?.kind === 'local'
+    ? primaryResource.display_locator.split(/[\\/]/).pop()
+    : null)
   const removeResourceTarget = removal?.resource
   const removalCopy = resourceRemovalCopy[removeResourceTarget?.strm_source_path ? 'strm'
     : removeResourceTarget?.kind === 'local' ? 'local' : 'link']
   const missingFileTitle = removal?.reason === 'playback-missing' ? '找不到视频文件，无法播放'
     : removal?.reason === 'reveal-missing' ? '找不到文件，无法定位' : undefined
   return (
-    <DetailPane stacked={actressStackOpen}>
-      <DetailScrollBody
-        onBack={() => navigateBackFromVideoDetail(navigate, location)}
-        headerContext={
-          <VideoLibraryMembershipBadges
-            activeLibraryId={video.activeLibraryId}
-            libraries={video.libraries}
-            onSelectLibrary={(libraryId) =>
-              navigate(mediaLibraryVideoDetailPath(libraryId, videoId))
-            }
-          />
-        }
-      >
+    <DetailPane
+      stacked={actressStackOpen}
+      titleAccessory={video.id === videoId && (
+        <VideoLibraryMembershipBadges
+          activeLibraryId={video.activeLibraryId}
+          libraries={video.libraries}
+          onSelectLibrary={(libraryId) => navigate(mediaLibraryVideoDetailPath(libraryId, videoId))}
+        />
+      )}
+    >
+      <DetailScrollBody>
         <article className={styles.hero}>
           <div className={titleStyles.heading}>
             <div className={titleStyles.identity}>
@@ -868,6 +879,27 @@ export default function DetailPage(): JSX.Element {
                   }
                 ]}
               />
+              {primaryResource && (
+                <div className={styles.playbackSource} role="group" aria-label="播放来源">
+                  <span className={styles.sourceIdentity}>
+                    <span className={styles.sourceIcon}>
+                      {primaryResource.kind === 'local' ? <FileVideo {...UI_ICON_MD} /> : <Link2 {...UI_ICON_MD} />}
+                    </span>
+                    {primaryName && <ProgressFile name={primaryName} />}
+                    {primaryName !== primaryKindLabel && (
+                      <span className={primaryName ? styles.sourceKind : undefined}>{primaryKindLabel}</span>
+                    )}
+                  </span>
+                  {video.resources.length > 1 && (
+                    <Button size="sm" variant="ghost" onClick={() => {
+                      resourcesRef.current?.focus({ preventScroll: true })
+                      resourcesRef.current?.scrollIntoView({ block: 'start' })
+                    }}>
+                      切换资源（{video.resources.length}）
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </article>
@@ -930,6 +962,7 @@ export default function DetailPage(): JSX.Element {
       />
 
       <VideoDetailSecondaryMeta
+        resourcesRef={resourcesRef}
         video={video}
         onBuiltinResource={(resourceId) => { void handleBuiltinResource(resourceId) }}
         onOpenResource={(resourceId, player) => {
@@ -989,6 +1022,8 @@ export default function DetailPage(): JSX.Element {
       {showCorrectImport && (
         <Modal
           title="修正导入"
+          subtitle={video.code}
+          layout="single-field"
           confirmText="保存"
           busy={correcting}
           onConfirm={() => {
@@ -1004,7 +1039,12 @@ export default function DetailPage(): JSX.Element {
           <TextInput
             className={styles.fullControl}
             value={correctCode}
-            onChange={(e) => setCorrectCode(e.target.value)}
+            aria-invalid={Boolean(correctError)}
+            aria-describedby={correctError ? 'correct-import-error' : undefined}
+            onChange={(e) => {
+              setCorrectCode(e.target.value)
+              setCorrectError('')
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !correcting) void doCorrectImport()
             }}
@@ -1013,6 +1053,7 @@ export default function DetailPage(): JSX.Element {
             autoFocus
             disabled={correcting}
           />
+          {correctError && <p id="correct-import-error" className={styles.inputError} role="alert">{correctError}</p>}
         </Modal>
       )}
 
@@ -1082,7 +1123,8 @@ export default function DetailPage(): JSX.Element {
 
       {editIdentityConflict && (
         <Modal
-          title="影片业务身份冲突"
+          title="影片资料与已有记录重复"
+          size="sm"
           hint="发行商、番号和发行日期与另一部影片完全相同，当前编辑尚未保存。"
           confirmText="丢弃编辑并进入合并"
           onCancel={() => setEditIdentityConflict(null)}
@@ -1093,7 +1135,7 @@ export default function DetailPage(): JSX.Element {
           }}
         >
           <p className="copyable-text">{editIdentityConflict}</p>
-          <p>进入合并后，请选择另一部同番号影片，并明确选择要保留的内部 ID。</p>
+          <p>进入合并后，需要选择另一部同番号影片和要保留的记录。</p>
         </Modal>
       )}
 
@@ -1125,7 +1167,10 @@ export default function DetailPage(): JSX.Element {
         <Modal
           title="合并同番号影片"
           danger
-          subtitle="先选择另一部影片，再明确选择要保留的内部 ID。"
+          size="md"
+          layout="picker"
+          subtitle={video.code}
+          actionHint={mergeRetainedId != null ? `将保留影片 #${mergeRetainedId}` : '请选择要保留的影片'}
           confirmText="合并"
           confirmDisabled={mergeTargetId == null || mergeRetainedId == null || mergeBusy}
           busy={mergeBusy}
@@ -1134,7 +1179,7 @@ export default function DetailPage(): JSX.Element {
             if (!mergeBusy) setMergeCandidates([])
           }}
         >
-          <EditFormFields>
+          <div className={styles.mergeForm}>
             <label>
               <span>合并对象</span>
               <SelectControl
@@ -1155,36 +1200,23 @@ export default function DetailPage(): JSX.Element {
               </SelectControl>
             </label>
             {mergeTargetId != null ? (
-              <fieldset>
-                <legend>保留影片</legend>
-                <label>
-                  <input
-                    type="radio"
-                    name="merge-retained-video"
-                    checked={mergeRetainedId === video.id}
-                    onChange={() => setMergeRetainedId(video.id)}
-                  />
-                  保留当前影片 ID {video.id}
-                </label>
-                <label>
-                  <input
-                    type="radio"
-                    name="merge-retained-video"
-                    checked={mergeRetainedId === mergeTargetId}
-                    onChange={() => setMergeRetainedId(mergeTargetId)}
-                  />
-                  保留另一部影片 ID {mergeTargetId}
-                </label>
-              </fieldset>
+              <VideoMergeChoice
+                currentId={video.id}
+                otherId={mergeTargetId}
+                retainedId={mergeRetainedId}
+                busy={mergeBusy}
+                onSelect={setMergeRetainedId}
+              />
             ) : null}
-          </EditFormFields>
-          <p className={styles.operationHint}>保留影片的单值资料和主资源优先；来源影片会在合并成功后删除。</p>
+            <p className={styles.operationHint}>优先保留所选影片的单值资料和主资源。合并成功后，另一条影片记录将删除。</p>
+          </div>
         </Modal>
       )}
 
       {splitTarget && (
         <Modal
           title="拆分影片资源"
+          size="sm"
           confirmText="拆分"
           busy={splitBusy}
           onConfirm={() => void doSplitResource()}
@@ -1210,6 +1242,8 @@ export default function DetailPage(): JSX.Element {
       {editResourceTarget?.kind === 'local' && (
         <Modal
           title="编辑本地资源"
+          size="sm"
+          layout="short-form"
           key={editResourceTarget.id}
           subtitle="本地路径与文件大小由扫描器维护"
           confirmText="保存"
@@ -1242,11 +1276,8 @@ export default function DetailPage(): JSX.Element {
       {showMaintenanceInfo && (
         <Modal
           title="维护信息"
-
           size="sm"
-          confirmText="关闭"
-          hideCancel
-          onConfirm={() => setShowMaintenanceInfo(false)}
+          hideActions
           onCancel={() => setShowMaintenanceInfo(false)}
         >
           <VideoMaintenanceInfo video={video} />
@@ -1256,14 +1287,14 @@ export default function DetailPage(): JSX.Element {
       {confirmClear && (
         <Modal
           title="清除元数据"
+          size="sm"
           danger
-          confirmText="清除"
-          onConfirm={() => {
-            void doClearMeta()
-          }}
+          confirmText="清除元数据"
+          onConfirm={doClearMeta}
           onCancel={() => setConfirmClear(false)}
         >
-          确定要清除「{video.code}」的所有刮削元数据吗？将清空标题、简介、封面、演员、标签、外部评分等并恢复为「未刮削」状态（不影响影片资源、自定义评分与相关链接）。
+          <p>将清除「{video.code}」的刮削资料，包括标题、简介、封面、演员、标签和外部评分，并恢复为「未刮削」。</p>
+          <p>保留影片资源、自定义评分和相关链接。</p>
         </Modal>
       )}
 
@@ -1273,11 +1304,10 @@ export default function DetailPage(): JSX.Element {
         <Modal
           title="删除影片"
           size="lg"
+          layout="picker"
           danger
           busy={deletingVideo}
-          confirmText={
-            deletingVideo ? '删除中…' : deletePreviewLoading ? '读取影响…' : '永久删除'
-          }
+          confirmText="永久删除"
           confirmDisabled={deletePreviewLoading || !deletePreview}
           onConfirm={() => {
             void doDelete()
@@ -1298,7 +1328,9 @@ export default function DetailPage(): JSX.Element {
             ? '文件可能已移动或改名，磁盘或网络共享也可能暂时离线。可先点「取消」，检查下方路径和连接后重试。'
             : undefined}
           danger
-          confirmText={removingResource ? '处理中…' : removalCopy.action}
+          size="md"
+          busy={removingResource}
+          confirmText={removalCopy.action}
           onConfirm={() => void doRemoveResource()}
           onCancel={() => {
             if (!removingResource) closeResourceRemoval()
@@ -1316,6 +1348,7 @@ export default function DetailPage(): JSX.Element {
                 <Button
                   type="button"
                   variant="danger"
+                  busy={removingResource}
                   disabled={removingResource}
                   onClick={() => void doRemoveResource('retain-video')}
                 >

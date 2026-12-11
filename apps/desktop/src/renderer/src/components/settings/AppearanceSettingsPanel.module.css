@@ -38,49 +38,9 @@
 }
 
 .segmented {
-  display: inline-flex;
+  --segmented-min-width: 64px;
+
   justify-self: start;
-  align-items: center;
-  height: var(--control-h-sm);
-  padding: 2px;
-  gap: 2px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--surface-control);
-}
-
-.segmented button {
-  min-width: 64px;
-  align-self: stretch;
-  padding: 0 var(--control-pad-x);
-  border: 0;
-  border-radius: calc(var(--radius-sm) - 2px);
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: var(--settings-fs-secondary, 12px);
-  cursor: pointer;
-}
-
-.segmented button:where(:not(:disabled)):hover {
-  background: var(--surface-control-hover);
-  color: var(--text-primary);
-}
-
-.segmented button[aria-pressed='true'] {
-  background: var(--surface-selected);
-  color: var(--text-accent);
-  box-shadow: inset 0 0 0 1px var(--border-accent);
-}
-
-.segmented button:focus-visible {
-  outline: var(--focus-outline);
-  outline-offset: -2px;
-}
-
-.segmented button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
 }
 
 .ratio {
@@ -161,13 +121,6 @@
   .protection span {
     max-width: 160px;
   }
-}
-
-.themeGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-  gap: 10px;
-  margin-top: 12px;
 }
 
 .preview {
@@ -424,20 +377,9 @@
   min-height: var(--target-min);
   padding: 9px var(--settings-card-pad-x, 18px);
   border: 0;
-  background: color-mix(in srgb, var(--surface-control) 26%, transparent);
+  background: transparent;
   color: var(--text-primary);
   text-align: left;
-  transition: background var(--motion-fast);
-}
-
-.privacyTrigger:hover {
-  background: color-mix(in srgb, var(--surface-control-hover) 55%, transparent);
-}
-
-.privacyTrigger:focus-visible {
-  position: relative;
-  z-index: 1;
-  box-shadow: inset var(--focus-ring);
 }
 
 .privacyTitle {
@@ -460,6 +402,10 @@
 
 .privacyDisclosure[data-expanded] .privacyChevron {
   transform: rotate(180deg);
+}
+
+.privacyDisclosure[data-enabled='false'] {
+  --surface-switch-on: color-mix(in srgb, var(--text-muted) 72%, var(--surface-control));
 }
 
 .privacyScopeList.privacyScopeList {

@@ -103,7 +103,9 @@ export function useInteractionLayer({
       window.removeEventListener('keydown', onCapture, { capture: true })
       if (modal && --locks === 0) document.body.style.overflow = previousOverflow
       if (typeof HTMLElement !== 'undefined') syncBackground()
-      if (wasTop && restoreFocus && previousFocus?.isConnected && !previousFocus.matches(':disabled') && !previousFocus.closest('[inert]')) previousFocus.focus()
+      if (wasTop && restoreFocus && previousFocus?.isConnected && !previousFocus.matches(':disabled') && !previousFocus.closest('[inert]')) {
+        previousFocus.focus({ preventScroll: !modal })
+      }
     }
   }, [enabled, id, parentId, modal, restoring, restorationKey, activationKey, rootRef, anchorRef])
   return useMemo(() => ({

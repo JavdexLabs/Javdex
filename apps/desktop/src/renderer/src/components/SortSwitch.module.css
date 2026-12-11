@@ -1,4 +1,5 @@
 .more {
+  position: relative;
   width: max-content;
   flex: 0 0 auto;
   height: 100%;
@@ -12,9 +13,10 @@
   min-height: 0;
   padding: 0 26px 0 9px;
   border: 0;
-  border-left: 1px solid var(--border-subtle);
-  border-radius: 0;
-  background-color: var(--surface-control);
+  border-left: 1px solid transparent;
+  border-radius: var(--radius-nav, 0);
+  background-color: var(--surface-inline, var(--surface-control));
+  box-shadow: var(--shadow-inline-action, inset 0 1px 0 color-mix(in srgb, var(--text-primary) 4%, transparent));
   background-position:
     calc(100% - 14px) calc(50% - 2px),
     calc(100% - 9px) calc(50% - 2px),
@@ -23,8 +25,17 @@
 }
 
 .selected.selected {
+  --inline-select-surface: var(--surface-selected);
+  --inline-select-text: var(--text-accent);
+
   color: var(--text-accent);
   background-color: var(--surface-selected);
+}
+
+.inlineMore {
+  --select-control-min-height: 100%;
+
+  font-size: 12px;
 }
 
 .root {
@@ -33,9 +44,23 @@
   height: var(--toolbar-control-h, var(--control-h-md));
   flex-shrink: 0;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-nav, var(--toolbar-control-radius, var(--radius-md)));
   background: var(--surface-control);
   overflow: hidden;
+}
+
+:where(:root[data-theme^='glass-']) .root {
+  --group-divider-inset: 25%;
+
+  padding: 2px;
+}
+
+.root[data-inline] {
+  --sort-divider: transparent;
+
+  padding: 2px 0;
+  border-color: transparent;
+  background: transparent;
 }
 
 .fields {
@@ -49,7 +74,7 @@
   min-width: var(--target-min);
   height: 100%;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius-nav, 0);
   background: transparent;
   color: var(--text-secondary);
   font-size: 12px;
@@ -65,12 +90,28 @@
 }
 
 .direction {
+  position: relative;
   width: 34px;
 
   --icon-glyph-size: 14px;
 
-  border-left: 1px solid var(--border-subtle);
+  border-left: 1px solid transparent;
   color: var(--text-primary);
+}
+
+.more::before,
+.direction::before {
+  content: '';
+  position: absolute;
+  inset-block: var(--group-divider-inset, 0);
+  left: 0;
+  width: 1px;
+  background: var(--sort-divider, var(--border-subtle));
+  pointer-events: none;
+}
+
+.direction::before {
+  left: -1px;
 }
 
 .field:hover,

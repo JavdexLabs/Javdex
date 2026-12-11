@@ -143,6 +143,28 @@ for (const presentation of ['expanded', 'fullscreen'] as const) test(`system bac
   assert.deepEqual(external, [])
 })
 
+for (const presentation of ['expanded', 'fullscreen'] as const) test(`header Back docks ${presentation} playback without leaving the underlying page`, async () => {
+  await mount(undefined, '/libraries/1/video/2')
+  await act(async () => changed({ ...snapshot(), presentation }))
+  await options()
+  const header = renderer!.root.findByType('header')
+  assert.deepEqual(header.findAllByType('button').map(node => node.props['aria-label']), ['返回'])
+  await act(async () => button('返回').props.onClick())
+  assert.deepEqual(controls, [{ id: 'first', command: { kind: 'presentation', value: 'docked' } }])
+  await act(async () => changed({ ...snapshot(), presentation: 'docked' }))
+  assert.equal(currentLocation, '/libraries/1/video/2')
+  assert.equal(renderer!.root.findAllByType('header').length, 0)
+  await act(async () => button('停止播放').props.onClick())
+  assert.deepEqual(controls.at(-1), { id: 'first', command: { kind: 'stop' } })
+})
+
+test('header Back closes a failed session that cannot dock', async () => {
+  await mount()
+  await act(async () => changed({ ...snapshot(), phase: 'error', error: '播放失败' }))
+  await act(async () => button('返回').props.onClick())
+  assert.deepEqual(controls, [{ id: 'first', command: { kind: 'stop' } }])
+})
+
 test('restoring the panel preserves an existing overlay through clock updates, but a new session remains an explicit action', async () => {
   const removeImage = interactionLayers.register({ id: 'existing-image', modal: true, root: () => null })
   try {

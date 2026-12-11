@@ -167,7 +167,7 @@ test('old advanced route resolves to providers and only retained model tabs bypa
 })
 test('local purpose settings remain editable when provider configuration cannot be read', async () => {
   await mount(true)
-  assert.equal(renderer!.root.findAllByType('h3').some(item => item.children.includes('AI 字幕')), true)
+  assert.equal(renderer!.root.findAllByType('h3').some(item => renderedText(item).includes('AI 字幕')), true)
   assert.equal(renderer!.root.findAllByProps({ role: 'alert' }).some(item => item.children.some(child =>
     typeof child !== 'string' && child.children.includes('提供商配置读取失败'))), true)
   await choose('字幕翻译精度与发布者', 'qwen3-q6_k')

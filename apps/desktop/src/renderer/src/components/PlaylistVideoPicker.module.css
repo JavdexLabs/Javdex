@@ -1,13 +1,3 @@
-[role='dialog'] > .body {
-  box-sizing: border-box;
-  height: min(480px, calc(100vh - 220px));
-  min-height: 320px;
-  overflow: hidden;
-  padding: var(--focus-ring-space);
-  padding-inline-end: calc(var(--scrollbar-safe-pad) + var(--focus-ring-space));
-  scrollbar-gutter: auto;
-}
-
 .panel {
   display: flex;
   flex-direction: column;

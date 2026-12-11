@@ -10,6 +10,7 @@ export interface InfiniteVideoListResult {
   window: CatalogWindow<ScopedVideoCard>
   videos: ScopedVideoCard[]
   total: number
+  knownTotal: number | undefined
   loading: boolean
   loadingMore: boolean
   hasMore: boolean
@@ -29,6 +30,9 @@ export function useInfiniteVideoList(
     videoKeys.list(scope, query, queryHash), VIDEO_LIST_PAGE_LIMIT_MAX,
     async offset => toScopedVideoCardPage(await api.videos.list(scope, { ...query, limit: VIDEO_LIST_PAGE_LIMIT_MAX, offset })), enabled
   )
-  useEffect(() => { if (result.error) onError(result.error) }, [result.error, onError])
+  // The initial failure has a persistent, retryable page state of its own.
+  useEffect(() => {
+    if (result.error && result.total > 0) onError(result.error)
+  }, [result.error, result.total, onError])
   return { ...result, videos: result.items, loadingMore: result.isFetching && !result.loading }
 }

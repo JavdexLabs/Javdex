@@ -35,7 +35,7 @@ export default function ClassificationProfile({
   links
 }: Props): JSX.Element {
   return (
-    <section className={styles.root} aria-label={label}>
+    <section className={styles.root} aria-label={label} data-no-image={!imageUrl || undefined}>
       <div className={styles.image} data-kind={kind} data-fallback-image={fallbackImage || undefined}>
         {imageUrl ? <img src={imageUrl} alt="" /> : placeholder}
         {imageUrl && fallbackImage && <FallbackCoverBadge />}
@@ -54,9 +54,7 @@ export default function ClassificationProfile({
             {aliases.map((alias) => <span key={alias}>{alias}</span>)}
           </div>
         ) : null}
-        <p className={`${styles.summary}${summary ? '' : ` ${styles.summaryEmpty}`}`}>
-          {summary ?? '暂无简介'}
-        </p>
+        {summary && <p className={styles.summary}>{summary}</p>}
         <RelatedLinksList links={links} />
       </div>
     </section>

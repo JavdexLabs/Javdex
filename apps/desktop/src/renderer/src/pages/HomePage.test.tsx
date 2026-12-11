@@ -108,7 +108,7 @@ function LocationProbe(): null {
   return null
 }
 
-function PlaylistDestination(): JSX.Element {
+function ReturnHomeButton(): JSX.Element {
   const navigate = useNavigate()
   return <button onClick={() => navigate(-1)}>返回首页</button>
 }
@@ -152,7 +152,7 @@ describe('HomePage', () => {
             <LocationProbe />
             <Routes>
               <Route path="/" element={<HomePage />} />
-              <Route path="/playlists/:playlistId" element={<PlaylistDestination />} />
+              <Route path="/playlists/:playlistId" element={<ReturnHomeButton />} />
             </Routes>
           </MemoryRouter>
         </QueryClientProvider>
@@ -172,7 +172,7 @@ describe('HomePage', () => {
     for (const [index, id] of [48, 27, 0].entries()) {
       await act(async () => cards()[index].props.onClick())
       assert.equal(currentLocation, `/playlists/${id}`)
-      await act(async () => renderer!.root.findByType(PlaylistDestination).findByType('button').props.onClick())
+      await act(async () => renderer!.root.findByType(ReturnHomeButton).findByType('button').props.onClick())
       await waitFor(() => currentLocation === '/' && cards().length === 3)
     }
   })
@@ -186,7 +186,10 @@ describe('HomePage', () => {
         <QueryClientProvider client={queryClient!}>
           <MemoryRouter initialEntries={['/']}>
             <LocationProbe />
-            <HomePage />
+            <Routes>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/search" element={<ReturnHomeButton />} />
+            </Routes>
           </MemoryRouter>
         </QueryClientProvider>
       )
@@ -207,11 +210,19 @@ describe('HomePage', () => {
 
     assert.equal(currentLocation, '/')
     assert.match(nodeText(renderer.root), /搜索中…/)
+    const filterButton = () => renderer!.root.findAllByType('button').find(button => nodeText(button) === '按媒体库筛选')!
+    assert.equal(filterButton().props.disabled, true, 'the current search must be in history before leaving home')
     assert.equal(renderer.root.findAllByProps({ 'aria-label': '内置清单' }).length, 0)
 
     await waitFor(() => searchInputs.length === 1 && currentLocation === '/?q=ABC-123')
     assert.deepEqual(searchInputs, [{ search: 'ABC-123', limit: 120, offset: 0 }])
     await waitFor(() => Boolean(renderer && nodeText(renderer.root).includes('没有匹配的影片')))
+    assert.equal(filterButton().props.disabled, false)
+    await act(async () => filterButton().props.onClick())
+    assert.equal(currentLocation, '/search?q=ABC-123')
+    await act(async () => renderer!.root.findByType(ReturnHomeButton).findByType('button').props.onClick())
+    assert.equal(currentLocation, '/?q=ABC-123')
+    assert.equal(renderer.root.findByProps({ 'aria-label': '跨媒体库搜索' }).props.value, 'ABC-123')
 
     await act(async () => {
       renderer?.root

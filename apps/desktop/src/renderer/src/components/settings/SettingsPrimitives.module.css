@@ -64,6 +64,8 @@
 }
 
 .disclosure {
+  --disclosure-chevron-size: 12px;
+
   min-width: 0;
   border-top: 1px solid var(--border-subtle);
 }
@@ -72,12 +74,11 @@
   display: flex;
   min-height: var(--control-h-md);
   align-items: center;
-  padding-block: 8px;
-  gap: 8px;
-  border-radius: var(--radius-sm);
+  padding: var(--form-label-gap) var(--form-field-gap);
+  gap: var(--form-label-gap);
   color: var(--text-secondary);
   font-size: var(--settings-fs-secondary, 12px);
-  cursor: pointer;
+  overflow-wrap: anywhere;
   list-style: none;
 }
 
@@ -85,18 +86,14 @@
   display: none;
 }
 
-.disclosureSummary:hover {
+.disclosureSummary:hover,
+.disclosure[open] > .disclosureSummary {
   color: var(--text-primary);
-  background: var(--surface-control-hover);
-}
-
-.disclosureSummary:focus-visible {
-  outline: var(--focus-outline);
-  outline-offset: -2px;
 }
 
 .disclosureChevron {
-  flex: 0 0 auto;
+  flex: 0 0 var(--disclosure-chevron-size);
+  color: var(--text-muted);
   transform: rotate(var(--disclosure-rotation, 0deg));
   transition: transform var(--motion-fast);
 }
@@ -108,11 +105,25 @@
 .disclosureBody {
   display: grid;
   min-width: 0;
-  padding: 4px 0 12px 22px;
+  padding: 4px 0 var(--form-field-gap);
+  padding-inline-start: calc(var(--form-field-gap) + var(--disclosure-chevron-size) + var(--form-label-gap));
   gap: 10px;
   color: var(--text-muted);
   font-size: var(--settings-fs-secondary, 12px);
   line-height: var(--settings-lh, 1.45);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @scope (:root[data-theme^='glass-']) {
+    .disclosure[open] > .disclosureBody {
+      animation: reveal var(--motion-fast);
+    }
+  }
+}
+
+@keyframes reveal {
+  from { opacity: 0.65; }
+  to { opacity: 1; }
 }
 
 .disclosureBody > p {
@@ -143,8 +154,9 @@
   margin-bottom: 0;
   padding: var(--settings-card-pad-y, 16px) var(--settings-card-pad-x, 18px);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-sheet, var(--surface-panel));
+  box-shadow: var(--shadow-sheet, none);
 }
 
 .cardHead {
@@ -155,12 +167,23 @@
   margin-bottom: 14px;
 }
 
+.cardHead:has([data-save-pending]) {
+  --sticky-edge: 0 1px var(--border-subtle);
+
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin: -8px calc(-1 * var(--settings-card-pad-x, 18px)) 6px;
+  padding: 8px var(--settings-card-pad-x, 18px);
+}
+
 .cardHeadCopy {
   min-width: 0;
 }
 
 .cardHead h3 {
   margin: 0 0 4px;
+  color: var(--text-primary);
   font-size: var(--settings-fs-title, 14px);
   font-weight: var(--settings-fw-title, 700);
   line-height: var(--settings-lh-tight, 1.35);

@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Ellipsis } from 'lucide-react'
 import { useFloatingLayer } from '../hooks/useFloatingLayer'
+import { moveMenuItemFocus } from '../lib/menuNavigation'
 import { useInteractionLayer } from '../interaction/useInteractionLayer'
 import DetailIconButton from './DetailIconButton'
-import { DetailMenuAnchor, DetailMenuItem, DetailMenuPanel, DetailMenuSeparator, moveDetailMenuFocus } from './DetailMenu'
+import { DetailMenuAnchor, DetailMenuItem, DetailMenuPanel, DetailMenuSeparator } from './DetailMenu'
 import { UI_ICON } from './iconDefaults'
 import Button from './Button'
 import styles from './DetailActionBar.module.css'
@@ -102,14 +103,13 @@ export default function DetailActionBar({
 
   const moveMenuFocus = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (!menuOpen || event.defaultPrevented || event.nativeEvent.isComposing) return
-    const { key } = event
-    if (key === 'Tab' && event.shiftKey && event.target !== moreButtonRef.current) {
+    if (event.key === 'Tab' && event.shiftKey && event.target !== moreButtonRef.current) {
       event.preventDefault()
       moreButtonRef.current?.focus({ preventScroll: true })
       setMoreOpen(false)
       return
     }
-    moveDetailMenuFocus(event)
+    moveMenuItemFocus(event)
   }
 
   return (

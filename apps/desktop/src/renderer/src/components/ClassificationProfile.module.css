@@ -9,8 +9,9 @@
   gap: var(--organization-profile-gap);
   padding: var(--organization-profile-pad);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-sheet, var(--surface-panel));
+  box-shadow: var(--shadow-sheet, none);
 }
 
 .image {
@@ -94,8 +95,18 @@
   user-select: text;
 }
 
-.summaryEmpty {
-  color: var(--text-muted);
+.meta:empty {
+  display: none;
+}
+
+.root[data-no-image] {
+  --organization-profile-media-w: 64px;
+  --organization-profile-media-w-compact: 56px;
+  --organization-profile-gap: 14px;
+}
+
+.root[data-no-image] > .image {
+  aspect-ratio: 1;
 }
 
 @media (width <= 680px) {

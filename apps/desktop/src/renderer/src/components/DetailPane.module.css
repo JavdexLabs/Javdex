@@ -12,6 +12,57 @@
   pointer-events: none;
 }
 
+.info {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  container: detail-title / inline-size;
+  align-items: center;
+  gap: var(--form-field-gap);
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.name {
+  min-width: 0;
+  max-width: 30ch;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  app-region: no-drag;
+}
+
+.count {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.controls {
+  --toolbar-control-h: var(--control-h-md);
+  --workspace-button-min-height: var(--toolbar-control-h);
+  --toolbar-control-radius: var(--radius-nav, var(--radius-md));
+  --radius-control: var(--toolbar-control-radius);
+  --surface-button: var(--surface-chrome, var(--surface-elevated));
+  --surface-control: var(--surface-chrome, var(--surface-panel));
+
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  gap: var(--form-label-gap);
+  app-region: no-drag;
+}
+
+@scope (:root[data-theme^='glass-']) {
+  .controls:has(button) {
+    padding-inline: 2px;
+    border-radius: var(--radius-nav);
+    background: var(--surface-chrome);
+    box-shadow: var(--shadow-chrome);
+  }
+}
+
 .overlay {
   position: absolute;
   z-index: 2;

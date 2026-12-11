@@ -18,10 +18,13 @@ try {
     const viewport = { width, height }
     const page = await browser.newPage({ viewport, reducedMotion: 'reduce' }), errors = []
     page.on('pageerror', error => errors.push(error.message))
-    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/task-center.html?theme=${theme}`)
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/task-center.html?theme=${theme}&mode=${width === 1000 ? 'remote' : 'local'}`)
     await page.getByText('3 项运行中 · 6 项需处理', { exact: true }).waitFor()
     assert.equal(await page.locator('[data-task-count]').textContent(), '6')
     assert.equal(await page.getByRole('progressbar', { name: '字幕生成进度' }).getAttribute('value'), '42')
+    const rowHeights = () => page.locator('section[aria-label]').evaluateAll(rows => rows.map(row => row.offsetHeight))
+    const runningHeights = await rowHeights()
+    assert.equal(runningHeights.length, 5)
     if (width === 1600) await page.screenshot({ path: path.join(repo, 'out/task-center-overview.png') })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
     const nav = page.getByRole('navigation', { name: '任务分类' })
@@ -91,10 +94,14 @@ try {
     await page.evaluate(() => { window.failTasks = false; window.emptyTasks() })
     await page.getByRole('button', { name: '刷新任务', exact: true }).click()
     await page.getByText('0 项运行中 · 5 项需处理', { exact: true }).waitFor()
+    assert.deepEqual(await rowHeights(), runningHeights, 'overview rows keep their height when tasks become idle')
     assert.deepEqual(errors, [])
     await page.close()
   }
-  for (const [width, height, theme] of [[1600, 1000, 'graphite'], [1600, 1000, 'light'], [1000, 640, 'graphite'], [800, 640, 'light']]) {
+  for (const [width, height, theme] of [
+    [1600, 1000, 'graphite'], [1600, 1000, 'light'], [1600, 1000, 'glass-day'], [1600, 1000, 'glass-night'],
+    [1000, 640, 'graphite'], [800, 640, 'light']
+  ]) {
     const viewport = { width, height }
     const page = await browser.newPage({ viewport, reducedMotion: 'reduce' }), errors = []
     page.on('pageerror', error => errors.push(error.message))
@@ -117,7 +124,12 @@ try {
     assert.ok(await content.evaluate(node => { node.scrollTop = 300; return node.scrollTop > 100 }))
     assert.equal((await filters.boundingBox()).y, filterTop)
     assert.ok((await firstRow.boundingBox()).y < rowTop - 100)
-    if (width === 1600 && theme === 'light') {
+    if (theme.startsWith('glass-')) {
+      const columns = content.locator('[data-sticky]')
+      assert.equal(await columns.evaluate(el => getComputedStyle(el).position), 'sticky')
+      assert.ok(Math.abs((await columns.boundingBox()).y - (await content.boundingBox()).y) < 1)
+    }
+    if (width === 1600 && theme !== 'graphite') {
       assert.deepEqual(errors, [])
       await page.close()
       continue

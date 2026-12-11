@@ -16,6 +16,9 @@ it('shows GPL v3-or-later licensing, redistribution and warranty notices', async
     assert.match(markup, /可按许可再分发/)
     assert.match(markup, /不提供任何保证/)
     assert.match(markup, /查看 GPL 许可证/)
+    assert.match(markup, /原始媒体由你管理/)
+    assert.match(markup, /云端模型仅在你使用相关功能时接收请求内容/)
+    assert.doesNotMatch(markup, /<details\b/)
     assert.doesNotMatch(markup, /MIT License/)
   } finally {
     Object.defineProperty(globalThis, 'window', { configurable: true, value: previousWindow })

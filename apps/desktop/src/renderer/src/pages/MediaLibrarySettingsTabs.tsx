@@ -293,50 +293,46 @@ export function OverviewSettingsTab({
           />
         </AppFormField>
 
-        <AppFormChoiceGroup label="图标" disabled={formDisabled}>
-          <div className={styles.iconChoices}>
-            {MEDIA_LIBRARY_ICONS.map((icon) => (
-              <button
-                key={icon}
-                type="button"
-                className={styles.iconChoice}
-                aria-label={ICON_LABELS[icon]}
-                aria-pressed={identityDraft.icon === icon}
-                disabled={formDisabled}
-                onClick={() =>
-                  setIdentityDraft((current) =>
-                    current ? { ...current, icon } : current
-                  )
-                }
-              >
-                <NavIcon name={icon} />
-                <span>{ICON_LABELS[icon]}</span>
-              </button>
-            ))}
-          </div>
+        <AppFormChoiceGroup label="图标" disabled={formDisabled} optionCount={MEDIA_LIBRARY_ICONS.length}>
+          {MEDIA_LIBRARY_ICONS.map((icon) => (
+            <button
+              key={icon}
+              type="button"
+              className={styles.iconChoice}
+              aria-label={ICON_LABELS[icon]}
+              aria-pressed={identityDraft.icon === icon}
+              disabled={formDisabled}
+              onClick={() =>
+                setIdentityDraft((current) =>
+                  current ? { ...current, icon } : current
+                )
+              }
+            >
+              <NavIcon name={icon} />
+              <span>{ICON_LABELS[icon]}</span>
+            </button>
+          ))}
         </AppFormChoiceGroup>
 
-        <AppFormChoiceGroup label="标识色" disabled={formDisabled}>
-          <div className={styles.colorChoices}>
-            {MEDIA_LIBRARY_COLORS.map((color) => (
-              <button
-                key={color}
-                type="button"
-                className={styles.colorChoice}
-                data-color={color}
-                aria-pressed={identityDraft.color === color}
-                disabled={formDisabled}
-                onClick={() =>
-                  setIdentityDraft((current) =>
-                    current ? { ...current, color } : current
-                  )
-                }
-              >
-                <span className={styles.colorDot} aria-hidden />
-                {COLOR_LABELS[color]}
-              </button>
-            ))}
-          </div>
+        <AppFormChoiceGroup label="标识色" disabled={formDisabled} optionCount={MEDIA_LIBRARY_COLORS.length}>
+          {MEDIA_LIBRARY_COLORS.map((color) => (
+            <button
+              key={color}
+              type="button"
+              className={styles.colorChoice}
+              data-color={color}
+              aria-pressed={identityDraft.color === color}
+              disabled={formDisabled}
+              onClick={() =>
+                setIdentityDraft((current) =>
+                  current ? { ...current, color } : current
+                )
+              }
+            >
+              <span className={styles.colorDot} aria-hidden />
+              {COLOR_LABELS[color]}
+            </button>
+          ))}
         </AppFormChoiceGroup>
       </AppFormSection>
 
@@ -377,6 +373,7 @@ export function SourcesSettingsTab({
         </div>
         <Button
           className={styles.sourceAction}
+          variant={library.roots.length === 0 && !library.pendingCleanupJobCount ? 'primary' : 'default'}
           size="sm"
           disabled={formDisabled}
           onClick={() => void addRoots()}

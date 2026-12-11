@@ -1,3 +1,4 @@
+import { APPEARANCE_MODES, CLASSIC_THEMES, GLASS_TONES } from '@shared/desktop/appearance'
 import { backupRequestSchema, desktopBackupFileSchema } from '@shared/protocol/backup'
 import { serverUpdateCommandSchema } from '@shared/serverUpdateTypes'
 import { SCAN_AUDIT_SECTIONS, SCAN_AUDIT_OUTCOMES } from '@shared/scanAuditReadTypes'
@@ -241,7 +242,9 @@ const settingsPatch = z
     defaultActressScraper: text.optional(),
     batchDelayMinMs: finiteNumber.nonnegative().optional(),
     batchDelayMaxMs: finiteNumber.nonnegative().optional(),
-    theme: z.enum(['graphite', 'warm', 'slate', 'light']).optional(),
+    theme: z.enum(CLASSIC_THEMES).optional(),
+    appearanceMode: z.enum(APPEARANCE_MODES).optional(),
+    glassTone: z.enum(GLASS_TONES).optional(),
     privacyModeEnabled: z.boolean().optional(),
     privacyModeScopes: z.array(z.enum([
       'covers',

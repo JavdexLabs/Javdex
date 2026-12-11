@@ -6,6 +6,7 @@ import type { MediaLibrarySummary } from '@shared/mediaLibraryTypes'
 import type { LibraryScanProgressEvent } from '@shared/libraryTypes'
 import { api } from '../api'
 import Button from '../components/Button'
+import disclosureRow from '../components/DisclosureRow.module.css'
 import EmptyState from '../components/EmptyState'
 import { useBatchScrapeActivity } from '../hooks/useBatchScrapeActivity'
 import { mediaLibrarySettingsPath } from '../listView/mediaLibraryRoutes'
@@ -74,11 +75,14 @@ export function ScrapeTaskList(): JSX.Element {
       <div className={styles.actions}>
         {batch.status === 'running' && <Button size="sm" disabled={busy || !canControl || !batch.jobId || !!batch.requestedAction} onClick={() => void command('pause', batch.jobId)}>暂停</Button>}
         {batch.status === 'paused' && <Button size="sm" disabled={busy || !canControl || !batch.jobId || kind === 'actress' && !batches.actressBatchRecoverable} onClick={() => void command('resume', batch.jobId)}>继续</Button>}
-        {['running', 'paused'].includes(batch.status) && <Button size="sm" disabled={busy || !canControl || !batch.jobId || batch.requestedAction === 'discard'} onClick={() => setConfirm(batch.jobId ?? null)}>终止任务</Button>}
         <Link draggable={false} className={styles.link} to={pendingCenterPath({ type: kind === 'video' ? 'scrape' : 'actress' })}>查看待确认</Link>
+        {['running', 'paused'].includes(batch.status) && <Button size="sm" variant="dangerGhost" className={styles.stopAction} disabled={busy || !canControl || !batch.jobId || batch.requestedAction === 'discard'} onClick={() => setConfirm(batch.jobId ?? null)}>终止任务</Button>}
       </div>
       {kind === 'actress' && !batches.actressBatchRecoverable && <p className={styles.error}>{batches.actressBatchUnrecoverableReason}</p>}
-      <details className={styles.logs}><summary>运行记录（{batch.logs.length}）</summary><div className={styles.logList}>{batch.logs.map((log, index) => <p key={index} className={log.level === 'error' ? styles.error : styles.muted}>{log.time} · {log.code} · {log.message}</p>)}</div></details>
+      <details className={styles.logs}>
+        <summary className={disclosureRow.trigger}>运行记录（{batch.logs.length}）</summary>
+        <div className={styles.logList}>{batch.logs.map((log, index) => <p key={index} className={log.level === 'error' ? styles.error : styles.muted}>{log.time} · {log.code} · {log.message}</p>)}</div>
+      </details>
     </section>)}
     {canConfirm && <section className={styles.task} aria-label="确认终止刮削"><p>终止当前批量任务？已经写入的资料保留，未完成部分不再继续。</p><div className={styles.actions}><Button size="sm" variant="danger" disabled={busy || !canControl} onClick={() => void command('discard', confirmedBatch.jobId)}>确认终止</Button><Button size="sm" disabled={busy} onClick={() => setConfirm(null)}>返回</Button></div></section>}
   </div>
@@ -122,9 +126,9 @@ function ScanTask({ library, active, refresh, statusUnavailable }: { library: Me
       : summary && <><p>扫描 {summary.scannedFiles} · 新增 {summary.resourcesAdded} · 更新 {summary.resourcesUpdated} · 失败 {summary.failedFiles}</p><p className={styles.muted}>{new Date(summary.finishedAt).toLocaleString()}</p>{summary.errorSummary && <p className={styles.error}>{summary.errorSummary}</p>}</>}
     {(error || latest.isError) && <p className={styles.error} role="alert">{error ?? '扫描结果读取失败，请重试。'}</p>}
     <div className={styles.actions}>
-      {active && <Button size="sm" disabled={busy || !capabilities.editCatalog.allowed} onClick={() => void cancel()}>取消扫描</Button>}
       <Link draggable={false} className={styles.link} to={mediaLibrarySettingsPath(library.id, 'sources')}>扫描设置与详细结果</Link>
       {library.pendingScanGroupCount > 0 && <Link draggable={false} className={styles.link} to={pendingCenterPath({ type: 'scan', libraryId: library.id })}>处理资源归属（{library.pendingScanGroupCount}）</Link>}
+      {active && <Button size="sm" variant="dangerGhost" className={styles.stopAction} disabled={busy || !capabilities.editCatalog.allowed} onClick={() => void cancel()}>取消扫描</Button>}
     </div>
   </section>
 }

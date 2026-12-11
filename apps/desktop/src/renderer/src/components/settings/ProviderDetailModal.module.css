@@ -7,6 +7,16 @@
   --modal-form-height: 388px;
 }
 
+.affectedModels {
+  max-height: 160px;
+  margin: 0 0 var(--form-field-gap);
+  padding-inline-start: var(--form-section-gap);
+  overflow-y: auto;
+  color: var(--text-secondary);
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
 .modalBody {
   display: flex;
   flex-direction: column;

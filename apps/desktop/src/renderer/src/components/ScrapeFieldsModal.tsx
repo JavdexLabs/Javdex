@@ -513,6 +513,7 @@ export default function ScrapeFieldsModal<
 
       size="xl"
       className={styles.root}
+      bodyOverflow="hidden"
       onCancel={onCancel}
       actions={
         <>

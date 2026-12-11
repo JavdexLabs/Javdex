@@ -8,9 +8,10 @@
   width: 40px;
   height: 40px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-search, var(--radius-md));
   opacity: 0;
-  background: var(--surface-elevated);
+  background: var(--surface-popover, var(--surface-elevated));
+  backdrop-filter: var(--material-filter, none);
   box-shadow: var(--shadow-floating-control);
   color: var(--text-secondary);
   pointer-events: none;

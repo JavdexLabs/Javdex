@@ -24,12 +24,15 @@ export function createPlaybackHistory(history: OverlayHistory, command: (id: str
     options = false
     optionsChanged(false)
   }
+  function returnToPage(): void {
+    const current = state
+    if (!current || current.presentation === 'docked') return
+    command(current.sessionId, current.phase === 'error' ? { kind: 'stop' } : { kind: 'presentation', value: 'docked' })
+  }
   function closeViewing(): void {
     expanded = null
     closeOptions()
-    const current = state
-    if (closingForNavigation || !current || current.presentation === 'docked') return
-    command(current.sessionId, current.phase === 'error' ? { kind: 'stop' } : { kind: 'presentation', value: 'docked' })
+    if (!closingForNavigation) returnToPage()
   }
   /** true restores layer order, false is a new action, undefined retains the current order. */
   function observe(value: PlaybackSnapshot | null, initial = false): boolean | undefined {
@@ -76,6 +79,7 @@ export function createPlaybackHistory(history: OverlayHistory, command: (id: str
   }
   return {
     observe: update,
+    returnToPage,
     view: (): PlaybackViewState => ({ snapshot: state, activation }),
     /** Reconcile the initial RPC and live notifications in the same owner as the viewing token. */
     connect(source: PlaybackStateSource, changed: (value: PlaybackViewState) => void): () => void {

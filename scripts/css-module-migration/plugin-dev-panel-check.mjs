@@ -4,7 +4,7 @@ import path from 'node:path'
 export async function checkPluginDevPanel({ page, name, width, theme, output }) {
   const settings = name === 'pluginDevPanelSettings'
   const host = page.locator('[data-actual-plugin-panel-host]')
-  const shell = host.locator('[data-workbench-part="shell"]')
+  const shell = host.getByRole('region', { name: '插件开发助手', exact: true })
   const main = host.locator('[data-workbench-part="main"]')
   const develop = host.getByRole('button', { name: 'AI开发', exact: true })
   await host.getByText('Synthetic Tool Model', { exact: true }).waitFor()
@@ -13,15 +13,16 @@ export async function checkPluginDevPanel({ page, name, width, theme, output }) 
   const metrics = await shell.evaluate(el => {
     const css = getComputedStyle(el)
     const main = el.querySelector('[data-workbench-part="main"]')
-    const link = el.querySelector('nav button')
+    const toolbar = el.querySelector('[data-workbench-part="toolbar"]')
+    const contentTop = el.getBoundingClientRect().top + el.clientTop + parseFloat(css.paddingTop)
     return { border: css.borderTopWidth, padding: css.padding, gap: css.gap,
       columns: getComputedStyle(main).gridTemplateColumns,
-      linkFont: getComputedStyle(link).fontSize, linkLine: getComputedStyle(link).lineHeight,
+      toolbarOffset: toolbar.getBoundingClientRect().top - contentTop,
       width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height }
   })
   assert.equal(metrics.border, settings ? '0px' : '1px')
   assert.equal(metrics.padding, settings ? '0px' : '10px')
-  assert.equal(metrics.linkFont, settings ? '11px' : '12px')
+  assert.ok(Math.abs(metrics.toolbarOffset) < 1, 'The toolbar starts at the top of the workbench')
   const snapshot = async suffix => {
     await page.evaluate(async () => {
       await document.fonts.ready
@@ -41,14 +42,16 @@ export async function checkPluginDevPanel({ page, name, width, theme, output }) 
   await host.getByPlaceholder('https://example.com').fill('https://actress.example.test')
   assert.equal(await develop.isEnabled(), true)
   await snapshot('-actress')
-  await host.getByRole('button', { name: '连接设置', exact: true }).click()
+  const connection = host.getByRole('button', { name: '连接设置', exact: true })
+  await connection.click()
   const dialog = page.getByRole('dialog', { name: 'Agent 连接配置', exact: true })
   await dialog.waitFor()
   assert.equal(await dialog.evaluate(el => getComputedStyle(el.parentElement).position), 'fixed')
   await snapshot('-connection')
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'detached' })
-  await host.getByRole('navigation', { name: '当前位置' }).getByRole('button', { name: '设置', exact: true }).click()
-  await page.locator('[data-fixture-route]').getByText('/settings/overview/status', { exact: true }).waitFor()
+  await connection.click()
+  await dialog.getByRole('button', { name: '模型设置', exact: true }).click()
+  await page.locator('[data-fixture-route]').getByText('/settings/models/providers', { exact: true }).waitFor()
   return metrics
 }

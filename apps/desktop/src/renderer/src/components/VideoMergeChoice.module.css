@@ -1,0 +1,20 @@
+.root {
+  display: grid;
+  min-width: 0;
+  gap: var(--form-field-gap);
+}
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 4px var(--form-section-gap);
+}
+
+.options label {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-h-sm);
+  gap: 6px;
+  cursor: pointer;
+}

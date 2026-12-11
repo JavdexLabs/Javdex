@@ -9,6 +9,7 @@ import {
   type MediaLibraryDetail
 } from '@shared/mediaLibraryTypes'
 import { api } from '../api'
+import { useDesktopSession } from '../desktop/DesktopSessionContext'
 import { useScraperPluginCatalog } from '../hooks/useScraperPluginCatalog'
 import {
   buildCreateMediaLibraryInput,
@@ -66,6 +67,8 @@ export default function MediaLibraryCreateModal({
   remoteMode?: boolean
 }): JSX.Element {
   const toast = useToast()
+  const { capabilities, catalogReadsEnabled } = useDesktopSession()
+  const canCreate = capabilities.editCatalog.allowed && catalogReadsEnabled
   const { scrapers, defaultScraper } = useScraperPluginCatalog('video')
   const [draft, setDraft] = useState<CreateMediaLibraryDraft>(createMediaLibraryDraft)
   const [step, setStep] = useState<CreateStep>(0)
@@ -186,7 +189,7 @@ export default function MediaLibraryCreateModal({
   }
 
   const createLibrary = async (): Promise<void> => {
-    if (busy) return
+    if (busy || !canCreate) return
     setBusy(true)
     try {
       const input = remoteMode
@@ -234,7 +237,7 @@ export default function MediaLibraryCreateModal({
             : '依次设置识别信息、来源与独立配置；根目录和首次扫描均可跳过。'
         }
         size="lg"
-        className={styles.modal}
+        layout="form"
         bodyClassName={styles.modalBody}
         busy={busy}
         onCancel={onCancel}
@@ -248,7 +251,9 @@ export default function MediaLibraryCreateModal({
                 上一步
               </Button>
             ) : null}
-            <Button type="submit" form={CREATE_FORM_ID} variant="primary" disabled={busy}>
+            <Button type="submit" form={CREATE_FORM_ID} variant="primary" busy={busy}
+              disabled={busy || (step === steps.length - 1 && !canCreate)}
+              title={step === steps.length - 1 && !canCreate ? '资料库恢复写入后即可创建' : undefined}>
               {step === steps.length - 1 ? '创建媒体库' : '下一步'}
             </Button>
           </>
@@ -337,42 +342,38 @@ export default function MediaLibraryCreateModal({
                     onChange={(event) => patchDraft({ name: event.target.value })}
                   />
                 </AppFormField>
-                <AppFormChoiceGroup label="媒体库图标" disabled={busy}>
-                  <div className={styles.choiceGrid}>
-                    {MEDIA_LIBRARY_ICONS.map((icon) => (
-                      <button
-                        key={icon}
-                        type="button"
-                        className={styles.iconChoice}
-                        aria-label={ICON_LABELS[icon]}
-                        aria-pressed={draft.icon === icon}
-                        disabled={busy}
-                        onClick={() => patchDraft({ icon })}
-                      >
-                        <NavIcon name={icon} />
-                        <span>{ICON_LABELS[icon]}</span>
-                      </button>
-                    ))}
-                  </div>
+                <AppFormChoiceGroup label="媒体库图标" disabled={busy} optionCount={MEDIA_LIBRARY_ICONS.length}>
+                  {MEDIA_LIBRARY_ICONS.map((icon) => (
+                    <button
+                      key={icon}
+                      type="button"
+                      className={styles.iconChoice}
+                      aria-label={ICON_LABELS[icon]}
+                      aria-pressed={draft.icon === icon}
+                      disabled={busy}
+                      onClick={() => patchDraft({ icon })}
+                    >
+                      <NavIcon name={icon} />
+                      <span>{ICON_LABELS[icon]}</span>
+                    </button>
+                  ))}
                 </AppFormChoiceGroup>
-                <AppFormChoiceGroup label="标识颜色" disabled={busy}>
-                  <div className={styles.choiceGrid}>
-                    {MEDIA_LIBRARY_COLORS.map((color) => (
-                      <button
-                        key={color}
-                        type="button"
-                        className={styles.colorChoice}
-                        data-color={color}
-                        aria-label={`强调色：${COLOR_LABELS[color]}`}
-                        aria-pressed={draft.color === color}
-                        disabled={busy}
-                        onClick={() => patchDraft({ color })}
-                      >
-                        <span className={styles.colorDot} aria-hidden />
-                        {COLOR_LABELS[color]}
-                      </button>
-                    ))}
-                  </div>
+                <AppFormChoiceGroup label="标识颜色" disabled={busy} optionCount={MEDIA_LIBRARY_COLORS.length}>
+                  {MEDIA_LIBRARY_COLORS.map((color) => (
+                    <button
+                      key={color}
+                      type="button"
+                      className={styles.colorChoice}
+                      data-color={color}
+                      aria-label={`强调色：${COLOR_LABELS[color]}`}
+                      aria-pressed={draft.color === color}
+                      disabled={busy}
+                      onClick={() => patchDraft({ color })}
+                    >
+                      <span className={styles.colorDot} aria-hidden />
+                      {COLOR_LABELS[color]}
+                    </button>
+                  ))}
                 </AppFormChoiceGroup>
               </AppFormSection>
             ) : null}
@@ -382,7 +383,7 @@ export default function MediaLibraryCreateModal({
                 title="来源目录（可选）"
                 hint="所选目录会以启用状态加入；同一路径不能属于多个启用媒体库。"
                 actions={
-                  <Button size="sm" disabled={busy} onClick={() => void pickRoots()}>
+                  <Button size="sm" disabled={busy || (remoteMode && !catalogReadsEnabled)} onClick={() => void pickRoots()}>
                     <FolderPlus {...UI_ICON_SM} aria-hidden />
                     选择目录
                   </Button>
@@ -624,7 +625,7 @@ export default function MediaLibraryCreateModal({
       {remotePickerOpen && (
         <RemoteRootPicker
           busy={busy}
-          available
+          available={catalogReadsEnabled}
           title="选择服务端来源目录"
           confirmText="选择此目录"
           onCancel={() => setRemotePickerOpen(false)}

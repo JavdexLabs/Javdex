@@ -1,19 +1,5 @@
-import { forwardRef, type ButtonHTMLAttributes, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react'
+import { forwardRef, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react'
 import styles from './DetailMenu.module.css'
-
-export function moveDetailMenuFocus(event: KeyboardEvent<HTMLDivElement>): void {
-  const { key, currentTarget } = event
-  if (event.defaultPrevented || event.nativeEvent.isComposing || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) return
-  const items = Array.from(currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:enabled'))
-  if (!items.length) return
-  event.preventDefault()
-  const index = items.findIndex(item => item === document.activeElement)
-  const step = key === 'ArrowUp' ? -1 : 1
-  const next = key === 'Home' || (key === 'ArrowDown' && index < 0) ? 0
-    : key === 'End' || index < 0 ? items.length - 1
-    : (index + step + items.length) % items.length
-  items[next]?.focus()
-}
 
 export const DetailMenuAnchor = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
   function DetailMenuAnchor({ className = '', ...props }, ref) {

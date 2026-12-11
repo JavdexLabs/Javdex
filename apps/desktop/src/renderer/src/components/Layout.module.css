@@ -6,6 +6,19 @@
 }
 
 .root {
+  --sidebar-width: 210px;
+  --sidebar-space: calc(var(--sidebar-width) + var(--chrome-inset, 0px));
+  --window-bar-max-height: 56px;
+  --window-bar-height: var(--window-bar-max-height);
+  --window-controls-height: clamp(
+    var(--control-h-md),
+    env(titlebar-area-height, var(--window-bar-max-height)),
+    var(--window-bar-max-height)
+  );
+
+  /* Use the space above the title bar controls between the glass surfaces too. */
+  --window-inset: min(var(--chrome-inset, 0px), (var(--window-controls-height) - var(--control-h-md)) / 2);
+
   position: relative;
   display: flex;
   flex: 1;
@@ -18,22 +31,49 @@
   user-select: none;
 }
 
+:where(:root[data-theme^='glass-']) .root {
+  --window-history-gap: var(--window-inset);
+  --window-bar-height: max(var(--window-controls-height), var(--window-inset) + var(--control-h-md) + var(--form-label-gap));
+}
+
+.root[data-sidebar-hidden] {
+  --sidebar-space: 0px;
+}
+
+.sidebar[hidden] {
+  display: none;
+}
+
 .sidebar {
+  /* Extend only the surface, keeping navigation in place. */
+  --rail-extension: calc(var(--chrome-inset, 0px) - var(--window-inset));
+
   position: relative;
   z-index: 1;
-  width: 210px;
+  width: calc(var(--sidebar-width) + var(--rail-extension));
   flex-shrink: 0;
-  background: var(--surface-panel);
-  border-right: 1px solid var(--border-subtle);
+  margin: var(--window-inset) 0 var(--window-inset) var(--window-inset);
+  border-radius: var(--rail-radius, 0);
+  background: var(--surface-chrome, var(--surface-panel));
+  box-shadow: var(--shadow-chrome, none);
+  border-right: 1px solid var(--border-chrome, var(--border-subtle));
   display: flex;
   flex-direction: column;
-  padding: 14px 12px 18px;
+  padding: calc(var(--window-bar-max-height) - var(--window-inset) + 6px) 12px 12px;
+  transition: opacity var(--motion-fast), translate var(--motion-med);
+}
+
+@starting-style {
+  .sidebar {
+    translate: -12px 0;
+    opacity: 0;
+  }
 }
 
 .skipToContent {
   position: absolute;
   z-index: 2;
-  inset-block-start: var(--form-field-gap);
+  inset-block-start: var(--window-bar-height);
   inset-inline-start: var(--form-field-gap);
   min-height: var(--control-h-md);
   padding-inline: var(--control-pad-x);
@@ -47,11 +87,11 @@
   clip-path: inset(50%);
 }
 
-.root[data-background='true'] .sidebar {
+.root[data-background='true'] > .sidebar {
   --surface-sidebar-group: transparent;
 
-  background: color-mix(in srgb, var(--surface-panel) 68%, transparent);
-  border-right-color: color-mix(in srgb, var(--border-subtle) 72%, transparent);
+  background: var(--surface-chrome, color-mix(in srgb, var(--surface-panel) 68%, transparent));
+  border-right-color: var(--border-chrome, color-mix(in srgb, var(--border-subtle) 72%, transparent));
 }
 
 .nav {
@@ -59,12 +99,13 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  margin: 0 0 var(--rail-extension) var(--rail-extension);
 }
 
 .spacer {
   flex: 0 0 auto;
   min-height: 12px;
-  margin-bottom: 8px;
+  margin: 0 var(--nav-divider-inset, 0) 8px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -87,7 +128,7 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-muted);
-  padding: 8px 14px 6px;
+  padding: 8px var(--nav-item-padding, 14px) 6px;
 }
 
 .group[data-active='true'] .groupLabel {
@@ -141,18 +182,14 @@
   outline-offset: 2px;
 }
 
-.main {
+.workspace {
   position: relative;
   z-index: 1;
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: var(--surface-base);
-}
-
-.root[data-background='true'] .main {
-  background: color-mix(in srgb, var(--surface-base) 42%, transparent);
+  background: var(--workspace-background, var(--surface-base));
 }
 
 .content {
@@ -163,17 +200,18 @@
   flex-direction: column;
 }
 
-.root[data-background='true'] .content {
-  background: transparent;
-}
-
 .root[data-background='true'] {
-  --list-page-background: color-mix(in srgb, var(--surface-base) 34%, transparent);
-  --detail-scroll-background: color-mix(in srgb, var(--surface-base) 34%, transparent);
+  /* The image layer paints one tint across the title bar and every detail pane. */
+  --workspace-background: transparent;
+  --list-page-background: transparent;
+  --detail-scroll-background: transparent;
+  --text-secondary: var(--text-photo-secondary);
+  --text-muted: var(--text-photo-muted);
+  --text-accent: var(--text-photo-accent);
   --page-header-background: transparent;
-  --page-header-border: color-mix(in srgb, var(--border-subtle) 58%, transparent);
+  --page-header-border: var(--border-chrome, color-mix(in srgb, var(--border-subtle) 58%, transparent));
   --detail-pane-overlay-background: transparent;
-  --detail-pane-overlay-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border-subtle) 58%, transparent);
+  --detail-pane-overlay-shadow: none;
   --detail-actions-border-color: color-mix(in srgb, var(--text-primary) 13%, transparent);
   --detail-actions-background:
     linear-gradient(
@@ -184,22 +222,24 @@
     ),
     color-mix(in srgb, var(--surface-base) 12%, transparent);
   --list-detail-shell-background: transparent;
-  --list-detail-shell-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border-subtle) 58%, transparent);
-  --actress-meta-card-background: linear-gradient(
-    155deg,
-    color-mix(in srgb, var(--text-primary) 6%, transparent) 0%,
-    color-mix(in srgb, var(--surface-base) 12%, transparent) 50%,
-    color-mix(in srgb, var(--surface-base) 6%, transparent) 100%
-  );
+  --list-detail-shell-shadow: var(--detail-pane-overlay-shadow);
   --actress-meta-card-border: color-mix(in srgb, var(--text-primary) 9%, var(--border-subtle));
-  --actress-meta-card-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--text-primary) 8%, transparent),
-    0 12px 32px color-mix(in srgb, var(--surface-base) 30%, transparent);
+}
+
+@scope (:root[data-theme^='glass-']) {
+  .root[data-background='true'] {
+    --detail-reading-timeline: --detail-reading;
+
+    timeline-scope: var(--detail-reading-timeline);
+  }
 }
 
 @media (width <= 1120px) {
+  .root {
+    --sidebar-width: 176px;
+  }
+
   .sidebar {
-    width: 176px;
     padding-inline: 10px;
   }
 

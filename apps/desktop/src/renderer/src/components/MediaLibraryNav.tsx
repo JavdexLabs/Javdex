@@ -21,6 +21,7 @@ import { NavIcon } from './NavIcons'
 import { usePluginDevLeaveGuard } from './pluginDev/PluginDevLeaveGuard'
 import styles from './MediaLibraryNav.module.css'
 import IconButton from './IconButton'
+import LibraryName from './LibraryName'
 import { UI_ICON_SM } from './iconDefaults'
 import MediaLibraryCreateModal from './MediaLibraryCreateModal'
 import { useToast } from './Toast'
@@ -29,7 +30,19 @@ import { mediaLibraryIdentityStyle } from './mediaLibraryIdentity'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
 import { SidebarNavIcon, SidebarNavLabel, SidebarNavLink, SidebarNavRow } from './SidebarNav'
 
-export default function MediaLibraryNav(): JSX.Element {
+export function useNavigationLibraries() {
+  const { catalogReadsEnabled } = useDesktopSession()
+  return useQuery({
+    queryKey: mediaLibraryKeys.fullList(),
+    queryFn: () => api.mediaLibraries.list({ includeArchived: true }),
+    staleTime: 10_000,
+    enabled: catalogReadsEnabled
+  })
+}
+
+export default function MediaLibraryNav({ librariesQuery }: {
+  librariesQuery: ReturnType<typeof useNavigationLibraries>
+}): JSX.Element {
   const location = useLocation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -41,13 +54,7 @@ export default function MediaLibraryNav(): JSX.Element {
   useEffect(() => {
     if (activeLibraryId) rememberMediaLibrarySettingsLibraryId(activeLibraryId)
   }, [activeLibraryId])
-  const { catalogReadsEnabled, session } = useDesktopSession()
-  const librariesQuery = useQuery({
-    queryKey: mediaLibraryKeys.fullList(),
-    queryFn: () => api.mediaLibraries.list({ includeArchived: true }),
-    staleTime: 10_000,
-    enabled: catalogReadsEnabled
-  })
+  const { session, capabilities, catalogReadsEnabled } = useDesktopSession()
   const activeLibraries = (librariesQuery.data ?? []).filter(
     (library) => library.status === 'active'
   )
@@ -102,7 +109,7 @@ export default function MediaLibraryNav(): JSX.Element {
         <div className={styles.groupHeader}>
           <div className={styles.groupTitle}>
             <span>媒体库</span>
-            {!librariesQuery.isLoading && !librariesQuery.isError ? (
+            {catalogReadsEnabled && librariesQuery.isSuccess ? (
               <span className={styles.groupCount} aria-hidden>
                 {activeLibraries.length}
               </span>
@@ -112,12 +119,17 @@ export default function MediaLibraryNav(): JSX.Element {
             className={styles.addButton}
             size="sm"
             label="新建媒体库"
+            disabled={!catalogReadsEnabled || !capabilities.editCatalog.allowed}
             icon={<Plus {...UI_ICON_SM} />}
             onClick={() => setCreateOpen(true)}
           />
         </div>
         <div className={styles.list} aria-label="媒体库列表">
-          {librariesQuery.isLoading ? (
+          {!catalogReadsEnabled ? (
+            <div className={styles.status} role="status">
+              {session.state === 'starting' ? '正在连接…' : '资料库暂不可用'}
+            </div>
+          ) : librariesQuery.isPending ? (
             <div className={styles.status} role="status">
               正在读取…
             </div>
@@ -135,6 +147,7 @@ export default function MediaLibraryNav(): JSX.Element {
             <>
               {activeLibraries.map((library) => {
                 const to = mediaLibraryPath(library.id)
+                const warning = library.pendingRemovalRootCount > 0 ? `${library.pendingRemovalRootCount} 个来源待移除` : undefined
                 return (
                   <SidebarNavRow key={library.id}>
                     <SidebarNavLink
@@ -144,6 +157,7 @@ export default function MediaLibraryNav(): JSX.Element {
                       className={styles.item}
                       active={activeLibraryId === library.id}
                       title={library.name}
+                      aria-label={warning ? `${library.name}，${warning}` : library.name}
                     >
                       <SidebarNavIcon
                         className={styles.icon}
@@ -151,14 +165,8 @@ export default function MediaLibraryNav(): JSX.Element {
                       >
                         <NavIcon name={library.icon} />
                       </SidebarNavIcon>
-                      <SidebarNavLabel className={styles.name}>{library.name}</SidebarNavLabel>
-                      {library.pendingRemovalRootCount > 0 ? (
-                        <span
-                          className={styles.warning}
-                          title={`${library.pendingRemovalRootCount} 个来源待移除`}
-                          aria-label={`${library.pendingRemovalRootCount} 个来源待移除`}
-                        />
-                      ) : null}
+                      <SidebarNavLabel className={styles.name}><LibraryName name={library.name} /></SidebarNavLabel>
+                      {warning && <span className={styles.warning} title={warning} aria-hidden />}
                     </SidebarNavLink>
                   </SidebarNavRow>
                 )

@@ -1,7 +1,7 @@
 .root {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--form-section-gap);
+  gap: var(--settings-gap, 12px);
   min-width: 0;
   container: web-access / inline-size;
 }
@@ -19,6 +19,11 @@
 .cardHeader {
   flex-direction: row;
   align-items: flex-start;
+}
+
+.inactiveHeader {
+  margin-bottom: 0;
+  align-items: center;
 }
 
 .sectionTitle,
@@ -162,9 +167,20 @@
   background: var(--surface-base);
 }
 
+.pairEntry {
+  display: grid;
+  grid-template-columns: minmax(0, 12rem) auto;
+  align-items: end;
+  gap: var(--form-label-gap);
+  min-width: 0;
+}
+
 .codeInput {
-  width: 12rem;
-  max-width: 100%;
+  --text-input-pad-block: 0;
+
+  min-width: 0;
+  width: 100%;
+  height: var(--control-h-sm);
   letter-spacing: 0.25em;
   font-variant-numeric: tabular-nums;
 }
@@ -289,7 +305,6 @@
 
 .deviceRules {
   margin-top: var(--form-field-gap);
-  padding-top: var(--form-field-gap);
 }
 
 .decisionButton {

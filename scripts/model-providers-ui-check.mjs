@@ -41,6 +41,8 @@ try {
     await page.evaluate(() => window.refreshProviderFixture())
     assert.equal(await gemini.isVisible(), true, 'snapshot refresh must keep the provider list visible')
     const search = page.getByRole('searchbox', { name: '搜索提供商', exact: true })
+    assert.ok(await search.evaluate(el => getComputedStyle(el, '::placeholder').color === getComputedStyle(el.parentElement).color),
+      'the composite search field uses the same muted theme color as its search icon')
     await search.fill('Gemini')
     await gemini.waitFor({ state: 'visible' })
     assert.equal(await page.getByRole('button', { name: '添加 DeepSeek', exact: true }).count(), 0)

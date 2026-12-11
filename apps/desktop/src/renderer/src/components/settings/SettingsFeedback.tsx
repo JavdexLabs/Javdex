@@ -24,8 +24,7 @@ export default function SettingsFeedback({ message, error = false, detail, detai
     <span className={styles.text} data-error={error} role={error ? 'alert' : 'status'} title={message}>{message}</span>
     <Button size="sm" className={!detail ? styles.hidden : undefined} disabled={!detail}
       tabIndex={detail ? 0 : -1} aria-hidden={!detail} onClick={() => setOpen(true)}>查看详情</Button>
-    {open && detail ? <Modal title="操作详情" onCancel={() => setOpen(false)}
-      actions={<Button onClick={() => setOpen(false)}>关闭</Button>}>
+    {open && detail ? <Modal title="操作详情" hideActions onCancel={() => setOpen(false)}>
       <p className={styles.detail}>{detail}</p>
     </Modal> : null}
   </div>

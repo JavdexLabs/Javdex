@@ -28,8 +28,8 @@ export default function BatchMetadataTranslationModal({ libraryId, libraryName, 
   const [directApply, setDirectApply] = useState(false)
   const tooMany = videoIds.length > TRANSLATION_BATCH_MAX_VIDEOS
 
-  return createPortal(<Modal title="批量翻译元数据" subtitle={`${videoIds.length} 部影片`} size="md" layout="form"
-    className={styles.dialog} confirmText="开始后台翻译" onCancel={onClose}
+  return createPortal(<Modal title="批量翻译元数据" subtitle={`${videoIds.length} 部影片`} size="md" layout="picker"
+    confirmText="开始后台翻译" onCancel={onClose}
     confirmDisabled={!fields.length || !model.data || model.isError || model.isFetching || tooMany}
     onConfirm={async () => {
       if (!model.data) return

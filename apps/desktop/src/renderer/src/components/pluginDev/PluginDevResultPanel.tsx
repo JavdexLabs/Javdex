@@ -10,6 +10,7 @@ import { SquareTerminal } from 'lucide-react'
 import { formatParseResultKeyLabel } from '@shared/scrapeFieldPromptDocs'
 import PluginDevAgentEmpty from './PluginDevAgentEmpty'
 import { UI_ICON_SM } from '../iconDefaults'
+import disclosureRow from '../DisclosureRow.module.css'
 import type { PluginKind } from './types'
 import styles from './PluginDevResultPanel.module.css'
 
@@ -107,7 +108,7 @@ function ExecutionCaseView({ kind, item }: {
     resultHasMultipleRecords(item.effectiveResult)
   return (
     <details className={styles.resultCase} open={open}>
-      <summary>
+      <summary className={disclosureRow.trigger}>
         <span>{label}</span>
         <span className={item.runtimeAccepted ? styles.statusOk : styles.statusFail}>
           {item.runtimeAccepted ? '运行时接受' : '运行失败'}
@@ -137,7 +138,7 @@ function ExecutionCaseView({ kind, item }: {
 function LegacyCaseView({ kind, item }: { kind: PluginKind; item: PluginDevDryRunCase }): JSX.Element {
   return (
     <details className={styles.resultCase} open={!item.ok}>
-      <summary>
+      <summary className={disclosureRow.trigger}>
         <span>{item.target}</span>
         <span className={item.ok ? styles.statusOk : styles.statusFail}>{item.ok ? '通过' : '失败'}</span>
       </summary>

@@ -33,7 +33,7 @@ const bulkByFilter: Record<TranslationReviewFilter, TranslationBulkOperation[]> 
 
 function ChangeModel({ film, onClose, run }: { film: TranslationVideoView; onClose: () => void; run: RunTranslationCommand }): JSX.Element {
   const model = useQuery({ queryKey: ['metadata-translation-model'], queryFn: () => api.metadataTranslation.model(), retry: false })
-  return createPortal(<Modal title={`更换 ${film.code} 的翻译模型`} size="sm" onCancel={onClose} confirmText="确认并继续"
+  return createPortal(<Modal title="更换翻译模型" subtitle={film.code} size="sm" layout="short-form" onCancel={onClose} confirmText="确认并继续"
     confirmDisabled={!model.data || model.isError || model.isFetching}
     onConfirm={async () => {
       if (!model.data) return
@@ -193,9 +193,9 @@ export default function TranslationTasks({ filter, onFilterChange }: {
       </SegmentedControl>
       {reviewing ? <div role="group" className={styles.bulkActions} aria-label="所选译稿操作">
         <span className={styles.selectionSummary} role="status" aria-atomic="true">
-          <span>已选 <strong className={styles.selectionCount}>{selectedNow.length}</strong> 项</span>
+          <span>已选 <strong className={styles.selectionCount}>{selectedNow.length}</strong> 个字段 · 涉及 {new Set(selectedNow.map(field => field.videoId)).size} 部影片</span>
           {selectedNow.length > 0 && !writable ? <small className={styles.selectionHint}>资料库只读</small>
-            : applicable.length < selectedNow.length && <small className={styles.selectionHint}>{applicable.length ? `${applicable.length} 项可应用` : '均不可应用'}</small>}
+            : applicable.length < selectedNow.length && <small className={styles.selectionHint}>{applicable.length ? `${applicable.length} 个字段可应用` : '均不可应用'}</small>}
         </span>
         <Button size="sm" variant="ghost" className={styles.applySelection} disabled={busy || !writable || !applicable.length}
           onClick={() => void handle(() => submitSelection('apply', applicable.map(draftRef)))}>
@@ -208,7 +208,7 @@ export default function TranslationTasks({ filter, onFilterChange }: {
       </div> : <div role="group" className={styles.bulkActions} aria-label="翻译任务快捷操作">
         {bulkByFilter[filter].map(operation => {
           const { icon: Icon, label } = bulkActions[operation]
-          return <Button size="sm" variant="ghost" key={operation} disabled={busy || query.isError || !query.data?.bulkCounts[operation] || (operation === 'resume' && !writable)}
+          return <Button size="sm" variant="ghost" key={operation} className={operation === 'remove-active' ? styles.removeActive : undefined} disabled={busy || query.isError || !query.data?.bulkCounts[operation] || (operation === 'resume' && !writable)}
             onClick={() => void handle(() => startBulk(operation))}><Icon size={14} aria-hidden="true" />{label}</Button>
         })}
       </div>}

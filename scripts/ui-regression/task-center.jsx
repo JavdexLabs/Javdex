@@ -8,6 +8,7 @@ import layout from '../../apps/desktop/src/renderer/src/components/Layout.module
 import { NavIcon } from '../../apps/desktop/src/renderer/src/components/NavIcons'
 import { SidebarNavLink, SidebarNavRow, SidebarNavIcon, SidebarNavLabel } from '../../apps/desktop/src/renderer/src/components/SidebarNav'
 import { ASSUMED_LOCAL_SESSION } from '../../packages/contracts/src/desktop/session'
+import { createRemoteDesktopCapabilities } from '../../apps/desktop/src/main/application/desktopCapabilities'
 import { DesktopSessionContext } from '../../apps/desktop/src/renderer/src/desktop/DesktopSessionContext'
 
 window.React = React
@@ -102,13 +103,13 @@ function Sidebar() {
     </nav>
   </aside>
 }
-const content = <div className={layout.shell}><div className={layout.root}><Sidebar /><main className={layout.main}><Routes>
+const content = <div className={layout.shell}><div className={layout.root}><Sidebar /><main className={layout.content} tabIndex={-1}><Routes>
     <Route path="/tasks" element={<TaskCenterPage />} /><Route path="/pending/*" element={<PendingCenterShell />} />
     <Route path="/settings/*" element={<Link to="/tasks">返回任务中心</Link>} />
   </Routes></main></div></div>
 createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[subtitleScene ? '/tasks?tab=subtitles' : '/tasks']}><BatchScrapeProvider>
   {params.get('mode') === 'remote' ? <DesktopSessionContext.Provider value={{
     session: { ...ASSUMED_LOCAL_SESSION, mode: 'remote', catalogId: 'fixture-catalog', serverId: 'fixture-server' },
-    capabilities: {}, catalogReadsEnabled: true
+    capabilities: createRemoteDesktopCapabilities(), catalogReadsEnabled: true
   }}>{content}</DesktopSessionContext.Provider> : content}
 </BatchScrapeProvider></MemoryRouter></QueryClientProvider>)

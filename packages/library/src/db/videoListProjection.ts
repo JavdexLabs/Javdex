@@ -63,7 +63,7 @@ export type VideoCardProjectionRow = Omit<VideoCard, 'resource_kinds' | 'has_pen
 }
 
 export function videoCardSelect(videoAlias = 'v'): string {
-  return `${videoAlias}.id, ${videoAlias}.code, ${videoAlias}.title, ${videoAlias}.cover_path,
+  return `${videoAlias}.id, ${videoAlias}.code, ${videoAlias}.title, ${videoAlias}.cover_path, ${videoAlias}.release_date,
     ${videoAlias}.scraped_status, ${builtinMembershipSelect(videoAlias)},
     EXISTS (SELECT 1 FROM pending_video_scrapes pvs WHERE pvs.video_id = ${videoAlias}.id) AS has_pending_scrape,
     ${resourceKindsSelect(videoAlias)}`

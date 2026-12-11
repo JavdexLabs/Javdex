@@ -12,10 +12,26 @@
   line-height: 1;
 }
 
+.glyph::before {
+  content: '☆';
+}
+
+.star:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: 0;
+}
+
 .filled {
   color: var(--rating-filled);
 }
 
+.filled .glyph::before {
+  content: '★';
+}
+
 .interactive {
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }

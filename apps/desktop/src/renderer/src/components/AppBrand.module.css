@@ -16,7 +16,7 @@
   font-size: 26px;
   font-weight: 700;
   line-height: 1;
-  letter-spacing: 0.06em;
+  letter-spacing: var(--brand-tracking, 0.06em);
   text-transform: uppercase;
   text-align: center;
 }
@@ -33,4 +33,16 @@
   .wordmark {
     font-size: 22px;
   }
+}
+
+.root[data-compact] {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.root[data-compact] > .wordmark {
+  font-size: 17px;
+  letter-spacing: -0.025em;
 }

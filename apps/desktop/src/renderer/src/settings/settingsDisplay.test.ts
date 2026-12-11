@@ -58,7 +58,7 @@ describe('webAccessOverviewStatus', () => {
     )
     assert.deepEqual(webAccessOverviewStatus({ status: status({ enabled: false }), error: null }), {
       value: '已关闭',
-      detail: '未启用',
+      detail: '开启后可在其他设备访问',
       attention: false
     })
     assert.deepEqual(

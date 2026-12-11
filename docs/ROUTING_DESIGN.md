@@ -92,7 +92,8 @@
 业务代码不应直接拼复杂路径。优先使用 helper：
 
 - `navigateToVideoDetail`: 从当前上下文打开影片详情。
-- `navigateBackFromVideoDetail`: 关闭影片详情并回到原列表面。
+- 桌面详情页共用窗口顶栏的后退和前进，优先按真实历史逐项浏览。直接打开且没有上一项时，`getDetailBackFallback` 通过对应的导航函数以 `replace` 回到父详情或所属列表，避免反复进入刚离开的详情。
+- 从嵌套演员返回影片时仅清除该演员的 `actressVideoOffset`。离开顶层详情时清除关联作品位置和详情专属筛选或排序，保留父列表搜索和分页位置。
 - `navigateToActressFromVideoDetail`: 在影片详情中打开演员详情。
 - `navigateToOrganizationDetail` / `navigateToDirectorDetail` / `navigateToSeriesDetail`: 打开稳定分类实体详情。
 - `navigateToVideoListSurface`: 回到当前媒体库列表；没有库作用域时回首页。
@@ -120,7 +121,7 @@
 3. 用 `ListDetailShell` 包裹列表面。
 4. 列表筛选进入 URL query。
 5. 列表滚动使用作用域化 memory key。
-6. 返回按钮调用对应 navigation helper。
+6. 为没有历史记录的直接入口补充顶栏后退目标和返回参数测试。
 7. 详情嵌套时使用 `DetailPane stacked` 和 `DetailPaneOverlay`，不恢复旧全局样式类。
 
 同一个页面组件可同时出现在父层和末层时，其角色由路由声明确定，不能只按整条 location 推断。`ActressDetailPage` 的影片子路由显式传 `fromVideo`，读取 `actressId`；演员列表父路由不传此值，读取自身 `id` 并继续渲染影片 Outlet。待确认直接演员入口没有 `id`，使用该入口的 `actressId`。嵌套 `useParams` 会包含后代参数，不能让末层演员 ID 覆盖父演员身份。
@@ -138,7 +139,9 @@
 
 设置工作区使用 Data Router 的 hash history。`NavigationGuardProvider` 持有唯一 `useBlocker`，组合设置未保存表单和插件未安装更改的离开保护；各功能只注册当前条件和确认决策，不创建额外 blocker 或 history trap。应用根由 `createHashRouter` / `RouterProvider` 提供，原有 `App` 内嵌路由树继续负责页面布局。
 
-设置子页统一写入路径：`models/usage`（用途配置）、`models/providers`、`models/local`；`plugins/video`、`plugins/actress`；`storage/mode`、`storage/assets`、`storage/export`。旧 `network/mode` 入口用 replace 跳转至 `storage/mode`，旧 `models/advanced` 跳转至 `models/providers`，能力与上限在提供商的模型详情中编辑。媒体库作用域继续使用现有 query，构建目标路径时保留该作用域，不在子面板维护第二套页签状态。
+插件开发工作区使用窗口顶栏后退。从设置进入时返回原页签，直接打开且没有上一页时回到「刮削来源」的影片页。
+
+设置子页统一写入路径：`models/usage`（用途配置）、`models/providers`、`models/local`；`plugins/video`、`plugins/actress`。`appearance/theme`、`appearance/avatar`、`appearance/privacy` 分别对应界面外观、头像构图和隐私与窗口。存储与导出使用 `storage/mode`、`storage/player`、`storage/assets`、`storage/backup`、`storage/export`。旧 `network/mode` 入口用 replace 跳转至 `storage/mode`，旧 `models/advanced` 跳转至 `models/providers`，能力与上限在提供商的模型详情中编辑。媒体库作用域继续使用现有 query，构建目标路径时保留该作用域，不在子面板维护第二套页签状态。
 
 AI 服务三页签之间保留已挂载的用途草稿；下载跳转用 `model`、`variant` query 定位文件，返回用途配置删除这两个定位参数并保留其余作用域。用途表单仅对这些确实保持挂载的目标声明 `preserveOnNavigate`；离开 AI 服务、关闭窗口及保存中的导航仍执行原离开保护。播放器的字幕模型入口定位 `models/usage#ai-subtitles`。
 

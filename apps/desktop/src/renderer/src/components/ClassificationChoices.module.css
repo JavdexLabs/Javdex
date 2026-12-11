@@ -109,5 +109,5 @@
 }
 
 .row[role='radio'] .copy {
-  gap: var(--classification-merge-badge-pad-y);
+  gap: 2px;
 }

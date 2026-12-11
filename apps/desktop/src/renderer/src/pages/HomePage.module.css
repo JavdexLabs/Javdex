@@ -99,9 +99,20 @@
 }
 
 .posterGrid[data-cover-mode='landscape'][data-cover-size='xl'] {
-  --home-poster-min-col: 446px;
+  /* Avoid a single window-wide jacket pushing the next section below the fold. */
+  --home-poster-min-col: min(446px, calc((100% - 12px) / 2));
 }
 
+@media (height <= 700px) {
+  .content {
+    gap: 12px;
+  }
+
+  .sectionHeader {
+    min-height: var(--control-h-sm);
+    margin-bottom: 6px;
+  }
+}
 
 @media (width <= 860px) {
   .header {
@@ -109,4 +120,10 @@
     flex-direction: column;
     gap: 10px;
   }
+}
+
+.sectionActions {
+  display: flex;
+  align-items: center;
+  gap: var(--form-label-gap);
 }

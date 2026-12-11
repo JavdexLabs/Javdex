@@ -11,7 +11,7 @@
   --icon-glyph-size: 12px;
 
   border-radius: 6px;
-  backdrop-filter: blur(10px);
+  backdrop-filter: var(--tile-filter, blur(10px));
   box-shadow:
     0 1px 2px var(--shadow-media-base-color),
     inset 0 1px 0 var(--shadow-media-inset-color);

@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -21,7 +21,7 @@ window.api = {
   } },
   actressScrape: { conflictSummary: async () => ({ groupCount: 2 }) },
   scrape: { countPending: async () => 4, listPlugins: async () => [], listPluginDetails: async () => [] },
-  settings: { get: async () => ({ theme, privacyModeEnabled: false, privacyModeScopes: ['globalBackground'] }) },
+  settings: { get: async () => ({ theme, privacyModeEnabled: false, privacyModeScopes: ['globalBackground'] }), update: async patch => patch },
   assetCrypto: { onProgress: () => () => {} },
   desktop: { pointerTiming: async () => ({ doubleClickMs: 500, source: 'chromium' }) },
   playback: {
@@ -32,6 +32,10 @@ window.api = {
   }
 }
 const { default: Layout } = await import('../../apps/desktop/src/renderer/src/components/Layout')
+const { default: DetailPane } = await import('../../apps/desktop/src/renderer/src/components/DetailPane')
+const { default: DetailScrollBody } = await import('../../apps/desktop/src/renderer/src/components/DetailScrollBody')
+const { VideoDetailPrimaryMeta } = await import('../../apps/desktop/src/renderer/src/components/VideoDetailMeta')
+const { default: VideoDetailRatings } = await import('../../apps/desktop/src/renderer/src/components/VideoDetailRatings')
 const { AppBackgroundProvider, useAppBackground } = await import('../../apps/desktop/src/renderer/src/components/AppBackgroundContext')
 const { ImagePreviewOverlayProvider, useImagePreviewOverlay } = await import('../../apps/desktop/src/renderer/src/components/ImagePreviewOverlayContext')
 const { OverlayHistoryProvider } = await import('../../apps/desktop/src/renderer/src/interaction/OverlayHistoryContext')
@@ -40,21 +44,29 @@ const { ToastProvider } = await import('../../apps/desktop/src/renderer/src/comp
 const query = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } })
 
 function Shell() {
+  const [reading, setReading] = useState(false)
+  const [rating, setRating] = useState(3)
   const route = useLocation()
   const navigate = useNavigate()
   const background = useAppBackground()
   const preview = useImagePreviewOverlay()
-  const { syncPrivacyMode } = useTheme()
+  const { syncPrivacyMode, setAppearance } = useTheme()
   useEffect(() => {
     window.fixtureShell = {
-      navigate, background, preview,
+      navigate, background, preview, setReading,
+      appearance: (appearanceMode, glassTone) => setAppearance({ theme, appearanceMode, glassTone }),
       privacy: enabled => syncPrivacyMode({ privacyModeEnabled: enabled, privacyModeScopes: ['globalBackground'] }),
       state: async state => {
         window.fixtureShellState = state
         await query.resetQueries({ queryKey: ['media-libraries'] })
       }
     }
-  }, [navigate, background, preview, syncPrivacyMode])
+  }, [navigate, background, preview, setAppearance, syncPrivacyMode])
+  if (reading) return <Layout><DetailPane><DetailScrollBody>
+    <VideoDetailRatings video={{ rating, external_stats: [] }} onRatingChange={setRating} />
+    <VideoDetailPrimaryMeta video={{ release_date: '2026-09-20' }} />
+    <div style={{ height: 1400 }}>详情阅读区</div>
+  </DetailScrollBody></DetailPane></Layout>
   return <Layout><div data-fixture-content style={{ padding: 24, overflow: 'auto', flex: 1 }}>
     <h1>应用壳回检</h1><p data-fixture-route>{route.pathname}{route.search}</p>
     <p>保留侧栏导航、媒体库滚动区域、底部徽标、背景层和内容区域。</p>

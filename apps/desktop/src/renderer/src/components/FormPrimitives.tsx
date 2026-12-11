@@ -50,13 +50,14 @@ export function AppFormField({
 }
 
 /** Labelled choices with consistent spacing between the legend and controls. */
-export function AppFormChoiceGroup({ label, children, disabled }: {
+export function AppFormChoiceGroup({ label, children, disabled, optionCount }: {
   label: string
   children: ReactNode
   disabled?: boolean
+  optionCount?: number
 }): JSX.Element {
   return (
-    <fieldset className={styles.choiceGroup} disabled={disabled}>
+    <fieldset className={styles.choiceGroup} disabled={disabled} data-option-count={optionCount}>
       <legend className={styles.choiceLegend}>{label}</legend>
       <div className={styles.choiceContent}>{children}</div>
     </fieldset>

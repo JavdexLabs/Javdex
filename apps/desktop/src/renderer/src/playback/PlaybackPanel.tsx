@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { ChevronDown, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Volume2, VolumeX, X, SlidersHorizontal, PanelTop } from 'lucide-react'
+import { ChevronLeft, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Volume2, VolumeX, X, SlidersHorizontal, PanelTop } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { PlaybackControl } from '@shared/desktop/playback'
 import { isHttpStrmResource } from '@shared/videoResourceLinks'
@@ -7,6 +7,7 @@ import { api } from '../api'
 import Button from '../components/Button'
 import IconButton from '../components/IconButton'
 import SelectControl from '../components/SelectControl'
+import { ControlSurfaceContext } from '../components/ControlSurfaceContext'
 import { playbackTime } from './playbackTime'
 import { useToast } from '../components/Toast'
 import { InteractionLayerOwner, useInteractionLayer } from '../interaction/useInteractionLayer'
@@ -365,8 +366,9 @@ export default function PlaybackPanel(): JSX.Element | null {
       setRecoverySession(value => value === current.sessionId ? null : value)
     }
   }
-  return <InteractionLayerOwner.Provider value={layer.owner}>
-    <div ref={root} className={styles.root} data-presentation={state.presentation} data-playback-session={state.sessionId}
+  const controlSurface = docked ? undefined : 'playback'
+  return <InteractionLayerOwner.Provider value={layer.owner}><ControlSurfaceContext.Provider value={controlSurface}>
+    <div ref={root} className={styles.root} data-presentation={state.presentation} data-playback-session={state.sessionId} data-control-surface={controlSurface}
       data-controls-visible={chromeShown} data-header-visible={headerShown} data-renderer-fullscreen={rendererFullscreen || undefined}
       role={docked ? 'region' : 'dialog'} aria-modal={docked ? undefined : true} aria-label="内置播放器" tabIndex={-1}
       onPointerMove={rendererFullscreen ? event => locatePointer(event.clientY) : undefined}
@@ -384,9 +386,9 @@ export default function PlaybackPanel(): JSX.Element | null {
       }}>
       {!docked && <header ref={header} className={styles.header} hidden={!headerShown && !rendererFullscreen}
         data-chrome-visible={headerShown} aria-hidden={rendererFullscreen && !headerShown || undefined} data-playback-overlay-surface={rendererFullscreen || undefined}>
+        <IconButton className={styles.back} size="control" icon={<ChevronLeft size={18} />} label="返回"
+          title={state.phase === 'error' ? '返回并关闭播放器' : '返回并收起到底栏'} onClick={presentationHistory.returnToPage} />
         <div className={styles.heading}><span className={styles.title} title={playbackTitle}>{playbackTitle}</span><span className={styles.caption}>{sourceLabel}</span></div>
-        <IconButton icon={<ChevronDown size={18} />} label="收起到底栏" disabled={state.phase === 'error'} onClick={() => transport({ kind: 'presentation', value: 'docked' })} />
-        <IconButton icon={<X size={18} />} label="停止播放" onClick={() => transport({ kind: 'stop' })} />
       </header>}
       <div className={styles.middle}>
         {state.phase === 'error' ? <div className={styles.failure}>
@@ -557,5 +559,5 @@ export default function PlaybackPanel(): JSX.Element | null {
         </div>
       </div>}
     </div>
-  </InteractionLayerOwner.Provider>
+  </ControlSurfaceContext.Provider></InteractionLayerOwner.Provider>
 }

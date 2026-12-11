@@ -1,22 +1,23 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { Sparkles, Bot } from 'lucide-react'
-import { UI_ICON_SM } from '../iconDefaults'
+import { Bot, Box, Sparkles } from 'lucide-react'
 import type {
   ModelManagementSnapshot,
   ModelWorkloadAssignmentView,
   ModelWorkloadId,
+  ModelWorkloadResolution,
   WorkloadModelSelection
 } from '@shared/modelManagementTypes'
 import SettingsFormActions from './SettingsFormActions'
-import { SettingsSaveDetailsScope, SettingsSaveDetailsSlot } from './SettingsSaveDetailsScope'
+import ModelUsageTitle from './ModelUsageTitle'
 import { useSettingsDraft } from '../../settings/useSettingsDraft'
 import { useSettingsFormGuard } from '../../settings/SettingsLeaveGuard'
+import { UI_ICON } from '../iconDefaults'
 import SelectControl from '../SelectControl'
 import type { ApplyModelManagementCommand } from './ModelSettingsPanel'
 import styles from './ModelUsagePanel.module.css'
 import { modelConnectionName } from './modelSettingsView'
 import { preservesModelUsageDraft } from '../../settings/settingsRoutes'
-import { SettingsDisclosure, SettingsValueRow } from './SettingsPrimitives'
+import { SettingsCard, SettingsDisclosure, SettingsValueRow } from './SettingsPrimitives'
 
 function ModelSelect({
   snapshot,
@@ -58,6 +59,29 @@ function ModelSelect({
   )
 }
 
+function InheritedModel({ resolution }: { resolution?: ModelWorkloadResolution }): JSX.Element {
+  const model = resolution?.modelName?.trim()
+  const provider = resolution?.providerName?.trim()
+  const repeatedProvider = provider && model?.toLowerCase().startsWith(provider.toLowerCase()) &&
+    (model.length === provider.length || /[\s./:_-]/.test(model[provider.length]))
+
+  return (
+    <SettingsValueRow
+      fieldClassName={styles.field}
+      label="实际模型"
+      value={
+        <div className={styles.inheritedModel}>
+          <Box {...UI_ICON} />
+          <span>
+            {model ? <strong>{model}</strong> : '未配置默认模型'}
+            {provider && !repeatedProvider && <span className={styles.modelProvider}> · {provider}</span>}
+          </span>
+        </div>
+      }
+    />
+  )
+}
+
 function AgentAssignmentCard({
   snapshot,
   assignment,
@@ -79,6 +103,9 @@ function AgentAssignmentCard({
   const [saveError, setSaveError] = useState<string | null>(null)
   const title = assignment.workloadId === 'plugin-developer' ? '插件开发 Agent' : '媒体库整理 Agent'
   const inherited = draft.model.mode === 'inherit-default'
+  const inheritedResolution = assignment.model.mode === 'inherit-default'
+    ? assignment.resolution
+    : snapshot.assignments.find((item) => item.workloadId === 'app-default')?.resolution
   const selectedRef =
     draft.model.mode === 'explicit' ? draft.model.modelRef : (assignment.resolution.modelRef ?? '')
   const updateSelection = (mode: WorkloadModelSelection['mode'], modelRef = selectedRef): void => {
@@ -119,26 +146,10 @@ function AgentAssignmentCard({
     }))
 
   return (
-    <section className={styles.assignmentCard}><SettingsSaveDetailsScope>
-      <header className={styles.cardHeader}>
-        <div className={styles.cardHeaderMain}>
-          <span className={styles.cardIcon}>
-            <Bot {...UI_ICON_SM} />
-          </span>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <h3 className={styles.sectionTitle}>{title}</h3>
-              <span
-                className={`${styles.statusBadge} ${assignment.resolution.ready ? styles.statusBadgeReady : styles.statusBadgeWarning}`}
-              >
-                {assignment.resolution.ready ? '已就绪' : '未就绪'}
-              </span>
-            </div>
-            <p className={styles.sectionHint}>
-              {inherited ? '跟随应用默认模型；可为此功能单独指定。' : '独立选择模型；保存后用于新任务。'}
-            </p>
-          </div>
-        </div>
+    <SettingsCard as="section"
+      title={<ModelUsageTitle icon={Bot} title={title} ready={assignment.resolution.ready} />}
+      hint={inherited ? '跟随应用默认模型，可为此功能单独指定。' : '独立选择模型，保存后用于新任务。'}
+      actions={
         <SettingsFormActions placement="header"
           dirty={form.dirty}
           saving={saving}
@@ -148,8 +159,8 @@ function AgentAssignmentCard({
           onSave={() => void save()}
           onCancel={() => { form.reset(); setSaveError(null) }}
         />
-      </header>
-      <SettingsSaveDetailsSlot />
+      }
+    >
       <div className={styles.gridTwo}>
         <label className={styles.field}>
           <span>模型来源</span>
@@ -163,16 +174,20 @@ function AgentAssignmentCard({
             <option value="explicit">独立指定</option>
           </SelectControl>
         </label>
-        {inherited ? <SettingsValueRow label="实际模型" value={`${assignment.resolution.providerName ?? '未配置'} · ${assignment.resolution.modelName ?? '未选择'}`} /> : <label className={styles.field}>
-          <span>实际模型</span>
+        {inherited ? (
+          <InheritedModel resolution={inheritedResolution} />
+        ) : (
+          <label className={styles.field}>
+            <span>实际模型</span>
             <ModelSelect
               snapshot={snapshot}
               value={selectedRef}
-              disabled={inherited || busy || saving}
+              disabled={busy || saving}
               agentOnly
               onChange={(modelRef) => updateSelection('explicit', modelRef)}
             />
-        </label>}
+          </label>
+        )}
         <div className={styles.advanced}><SettingsDisclosure title="高级参数 · 思考强度、超时与上下文">
           <div className={styles.gridTwo}>
             <label className={styles.field}>
@@ -243,7 +258,7 @@ function AgentAssignmentCard({
           </div>
         </SettingsDisclosure></div>
       </div>
-    </SettingsSaveDetailsScope></section>
+    </SettingsCard>
   )
 }
 
@@ -304,28 +319,11 @@ export default function ModelUsagePanel({
 
   return (
     <div className={styles.stack}>
-      <section className={styles.assignmentCard}><SettingsSaveDetailsScope>
-        <header className={styles.cardHeader}>
-          <div className={styles.cardHeaderMain}>
-            <span className={styles.cardIcon}>
-              <Sparkles {...UI_ICON_SM} />
-            </span>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h3 className={styles.sectionTitle}>应用默认模型</h3>
-                <span
-                  className={`${styles.statusBadge} ${defaultAssignment.resolution.ready ? styles.statusBadgeReady : styles.statusBadgeWarning}`}
-                >
-                  {defaultAssignment.resolution.ready ? '已就绪' : '未就绪'}
-                </span>
-              </div>
-              <p className={styles.sectionHint}>
-                {defaultAssignment.resolution.providerName ?? '未配置'} ·{' '}
-                {defaultAssignment.resolution.modelName ?? '未选择'}
-                {' · 其他功能未单独指定时默认使用'}
-              </p>
-            </div>
-          </div>
+      <SettingsCard as="section"
+        title={<ModelUsageTitle icon={Sparkles} title="应用默认模型" ready={defaultAssignment.resolution.ready} />}
+        hint={[defaultAssignment.resolution.providerName, defaultAssignment.resolution.modelName,
+          '未单独指定模型的功能使用此设置'].filter(Boolean).join(' · ')}
+        actions={
           <SettingsFormActions placement="header"
             dirty={form.dirty}
             saving={saving}
@@ -335,8 +333,8 @@ export default function ModelUsagePanel({
             onSave={() => void save()}
             onCancel={() => { form.reset(); setSaveError(null) }}
           />
-        </header>
-        <SettingsSaveDetailsSlot />
+        }
+      >
         <div className={styles.singleField}>
           <label className={styles.field}>
             <span>提供商与模型</span>
@@ -344,7 +342,7 @@ export default function ModelUsagePanel({
           </label>
         </div>
         <p className={styles.sectionHint}>默认模型及各用途配置保存后仅影响新任务。</p>
-      </SettingsSaveDetailsScope></section>
+      </SettingsCard>
       {children}
       {!defaultOnly && <ModelAgentUsagePanel snapshot={snapshot} busy={busy} apply={apply} />}
     </div>

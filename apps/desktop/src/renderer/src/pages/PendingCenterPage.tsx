@@ -9,6 +9,7 @@ import { api, resolveMediaSrc } from '../api'
 import EmptyState from '../components/EmptyState'
 import Button from '../components/Button'
 import SelectControl from '../components/SelectControl'
+import { useTheme } from '../components/ThemeProvider'
 import { UI_ICON_SM } from '../components/iconDefaults'
 import {
   WorkbenchMain,
@@ -51,6 +52,7 @@ const DOMAIN_ICON: Record<PendingDomain, JSX.Element> = {
 const FILTER_ORDER: PendingTypeFilter[] = ['all', 'scan', 'scrape', 'actress']
 
 export default function PendingCenterPage({ embedded = false }: { embedded?: boolean }): JSX.Element {
+  const glass = useTheme().appearance.appearanceMode === 'glass'
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const videoDetailOpen = Boolean(useMatch({ path: ROUTE_MATCH.pendingVideoStack, end: false }))
@@ -284,7 +286,7 @@ export default function PendingCenterPage({ embedded = false }: { embedded?: boo
       <header className={styles.topbar}>
         <div className={styles.titleRow}>
           {embedded ? <span className={styles.count}>资料与资源归属</span> : <h1 className={styles.title}>待确认</h1>}
-          <span className={styles.count}>{loading ? '读取中…' : `${total} 项待处理`}</span>
+          <span className={styles.count}>{loading ? '读取中…' : scanError || actressError || scrapeError ? '数量读取失败' : `${total} 项待处理`}</span>
         </div>
         <div className={styles.filterRow}>
           <WorkbenchTabs
@@ -318,6 +320,7 @@ export default function PendingCenterPage({ embedded = false }: { embedded?: boo
             <div className={styles.libraryFilter}>
               <SelectControl
                 aria-label="按媒体库筛选扫描待确认项"
+                variant={glass ? 'inline' : 'default'}
                 value={selectedLibraryId ?? ''}
                 onChange={(event) => {
                   const nextLibraryId = event.target.value ? Number(event.target.value) : undefined

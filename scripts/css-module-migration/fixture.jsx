@@ -1,3 +1,5 @@
+import { desktopPalette } from '@shared/desktop/appearance'
+import { applyTheme } from '../../apps/desktop/src/renderer/src/theme'
 import TextInput from '../../apps/desktop/src/renderer/src/components/TextInput'
 import './avatar-worker-adapter'
 import TextArea from '../../apps/desktop/src/renderer/src/components/TextArea'
@@ -7,6 +9,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { Clapperboard, FolderOpen, Palette, Settings, Wifi } from 'lucide-react'
 import '../../apps/desktop/src/renderer/src/styles/global.css'
+
+const coverPreferences = { coverDisplayMode: 'portrait', coverSizePreset: 'md' }
+const readDisplaySettings = () => ({ ...coverPreferences, showVideoResourceTypeBadges: false })
 
 window.React = React
 window.api = {
@@ -57,7 +62,12 @@ window.api = {
     return () => { delete window.emitAssetProgress }
   } },
   settings: {
-    get: async () => ({ coverDisplayMode: 'portrait', showVideoResourceTypeBadges: false }),
+    get: async () => readDisplaySettings(),
+    update: async patch => {
+      if (Object.keys(patch).some(key => !Object.hasOwn(coverPreferences, key))) throw new Error('Unexpected settings update')
+      Object.assign(coverPreferences, patch)
+      return readDisplaySettings()
+    },
     getOverviewStats: async () => window.fixtureOverviewEmpty
       ? { videos: { total: 0, scraped: 0, unscraped: 0, failed: 0 }, actresses: { total: 0, female: 0, male: 0, scraped: 0, unscraped: 0, failed: 0 }, playlists: 0, tags: 0, galleryAssets: 0, facets: { directors: 0, makers: 0, publishers: 0, series: 0 } }
       : { videos: { total: 120, scraped: 72, unscraped: 40, failed: 8 }, actresses: { total: 90, female: 70, male: 20, scraped: 40, unscraped: 25, failed: 5 }, playlists: 3, tags: 8, galleryAssets: 14, facets: { directors: 5, makers: 4, publishers: 2, series: 6 } },
@@ -305,6 +315,7 @@ function FaceScan() {
 }
 const { default: MediaTileActionButton } = await import('../../apps/desktop/src/renderer/src/components/MediaTileActionButton')
 const { default: VirtualPosterGrid } = await import('../../apps/desktop/src/renderer/src/components/VirtualPosterGrid')
+const { ToastProvider } = await import('../../apps/desktop/src/renderer/src/components/Toast')
 const { default: VirtualActressGrid } = await import('../../apps/desktop/src/renderer/src/components/VirtualActressGrid')
 const actresses = Array.from({ length: 200 }, (_, index) => ({ id: index + 1, main_name: `演员-${index + 1}`, gender: 'female', avatar_path: null, video_count: 1, scraped_status: 1 }))
 function ActressGrid() {
@@ -547,35 +558,27 @@ function PluginDevCodeModalFixture() {
   return <main data-plugin-code-modal-host>{open && <PluginDevCodeModal kind="video" pluginName="Fixture Plugin"
     code={Array.from({ length: 14 }, () => fixturePluginCode).join('\n\n')} onClose={() => setOpen(false)} />}</main>
 }
-function PluginDevKindToggleFixture() {
+function PluginDevKindToggle({ disabled = false }) {
   const [kind, setKind] = useState('video')
+  return <SegmentedControl variant="toolbar" className={pluginDevPanelStyles.kindToggle} aria-label="插件类型">
+    {['video', 'actress'].map(value => <SegmentedOption key={value} selected={kind === value}
+      disabled={disabled} onClick={() => setKind(value)}>{value === 'video' ? '影片' : '演员'}</SegmentedOption>)}
+  </SegmentedControl>
+}
+function PluginDevKindToggleFixture() {
   return <main data-plugin-dev-kind-toggle-host style={{ padding: 24, maxWidth: 640 }}>
-    <div className={`${pluginDevPanelStyles.kindToggle} ${pluginDevPanelStyles.toolbarKindToggle}`}
-      role="group" aria-label="插件类型">
-      {['video', 'actress'].map((value) => <button key={value} type="button"
-        className={`${pluginDevPanelStyles.kindButton}${kind === value ? ` ${pluginDevPanelStyles.kindButtonActive}` : ''}`}
-        onClick={() => setKind(value)}>{value === 'video' ? '影片' : '演员'}</button>)}
-    </div>
+    <PluginDevKindToggle />
   </main>
 }
 function PluginDevWorkspaceFixture({ settings = false }) {
-  const [kind, setKind] = useState('video')
   const [status, setStatus] = useState('waiting')
   return <main data-plugin-dev-workspace-host
     className={settings ? `${settingsWorkspaceStyles.root} ${settingsWorkspaceStyles.pluginDevPage}` : undefined}
     style={{ height: 600, padding: 24, boxSizing: 'border-box', display: 'flex', containerType: 'inline-size', containerName: 'settings-workspace' }}>
     <WorkbenchShell className={`${pluginDevPanelStyles.shell}${settings ? ` ${pluginDevPanelStyles.shellSettings}` : ''}`} style={{ width: '100%', minHeight: 0 }}>
-      <nav className={pluginDevPanelStyles.breadcrumb} aria-label="当前位置">
-        <button className={pluginDevPanelStyles.backLink} type="button">设置</button><span>/</span>
-        <button className={pluginDevPanelStyles.backLink} type="button">刮削插件</button><span>/</span><strong>开发助手</strong>
-      </nav>
       <WorkbenchToolbar className={pluginDevPanelStyles.toolbar}>
         <div className={pluginDevPanelStyles.toolbarStart}>
-          <div className={`${pluginDevPanelStyles.kindToggle} ${pluginDevPanelStyles.toolbarKindToggle}`} role="group" aria-label="插件类型">
-            {['video', 'actress'].map(value => <button key={value} type="button"
-              className={`${pluginDevPanelStyles.kindButton}${kind === value ? ` ${pluginDevPanelStyles.kindButtonActive}` : ''}`}
-              onClick={() => setKind(value)}>{value === 'video' ? '影片' : '演员'}</button>)}
-          </div>
+          <PluginDevKindToggle disabled={status === 'running'} />
           <WorkbenchStatusPill className={pluginDevPanelStyles.statusPill} data-status={status}>
             {status === 'waiting' ? '等待确认' : '运行中'}
           </WorkbenchStatusPill>
@@ -724,7 +727,7 @@ function AppearanceFixture({ variant }) {
     showVideoResourceTypeBadges: false, coverDisplayMode: 'portrait', closeToTray: false,
     privacyModeEnabled: false, privacyModeScopes: ['covers','actressDefaultAvatar','videoSamples','actressGallery','globalBackground','imagePreview','mediaEditors']
   })
-  const [theme, setTheme] = useState(document.documentElement.dataset.theme)
+  const [appearance, setAppearance] = useState({ theme: document.documentElement.dataset.theme, appearanceMode: 'classic', glassTone: 'day' })
   const [batch, setBatch] = useState({ status: 'idle', source: null, total: 0, current: 0, success: 0, failed: 0, skipped: 0, currentName: null, cancelled: false, logs: [], totalLogCount: 0, shortenedLogCount: 0 })
   const [rejectSave, setRejectSave] = useState(false)
   window.fixtureAvatarAnalysisMode = variant === 'appearancePending' ? 'pending' : variant === 'appearanceError' ? 'error' : 'ready'
@@ -742,11 +745,11 @@ function AppearanceFixture({ variant }) {
     cancel: () => setBatch(current => ({ ...current, status: 'cancelling' }))
   }
   return <AvatarAutoCropBatchStateProvider value={avatarBatchAdapter}><main data-appearance-host style={{ padding: 24, display: 'grid', gridAutoRows: 'max-content', alignContent: 'start', gap: 16, overflow: 'auto', height: '100%' }}>
-    <DisplayModeProvider><AppearanceSettingsPanel settings={settings} theme={theme} scrapeBatchActive={false}
-      onThemeChange={next => { setTheme(next); window.lastAppearanceTheme = next }}
+    <DisplayModeProvider>{['theme', 'avatar', 'privacy'].map(tab => <AppearanceSettingsPanel key={tab} tab={tab} settings={settings} appearance={appearance} scrapeBatchActive={false}
+      onAppearanceChange={next => { setAppearance(next); applyTheme(desktopPalette(next)); window.lastAppearanceTheme = next.theme }}
       onPatchSettings={async patch => { window.lastAppearancePatch = patch; if (rejectSave) return false; setSettings(current => ({ ...current, ...patch })); return true }}
       onOpenAvatarBatchDetails={() => { window.openedAppearanceLogs = true }}
-    /></DisplayModeProvider>
+    />)}</DisplayModeProvider>
   </main></AvatarAutoCropBatchStateProvider>
 }
 
@@ -913,7 +916,11 @@ function PluginConfigFixture({ variant }) {
       ...(builtin ? { serviceConfig: { serverUrl: 'https://server.test/prefix', useScrapeProxy: false,
         keepFirstCandidate: false, hasToken: true, secretProtection: 'secure' } } : {}) }}
       onSave={() => { window.lastPluginConfigAction = 'save' }} onCancel={() => { window.lastPluginConfigAction = 'cancel' }}
-      onTestService={async () => ({ app: 'metatube', version: '1.4.0', dbVersion: '42', movieProviderCount: 3 })} />
+      onClearService={async () => { window.lastPluginConfigAction = 'clear' }}
+      onTestService={async () => {
+        if (window.fixtureMetaTubeTestError) throw new Error(window.fixtureMetaTubeTestError)
+        return { app: 'metatube', version: '1.4.0', dbVersion: '42', movieProviderCount: 3 }
+      }} />
   </main>
 }
 function ScrapeCoverageFixture() {
@@ -934,12 +941,12 @@ function SettingsStatusCardsFixture() {
         <SettingsStatusCard icon={FolderOpen} label="媒体库" value="3 个媒体库" detail="4 个来源目录 · 1,280 部影片"
           onClick={() => { window.lastStatusCard = 'library' }} />
         <SettingsStatusCard icon={Clapperboard} label="影片刮削" value="尚未设置默认刮削插件" detail="2 个插件"
-          attention emphasizeValue onClick={() => { window.lastStatusCard = 'scraper' }} />
-        <SettingsStatusCard icon={Wifi} label="局域网访问" value="已启用" detailLines={['本机可访问', '地址已配置']}
+          attention onClick={() => { window.lastStatusCard = 'scraper' }} />
+        <SettingsStatusCard icon={Wifi} label="局域网访问" value="已启用" detail="本机可访问 · 地址已配置"
           onClick={() => { window.lastStatusCard = 'network' }} />
-        <SettingsStatusCard icon={Palette} label="外观" valueVariant="theme"
-          value={<span className={`theme-swatch theme-swatch-light ${settingsOverviewStyles.statusCardThemeSwatch}`} aria-hidden />}
-          detail="浅色" onClick={() => { window.lastStatusCard = 'theme' }} />
+        <SettingsStatusCard icon={Palette} label="外观" value="浅色"
+          swatch={<span className={`theme-swatch theme-swatch-light ${settingsOverviewStyles.statusCardThemeSwatch}`} aria-hidden />}
+          onClick={() => { window.lastStatusCard = 'theme' }} />
       </div>
     </SettingsPanel>
   </main>
@@ -989,7 +996,7 @@ function SettingsOverviewFixture({ empty = false }) {
     <SettingsOverviewPanel settings={settings} theme={document.documentElement.dataset.theme} themeLabel="当前主题" notices={notices}
       videoPluginCount={2} actressPluginCount={1} videoBatch={null} actressBatch={null} anyBatchActive={false}
       videoBatchPct={0} actressPct={0} actressConflictGroupCount={empty ? 0 : 3}
-      mediaLibraryCount={1} mediaLibraryRootCount={empty ? 0 : 2} mediaLibrariesLoading={false} mediaLibrariesError={false}
+      mediaLibraryCount={1} mediaLibraryRootCount={empty ? 0 : 2} mediaLibrariesStatus="success"
       onNavigate={(...args) => { window.lastSettingsOverviewAction = ['navigate', ...args] }}
       onOpenMediaLibrarySettings={() => { window.lastSettingsOverviewAction = ['libraries'] }}
       onOpenAgentTool={() => { window.lastSettingsOverviewAction = ['agent'] }}
@@ -1019,7 +1026,7 @@ function DetailPaneFixture() {
 }
 function DetailScrollFixture() {
   return <div data-scroll-host style={{ display: 'flex', height: 440 }}>
-    <DetailScrollBody onBack={() => {}}>
+    <DetailScrollBody>
       <EmptyState variant="compact" title="详情空状态" />
       <EmptyState variant="gallery" title="样张空状态" />
     </DetailScrollBody>
@@ -1031,15 +1038,19 @@ const actressMetaFixture = {
   hip_cm: 88, cup_size: 'C', birth_date: '1998-01-01', debut_date: '2018-01-01', nationality: '日本',
   blood_type: 'A', zodiac: '摩羯座', profile_summary: '一段可复制的演员资料摘要。', links: []
 }
+function FixtureProfileDisclosure() {
+  const [expanded, setExpanded] = useState(false)
+  return <ActressProfileMeta actress={actressMetaFixture} expanded={expanded} onToggle={() => setExpanded(value => !value)} />
+}
 function ActressProfileMetaFixture() {
   return <div data-actress-meta-host style={{ display: 'flex', height: 600 }}>
-    <DetailScrollBody><ActressProfileMeta actress={actressMetaFixture} /></DetailScrollBody>
+    <DetailScrollBody><FixtureProfileDisclosure /></DetailScrollBody>
   </div>
 }
 function ActressHeaderFixture() {
   const [tab, setTab] = useState('videos')
   return <div data-actress-header-host style={{ display: 'flex', height: 640 }}>
-    <DetailScrollBody onBack={() => {}}>
+    <DetailScrollBody>
       <div className={actressDetailStyles.layout}>
         <div className={actressDetailStyles.header} data-actress-header>
           <div className={actressDetailStyles.avatarFrame} data-preview="true" role="button" tabIndex={0} aria-label="查看原图：示例演员">
@@ -1053,7 +1064,7 @@ function ActressHeaderFixture() {
           <div className={actressDetailStyles.actions}><DetailActionBar ariaLabel="演员操作" variant="inline" className={actressDetailStyles.stickyActions}
             actions={[{ key: 'edit', label: '编辑', icon: <span aria-hidden>✎</span>, onClick: () => {} }]} /></div>
         </div>
-        <ActressProfileMeta actress={actressMetaFixture} />
+        <FixtureProfileDisclosure />
       </div>
       <div className={actressDetailStyles.tabs} role="tablist" aria-label="演员详情内容">
         <button type="button" role="tab" aria-selected={tab === 'videos'} className={actressDetailStyles.tab} onClick={() => setTab('videos')}>出演作品</button>
@@ -1161,12 +1172,20 @@ function ActressTile() {
 }
 const { DisplayModeProvider, useDisplayMode } = await import('../../apps/desktop/src/renderer/src/components/DisplayModeContext')
 function Covers() {
-  const { setMode } = useDisplayMode()
-  return <main style={{ padding: 24 }}>
-    <button onClick={() => setMode('landscape')}>横版封面</button>
+  const { persistCoverMode } = useDisplayMode()
+  // Chrome has no Electron media protocol. Supply the fixture before PosterCard
+  // handles a failed image and replaces it with the missing-cover placeholder.
+  const loadCover = event => {
+    if (!event.target.src?.startsWith('media://fixture.svg')) return
+    event.stopPropagation()
+    event.target.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="200"><rect width="100" height="200" fill="teal"/></svg>')
+  }
+  return <main style={{ padding: 24 }} onErrorCapture={loadCover}>
+    <button onClick={() => void persistCoverMode('landscape')}>横版封面</button>
     <div style={{ display: 'flex', gap: 24, width: 600 }}>
       {[undefined, 180].map((height, index) => <div key={index} style={{ width: 260 }}>
-        <PosterCard video={{ id: index + 1, code: `COVER-${index}`, title: '封面验证', cover_path: 'fixture.svg', scraped_status: 0 }} thumbHeight={height} />
+        <PosterCard video={{ id: index + 1, code: index === 0 ? 'COVER-0' : 'ARCHIVE-0123',
+          release_date: index === 0 ? '2024-02-29' : '2025-03', title: '封面验证', cover_path: 'fixture.svg', scraped_status: 0 }} thumbHeight={height} />
       </div>)}
     </div>
   </main>
@@ -1184,14 +1203,14 @@ function Grid() {
   }))
   window.api.playlists.addVideo = async (playlistId, videoId) => { window.fixtureBuiltinMemberships.add(`${playlistId}:${videoId}`); return true }
   window.api.playlists.removeVideo = async (playlistId, videoId) => { window.fixtureBuiltinMemberships.delete(`${playlistId}:${videoId}`); return true }
-  return <><VirtualPosterGrid videos={videos} selectionMode={selectionMode} selectedIds={selected} builtinActions={builtinActions ? 'all' : undefined}
+  return <ToastProvider><VirtualPosterGrid videos={videos} selectionMode={selectionMode} selectedIds={selected} builtinActions={builtinActions ? 'all' : undefined}
     onEdit={() => setAction('编辑已触发')} onDelete={() => setAction('删除已触发')}
     onToggleSelect={video => setSelected(previous => {
       const next = new Set(previous)
       if (next.has(video.id)) next.delete(video.id)
       else next.add(video.id)
       return next
-    })} /><button style={{ position: 'fixed', right: 24, bottom: 16, zIndex: 10 }} onClick={() => setSelectionMode(false)}>浏览模式</button><button style={{ position: 'fixed', right: 120, bottom: 16, zIndex: 10 }} onClick={() => setBuiltinActions(true)}>默认清单操作</button><output style={{ position: 'fixed', right: 24, bottom: 48 }}>{action}</output></>
+    })} /><button style={{ position: 'fixed', right: 24, bottom: 16, zIndex: 10 }} onClick={() => setSelectionMode(false)}>浏览模式</button><button style={{ position: 'fixed', right: 120, bottom: 16, zIndex: 10 }} onClick={() => setBuiltinActions(true)}>默认清单操作</button><output style={{ position: 'fixed', right: 24, bottom: 48 }}>{action}</output></ToastProvider>
 }
 function Controls() {
   const [selected, setSelected] = useState('女')

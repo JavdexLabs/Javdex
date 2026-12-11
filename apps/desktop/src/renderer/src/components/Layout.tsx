@@ -1,7 +1,9 @@
-import { useLocation, useNavigate } from 'react-router-dom'
-import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
+import { matchPath, useLocation, useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { resolveMediaSrc } from '../api'
 import { getDetailPosterScope } from '../listView/detailPosterScope'
+import { getDetailBackFallback } from '../listView/listNavigation'
+import { parseMediaLibraryRoute } from '../listView/mediaLibraryRoutes'
 import { clearListScrollForPrimaryNav } from '../listView/listViewMemory'
 import {
   primaryListRoot,
@@ -9,7 +11,8 @@ import {
   resolvePrimaryNavTarget,
   syncPrimaryNavigationMemory
 } from '../listView/primaryNavigationMemory'
-import AppBrand from './AppBrand'
+import WindowTitleBar, { readSidebarHidden } from './WindowTitleBar'
+import { WindowTitleHost } from './DetailPane'
 import AssetCryptoOverlay from './AssetCryptoOverlay'
 import AppBackgroundLayer from './AppBackgroundLayer'
 import { useAppBackground } from './AppBackgroundContext'
@@ -18,7 +21,8 @@ import { useTheme } from './ThemeProvider'
 import { usePluginDevLeaveGuard } from './pluginDev/PluginDevLeaveGuard'
 import { NavIcon, type NavIconName } from './NavIcons'
 import { ROUTE_PATH } from '../listView/routePaths'
-import MediaLibraryNav from './MediaLibraryNav'
+import { settingsPath } from '../settings/settingsRoutes'
+import MediaLibraryNav, { useNavigationLibraries } from './MediaLibraryNav'
 import { type PendingInboxBadgeValue } from '../pendingInboxState'
 import {
   isGlobalSearchShortcut,
@@ -54,7 +58,21 @@ const NAV_BOTTOM: NavItem[] = [
 ]
 
 function isPluginDevPath(pathname: string): boolean {
-  return pathname === ROUTE_PATH.settingsPluginDev
+  return Boolean(matchPath(ROUTE_PATH.settingsPluginDev, pathname))
+}
+
+function windowTitle(pathname: string, scope: string | null): string {
+  if (scope?.startsWith('video:')) return '影片详情'
+  if (scope?.startsWith('actress:')) return '演员详情'
+  if (isPluginDevPath(pathname)) return '插件开发'
+  if (pathname.startsWith(ROUTE_PATH.settings)) return '设置'
+  const root = primaryListRoot(pathname)
+  if (root === ROUTE_PATH.pending) return '待确认'
+  if (root === ROUTE_PATH.search) return '全局搜索'
+  if (root === ROUTE_PATH.playlists && pathname !== root) return '清单详情'
+  const item = [...NAV_MAIN, ...NAV_FACETS, ...NAV_BOTTOM].find(item => item.to === root)
+  if (item) return pathname === root ? item.label : `${item.label}详情`
+  return root ? '媒体库' : 'Javdex'
 }
 
 function NavItems({
@@ -149,12 +167,23 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
   const location = useLocation()
   const navigate = useNavigate()
   const mainRef = useRef<HTMLElement>(null)
+  const [titleHost, setTitleHost] = useState<HTMLDivElement | null>(null)
+  const [sidebarHidden, setSidebarHidden] = useState(readSidebarHidden)
   const { requestLeave } = usePluginDevLeaveGuard()
   const { getBackground } = useAppBackground()
   const { isOpen: imagePreviewOpen } = useImagePreviewOverlay()
   const { privacyMode } = useTheme()
+  const librariesQuery = useNavigationLibraries()
+  const libraryRoute = parseMediaLibraryRoute(location.pathname)
+  const titleLibrary = libraryRoute?.kind === 'list'
+    ? librariesQuery.data?.find(library => library.id === libraryRoute.libraryId)
+    : undefined
   const facetActive = NAV_FACETS.some((n) => location.pathname.startsWith(n.to))
-  const background = getBackground(getDetailPosterScope(location.pathname))
+  const detailScope = getDetailPosterScope(location.pathname)
+  const backFallback = isPluginDevPath(location.pathname)
+    ? () => navigate({ pathname: settingsPath('plugins'), search: location.search }, { replace: true })
+    : getDetailBackFallback(navigate, location, detailScope)
+  const background = getBackground(detailScope)
   const privacyHidesBackground =
     privacyMode.privacyModeEnabled &&
     privacyMode.privacyModeScopes.includes('globalBackground')
@@ -170,24 +199,28 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
     syncPrimaryNavigationMemory(location.pathname, location.search)
   }, [location.pathname, location.search])
 
+  const openGlobalSearch = useCallback((): void => {
+    const go = (): void => {
+      if (location.pathname !== ROUTE_PATH.home) navigate(ROUTE_PATH.home)
+      queueHomeGlobalSearchFocus(document, window.requestAnimationFrame.bind(window))
+    }
+    if (isPluginDevPath(location.pathname)) requestLeave(go)
+    else go()
+  }, [location.pathname, navigate, requestLeave])
+
   useEffect(() => {
     const handleGlobalSearchShortcut = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.isComposing || interactionLayers.hasModal() || !isGlobalSearchShortcut(event)) return
       event.preventDefault()
-      const go = (): void => {
-        if (location.pathname !== ROUTE_PATH.home) navigate(ROUTE_PATH.home)
-        queueHomeGlobalSearchFocus(document, window.requestAnimationFrame.bind(window))
-      }
-      if (isPluginDevPath(location.pathname)) requestLeave(go)
-      else go()
+      openGlobalSearch()
     }
     window.addEventListener('keydown', handleGlobalSearchShortcut)
     return () => window.removeEventListener('keydown', handleGlobalSearchShortcut)
-  }, [location.pathname, navigate, requestLeave])
+  }, [openGlobalSearch])
 
   return (
     <div className={styles.shell}>
-    <div className={styles.root} data-background={hasBackgroundLayer || undefined}>
+    <div className={styles.root} data-background={hasBackgroundLayer || undefined} data-sidebar-hidden={sidebarHidden || undefined}>
       <button className={styles.skipToContent} type="button" onClick={() => mainRef.current?.focus()}>
         跳到内容
       </button>
@@ -197,12 +230,11 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
           src={backgroundSrc}
         />
       )}
-      <aside className={styles.sidebar}>
-        <AppBrand />
+      <aside id="desktop-sidebar" className={styles.sidebar} hidden={sidebarHidden} aria-label="主侧栏">
         <nav className={styles.nav}>
           <div className={styles.browseNav}>
             <NavItems items={NAV_MAIN.slice(0, 1)} />
-            <MediaLibraryNav />
+            <MediaLibraryNav librariesQuery={librariesQuery} />
             <div role="group" aria-label="全局浏览">
               <NavItems items={NAV_MAIN.slice(1)} />
               <div className={styles.group} data-active={facetActive || undefined}>
@@ -219,11 +251,23 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
           />
         </nav>
       </aside>
-      <main className={styles.main} ref={mainRef} tabIndex={-1}>
-        <DesktopSessionOverlay />
-        <div className={styles.content}>{children}</div>
+      <div className={styles.workspace}>
+        <WindowTitleBar
+          title={titleLibrary ?? windowTitle(location.pathname, detailScope)}
+          titleHostRef={setTitleHost}
+          onBackFallback={backFallback}
+          sidebarHidden={sidebarHidden}
+          onSidebarChange={setSidebarHidden}
+          onSearch={openGlobalSearch}
+        />
+        <main className={styles.content} ref={mainRef} tabIndex={-1}>
+          <DesktopSessionOverlay />
+          <WindowTitleHost.Provider value={titleHost}>
+            {children}
+          </WindowTitleHost.Provider>
+        </main>
         <PlaybackPanel />
-      </main>
+      </div>
       <AssetCryptoOverlay />
     </div>
     </div>

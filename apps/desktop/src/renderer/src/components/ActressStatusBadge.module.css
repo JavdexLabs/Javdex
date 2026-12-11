@@ -20,11 +20,11 @@
 .unscraped {
   border-color: var(--surface-panel);
   background: color-mix(in srgb, var(--warning) 16%, var(--surface-panel));
-  color: var(--text-warning);
+  color: color-mix(in srgb, var(--text-warning) 82%, var(--text-primary));
 }
 
 .failed {
   border-color: var(--surface-panel);
   background: color-mix(in srgb, var(--danger) 16%, var(--surface-panel));
-  color: var(--text-danger);
+  color: color-mix(in srgb, var(--text-danger) 82%, var(--text-primary));
 }

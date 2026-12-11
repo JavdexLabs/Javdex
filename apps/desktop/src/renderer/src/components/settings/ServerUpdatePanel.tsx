@@ -205,11 +205,11 @@ function ServerUpdateSession({ session, reconnect }: Pick<ReturnType<typeof useD
       <div className={styles.footer}><Info {...UI_ICON_SM} /><p className={styles.note}>{executing ? '请等待当前服务端任务结束；安装开始后失败或中断需要人工恢复。' : '升级镜像会中断服务，请保留资料卷、程序卷及图片卷；重要资料请先备份。'}</p></div>
       {technical && <dl className={styles.technical}><dt>架构</dt><dd>{environment?.platform ?? snapshot?.platform ?? '—'}</dd><dt>运行环境</dt><dd>{environment?.runtimeId ?? snapshot?.runtime ?? '—'}</dd></dl>}
     </div>
-    {confirm && ready && job && environmentCompatible && !environmentBusy ? <Modal title={`升级服务端至 ${clientVersion}`} confirmText="停服并升级" onCancel={() => setConfirm(false)} onConfirm={async () => {
+    {confirm && ready && job && environmentCompatible && !environmentBusy ? <Modal title={`升级服务端至 ${clientVersion}`} layout="short-form" confirmText="停服并升级" onCancel={() => setConfirm(false)} onConfirm={async () => {
       await command({ action: 'install', jobId: job.id, targetVersion: clientVersion! })
       setConfirm(false)
     }}><p>升级会暂停服务端访问与播放，完成后重新连接资料库。</p><p>如有重要资料，建议升级前使用与当前服务端版本一致的客户端备份资料库。</p><p>安装开始后失败或中断需要人工恢复。</p></Modal> : null}
-    {guide ? <Modal title="服务端Docker镜像升级指引" size="sm" className={styles.guideModal} cancelText="关闭" confirmText="打开官方部署文档" onCancel={() => setGuide(false)} onConfirm={async () => {
+    {guide ? <Modal title="服务端 Docker 镜像升级指引" size="sm" className={styles.guideModal} cancelText="关闭" confirmText="打开官方部署文档" onCancel={() => setGuide(false)} onConfirm={async () => {
       if (!await api.externalLinks.open('https://javdexlabs.github.io/Javdex/server/deploy/')) throw new Error('未能打开官方部署文档，请稍后重试')
     }}>
       <ol className={styles.guideSteps}>

@@ -2,8 +2,9 @@
   flex: 1;
   min-height: var(--control-h-md);
   background: var(--surface-control);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--border-field, var(--border-subtle));
+  border-radius: var(--radius-search, var(--radius-md));
+  box-shadow: var(--shadow-field, none);
   color: var(--text-primary);
   padding: 11px 14px;
   font-size: 14px;
@@ -12,7 +13,7 @@
 }
 
 .root:hover {
-  border-color: var(--border-strong);
+  border-color: var(--border-field-hover, var(--border-strong));
 }
 
 .root:focus {
@@ -30,10 +31,10 @@
   height: var(--control-h-md);
 }
 
-.root[data-variant='toolbar'] {
+.root:is([data-variant='toolbar'], [data-variant='joined']) {
   box-sizing: border-box;
   min-width: 160px;
-  max-width: min(420px, 48vw);
+  max-width: var(--toolbar-search-max-width, min(420px, 48vw));
   height: var(--toolbar-control-h, var(--control-h-md));
   min-height: var(--toolbar-control-h, var(--control-h-md));
   padding: 0 14px 0 36px;
@@ -42,6 +43,16 @@
   background-repeat: no-repeat;
   background-position: 12px center;
   background-size: 16px;
+}
+
+.root[data-variant='joined'] {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding-inline-end: var(--control-pad-x);
+  border: 0;
+  background-color: transparent;
+  box-shadow: none;
 }
 
 .root[data-adornment] {

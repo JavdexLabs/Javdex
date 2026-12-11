@@ -1,0 +1,67 @@
+.root {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: calc(var(--control-h-sm) + 12px);
+  padding: 6px;
+  border: 1px solid var(--border-chrome, var(--border-subtle));
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-chrome, var(--surface-panel));
+  box-shadow: var(--shadow-chrome, none);
+  color: var(--text-secondary);
+  font-size: var(--workspace-button-font-size, 12px);
+}
+
+.links {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+  overflow: auto hidden;
+}
+
+.links > a {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: var(--control-h-sm);
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control, var(--radius-sm));
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--workspace-button-font-size, 12px);
+  font-weight: 700;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast),
+    border-color var(--motion-fast),
+    color var(--motion-fast);
+}
+
+.links > a:hover,
+.links > a:focus-visible {
+  border-color: var(--border-strong);
+  background: var(--surface-control-hover);
+  color: var(--text-primary);
+}
+
+.links > a:focus-visible {
+  outline-offset: -2px;
+}
+
+.links > a[data-active='true'] {
+  border-color: var(--nav-selected-border, var(--border-accent));
+  background: var(--surface-nav-selected, var(--surface-selected));
+  box-shadow: var(--shadow-nav-selected, none);
+  color: var(--nav-selected-text, var(--text-primary));
+}

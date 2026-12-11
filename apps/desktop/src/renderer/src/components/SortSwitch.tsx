@@ -3,6 +3,7 @@ import IconButton from './IconButton'
 import SelectControl from './SelectControl'
 import styles from './SortSwitch.module.css'
 import { UI_ICON } from './iconDefaults'
+import { useTheme } from './ThemeProvider'
 
 export interface SortSwitchOption<T extends string> {
   value: T
@@ -29,6 +30,7 @@ export default function SortSwitch<T extends string>({
   compact = false,
   quickValues
 }: Props<T>): JSX.Element {
+  const inline = useTheme().appearance.appearanceMode === 'glass'
   const active = options.find((option) => option.value === value)
   const nextDir = dir === 'asc' ? 'desc' : 'asc'
   const quickOptions = options.filter((option) => !quickValues || quickValues.includes(option.value))
@@ -36,7 +38,7 @@ export default function SortSwitch<T extends string>({
   const moreActive = moreOptions.some((option) => option.value === value)
 
   return (
-    <div className={styles.root} data-compact={compact || undefined} aria-label={label}>
+    <div className={styles.root} data-compact={compact || undefined} data-inline={inline || undefined} aria-label={label}>
       <div className={styles.fields} role="group" aria-label={`${label}字段`}>
         {quickOptions.map((option) => (
           <button
@@ -54,7 +56,8 @@ export default function SortSwitch<T extends string>({
       {moreOptions.length > 0 && (
         <SelectControl
           className={styles.more}
-          buttonClassName={`${styles.moreButton}${moreActive ? ` ${styles.selected}` : ''}`}
+          variant={inline ? 'inline' : 'default'}
+          buttonClassName={`${inline ? styles.inlineMore : styles.moreButton}${moreActive ? ` ${styles.selected}` : ''}`}
           aria-label={`${label}更多选项`}
           value={value}
           displayLabel="更多"

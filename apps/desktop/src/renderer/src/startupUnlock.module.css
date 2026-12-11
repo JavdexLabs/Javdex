@@ -2,7 +2,8 @@
   display: grid;
   min-height: 100dvh;
   align-items: center;
-  padding: 20px 24px;
+  padding: 40px 24px 16px;
+  app-region: drag;
 }
 
 .form {
@@ -10,6 +11,7 @@
   gap: var(--form-field-gap);
   width: min(100%, 360px);
   margin-inline: auto;
+  app-region: no-drag;
 }
 
 .title {
@@ -32,8 +34,12 @@
   gap: var(--form-field-gap);
 }
 
-@media (height <= 240px) {
+@media (height <= 270px) {
   .window {
-    padding-block: var(--form-label-gap);
+    padding-bottom: var(--form-label-gap);
+  }
+
+  .form {
+    gap: var(--form-label-gap);
   }
 }

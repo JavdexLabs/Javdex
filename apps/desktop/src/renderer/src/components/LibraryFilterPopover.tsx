@@ -61,7 +61,7 @@ export default function LibraryFilterPopover({
 
   return (
     <InteractionLayerOwner.Provider value={layer.owner}>
-    <FilterPanelShell ref={panelRef} role="dialog" aria-label="筛选">
+    <FilterPanelShell panelRef={panelRef} role="dialog" aria-label="筛选">
       <FilterPanelContent onReset={onReset} onClose={onClose}>
       <FilterFields>
         <FilterField label="刮削状态">

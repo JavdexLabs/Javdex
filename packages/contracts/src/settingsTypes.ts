@@ -1,3 +1,4 @@
+import { normalizeAppearance, type DesktopAppearance } from './desktop/appearance'
 import { DEFAULT_AVATAR_FACE_RATIO, DEFAULT_AVATAR_FACE_SCALE_PRESET, type AvatarFaceScalePreset } from './avatarFaceScale'
 import { DEFAULT_AVATAR_CENTERING_MODE, type AvatarCenteringMode } from './avatarCentering'
 import type {
@@ -16,14 +17,7 @@ import {
   type NfoExportPreferences
 } from './nfoExportTypes'
 
-/** UI color theme id (maps to CSS variables on html[data-theme]). */
-export type ThemeId = 'graphite' | 'warm' | 'slate' | 'light'
-
-const VALID_THEMES: ThemeId[] = ['graphite', 'warm', 'slate', 'light']
-
-export function normalizeTheme(value: unknown): ThemeId {
-  return VALID_THEMES.includes(value as ThemeId) ? (value as ThemeId) : 'graphite'
-}
+export { normalizeTheme, type ThemeId } from './desktop/appearance'
 
 export const COVER_DISPLAY_MODES = ['portrait', 'landscape'] as const
 
@@ -89,7 +83,7 @@ export function normalizePrivacyModeScopes(value: unknown): PrivacyModeScope[] {
   )
 }
 
-export interface AppSettings {
+export interface AppSettings extends DesktopAppearance {
   /** Hide the main window on close; explicit application quit still exits. */
   closeToTray: boolean
   /** Folders to scan for media files. */
@@ -128,8 +122,6 @@ export interface AppSettings {
   /** Min/max delay (ms) between batch scrape tasks to avoid anti-crawling. */
   batchDelayMinMs: number
   batchDelayMaxMs: number
-  /** Interface color theme. */
-  theme: ThemeId
   /** Apply display-only anti-peep protection to selected UI surfaces and interactions. */
   privacyModeEnabled: boolean
   /** UI surfaces and interactions protected while anti-peep mode is enabled. */
@@ -302,7 +294,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultActressScraper: 'Xslist',
   batchDelayMinMs: 3000,
   batchDelayMaxMs: 5000,
-  theme: 'graphite',
+  ...normalizeAppearance({}),
   privacyModeEnabled: false,
   privacyModeScopes: [...PRIVACY_MODE_SCOPES],
   avatarFaceRatio: DEFAULT_AVATAR_FACE_RATIO,

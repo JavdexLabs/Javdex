@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useId, useMemo } from 'react'
 import {
   BLOOD_TYPE_OPTIONS,
   NATIONALITY_OPTIONS,
@@ -8,6 +8,8 @@ import { formatCupSizeDisplay, normalizeCupSize } from '@shared/cupSizeUtils'
 import type { ActressMetadata } from '@shared/actressTypes'
 import type { ScrapedStatus } from '@shared/commonTypes'
 import { ACTRESS_SCRAPE_STATUS_LABELS, actressStatusFilterOf } from '@shared/actressTypes'
+import { ChevronDown } from 'lucide-react'
+import { UI_ICON_SM } from './iconDefaults'
 import RelatedLinksList from './RelatedLinksList'
 import DetailInfoChip from './DetailInfoChip'
 import ScrapeStatusBadge from './ScrapeStatusBadge'
@@ -196,8 +198,8 @@ export function buildActressProfileSubtitle(actress: Omit<ActressMetadata, 'gall
   return unique.length > 0 ? unique.join(' · ') : null
 }
 
-export function buildActressProfileStats(actress: Omit<ActressMetadata, 'gallery'>, videoCount: number | null): string[] {
-  const stats: string[] = [videoCount === null ? '作品数读取中…' : `${videoCount} 部`]
+export function buildActressProfileStats(actress: Omit<ActressMetadata, 'gallery'>): string[] {
+  const stats: string[] = []
   if (actress.height_cm != null) stats.push(`${actress.height_cm} cm`)
   if (!isBlank(actress.birth_date)) {
     const age = computeAge(actress.birth_date!.trim())
@@ -210,12 +212,17 @@ export function buildActressProfileStats(actress: Omit<ActressMetadata, 'gallery
 }
 
 export default function ActressProfileMeta({
-  actress
+  actress,
+  expanded,
+  onToggle
 }: {
   actress: Omit<ActressMetadata, 'gallery'>
+  expanded: boolean
+  onToggle: () => void
 }): JSX.Element | null {
   const sections = useMemo(() => buildActressMetaSections(actress), [actress])
   const aliases = actress.aliases.filter((alias) => alias.trim().length > 0)
+  const profileId = useId()
   const summary = actress.profile_summary?.trim()
   const links = actress.links ?? []
   const hasContent =
@@ -224,60 +231,66 @@ export default function ActressProfileMeta({
   if (!hasContent) return null
 
   return (
-    <div className={styles.root}>
-      {sections.length > 0 && (
-        <div className={styles.sections}>
-          {sections.map((section) => (
-            <section key={section.id} className={styles.card} data-actress-meta-card>
-              <h2 className={styles.sectionTitle}>{section.title}</h2>
-              <dl className={styles.grid}>
-                {section.items.map((item) => (
-                  <div key={item.key} className={styles.item}>
-                    <dt className={styles.term}>{item.label}</dt>
-                    {item.status == null ? (
-                      <dd className={styles.value}>{item.value}</dd>
-                    ) : (
-                      <ScrapeStatusBadge
-                        as="dd"
-                        status={item.status}
-                        className={`${styles.value} ${styles.statusValue}`}
-                      >
-                        {item.value}
-                      </ScrapeStatusBadge>
-                    )}
-                  </div>
-                ))}
-              </dl>
-            </section>
-          ))}
-        </div>
-      )}
-
-      {aliases.length > 0 && (
-        <section className={styles.card} aria-label="别名" data-actress-meta-card>
-          <h2 className={styles.sectionTitle}>别名</h2>
-          <div className={styles.aliasList}>
-            {aliases.map((alias) => (
-              <DetailInfoChip key={alias} variant="alias">
-                {alias}
-              </DetailInfoChip>
+    <>
+      <button type="button" className={styles.disclosure} aria-expanded={expanded} aria-controls={expanded ? profileId : undefined} onClick={onToggle}>
+        {expanded ? '收起资料' : '完整资料'}
+        <ChevronDown {...UI_ICON_SM} aria-hidden />
+      </button>
+      {expanded && <div id={profileId} className={styles.root}>
+        {sections.length > 0 && (
+          <div className={styles.sections}>
+            {sections.map((section) => (
+              <section key={section.id} className={styles.card} data-actress-meta-card>
+                <h2 className={styles.sectionTitle}>{section.title}</h2>
+                <dl className={styles.grid}>
+                  {section.items.map((item) => (
+                    <div key={item.key} className={styles.item}>
+                      <dt className={styles.term}>{item.label}</dt>
+                      {item.status == null ? (
+                        <dd className={styles.value}>{item.value}</dd>
+                      ) : (
+                        <ScrapeStatusBadge
+                          as="dd"
+                          status={item.status}
+                          className={`${styles.value} ${styles.statusValue}`}
+                        >
+                          {item.value}
+                        </ScrapeStatusBadge>
+                      )}
+                    </div>
+                  ))}
+                </dl>
+              </section>
             ))}
           </div>
-        </section>
-      )}
+        )}
 
-      {summary && (
-        <section className={styles.card} aria-label="简介" data-actress-meta-card>
-          <h2 className={styles.sectionTitle}>简介</h2>
-          <p className={styles.summaryText}>{summary}</p>
-        </section>
-      )}
-      {links.length > 0 ? (
-        <section className={styles.card} aria-label="相关链接" data-actress-meta-card>
-          <h2 className={styles.sectionTitle}>相关链接</h2>
-          <RelatedLinksList links={links} />
-        </section>
-      ) : null}
-    </div>
+        {aliases.length > 0 && (
+          <section className={styles.card} aria-label="别名" data-actress-meta-card>
+            <h2 className={styles.sectionTitle}>别名</h2>
+            <div className={styles.aliasList}>
+              {aliases.map((alias) => (
+                <DetailInfoChip key={alias} variant="alias">
+                  {alias}
+                </DetailInfoChip>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {summary && (
+          <section className={styles.card} aria-label="简介" data-actress-meta-card>
+            <h2 className={styles.sectionTitle}>简介</h2>
+            <p className={styles.summaryText}>{summary}</p>
+          </section>
+        )}
+        {links.length > 0 ? (
+          <section className={styles.card} aria-label="相关链接" data-actress-meta-card>
+            <h2 className={styles.sectionTitle}>相关链接</h2>
+            <RelatedLinksList links={links} />
+          </section>
+        ) : null}
+      </div>}
+    </>
   )
 }

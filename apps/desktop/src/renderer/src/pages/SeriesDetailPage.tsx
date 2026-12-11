@@ -1,7 +1,5 @@
-import PageHeader from '../components/PageHeader'
 import ListPage from '../components/ListPage'
-import DetailPane, { DetailPaneOverlay } from '../components/DetailPane'
-import ResultCount from '../components/ResultCount'
+import DetailPane, { DetailPaneOverlay, DetailTitleInfo } from '../components/DetailPane'
 import ContinuousPosterGrid from '../components/ContinuousPosterGrid'
 import { useCallback, useMemo, useState } from 'react'
 import { Layers3, Pencil, SearchX } from 'lucide-react'
@@ -22,12 +20,10 @@ import type {
 import type { VideoQuery } from '@shared/videoTypes'
 import { api, assetUrl } from '../api'
 import { expectedClassificationVersion } from '@shared/protocol/versions'
-import BackButton from '../components/BackButton'
 import ClassificationImageModal from '../components/ClassificationImageModal'
 import ClassificationDeleteModal from '../components/ClassificationDeleteModal'
 import EmptyState from '../components/EmptyState'
 import ListSurface from '../components/ListSurface'
-import ListToolbar from '../components/ListToolbar'
 import SeriesEditModal from '../components/SeriesEditModal'
 import SeriesMergeModal from '../components/SeriesMergeModal'
 import SortSwitch from '../components/SortSwitch'
@@ -163,45 +159,30 @@ export default function SeriesDetailPage(): JSX.Element {
       ? `${series.startYear ?? '未知'} - ${series.endYear ?? '至今'}`
       : null
   return (
-    <DetailPane stacked={stacked}>
-      <ListPage>
-        <PageHeader>
-          <ListToolbar
-            leading={
-              <BackButton
-                variant="inline"
-                onClick={() =>
-                  navigateToFacetList(navigate, location, 'series', {
-                    [LIST_PARAM.releaseDir]: null
-                  })
-                }
-              />
-            }
-            controls={
-              <SortSwitch
-                label="影片发布时间"
-                options={[{ value: 'release_date', label: '发布时间' }]}
-                value="release_date"
-                dir={releaseDir}
-                compact
-                onChange={(_, direction) =>
-                  setParams(
-                    (previous) =>
-                      patchSearchParams(previous, {
-                        [LIST_PARAM.releaseDir]: seriesReleaseDirParam(direction)
-                      }),
-                    { replace: true }
-                  )
-                }
-              />
-            }
-            resultCount={
-              <ResultCount width="media">
-                共 {total} 部
-              </ResultCount>
+    <DetailPane
+      stacked={stacked}
+      titleAccessory={
+        <DetailTitleInfo name={series.mainName} total={videoPage.known ? total : null}>
+          <SortSwitch
+            label="影片发布时间"
+            options={[{ value: 'release_date', label: '发布时间' }]}
+            value="release_date"
+            dir={releaseDir}
+            compact
+            onChange={(_, direction) =>
+              setParams(
+                (previous) =>
+                  patchSearchParams(previous, {
+                    [LIST_PARAM.releaseDir]: seriesReleaseDirParam(direction)
+                  }),
+                { replace: true }
+              )
             }
           />
-        </PageHeader>
+        </DetailTitleInfo>
+      }
+    >
+      <ListPage>
         <ClassificationDetailSurface
           scrollRef={scroll.ref}
           showScrollToTop={scroll.showScrollToTop}
@@ -229,8 +210,8 @@ export default function SeriesDetailPage(): JSX.Element {
               />
             }
             meta={<>
-                <span>{STATUS[series.status]}</span>
-                <span>所属：{series.ownerOrganization?.mainName ?? '未归属'}</span>
+                {series.status !== 'unknown' && <span>{STATUS[series.status]}</span>}
+                {series.ownerOrganization && <span>所属：{series.ownerOrganization.mainName}</span>}
                 {lifetime && <span>生命周期：{lifetime}</span>}
                 {series.releaseYearStart && (
                   <span>

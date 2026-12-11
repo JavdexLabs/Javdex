@@ -144,10 +144,12 @@ export default function VideoTagPanel({
 
   return (
     <DetailSection className={styles.root} aria-label="影片标签" data-video-tag-panel>
-      <DetailSectionHead>
-        <DetailSectionTitle>标签</DetailSectionTitle>
-        <DetailSectionCount>{tags.length} 个</DetailSectionCount>
-      </DetailSectionHead>
+      {tags.length > 0 && (
+        <DetailSectionHead>
+          <DetailSectionTitle>标签</DetailSectionTitle>
+          <DetailSectionCount>{tags.length} 个</DetailSectionCount>
+        </DetailSectionHead>
+      )}
       <div className={styles.list}>
         {scrapedTags.map((tag) => (
           <button
@@ -181,22 +183,29 @@ export default function VideoTagPanel({
             </button>
           </span>
         ))}
-        <IconButton
-          className={styles.addButton}
-          icon={<Plus {...UI_ICON} />}
-          label="添加自定义标签"
-          title="添加自定义标签"
-          disabled={busy}
-          onClick={() => setAddForVideoId(videoId)}
-        />
+        {tags.length === 0 ? (
+          <Button variant="ghost" size="sm" aria-label="添加自定义标签" disabled={busy} onClick={() => setAddForVideoId(videoId)}>
+            <Plus {...UI_ICON} aria-hidden />添加标签
+          </Button>
+        ) : (
+          <IconButton
+            className={styles.addButton}
+            icon={<Plus {...UI_ICON} />}
+            label="添加自定义标签"
+            title="添加自定义标签"
+            disabled={busy}
+            onClick={() => setAddForVideoId(videoId)}
+          />
+        )}
       </div>
 
       {addOpen && (
         <Modal
           title="添加自定义标签"
           hint="输入新名称创建，或从下方选择已有标签快速添加。"
-          size="md"
-          className={styles.modal}
+          size="sm"
+          layout="picker"
+          bodyOverflow="hidden"
           bodyClassName={styles.modalBody}
           confirmText="添加"
           busy={busy}
@@ -294,7 +303,7 @@ export default function VideoTagPanel({
         <Modal
           title="移除自定义标签"
           danger
-          confirmText="移除"
+          confirmText="移除标签"
           busy={busy}
           confirmDisabled={busy}
           onConfirm={() => removeTag(removeTarget)}

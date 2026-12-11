@@ -1,12 +1,14 @@
 import type { ReactNode } from 'react'
-import Modal, { type ModalSize } from './Modal'
+import Modal, { type ModalLayout, type ModalSize } from './Modal'
 
 interface ConfirmModalProps {
   title: string
   children: ReactNode
+  actionHint?: ReactNode
   confirmText?: string
   cancelText?: string
   size?: ModalSize
+  layout?: ModalLayout
   className?: string
   bodyClassName?: string
   danger?: boolean
@@ -21,9 +23,11 @@ interface ConfirmModalProps {
 export default function ConfirmModal({
   title,
   children,
+  actionHint,
   confirmText = '确认',
   cancelText = '取消',
   size,
+  layout,
   className,
   bodyClassName,
   danger = false,
@@ -38,9 +42,11 @@ export default function ConfirmModal({
     <Modal
       title={title}
       size={size}
+      layout={layout}
       className={className}
       bodyClassName={bodyClassName}
       danger={danger}
+      actionHint={actionHint}
       confirmText={confirmText}
       cancelText={cancelText}
       confirmDisabled={confirmDisabled}

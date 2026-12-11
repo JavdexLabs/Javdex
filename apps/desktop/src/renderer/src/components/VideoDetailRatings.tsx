@@ -1,4 +1,4 @@
-import type { VideoDetail, VideoExternalStats } from '@shared/videoTypes'
+import type { VideoDetail } from '@shared/videoTypes'
 import { selectDefaultExternalRating } from '@shared/externalRatings'
 import StarRating from './StarRating'
 import styles from './VideoDetailRatings.module.css'
@@ -6,18 +6,6 @@ import styles from './VideoDetailRatings.module.css'
 function formatExternalScore(value: number): string {
   const rounded = Math.round(value * 10) / 10
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
-}
-
-function formatRatingCount(value: number): string {
-  return value.toLocaleString('zh-CN')
-}
-
-function buildExternalRatingMeta(stat: VideoExternalStats): string {
-  const parts: string[] = [stat.source]
-  if (stat.rating_count != null && stat.rating_count > 0) {
-    parts.push(`${formatRatingCount(stat.rating_count)} 人`)
-  }
-  return parts.join(' · ')
 }
 
 interface Props {
@@ -28,29 +16,32 @@ interface Props {
 
 export default function VideoDetailRatings({ video, rating = video.rating, onRatingChange }: Props): JSX.Element {
   const selectedRating = selectDefaultExternalRating(video.external_stats)
-  const externalRatings = selectedRating ? [selectedRating] : []
+  const count = selectedRating?.rating_count
+  const countLabel = count != null && count > 0 ? `${count.toLocaleString('zh-CN')} 人` : ''
 
   return (
-    <div className={styles.root} aria-label="评分">
-      <div className={styles.group}>
-        <span className={styles.label}>自定义评分</span>
-        <StarRating value={rating} onChange={onRatingChange} size={22} />
-      </div>
-      {externalRatings.length > 0 && (
+    <div className={styles.container}>
+      <div className={selectedRating ? `${styles.root} ${styles.paired}` : styles.root} role="group" aria-label="评分">
         <div className={styles.group}>
-          <span className={styles.label}>外部评分</span>
-          <div className={styles.externalRatings}>
-            {externalRatings.map((stat) => (
-              <div key={stat.id} className={styles.externalRating} title={buildExternalRatingMeta(stat)}>
-                <span className={styles.score}>
-                  {formatExternalScore(stat.rating_average!)}
-                </span>
-                <span className={styles.meta}>{buildExternalRatingMeta(stat)}</span>
-              </div>
-            ))}
-          </div>
+          <span className={styles.label}>自定义评分</span>
+          <StarRating value={rating} onChange={onRatingChange} size={22} />
         </div>
-      )}
+        {selectedRating?.rating_average != null && (
+          <div className={styles.group}>
+            <span className={styles.label}>外部评分</span>
+            <div
+              className={styles.externalRating}
+              title={countLabel ? `${selectedRating.source} · ${countLabel}` : selectedRating.source}
+            >
+              <span className={styles.score}>{formatExternalScore(selectedRating.rating_average)}</span>
+              <span className={styles.meta}>
+                <span className={styles.source}>{selectedRating.source}</span>
+                {countLabel && <span> · {countLabel}</span>}
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   )
 }

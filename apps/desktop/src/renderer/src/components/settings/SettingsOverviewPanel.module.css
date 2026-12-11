@@ -127,156 +127,92 @@
 
 .statusGrid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 7px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--settings-gap-sm, 8px);
 }
 
 .statusCard {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
+  display: grid;
+  align-content: start;
+  gap: 2px;
   min-width: 0;
-  min-height: 94px;
-  padding: 9px 10px;
+  min-height: 74px;
+  padding: 8px 12px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: linear-gradient(
-    165deg,
-    color-mix(in srgb, var(--surface-control) 92%, var(--surface-panel)),
-    var(--surface-control)
-  );
-  color: inherit;
+  border-radius: var(--radius-control, var(--radius-md));
+  background: var(--surface-control);
+  color: var(--text-primary);
   text-align: left;
   cursor: pointer;
-  transition:
-    background var(--motion-fast),
-    border-color var(--motion-fast),
-    box-shadow var(--motion-fast),
-    transform var(--motion-fast);
+  transition: background var(--motion-fast), border-color var(--motion-fast);
 }
 
 .statusCard:hover,
 .statusCard:focus-visible {
-  border-color: color-mix(in srgb, var(--accent) 36%, var(--border-subtle));
-  background: linear-gradient(
-    165deg,
-    color-mix(in srgb, var(--accent) 6%, var(--surface-control-hover)),
-    var(--surface-control-hover)
-  );
-  box-shadow: 0 4px 14px var(--shadow-status-card-hover-color);
-  outline: none;
-  transform: translateY(-1px);
+  border-color: var(--border-accent);
+  background: var(--surface-control-hover);
 }
 
 .statusCard:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: -2px;
   box-shadow: var(--focus-ring);
 }
 
-.statusCard:active:not(:disabled) {
-  transform: translateY(0);
-}
-
-.statusCardAttention {
-  border-color: color-mix(in srgb, var(--warning) 42%, var(--border-subtle));
-}
-
-.statusCardIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--text-muted) 10%, var(--surface-panel));
-  color: var(--text-secondary);
-}
-
 .statusCardLabel {
-  color: var(--text-muted);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: 0.03em;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: var(--settings-fs-secondary, 12px);
+  font-weight: var(--settings-fw-label, 600);
+  line-height: var(--settings-lh-tight, 1.35);
+}
+
+.statusAction {
+  margin-inline-start: auto;
+  color: var(--text-warning);
+}
+
+.statusCardValue,
+.statusCardDetail {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: var(--settings-lh-tight, 1.35);
 }
 
 .statusCardValue {
-  overflow: hidden;
-  width: 100%;
-  min-width: 0;
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.3;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.statusCardValuePlugin {
-  display: -webkit-box;
-  flex: 1;
-  min-height: 0;
-  font-size: 13px;
-  line-height: 1.28;
-  white-space: normal;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  word-break: break-all;
-}
-
-.statusCardValuePluginAttention {
-  color: var(--text-muted);
-  font-weight: 600;
-}
-
-.statusCardValueTheme {
-  overflow: visible;
-  font-weight: normal;
-  white-space: normal;
+  font-size: var(--settings-fs-title, 14px);
+  font-weight: var(--settings-fw-title, 700);
 }
 
 .statusCardDetail {
-  display: -webkit-box;
-  overflow: hidden;
-  width: 100%;
-  min-width: 0;
-  margin-top: auto;
-  padding-top: 2px;
   color: var(--text-muted);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.35;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  font-size: var(--settings-fs-secondary, 12px);
 }
 
-.statusCardDetailStack {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  -webkit-line-clamp: unset;
+.statusCard[data-attention] .statusCardDetail {
+  color: var(--text-accent);
 }
 
-.statusCardDetailStack > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.statusCardValue .statusCardThemeSwatch {
+  display: inline-block;
+  width: 24px;
+  height: 12px;
+  margin-inline-end: 6px;
+  border-radius: var(--radius-sm);
+  vertical-align: -1px;
 }
 
-.statusCardThemeSwatch {
-  display: block;
-  width: 100%;
-  height: 14px;
-  border-radius: 4px;
-}
-
-@container settings-workspace (max-width: 940px) {
+@container settings-workspace (width < 860px) {
   .statusGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@container settings-workspace (width <= 500px) {
+@container settings-workspace (width < 440px) {
   .statusGrid {
     grid-template-columns: 1fr;
   }
@@ -418,11 +354,8 @@
 .mediaCard {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: var(--settings-card-pad-y, 16px) var(--settings-card-pad-x, 18px);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  min-width: 0;
+  gap: var(--settings-gap, 12px);
 }
 
 .mediaHead {

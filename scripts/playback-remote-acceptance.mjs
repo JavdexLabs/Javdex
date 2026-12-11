@@ -5,7 +5,7 @@ import electron from 'electron'
 import { captureAcceptanceFrame, closeAcceptance, recordAcceptanceCleanup, createAcceptanceDirectory, launchAcceptance, nativeEvidence, output, root, seedAcceptanceCatalog, waitForValue as until } from './playback-acceptance-support.mjs'
 import { prepareMediaFixtures } from './playback-media-fixtures.mjs'
 import { checkBitmapSubtitlePixels, checkComplexSubtitlePixels, checkLocalSubtitlePicker, fullscreenSubtitleComposition } from './playback-subtitle-checks.mjs'
-import { openPlaybackSettings, closePlaybackSettings, selectPlaybackSetting } from './playback-settings-ui.mjs'
+import { dockPlayback, stopPlayback, openPlaybackSettings, closePlaybackSettings, selectPlaybackSetting } from './playback-settings-ui.mjs'
 import { startPlaybackRemoteServer } from './playback-remote-server.ts'
 import { assertOrdinaryAcceptanceExit } from './playback-acceptance-cleanup.mjs'
 
@@ -72,7 +72,7 @@ try {
   assert.ok(nativeBefore.renderedFrames > 0, 'remote playback produces actual native frames')
   const before = await until(traffic, value => value?.grantRequests === 1 && value.rangeRequests > 0 && value.mediaBytesQueued > 0,
     'server did not grant and serve original Range bytes')
-  await page.getByRole('button', { name: '收起到底栏', exact: true }).click()
+  await dockPlayback(page)
   await until(state, value => value?.presentation === 'docked', 'remote dock')
   const docked = await state()
   await until(state, value => value?.position > docked.position + 1, 'remote docked clock did not advance')
@@ -155,7 +155,7 @@ try {
     await until(state, value => value.presentation === 'expanded', 'remote return from fullscreen')
     await page.waitForTimeout(1500)
     assert.equal(traffic().grantRequests, 1, 'remote track selection does not re-grant')
-    await page.getByRole('button', { name: '停止播放', exact: true }).click()
+    await stopPlayback(page)
     await until(state, value => value === null, 'remote stop before HEVC')
     const hevcTarget = targets[1]
     assert.equal((await page.evaluate(target => window.api.player.openResource(target.libraryId, target.resourceId, target.videoId), hevcTarget)).ok, true)
@@ -169,7 +169,7 @@ try {
     assert.equal((await nativeState()).loadedFiles, 1)
     await until(traffic, value => value?.grantRequests === 2 && value.mediaBytesQueued > after.mediaBytesQueued, 'HEVC original Range bytes')
     matrix.push({ name: 'remote HEVC Main10 SDR', state: hevc, humanListening: 'pending', HDR: 'not tested' })
-    await page.getByRole('button', { name: '停止播放', exact: true }).click()
+    await stopPlayback(page)
     await until(state, value => value === null, 'remote stop before complex ASS')
     const complexTarget = targets[fixtures.complexIndex]
     assert.equal((await page.evaluate(target => window.api.player.openResource(target.libraryId, target.resourceId, target.videoId), complexTarget)).ok, true)
@@ -188,7 +188,7 @@ try {
         assert.equal(traffic().grantRequests, 3, 'a local subtitle does not need a new remote media grant')
       }
     }
-    await page.getByRole('button', { name: '停止播放', exact: true }).click()
+    await stopPlayback(page)
     await until(state, value => value === null, 'remote stop before bitmap PGS')
     const bitmapTarget = targets[fixtures.bitmapIndex]
     assert.equal((await page.evaluate(target => window.api.player.openResource(target.libraryId, target.resourceId, target.videoId), bitmapTarget)).ok, true)
@@ -212,7 +212,7 @@ try {
     console.log(`Remote acceptance window ready; isolated catalog: ${desktopDirectory}`)
     await new Promise(resolve => application.on('close', resolve))
   } else {
-    await page.getByRole('button', { name: '停止播放', exact: true }).click()
+    await stopPlayback(page)
     await until(state, value => value === null, 'remote stop')
     console.log(`${process.platform} partial remote application playback acceptance passed`)
   }

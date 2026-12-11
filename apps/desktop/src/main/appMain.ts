@@ -5,7 +5,7 @@ import { app, BrowserWindow, powerMonitor, protocol } from 'electron'
 import { pathToFileURL } from 'node:url'
 import { APP_DISPLAY_NAME } from '@shared/appIdentity'
 import { IPC } from '@shared/ipc-channels'
-import { applyAppIcons, resolveWindowIcon } from './appIcon'
+import { applyDevelopmentDockIcon, resolveWindowIcon } from './appIcon'
 import { startupGraphics } from './bootstrap/startupGraphics'
 import { bindMainWindowPresentation } from './bootstrap/mainWindowPresentation'
 import { StartupPassword } from './bootstrap/startupPassword'
@@ -35,7 +35,8 @@ import { libraryCurator } from './services/libraryCuratorAgent/libraryCurator'
 import { agentMetadataCollection } from './services/agentMetadata/agentMetadataCollection'
 import { resolveMainWindowAssetPaths } from './mainWindowPaths'
 import { bootstrapLegacyMediaLibrary } from './services/legacyMediaLibraryBootstrap'
-import { getSettings, updateSettings } from './settings/settingsStore'
+import { windowChrome } from './desktop/windowChrome'
+import { getSettings, readDesktopPalette, updateSettings } from './settings/settingsStore'
 import { nfoExportTaskController } from './nfo/export/nfoExportTaskController'
 import { bindNfoExportWindowGuard } from './nfo/export/nfoExportWindowGuard'
 import { createDesktopRuntime, type DesktopRuntime } from './bootstrap/createDesktopRuntime'
@@ -118,7 +119,7 @@ function createWindow(rendererEntryUrl = resolveRendererEntryUrl()): void {
     height: 880,
     minWidth: 1000,
     minHeight: 640,
-    backgroundColor: '#101014',
+    ...windowChrome(readDesktopPalette()),
     show: false,
     autoHideMenuBar: true,
     title: APP_DISPLAY_NAME,
@@ -209,6 +210,7 @@ function registerAssetProtocol(): void {
 if (gotSingleInstanceLock && startupGraphics.canContinue()) {
   startupTask = app.whenReady().then(async () => {
     if (!startupGraphics.canContinue()) return
+    applyDevelopmentDockIcon()
     const password = new StartupPassword(app.getPath('userData'))
     startupPassword = password
     let continueStartup: (() => void) | undefined
@@ -237,7 +239,6 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
     await prepareLinuxPlaybackDevice()
     if (!startupGraphics.canContinue()) return
     captureInitialLocalModelMode()
-    applyAppIcons()
     configureDesktopLibraryRuntime()
     const runtime = await createDesktopRuntime(app.getPath('userData'), app.getVersion(), {
       local: {

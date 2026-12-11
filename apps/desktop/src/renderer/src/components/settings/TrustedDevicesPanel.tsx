@@ -74,8 +74,11 @@ export default function TrustedDevicesPanel(): JSX.Element | null {
       <SettingsFeedback message={error ? '客户端管理失败，请查看详情。' : busy ? '正在读取客户端…' : !available ? '连接后可管理可信客户端。'
         : !devices.length ? '暂无可信客户端。' : '撤销后，该客户端将无法管理此资料库。'} detail={error} error={Boolean(error)} />
     </footer>
-    {removing ? <Modal title={`撤销客户端授权：${removing.name}`} danger confirmText="撤销授权" onCancel={() => setRemoving(null)} onConfirm={async () => {
+    {removing ? <Modal title="撤销客户端授权" layout="impact" danger confirmText="撤销授权" onCancel={() => setRemoving(null)} onConfirm={async () => {
       if (await loadDevices(removing.id)) setRemoving(null)
-    }}>该客户端将失去资料库管理、播放和服务端更新权限；重新连接需要使用新的令牌完成授权。</Modal> : null}
+    }}>
+      <p>「{removing.name}」将失去资料库管理、播放和服务端更新权限。</p>
+      <p>重新连接时，需要使用新的令牌完成授权。</p>
+    </Modal> : null}
   </SettingsCard>
 }

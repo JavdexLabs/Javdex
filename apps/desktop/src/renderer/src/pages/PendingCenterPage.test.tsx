@@ -237,7 +237,7 @@ describe('PendingCenterPage scrape resolution', () => {
     await waitFor(() => modalTitles().includes('选择导演'))
 
     await act(async () => {
-      renderer?.root.findByProps({ name: 'pending-director' }).props.onChange()
+      renderer?.root.findAllByType('button').find(item => item.props.role === 'radio')!.props.onClick()
     })
     await act(async () => {
       button('选择并应用').props.onClick()
@@ -247,7 +247,12 @@ describe('PendingCenterPage scrape resolution', () => {
     assert.deepEqual(modalTitles(), ['合并并应用候选'])
 
     await act(async () => {
-      button('保留 #10').props.onClick()
+      assert.equal(button('确认合并').props.disabled, true)
+      renderer?.root.findByProps({ name: 'merge-retained-video', value: 10 }).props.onChange()
+    })
+    assert.equal(confirmationInputs.length, 2)
+    await act(async () => {
+      button('确认合并').props.onClick()
       await Promise.resolve()
     })
     await waitFor(() => confirmationInputs.length === 3)

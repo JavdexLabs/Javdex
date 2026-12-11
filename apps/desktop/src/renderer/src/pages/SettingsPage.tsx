@@ -17,6 +17,7 @@ import Modal from '../components/Modal'
 import AboutSettingsPanel from '../components/settings/AboutSettingsPanel'
 import BatchSettingsPanel from '../components/settings/BatchSettingsPanel'
 import NetworkSettingsPanel from '../components/settings/NetworkSettingsPanel'
+import PlayerSettingsPanel from '../components/settings/PlayerSettingsPanel'
 import CatalogConnectionPanel from '../components/settings/CatalogConnectionPanel'
 import PluginsSettingsPanel from '../components/settings/PluginsSettingsPanel'
 import StorageSettingsPanel from '../components/settings/StorageSettingsPanel'
@@ -53,12 +54,13 @@ import {
   type SettingsGroup,
   type SettingsTab
 } from '../settings/settingsRoutes'
-import { THEME_OPTIONS } from '../theme'
-import type { ThemeId } from '@shared/settingsTypes'
+import { appearanceLabel } from '../theme'
+import { desktopPalette, type DesktopAppearance } from '@shared/desktop/appearance'
 import type { UpdateCheckState } from '@shared/updateTypes'
 import Button from '../components/Button'
 import MediaLibraryCreateModal from '../components/MediaLibraryCreateModal'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
+import { CatalogConnectionState } from '../desktop/DesktopSessionOverlay'
 import {
   withVideoBatchFilterScope,
   withVideoBatchRequestScope
@@ -96,12 +98,12 @@ function summarizeReleaseNotes(notes: string): string {
 }
 
 export default function SettingsPage(): JSX.Element {
-  const { session } = useDesktopSession()
+  const { session, catalogReadsEnabled, capabilities } = useDesktopSession()
   const queryClient = useQueryClient()
   const toast = useToast()
   const navigate = useNavigate()
   const location = useLocation()
-  const { theme, setTheme, syncPrivacyMode } = useTheme()
+  const { appearance, setAppearance, syncPrivacyMode } = useTheme()
   const { group: activeGroup, tab: activeTab } = resolveSettingsRoute(location.pathname)
 
   useEffect(() => {
@@ -159,14 +161,17 @@ export default function SettingsPage(): JSX.Element {
   const mediaLibrariesQuery = useQuery({
     queryKey: mediaLibraryKeys.activeList(),
     queryFn: () => api.mediaLibraries.list(),
+    enabled: catalogReadsEnabled,
     refetchOnMount: 'always'
   })
   const mediaLibrarySettingsQuery = useQuery({
     queryKey: mediaLibraryKeys.fullList(),
     queryFn: () => api.mediaLibraries.list({ includeArchived: true }),
-    enabled: activeGroup.id === 'library',
+    enabled: activeGroup.id === 'library' && catalogReadsEnabled,
     refetchOnMount: 'always'
   })
+  const mediaLibrariesStatus = catalogReadsEnabled ? mediaLibrariesQuery.status
+    : session.state === 'starting' ? 'pending' : 'unavailable'
   const requestedSettingsLibraryId = parseMediaLibrarySettingsLibraryId(location.search)
   const rememberedSettingsLibraryId = peekMediaLibrarySettingsLibraryId()
   const mediaLibrarySettingsLibraries = mediaLibrarySettingsQuery.data ?? []
@@ -189,7 +194,7 @@ export default function SettingsPage(): JSX.Element {
   }, [requestedSettingsLibraryId])
 
   useEffect(() => {
-    if (activeGroup.id !== 'library' || !selectedSettingsLibrary) return
+    if (activeGroup.id !== 'library' || !catalogReadsEnabled || !selectedSettingsLibrary) return
     rememberMediaLibrarySettingsLibraryId(selectedSettingsLibrary.id)
     const canonical = mediaLibrarySettingsPath(
       selectedSettingsLibrary.id,
@@ -200,6 +205,7 @@ export default function SettingsPage(): JSX.Element {
   }, [
     activeGroup.id,
     activeMediaLibrarySettingsTab,
+    catalogReadsEnabled,
     location.pathname,
     location.search,
     navigate,
@@ -232,6 +238,7 @@ export default function SettingsPage(): JSX.Element {
   const actressConflictSummaryQuery = useQuery({
     queryKey: actressKeys.conflictSummary(),
     queryFn: () => api.actressScrape.conflictSummary(),
+    enabled: catalogReadsEnabled,
     refetchInterval: 3000
   })
   const actressConflictGroupCount = actressConflictSummaryQuery.data?.groupCount ?? 0
@@ -410,10 +417,10 @@ export default function SettingsPage(): JSX.Element {
     )
   }
 
-  const changeTheme = async (id: ThemeId): Promise<void> => {
+  const changeAppearance = async (next: DesktopAppearance): Promise<void> => {
     try {
-      await setTheme(id)
-      setSettings((s) => (s ? { ...s, theme: id } : s))
+      await setAppearance(next)
+      setSettings((s) => (s ? { ...s, ...next } : s))
     } catch (error) {
       toast.show(`主题未保存：${(error as Error).message}`, 'error')
     }
@@ -426,8 +433,6 @@ export default function SettingsPage(): JSX.Element {
         | 'videoDetailUseFirstSampleBackground'
         | 'actressDetailUseFirstGalleryBackground'
         | 'showVideoResourceTypeBadges'
-        | 'coverDisplayMode'
-        | 'coverSizePreset'
         | 'listLoadMode'
         | 'listPageSize'
         | 'closeToTray'
@@ -667,8 +672,13 @@ export default function SettingsPage(): JSX.Element {
     mediaLibraries[0] ??
     null
   const openMediaLibrarySettings = (): void => {
+    if (mediaLibrariesStatus === 'unavailable') {
+      navigateSettings('storage', 'mode')
+      return
+    }
     if (!overviewMediaLibrarySettingsTarget) {
-      setCreateLibraryOpen(true)
+      if (mediaLibrariesStatus === 'success' && capabilities.editCatalog.allowed) setCreateLibraryOpen(true)
+      else navigateSettings('library')
       return
     }
     navigate(mediaLibrarySettingsPath(overviewMediaLibrarySettingsTarget.id, 'sources'))
@@ -712,7 +722,7 @@ export default function SettingsPage(): JSX.Element {
           }
         ]
       : []),
-    ...(mediaLibrariesQuery.isError
+    ...(mediaLibrariesStatus === 'error'
       ? [
           {
             tone: 'warning' as const,
@@ -724,7 +734,7 @@ export default function SettingsPage(): JSX.Element {
             actionLabel: '重新读取'
           }
         ]
-      : !mediaLibrariesQuery.isLoading && mediaLibraryRootCount === 0
+      : mediaLibrariesStatus === 'success' && mediaLibraryRootCount === 0
       ? [
           {
             tone: 'warning' as const,
@@ -737,6 +747,14 @@ export default function SettingsPage(): JSX.Element {
       : []),
 
   ]
+
+  const dependentComposites = pluginDeleteTarget && !pluginDeleteTarget.composite
+    ? (pluginDeleteTarget.kind === 'video' ? videoCompositePlugins : actressCompositePlugins)
+        .filter(plugin => Object.values(plugin.fieldPluginMap ?? {}).includes(pluginDeleteTarget.name))
+    : []
+  const deletingDefault = pluginDeleteTarget && pluginDeleteTarget.name === (
+    pluginDeleteTarget.kind === 'video' ? settings.defaultScraper : settings.defaultActressScraper
+  )
 
   const pluginDevPage = (
     <SettingsPluginDevShell>
@@ -769,8 +787,8 @@ export default function SettingsPage(): JSX.Element {
               {activeGroup.id === 'overview' && (
                 <SettingsOverviewPanel
                   settings={settings}
-                  theme={theme}
-                  themeLabel={THEME_OPTIONS.find((item) => item.id === theme)?.label ?? theme}
+                  theme={desktopPalette(appearance)}
+                  themeLabel={appearanceLabel(appearance)}
                   notices={overviewNotices}
                   videoPluginCount={videoPluginDetails.length}
                   actressPluginCount={actressPluginDetails.length}
@@ -782,8 +800,7 @@ export default function SettingsPage(): JSX.Element {
                   actressConflictGroupCount={actressConflictGroupCount}
                   mediaLibraryCount={mediaLibraries.length}
                   mediaLibraryRootCount={mediaLibraryRootCount}
-                  mediaLibrariesLoading={mediaLibrariesQuery.isLoading}
-                  mediaLibrariesError={mediaLibrariesQuery.isError}
+                  mediaLibrariesStatus={mediaLibrariesStatus}
                   onNavigate={navigateSettings}
                   onOpenMediaLibrarySettings={openMediaLibrarySettings}
                   onOpenAgentTool={(toolId) => {
@@ -807,19 +824,9 @@ export default function SettingsPage(): JSX.Element {
               )}
 
               {activeGroup.id === 'library' &&
-                (mediaLibrarySettingsQuery.isLoading ? (
-                  <EmptyState loading title="正在读取媒体库…" />
-                ) : mediaLibrarySettingsQuery.isError ? (
-                  <EmptyState
-                    title="媒体库读取失败"
-                    description="暂时无法读取媒体库配置。"
-                  >
-                    <Button
-                      size="sm"
-                      onClick={() => void mediaLibrarySettingsQuery.refetch()}
-                    >
-                      重新读取
-                    </Button>
+                (catalogReadsEnabled && mediaLibrarySettingsQuery.isError ? (
+                  <EmptyState title="媒体库读取失败" description="暂时无法读取媒体库配置。">
+                    <Button size="sm" onClick={() => void mediaLibrarySettingsQuery.refetch()}>重新读取</Button>
                   </EmptyState>
                 ) : selectedSettingsLibrary ? (
                   <MediaLibrarySettingsContent
@@ -835,11 +842,15 @@ export default function SettingsPage(): JSX.Element {
                     }
                     onTabKeyDown={onSettingsTabKeyDown}
                   />
+                ) : !catalogReadsEnabled ? (
+                  <CatalogConnectionState />
+                ) : mediaLibrarySettingsQuery.isPending ? (
+                  <EmptyState loading title="正在读取媒体库…" />
                 ) : (
                   <EmptyState
                     title="尚未配置媒体库"
                     description="创建媒体库并添加影片所在的文件夹，然后扫描导入。"
-                  ><Button variant="primary" onClick={() => setCreateLibraryOpen(true)}>新建媒体库</Button></EmptyState>
+                  ><Button variant="primary" disabled={!capabilities.editCatalog.allowed} onClick={() => setCreateLibraryOpen(true)}>新建媒体库</Button></EmptyState>
                 ))}
 
               {activeGroup.id === 'plugins' && (
@@ -869,11 +880,12 @@ export default function SettingsPage(): JSX.Element {
                 />
               )}
 
-              {activeGroup.id === 'appearance' && activeTab === 'theme' && (
+              {activeGroup.id === 'appearance' && (activeTab === 'theme' || activeTab === 'avatar' || activeTab === 'privacy') && (
                 <AppearanceSettingsPanel
+                  tab={activeTab}
                   settings={settings}
-                  theme={theme}
-                  onThemeChange={changeTheme}
+                  appearance={appearance}
+                  onAppearanceChange={changeAppearance}
                   onPatchSettings={patchAppearanceSettings}
                   onOpenAvatarBatchDetails={() => setBatchDetailScope('avatar')}
                   scrapeBatchActive={scrapeBatchActive}
@@ -882,6 +894,7 @@ export default function SettingsPage(): JSX.Element {
 
               {activeGroup.id === 'storage' && activeTab === 'backup' && <BackupSettingsPanel />}
               {activeGroup.id === 'storage' && activeTab === 'mode' && <CatalogConnectionPanel />}
+              {activeGroup.id === 'storage' && activeTab === 'player' && <PlayerSettingsPanel />}
 
               {activeGroup.id === 'storage' && (activeTab === 'assets' || activeTab === 'export') && (
                 <StorageSettingsPanel
@@ -943,6 +956,7 @@ export default function SettingsPage(): JSX.Element {
           }
 
           size="xl"
+          layout="form"
           className={styles.batchDetailModal}
           bodyOverflow="hidden"
           hideActions
@@ -1172,17 +1186,18 @@ export default function SettingsPage(): JSX.Element {
       {pluginDeleteTarget && (
         <ConfirmModal
           title={pluginDeleteTarget.composite ? '删除组合插件' : '删除插件'}
-          confirmText="删除"
+          size="sm"
+          confirmText={pluginDeleteTarget.composite ? '删除组合插件' : '删除插件'}
           danger
           busy={Boolean(pluginBusy)}
           onCancel={() => setPluginDeleteTarget(null)}
           onConfirm={() => void confirmPluginDelete()}
         >
-          <p>
-            确定删除「{pluginDeleteTarget.name}」？
-            {pluginDeleteTarget.composite ? '组合配置' : '插件'}
-            删除后不可恢复。
-          </p>
+          <p>将删除「{pluginDeleteTarget.name}」{pluginDeleteTarget.composite ? '的组合配置' : '插件'}，此操作无法撤销。已刮削的资料会保留。</p>
+          {dependentComposites.length > 0 && (
+            <p>以下组合插件使用了它，请检查字段来源设置。{dependentComposites.map(plugin => `「${plugin.name}」`).join('、')}</p>
+          )}
+          {deletingDefault && <p>删除后将恢复系统默认刮削插件。</p>}
         </ConfirmModal>
       )}
     </>

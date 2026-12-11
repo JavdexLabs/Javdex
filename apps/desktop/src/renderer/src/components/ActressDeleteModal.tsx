@@ -79,6 +79,8 @@ export default function ActressDeleteModal({
   return (
     <Modal
       title={requestIds.length === 1 ? '删除演员' : '批量删除演员'}
+      layout="short-form"
+      size="sm"
       danger
       busy={deleting}
       closeDisabled={deleting}
@@ -91,12 +93,13 @@ export default function ActressDeleteModal({
           <Button
             type="button"
             variant="danger"
+            busy={deleting}
             disabled={!impact || deleting}
             onClick={() =>
               void execute(copy?.highRisk ? 'acknowledge-risk' : 'ordinary-confirm')
             }
           >
-            {deleting ? '删除中…' : copy?.confirmText ?? '删除'}
+            {copy?.confirmText ?? '删除'}
           </Button>
         </>
       }
@@ -110,7 +113,10 @@ export default function ActressDeleteModal({
             <NoticeBannerCopy title={copy.warningTitle} body={copy.warningBody} className={styles.noticeCopy} />
           </NoticeBanner>
         ) : null}
-        {error ? <p className={styles.error}>{error}</p> : null}
+        {error ? <p className={styles.error} role="alert">{error}</p> : null}
+        {!impact && error && !deleting ? (
+          <Button size="sm" onClick={() => void loadImpact()}>重新检查影响范围</Button>
+        ) : null}
       </div>
     </Modal>
   )

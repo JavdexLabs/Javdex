@@ -55,12 +55,20 @@ it('keeps address actions tied to the saved service and device table actions tie
       const result = renderer!.root.findAllByType('button').find(node => node.props['aria-label'] === label || renderedText(node) === label)
       assert.ok(result, label); return result
     }
-    assert.equal(button('复制访问地址').props.disabled, true)
-    assert.equal(button('扫码访问').props.disabled, true)
-    assert.equal(button('开启配对').props.disabled, true)
+    const assertServiceOff = () => {
+      assert.match(renderedText(renderer!.root), /访问入口与设备配对/)
+      for (const label of ['复制访问地址', '打开访问地址', '扫码访问', '开启配对']) {
+        assert.equal(renderer!.root.findAllByType('button').some(node =>
+          node.props['aria-label'] === label || renderedText(node) === label), false, label)
+      }
+      assert.ok(button('刷新服务状态'))
+      assert.ok(renderer!.root.findByProps({ 'aria-label': '授权设备列表' }))
+      assert.ok(renderer!.root.findByProps({ 'aria-label': '播放器授权列表' }))
+    }
+    assertServiceOff()
     act(() => renderer!.root.findByProps({ role: 'switch' }).props.onChange({ target: { checked: true } }))
     assert.deepEqual(commands, [])
-    assert.equal(button('打开访问地址').props.disabled, true, 'an unsaved enabled draft must not advertise a running service')
+    assertServiceOff() // Only a saved, running service advertises an address.
     await act(async () => button('保存').props.onClick())
     assert.equal(button('打开访问地址').props.disabled, false)
     assert.equal(button('开启配对').props.disabled, false)

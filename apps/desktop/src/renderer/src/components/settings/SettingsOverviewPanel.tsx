@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   Brain,
   Bot,
+  ChevronRight,
   Clapperboard,
   FolderOpen,
   Globe,
@@ -14,11 +15,13 @@ import {
   Wifi
 } from 'lucide-react'
 import type { WebAccessStatus } from '@shared/webTypes'
-import type { SettingsSnapshot, ThemeId } from '@shared/settingsTypes'
+import type { SettingsSnapshot } from '@shared/settingsTypes'
+import type { DesktopPalette } from '@shared/desktop/appearance'
 import type { ModelManagementSnapshot } from '@shared/modelManagementTypes'
 import { NETWORK_PROXY_ROUTE_LABELS, networkProxySettings } from '@shared/networkProxy'
 import type { BatchProgress } from '@shared/batchScrapeTypes'
 import { api } from '../../api'
+import { useDesktopSession } from '../../desktop/DesktopSessionContext'
 import { UI_ICON_SM } from '../iconDefaults'
 import { useToast } from '../Toast'
 import { useLibraryOverviewStats } from '../../hooks/useLibraryOverviewStats'
@@ -88,7 +91,7 @@ const SETTINGS_OVERVIEW_AGENT_TOOLS: SettingsOverviewAgentTool[] = [
 
 interface SettingsOverviewPanelProps {
   settings: SettingsSnapshot
-  theme: ThemeId
+  theme: DesktopPalette
   themeLabel: string
   notices: SettingsOverviewNotice[]
   videoPluginCount: number
@@ -101,8 +104,7 @@ interface SettingsOverviewPanelProps {
   actressConflictGroupCount: number
   mediaLibraryCount: number
   mediaLibraryRootCount: number
-  mediaLibrariesLoading: boolean
-  mediaLibrariesError: boolean
+  mediaLibrariesStatus: 'pending' | 'error' | 'success' | 'unavailable'
   statsRefreshKey?: number
   onNavigate: (group: SettingsGroup, tab?: SettingsTab, hash?: string) => void
   onOpenMediaLibrarySettings: () => void
@@ -137,51 +139,35 @@ export function SettingsStatusCard({
   label,
   value,
   detail,
-  detailLines,
   attention = false,
-  emphasizeValue = false,
-  valueVariant,
+  swatch,
   hint,
   onClick
 }: {
   icon: typeof FolderOpen
   label: string
-  value: ReactNode
-  detail?: ReactNode
-  detailLines?: string[]
+  value: string
+  detail?: string
   attention?: boolean
-  emphasizeValue?: boolean
-  valueVariant?: 'theme'
+  swatch?: ReactNode
   hint?: string
   onClick: () => void
 }): JSX.Element {
   return (
     <button
       type="button"
-      className={`${styles.statusCard}${attention ? ` ${styles.statusCardAttention}` : ''}`}
-      title={hint}
+      className={styles.statusCard}
+      data-attention={attention || undefined}
+      title={hint || [value, detail].filter(Boolean).join(' · ')}
       onClick={onClick}
     >
-      <span className={styles.statusCardIcon} aria-hidden>
-        <Icon {...UI_ICON_SM} />
+      <span className={styles.statusCardLabel} data-settings-status-label>
+        <Icon {...UI_ICON_SM} aria-hidden />
+        {label}
+        {attention && <ChevronRight {...UI_ICON_SM} className={styles.statusAction} aria-hidden />}
       </span>
-      <span className={styles.statusCardLabel} data-settings-status-label>{label}</span>
-      <strong
-        className={`${styles.statusCardValue}${emphasizeValue ? ` ${styles.statusCardValuePlugin}` : ''}${
-          attention && emphasizeValue ? ` ${styles.statusCardValuePluginAttention}` : ''
-        }${valueVariant === 'theme' ? ` ${styles.statusCardValueTheme}` : ''}`}
-      >
-        {value}
-      </strong>
-      {detailLines && detailLines.length > 0 ? (
-        <span className={`${styles.statusCardDetail} ${styles.statusCardDetailStack}`}>
-          {detailLines.map((line) => (
-            <span key={line}>{line}</span>
-          ))}
-        </span>
-      ) : detail ? (
-        <span className={styles.statusCardDetail}>{detail}</span>
-      ) : null}
+      <strong className={styles.statusCardValue}>{swatch}{value}</strong>
+      {detail && <span className={styles.statusCardDetail}>{detail}</span>}
     </button>
   )
 }
@@ -374,8 +360,7 @@ export default function SettingsOverviewPanel({
   actressConflictGroupCount,
   mediaLibraryCount,
   mediaLibraryRootCount,
-  mediaLibrariesLoading,
-  mediaLibrariesError,
+  mediaLibrariesStatus,
   statsRefreshKey = 0,
   onNavigate,
   onOpenMediaLibrarySettings,
@@ -397,6 +382,7 @@ export default function SettingsOverviewPanel({
 }: SettingsOverviewPanelProps): JSX.Element {
   const toast = useToast()
   const { stats, isLoading: statsLoading } = useLibraryOverviewStats(statsRefreshKey)
+  const { catalogReadsEnabled } = useDesktopSession()
   const [modelManagement, setModelManagement] = useState<ModelManagementSnapshot | null>(null)
   const [modelManagementError, setModelManagementError] = useState<string | null>(null)
   const [webAccess, setWebAccess] = useState<WebAccessStatus | null>(null)
@@ -431,6 +417,17 @@ export default function SettingsOverviewPanel({
   )?.resolution
 
   const videoTotal = stats?.videos.total ?? 0
+  const libraryStatus = {
+    pending: { value: '读取中…', detail: '正在读取独立媒体库配置' },
+    unavailable: { value: '暂不可用', detail: '查看资料库连接' },
+    error: { value: '读取失败', detail: '无法读取独立媒体库状态' },
+    success: {
+      value: `${mediaLibraryCount} 个媒体库`,
+      detail: mediaLibraryRootCount > 0
+        ? `${mediaLibraryRootCount} 个来源目录${stats ? ` · ${formatCount(videoTotal)} 部影片` : ''}`
+        : '添加来源目录'
+    }
+  }[mediaLibrariesStatus]
   const actressFemaleTotal = stats?.actresses.female ?? 0
   const videoScraped = stats?.videos.scraped ?? 0
   const actressScraped = stats?.actresses.scraped ?? 0
@@ -452,10 +449,12 @@ export default function SettingsOverviewPanel({
   const proxyOverrides = Object.keys(proxy.overrides).length
   const lanAccess = webAccessOverviewStatus({ status: webAccess, error: webAccessError })
 
+  const videoScraper = videoPluginCount ? settings.defaultScraper : null
+  const actressScraper = actressPluginCount ? settings.defaultActressScraper : null
   const videoDefaultBlockReason = scrapeActionBlockReason({
     anyBatchActive,
     statsLoading,
-    defaultScraper: settings.defaultScraper,
+    defaultScraper: videoScraper,
     unscraped: videoUnscraped,
     requireUnscraped: true,
     requireDefaultScraper: true,
@@ -469,7 +468,7 @@ export default function SettingsOverviewPanel({
   const actressDefaultBlockReason = scrapeActionBlockReason({
     anyBatchActive,
     statsLoading,
-    defaultScraper: settings.defaultActressScraper,
+    defaultScraper: actressScraper,
     unscraped: actressUnscraped,
     requireUnscraped: true,
     requireDefaultScraper: true,
@@ -534,23 +533,9 @@ export default function SettingsOverviewPanel({
           <SettingsStatusCard
             icon={FolderOpen}
             label="媒体库"
-            value={
-              mediaLibrariesError
-                ? '读取失败'
-                : mediaLibrariesLoading
-                  ? '读取中…'
-                  : `${mediaLibraryCount} 个媒体库`
-            }
-            detail={
-              mediaLibrariesError
-                ? '无法读取独立媒体库状态'
-                : mediaLibrariesLoading
-                ? '正在读取独立媒体库配置'
-                : mediaLibraryRootCount > 0
-                  ? `${mediaLibraryRootCount} 个来源目录 · ${formatCount(videoTotal)} 部影片`
-                  : '前往独立媒体库设置来源目录'
-            }
-            attention={mediaLibrariesError || (!mediaLibrariesLoading && mediaLibraryRootCount === 0)}
+            {...libraryStatus}
+            attention={mediaLibrariesStatus === 'error' || mediaLibrariesStatus === 'unavailable' ||
+              (mediaLibrariesStatus === 'success' && mediaLibraryRootCount === 0)}
             onClick={onOpenMediaLibrarySettings}
           />
           <SettingsStatusCard
@@ -565,19 +550,17 @@ export default function SettingsOverviewPanel({
           <SettingsStatusCard
             icon={Clapperboard}
             label="影片刮削"
-            value={settings.defaultScraper || '未设置'}
-            detail={`${videoPluginCount} 个插件`}
-            emphasizeValue
-            attention={!settings.defaultScraper}
+            value={videoPluginCount ? videoScraper || '未设置' : '暂无插件'}
+            detail={videoPluginCount ? `${videoPluginCount} 个插件` : '导入影片插件'}
+            attention={!videoScraper}
             onClick={() => onNavigate('plugins', 'video')}
           />
           <SettingsStatusCard
             icon={UserRound}
             label="演员刮削"
-            value={settings.defaultActressScraper || '未设置'}
-            detail={`${actressPluginCount} 个插件`}
-            emphasizeValue
-            attention={!settings.defaultActressScraper}
+            value={actressPluginCount ? actressScraper || '未设置' : '暂无插件'}
+            detail={actressPluginCount ? `${actressPluginCount} 个插件` : '导入演员插件'}
+            attention={!actressScraper}
             onClick={() => onNavigate('plugins', 'actress')}
           />
           <SettingsStatusCard
@@ -593,19 +576,17 @@ export default function SettingsOverviewPanel({
             value={defaultModel?.ready ? '可用' : defaultModel?.modelName ? '未就绪' : '未配置'}
             detail={defaultModel?.ready
               ? [defaultModel.providerName, defaultModel.modelName].filter(Boolean).join(' · ')
-              : [defaultModel?.modelName, modelManagementError ?? defaultModel?.reason ?? '未选择模型'].filter(Boolean).join(' · ')}
-            emphasizeValue
+              : modelManagementError ?? (defaultModel?.modelName
+                ? [defaultModel.modelName, defaultModel.reason].filter(Boolean).join(' · ')
+                : '选择默认模型')}
             attention={defaultModel?.ready !== true}
             onClick={() => onNavigate('models', 'usage')}
           />
           <SettingsStatusCard
             icon={Palette}
             label="外观"
-            valueVariant="theme"
-            value={
-              <ThemeSwatch theme={theme} className={styles.statusCardThemeSwatch} />
-            }
-            detail={themeLabel}
+            value={themeLabel}
+            swatch={<ThemeSwatch theme={theme} className={styles.statusCardThemeSwatch} />}
             onClick={() => onNavigate('appearance', 'theme')}
           />
           <SettingsStatusCard
@@ -619,8 +600,8 @@ export default function SettingsOverviewPanel({
         </div>
       </SettingsPanel>
 
-      <div className={styles.mediaGrid} data-settings-media-grid>
-        <section className={styles.mediaCard} aria-label="影片刮削概览">
+      {catalogReadsEnabled && <div className={styles.mediaGrid} data-settings-media-grid>
+        <SettingsPanel className={styles.mediaCard} aria-label="影片刮削概览">
           <div className={styles.mediaHead}>
             <h3 className={styles.mediaTitle}>影片刮削概览</h3>
           </div>
@@ -640,7 +621,7 @@ export default function SettingsOverviewPanel({
             <div className={styles.actionRow}>
               <Button
                 type="button"
-                variant="primary"
+                variant={videoScraper ? 'primary' : 'default'}
                 className={styles.actionButton}
                 size="sm"
                 aria-disabled={videoDefaultBlockReason ? true : undefined}
@@ -663,7 +644,7 @@ export default function SettingsOverviewPanel({
               </Button>
             </div>
             <small className={styles.mediaActionHint}>
-              全局目录 · {settings.defaultScraper || '未设置插件'} · 未刮削项 · 空字段补齐 · 全字段
+              全局目录 · {videoScraper || '未设置插件'} · 未刮削项 · 空字段补齐 · 全字段
             </small>
           </div>
 
@@ -676,9 +657,9 @@ export default function SettingsOverviewPanel({
             onResume={onResumeBatch}
             onDiscard={onDiscardVideoBatch}
           />
-        </section>
+        </SettingsPanel>
 
-        <section className={styles.mediaCard} aria-label="演员刮削概览">
+        <SettingsPanel className={styles.mediaCard} aria-label="演员刮削概览">
           <div className={styles.mediaHead}>
             <h3 className={styles.mediaTitle}>演员刮削概览</h3>
           </div>
@@ -699,7 +680,7 @@ export default function SettingsOverviewPanel({
             <div className={styles.actionRow}>
               <Button
                 type="button"
-                variant="primary"
+                variant={actressScraper ? 'primary' : 'default'}
                 className={styles.actionButton}
                 size="sm"
                 aria-disabled={actressDefaultBlockReason ? true : undefined}
@@ -722,7 +703,7 @@ export default function SettingsOverviewPanel({
               </Button>
             </div>
             <small className={styles.mediaActionHint}>
-              {settings.defaultActressScraper || '未设置插件'} · 女优未刮削项 · 空字段补齐 · 全字段
+              {actressScraper || '未设置插件'} · 女优未刮削项 · 空字段补齐 · 全字段
             </small>
           </div>
 
@@ -740,8 +721,8 @@ export default function SettingsOverviewPanel({
             onResume={onResumeBatch}
             onDiscard={onDiscardActressBatch}
           />
-        </section>
-      </div>
+        </SettingsPanel>
+      </div>}
 
       <SettingsPanel aria-label="Agent 工具">
         <SettingsPanelTitle standalone>Agent 工具</SettingsPanelTitle>

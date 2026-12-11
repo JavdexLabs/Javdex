@@ -1,6 +1,6 @@
 import { useEffect, type RefObject } from 'react'
 import type { VideoResourceFilter } from '@shared/videoTypes'
-import Button from './Button'
+import FilterPanelContent from './FilterPanelContent'
 import FloatingLayer from './FloatingLayer'
 import VideoResourceFilterFieldset from './VideoResourceFilterFieldset'
 import styles from './PlaylistResourceFilterPopover.module.css'
@@ -51,20 +51,9 @@ export default function PlaylistResourceFilterPopover({
       ariaLabel="清单影片资源筛选"
       onClose={closeAndRestoreFocus}
     >
-      <header className={styles.head}>
-        <h3 className={styles.title}>资源筛选</h3>
-      </header>
-      <div className={styles.body}>
+      <FilterPanelContent title="资源筛选" onReset={() => onChange([])} onClose={closeAndRestoreFocus}>
         <VideoResourceFilterFieldset value={value} onChange={onChange} />
-      </div>
-      <footer className={styles.footer}>
-        <Button type="button" variant="ghost" size="sm" onClick={() => onChange([])}>
-          重置
-        </Button>
-        <Button type="button" variant="primary" size="sm" onClick={closeAndRestoreFocus}>
-          完成
-        </Button>
-      </footer>
+      </FilterPanelContent>
     </FloatingLayer>
   )
 }

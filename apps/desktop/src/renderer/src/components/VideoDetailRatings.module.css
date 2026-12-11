@@ -1,23 +1,38 @@
+.container {
+  container: video-ratings / inline-size;
+}
+
 .root {
-  display: flex;
+  display: grid;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 10px 14px;
   width: fit-content;
   max-width: 100%;
   min-height: var(--control-h-sm);
-  margin: 0;
-  padding: 6px 8px;
+  padding: 6px var(--form-label-gap);
   border: 1px solid color-mix(in srgb, var(--text-primary) 8%, var(--border-subtle));
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--surface-control) 44%, transparent);
 }
 
+.paired {
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--form-field-gap);
+}
+
 .group {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--form-label-gap);
   min-width: 0;
+}
+
+.group:only-child {
+  flex-wrap: wrap;
+}
+
+.group + .group {
+  padding-inline-start: var(--form-field-gap);
+  border-inline-start: 1px solid var(--border-subtle);
 }
 
 .label {
@@ -26,15 +41,7 @@
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0;
-  line-height: 1;
-}
-
-.externalRatings {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  min-width: 0;
+  line-height: 1.35;
 }
 
 .externalRating {
@@ -42,7 +49,7 @@
   align-items: baseline;
   gap: 6px;
   min-width: 0;
-  padding-left: 2px;
+  max-width: 100%;
   font-variant-numeric: tabular-nums;
 }
 
@@ -54,9 +61,55 @@
 }
 
 .meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 3px;
+  min-width: 0;
   color: var(--text-muted);
   font-size: 11px;
   font-weight: 600;
   line-height: 1.35;
   overflow-wrap: anywhere;
+}
+
+.source {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container video-ratings (max-width: 420px) {
+  .paired {
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, 1fr);
+    align-items: start;
+    width: 100%;
+    padding: var(--form-label-gap) var(--form-field-gap);
+  }
+
+  .paired .group {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .score {
+    line-height: 24px;
+  }
+}
+
+@container video-ratings (max-width: 264px) {
+  .paired {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--form-label-gap);
+    width: fit-content;
+  }
+
+  .group + .group {
+    padding-inline-start: 0;
+    padding-block-start: var(--form-label-gap);
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--border-subtle);
+  }
 }

@@ -85,7 +85,9 @@ export function createPlaybackSession(deps: Dependencies) {
     } catch { snapshot.progressError = '无法保存本机续播进度；播放不受影响' }
   }
   function stop(): void {
+    // Cancel an in-flight open even when there is no player UI to tear down.
     generation++
+    if (!snapshot) return
     saveProgress(true)
     destroySource()
     deps.focusControls?.()
@@ -95,17 +97,16 @@ export function createPlaybackSession(deps: Dependencies) {
     publish()
   }
   function fail(message: string): void {
+    if (!snapshot) return
     destroySource(); deps.awake(false)
     deps.focusControls?.()
-    if (snapshot) {
-      snapshot.phase = 'error'; snapshot.error = message; snapshot.paused = true
-      snapshot.seeking = false; snapshot.resumePosition = null; pendingSeek = null; subtitleRefresh = null; sample = null
-      if (snapshot.presentation !== 'expanded') {
-        snapshot.presentation = 'expanded'; snapshot.presentationRevision++; sequence = -1
-        deps.presentation('expanded')
-      }
-      publish()
+    snapshot.phase = 'error'; snapshot.error = message; snapshot.paused = true
+    snapshot.seeking = false; snapshot.resumePosition = null; pendingSeek = null; subtitleRefresh = null; sample = null
+    if (snapshot.presentation !== 'expanded') {
+      snapshot.presentation = 'expanded'; snapshot.presentationRevision++; sequence = -1
+      deps.presentation('expanded')
     }
+    publish()
   }
   function commandNative(command: PlaybackControl): void {
     try { deps.native.command(command) }

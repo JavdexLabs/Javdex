@@ -59,7 +59,7 @@ export default function ActressFilterPopover({
   return (
     <InteractionLayerOwner.Provider value={layer.owner}>
     <FilterPanelShell
-      ref={panelRef}
+      panelRef={panelRef}
       role="dialog"
       aria-label="筛选"
     >

@@ -645,12 +645,12 @@ export default function ProviderDetailModal({
         </div>
         {!creating && <footer className={styles.dialogFooter}>
           <span className={styles.metaText}>用途绑定不会因添加模型而改变。</span>
-          <Button size="sm" disabled={operationBusy} onClick={() => requestClose(onClose)}>关闭</Button>
         </footer>}
       </Modal>
       {confirmDelete ? (
         <ConfirmModal
           title="删除提供商"
+          size="sm"
           confirmText="删除提供商"
           danger
           busy={busy || saving}
@@ -669,9 +669,16 @@ export default function ProviderDetailModal({
             })
           }}
         >
-          <p>
-            将删除“{connection?.name}”及连接配置。仍被用途引用时无法删除，请先更换对应用途的模型。
-          </p>
+          <p>将删除「{connection?.name}」及连接配置。{models.length > 0 ? `同时移除以下 ${models.length} 个模型。` : ''}</p>
+          {models.length > 0 && (
+            <ul className={styles.affectedModels} aria-label="受影响的模型" tabIndex={0}>
+              {models.map(model => <li key={model.id}>
+                {model.name}{referencedModelRefs.has(model.id) ? ' · 使用中' : ''}
+              </li>)}
+            </ul>
+          )}
+          <p>{connection && referencedConnectionIds.has(connection.id)
+            ? '仍有用途引用这些模型，请先在“功能”中更换模型。' : '当前没有功能使用此提供商。'}</p>
         </ConfirmModal>
       ) : null}
       {confirmModelRef ? (

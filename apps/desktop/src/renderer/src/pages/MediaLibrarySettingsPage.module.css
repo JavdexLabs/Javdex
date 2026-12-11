@@ -6,11 +6,18 @@
   gap: 16px;
 }
 
+.formActions:has([data-save-pending]) {
+  --sticky-edge: 0 -1px var(--border-subtle);
+
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+}
+
 .libraryTabs {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--surface-base);
 }
 
 .header {
@@ -18,8 +25,9 @@
   min-width: 0;
   padding: 12px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-sheet, var(--surface-panel));
+  box-shadow: var(--shadow-sheet, none);
   gap: 10px;
 }
 
@@ -139,8 +147,9 @@
   min-width: 0;
   padding: 14px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-sheet, var(--surface-panel));
+  box-shadow: var(--shadow-sheet, none);
 }
 
 .importPanel {
@@ -148,6 +157,7 @@
   border: 0;
   border-radius: 0;
   background: transparent;
+  box-shadow: none;
 }
 
 .importWorkspace {
@@ -170,21 +180,15 @@
   overflow: hidden;
   flex-direction: column;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--surface-control) 38%, transparent);
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-sheet, color-mix(in srgb, var(--surface-control) 38%, transparent));
+  box-shadow: var(--shadow-sheet, none);
   gap: 12px;
 }
 
 .textControl {
   width: 100%;
   min-width: 0;
-}
-
-.iconChoices,
-.colorChoices {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
-  gap: 8px;
 }
 
 .iconChoice,
@@ -278,8 +282,9 @@
   overflow: hidden;
   flex-direction: column;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-control);
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-sheet, var(--surface-control));
+  box-shadow: var(--shadow-sheet, none);
   gap: 12px;
 }
 
@@ -667,6 +672,12 @@
   border-radius: var(--radius-md);
   background: var(--surface-control);
   gap: 16px;
+}
+
+:where(:root[data-theme^='glass-']) .lifecycleRow:only-child {
+  background: transparent;
+  border-color: transparent;
+  padding: 2px;
 }
 
 .lifecycleCopy {

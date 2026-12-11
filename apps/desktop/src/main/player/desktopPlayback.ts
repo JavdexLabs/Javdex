@@ -72,7 +72,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
       // AppKit may reset first responder after React already restored DOM focus.
       // Complete the native -> HTML handoff when the fullscreen animation finishes.
       returnFromFullscreen = false
-      if (bound && !bound.isDestroyed()) bound.webContents.focus()
+      if (bound && !bound.isDestroyed() && bound.isFocused()) bound.webContents.focus()
     }
   }
   const bind = (): void => {
@@ -117,7 +117,8 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     },
     focusControls: () => {
       const window = getWindow()
-      if (window && !window.isDestroyed()) {
+      // Focusing web contents on macOS also activates their window.
+      if (window && !window.isDestroyed() && window.isFocused()) {
         if (process.platform === 'win32') window.focusOnWebView()
         else window.webContents.focus()
       }

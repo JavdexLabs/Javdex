@@ -7,7 +7,8 @@
   margin: 0;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  background: var(--surface-sheet, var(--surface-panel));
+  box-shadow: var(--shadow-tile, none);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -74,8 +75,4 @@
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-}
-
-.emptyDescription {
-  color: var(--text-muted);
 }

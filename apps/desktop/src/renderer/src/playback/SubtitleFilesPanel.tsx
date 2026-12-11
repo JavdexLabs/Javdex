@@ -103,7 +103,7 @@ export default function SubtitleFilesPanel({ target }: { target: PlaybackTarget 
           </div>
         </article>)}
       </div> : !error && !snapshot?.error ? <EmptyState variant="compact" icon={<Captions size={24} />} title="暂无字幕文件" description={snapshot?.readOnly ? undefined : '可以关联已有字幕，或切换到「AI 生成」创建字幕。'} /> : null}
-    {confirmDelete && <Modal title="删除字幕文件" layout="compact-form" danger confirmText="删除文件" onConfirm={remove}
+    {confirmDelete && <Modal title="删除字幕文件" layout="short-form" danger confirmText="删除文件" onConfirm={remove}
       onCancel={() => setConfirmDelete(null)} busy={deleting}>
       <p>{snapshot?.serverSide ? '将从服务器的片源同目录永久删除以下字幕文件。' : '将从磁盘永久删除以下文件，并移除它的字幕关联。'}</p>
       <p className={styles.path}>{confirmDelete.path}</p>

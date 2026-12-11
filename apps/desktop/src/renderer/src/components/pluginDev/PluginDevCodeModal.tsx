@@ -25,10 +25,8 @@ export default function PluginDevCodeModal({
       title={`插件代码 · ${pluginName || '未命名'}`}
       className={styles.modal}
       bodyClassName={styles.body}
-      chrome="shellless"
-      hideCancel
-      confirmText="关闭"
-      onConfirm={onClose}
+      bodyOverflow="hidden"
+      hideActions
       onCancel={onClose}
     >
       <div className={styles.shell}>

@@ -216,6 +216,16 @@ describe('typed IPC adapter', () => {
     }
   })
 
+  it('keeps classic themes and glass tones separate at the settings boundary', () => {
+    const schema = appIpcSchemas[IPC.SETTINGS_UPDATE]
+    assert.equal(schema.safeParse([{ theme: 'warm', appearanceMode: 'glass', glassTone: 'night' }]).success, true)
+    assert.equal(schema.safeParse([{ appearanceMode: 'classic' }]).success, true)
+    assert.equal(schema.safeParse([{ glassTone: 'day' }]).success, true)
+    for (const patch of [{ appearanceMode: 'auto' }, { glassTone: 'graphite' }, { theme: 'glass-day' }]) {
+      assert.equal(schema.safeParse([patch]).success, false)
+    }
+  })
+
   it('keeps legacy model limits out of the generic settings mutation contract', () => {
     const schema = appIpcSchemas[IPC.SETTINGS_UPDATE]
     assert.equal(schema.safeParse([{ pluginDevAgentMaxTurns: 0 }]).success, false)

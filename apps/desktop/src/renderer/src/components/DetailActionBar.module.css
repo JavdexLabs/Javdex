@@ -10,31 +10,32 @@
   max-width: 100%;
   margin-top: 2px;
   padding: 3px;
-  border: 1px solid var(--detail-actions-border-color, color-mix(in srgb, var(--text-primary) 10%, transparent));
+  border: 1px solid var(--border-chrome, var(--detail-actions-border-color, color-mix(in srgb, var(--text-primary) 10%, transparent)));
   border-radius: var(--radius-overlay);
-  background: var(--detail-actions-background,
+  background: var(--surface-chrome, var(--detail-actions-background,
     linear-gradient(
       180deg,
       color-mix(in srgb, var(--text-primary) 9%, transparent) 0%,
       color-mix(in srgb, var(--text-primary) 2%, transparent) 44%,
       transparent 100%
     ),
-    color-mix(in srgb, var(--surface-panel) 18%, transparent));
-  box-shadow:
+    color-mix(in srgb, var(--surface-panel) 18%, transparent)));
+  box-shadow: var(--shadow-chrome,
     0 2px 10px color-mix(in srgb, var(--surface-base) 8%, transparent),
     inset 0 1px 0 color-mix(in srgb, var(--text-primary) 13%, transparent),
-    inset 0 -1px 0 color-mix(in srgb, var(--surface-base) 18%, transparent);
+    inset 0 -1px 0 color-mix(in srgb, var(--surface-base) 18%, transparent));
 }
 
 .root[data-variant='inline'] {
+  --detail-actions-background: var(--surface-panel);
+  --detail-actions-border-color: var(--border-subtle);
+
   position: static;
   z-index: auto;
   top: auto;
   flex-wrap: nowrap;
   margin-top: 0;
-  border-color: var(--border-subtle);
-  background: var(--surface-panel);
-  box-shadow: none;
+  box-shadow: var(--shadow-chrome, none);
 }
 
 .primary {
@@ -73,14 +74,14 @@
 
 @container detail-page (max-width: 720px) {
   .root:not([data-variant='inline']) {
+    --detail-actions-background: transparent;
+
     position: static;
     width: 100%;
     margin-top: 16px;
     padding: 0;
     border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-    backdrop-filter: none;
+    border-radius: var(--radius-sheet, 0);
+    box-shadow: var(--shadow-chrome, none);
   }
 }

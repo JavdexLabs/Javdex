@@ -27,7 +27,7 @@ export function useBuiltinPlaylists(search = '') {
 
   return {
     items,
-    total: catalog.known ? catalog.total + (filteredHistory ? 1 : 0) : undefined,
+    total: catalog.known && (!api.recentPlayback || history) ? catalog.total + (filteredHistory ? 1 : 0) : undefined,
     loading: catalog.loading || Boolean(api.recentPlayback && !history && !recent.error),
     error: catalog.error,
     reload,

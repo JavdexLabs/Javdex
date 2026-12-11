@@ -1,9 +1,9 @@
 import PageHeader from '../components/PageHeader'
 import ListPage from '../components/ListPage'
-import ResultCount from '../components/ResultCount'
+import ResultCount, { CountLabel } from '../components/ResultCount'
 import ContinuousGrid from '../components/ContinuousGrid'
 import FacetCard, { facetCardHeight } from '../components/FacetCard'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Layers3, Plus, SearchX } from 'lucide-react'
 import { useLocation, useMatch, useNavigate } from 'react-router-dom'
 import type { ClassificationListSortBy, SeriesUpdateInput } from '@shared/classificationTypes'
@@ -17,7 +17,6 @@ import SortSwitch, { type SortSwitchOption } from '../components/SortSwitch'
 import { useClassificationPage } from '../hooks/useClassificationPage'
 import { useListSurfaceRefetch } from '../hooks/useListSurfaceRefetch'
 import { useScrollContainerMemory } from '../hooks/useScrollContainerMemory'
-import { useToast } from '../components/Toast'
 import { UI_ICON_SM } from '../components/iconDefaults'
 import { CLASSIFICATION_PAGE_SIZE } from '../listView/listQueryParams'
 import { navigateToSeriesDetail } from '../listView/listNavigation'
@@ -33,20 +32,15 @@ const SORT_OPTIONS: SortSwitchOption<ClassificationListSortBy>[] = [
 export default function SeriesListPage(): JSX.Element {
   const navigate = useNavigate()
   const location = useLocation()
-  const toast = useToast()
   const [creating, setCreating] = useState(false)
   const detailOpen = Boolean(useMatch({ path: ROUTE_MATCH.seriesDetailOpen, end: false }))
   const {
     query, queryHash, searchInput, setSearchInput, sortBy, sortDir, patchSort,
-    loading, total, offset, move, window
+    loading, total, offset, move, window, compact
   } = useClassificationPage('series', seriesKeys.list, input => api.series.page(input))
   const refetchSilent = useCallback(() => void query.refetch(), [query])
   useListSurfaceRefetch(detailOpen, refetchSilent)
   const { ref, showScrollToTop, scrollToTop } = useScrollContainerMemory(`facet:${queryHash}`, false)
-
-  useEffect(() => {
-    if (query.isError) toast.show(String(query.error), 'error')
-  }, [query.error, query.isError, toast])
 
   const create = async (input: SeriesUpdateInput): Promise<void> => {
     const id = await api.series.create(input)
@@ -56,7 +50,7 @@ export default function SeriesListPage(): JSX.Element {
   }
   return (
     <ListPage >
-      <PageHeader >
+      <PageHeader role="group" aria-label="系列工具栏">
         <ListToolbar
           search={{
             value: searchInput,
@@ -65,24 +59,24 @@ export default function SeriesListPage(): JSX.Element {
             onChange: setSearchInput
           }}
           controls={
-            <>
-              <SortSwitch
-                label="排序"
-                options={SORT_OPTIONS}
-                value={sortBy}
-                dir={sortDir}
-                compact
-                onChange={patchSort}
-              />
-              <Button type="button" variant="primary" size="sm" onClick={() => setCreating(true)}>
-                <Plus {...UI_ICON_SM} aria-hidden />
-                新增
-              </Button>
-            </>
+            <SortSwitch
+              label="排序"
+              options={SORT_OPTIONS}
+              value={sortBy}
+              dir={sortDir}
+              compact
+              onChange={patchSort}
+            />
+          }
+          actions={
+            <Button type="button" variant="primary" size="sm" onClick={() => setCreating(true)}>
+              <Plus {...UI_ICON_SM} aria-hidden />
+              新增
+            </Button>
           }
           resultCount={
-            <ResultCount width="facet">
-              共 {total ?? '…'} 个系列
+            <ResultCount width="facet" aria-live="polite">
+              <CountLabel total={total} unit="个系列" failed={query.isError} />
             </ResultCount>
           }
         />
@@ -120,12 +114,12 @@ export default function SeriesListPage(): JSX.Element {
             description="可手动新增，或在影片编辑时就地创建。"
           />
         ) : (
-          <ContinuousGrid window={window} scope={`facet:${queryHash}`} label="分类" minWidth={200} itemHeight={width => facetCardHeight(width, 'series')} pageSize={CLASSIFICATION_PAGE_SIZE} initialIndex={offset} onAnchor={index => move(Math.floor(index / CLASSIFICATION_PAGE_SIZE) * CLASSIFICATION_PAGE_SIZE)} itemKey={item => item.id} renderItem={item => (
-            <FacetCard key={item.id} kind="series" name={item.mainName}
+          <ContinuousGrid window={window} scope={`facet:${queryHash}`} label="分类" minWidth={200} itemHeight={width => facetCardHeight(width, 'series', compact)} pageSize={CLASSIFICATION_PAGE_SIZE} initialIndex={offset} onAnchor={index => move(Math.floor(index / CLASSIFICATION_PAGE_SIZE) * CLASSIFICATION_PAGE_SIZE)} itemKey={item => item.id} renderItem={item => (
+            <FacetCard key={item.id} compact={compact} kind="series" name={item.mainName}
               imageUrl={assetUrl(item.imagePath ?? item.fallbackCoverPath, 640)}
               fallbackImage={!item.imagePath && Boolean(item.fallbackCoverPath)}
               placeholder={<Layers3 {...UI_ICON_SM} aria-hidden />}
-              subtitle={item.ownerOrganization?.mainName ?? '未归属'} videoCount={item.videoCount}
+              subtitle={item.ownerOrganization?.mainName} videoCount={item.videoCount}
               onOpen={() => navigateToSeriesDetail(navigate, location, item.id)} />
           )} />
         )}

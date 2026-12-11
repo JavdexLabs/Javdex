@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <path id="tile" d="M345 100H679C840 100 924 184 924 345V679C924 840 840 924 679 924H345C184 924 100 840 100 679V345C100 184 184 100 345 100Z"/>
+    <linearGradient id="face" x2="0" y2="1">
+      <stop stop-color="#e3e3e3"/>
+      <stop offset="1" stop-color="#bebebe"/>
+    </linearGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".5"/>
+    </linearGradient>
+    <filter id="shadow"><feGaussianBlur stdDeviation="14"/></filter>
+    <filter id="soften"><feGaussianBlur stdDeviation="6"/></filter>
+    <clipPath id="clip"><use xlink:href="#tile"/></clipPath>
+  </defs>
+  <use xlink:href="#tile" y="8" opacity=".22" filter="url(#shadow)"/>
+  <use xlink:href="#tile" fill="url(#face)"/>
+  <g clip-path="url(#clip)">
+    <use xlink:href="#tile" fill="none" stroke="url(#rim)" stroke-width="18" filter="url(#soften)"/>
+  </g>
+</svg>

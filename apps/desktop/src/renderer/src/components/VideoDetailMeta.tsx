@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type Ref, Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, Copy, Ellipsis, ExternalLink, Link2, Play } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { ScrapedStatus } from '@shared/commonTypes'
@@ -11,7 +11,8 @@ import { VIDEO_BATCH_SCRAPE_STATUS_OPTIONS } from '@shared/videoScrapeTypes'
 import { isHttpStrmResource } from '@shared/videoResourceLinks'
 import MetaLink from './MetaLink'
 import DetailIconButton from './DetailIconButton'
-import { DetailMenuAnchor, DetailMenuItem, DetailMenuPanel, DetailMenuSeparator, moveDetailMenuFocus } from './DetailMenu'
+import { DetailMenuAnchor, DetailMenuItem, DetailMenuPanel, DetailMenuSeparator } from './DetailMenu'
+import { moveMenuItemFocus } from '../lib/menuNavigation'
 import EmptyState from './EmptyState'
 import DetailSectionTitle from './DetailSectionTitle'
 import { DetailSection, DetailSectionActions, DetailSectionCount, DetailSectionHead } from './DetailSection'
@@ -304,7 +305,7 @@ function VideoLocalResourceRow({
           label="播放此文件"
           onClick={() => onOpenResource?.(resource.id)}
         />
-        <DetailMenuAnchor ref={menuRef} onKeyDown={moveDetailMenuFocus} onBlur={event => {
+        <DetailMenuAnchor ref={menuRef} onKeyDown={moveMenuItemFocus} onBlur={event => {
           if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false)
         }}>
           <DetailIconButton
@@ -470,7 +471,7 @@ function VideoLinkResourceRow({
           label={playableStrm ? '播放 STRM' : `打开${kind}`}
           onClick={() => onOpenResource?.(resource.id)}
         />
-        <DetailMenuAnchor ref={menuRef} onKeyDown={moveDetailMenuFocus} onBlur={event => {
+        <DetailMenuAnchor ref={menuRef} onKeyDown={moveMenuItemFocus} onBlur={event => {
           if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false)
         }}>
           <DetailIconButton
@@ -628,6 +629,7 @@ export function VideoMaintenanceInfo({ video }: { video: VideoDetail }): JSX.Ele
 
 export function VideoDetailSecondaryMeta({
   video,
+  resourcesRef,
   onOpenResource,
   onBuiltinResource,
   onRevealResource,
@@ -640,6 +642,7 @@ export function VideoDetailSecondaryMeta({
   onAddResource
 }: {
   video: VideoDetail
+  resourcesRef?: Ref<HTMLDivElement>
   onOpenResource?: (resourceId: number, player?: 'external') => void
   onBuiltinResource?: (resourceId: number) => void
   onRevealResource?: (resourceId: number) => void
@@ -654,7 +657,7 @@ export function VideoDetailSecondaryMeta({
   const multiResources = video.resources.length > 1
 
   return (
-    <div className={styles.sections}>
+    <div className={styles.sections} ref={resourcesRef} role="region" aria-label="影片资源" tabIndex={-1}>
       <DetailSection>
         <DetailSectionHead>
           <DetailSectionTitle grow>影片资源</DetailSectionTitle>

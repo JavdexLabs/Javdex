@@ -21,12 +21,13 @@ const stackContexts = [
     ({ name, videoPrefix: `/facet/${name}/${segment}/1`, back: `/facet/${name}/${segment}/1`, depth: 2 }))
 ]
 const surfaces = [
-  { name: 'home', route: '/', method: 'home.load', ready: '近期添加', states: ['ready'] },
-  { name: 'library', route: '/libraries/3', search: '搜索', method: 'videos.list', ready: 'FIX-001', empty: '媒体库为空', error: '读取影片失败' },
-  { name: 'actresses', route: '/actresses', search: '搜索演员', method: 'actresses.listPage', ready: '样式验收演员 1：长名称', empty: '暂无演员数据', error: '演员列表加载失败' },
-  { name: 'playlists', route: '/playlists', search: '搜索清单', method: 'playlists.listPage', ready: '样式验收清单 1：较长中文名称', empty: '暂无自定义清单', error: '播放清单加载失败' },
+  { name: 'home', route: '/', toolbar: '首页工具栏', method: 'home.load', ready: '近期添加', states: ['ready'] },
+  { name: 'search', route: '/search?q=FIX', toolbar: '搜索工具栏', ready: 'FIX-001', states: ['ready'] },
+  { name: 'library', route: '/libraries/3', toolbar: '媒体库工具栏', search: '搜索', method: 'videos.list', ready: 'FIX-001', empty: '媒体库为空', error: '读取影片失败' },
+  { name: 'actresses', route: '/actresses', toolbar: '演员工具栏', search: '搜索演员', method: 'actresses.listPage', ready: '样式验收演员 1：长名称', empty: '暂无演员数据', error: '演员列表加载失败' },
+  { name: 'playlists', route: '/playlists', toolbar: '清单工具栏', search: '搜索清单', method: 'playlists.listPage', ready: '样式验收清单 1：较长中文名称', empty: '暂无自定义清单', error: '播放清单加载失败' },
   ...[['director', '导演', 'directors'], ['series', '系列', 'series'], ['maker', '制作商', 'organizations'], ['publisher', '发行商', 'organizations']].map(([name, label, group]) =>
-    ({ name, route: `/facet/${name}`, search: `搜索${label}`, method: `${group}.page`, ready: '样式验收分类 1：较长中文名称', empty: `暂无${label}资料`, error: `${label}加载失败` })),
+    ({ name, route: `/facet/${name}`, toolbar: `${label}工具栏`, search: `搜索${label}`, method: `${group}.page`, ready: '样式验收分类 1：较长中文名称', empty: `暂无${label}资料`, error: `${label}加载失败` })),
   { name: 'pending', route: '/pending', ready: '没有待确认项', error: '待确认扫描读取失败', states: ['ready', 'loading', 'error'] },
   ...[
     ['scan', 'scan:11', 'scan.getPendingGroup', 'FIX-001 · 确认资源归属', '正在读取扫描详情…', '扫描详情读取失败'],
@@ -46,6 +47,7 @@ const surfaces = [
   { name: 'player', route: '/settings/storage/player', ready: '保存续播进度', method: 'thisComputer.get', states: ['ready'] },
   { name: 'models-local', route: '/settings/models/local', ready: '存储与维护', method: 'settings.getLocalModels', states: ['ready'] },
   { name: 'plugins', route: '/settings/plugins/video', ready: '暂无影片插件', states: ['ready'] },
+  { name: 'plugins-installed', scenario: 'plugins-installed', route: '/settings/plugins/video', ready: '合成开发插件', states: ['ready'] },
   { name: 'librarySettings', route: '/settings/library/sources?library=3', ready: '尚未添加来源目录', states: ['ready'] },
   ...[['general', '身份与侧栏显示'], ['scraping', '默认影片刮削器'], ['display', '媒体库列表默认值'], ['danger', '归档媒体库']].map(([tab, ready]) =>
     ({ name: `librarySettings-${tab}`, route: `/settings/library/${tab}?library=3`, ready, states: ['ready'] })),
@@ -101,7 +103,9 @@ async function checkGlassChrome(page, titleBar, scope, surface, id) {
     titleBar.getByRole('group', { name: '窗口快捷操作', exact: true })
   ]
   if (surface.detail) panels.push(scope.getByRole('toolbar', { name: /操作$/ }))
-  if (surface.name === 'library') panels.push(page.getByRole('group', { name: '媒体库工具栏', exact: true }))
+  if (surface.toolbar) panels.push(page.getByRole('group', { name: surface.toolbar, exact: true }))
+  if (surface.name === 'pluginDev') panels.push(page.locator('[data-workbench-part="toolbar"]'))
+  if (surface.name === 'plugins-installed') panels.push(page.getByRole('search'))
   if (surface.name === 'appearance') panels.push(page.getByRole('navigation', { name: '设置分类' }))
   for (const panel of panels) {
     const actual = await panel.evaluate(async el => {
@@ -176,6 +180,23 @@ try {
           }))
           assert.deepEqual(readings.map(star => star.glyph), ['"★"', '"★"', '"★"', '"☆"', '"☆"'], id)
           assert.ok(readings.every(star => star.width >= 24 && star.height >= 24), `${id}: rating targets`)
+          if (surface.name === 'videoDetail') {
+            const ratings = scope.getByRole('group', { name: '评分', exact: true })
+            const [personal, external, firstStar, lastStar, score] = await Promise.all([
+              ratings.getByText('自定义评分', { exact: true }), ratings.getByText('外部评分', { exact: true }),
+              stars.first(), stars.last(), ratings.getByText('4.6', { exact: true })
+            ].map(item => item.boundingBox()))
+            assert.ok(personal && external && firstStar && lastStar && score, `${id}: visible ratings`)
+            assert.ok(Math.abs(personal.y - external.y) < 1 && external.x >= lastStar.x + lastStar.width,
+              `${id}: external rating occupies its own column`)
+            if (width === 1000) {
+              assert.ok(firstStar.y >= personal.y + personal.height && score.y >= external.y + external.height,
+                `${id}: compact rating labels sit above their values`)
+            } else {
+              assert.ok(firstStar.x >= personal.x + personal.width && score.x >= external.x + external.width,
+                `${id}: wide rating labels sit next to their values`)
+            }
+          }
         }
         if (state === 'error' && ['actresses.profile', 'playlists.metadata'].includes(surface.method)) {
           assert.equal(await scope.getByText(surface.empty, { exact: true }).count(), 0, id)
@@ -253,6 +274,16 @@ try {
           const previous = results.find(item => item.width === width && item.metrics.settings)
           if (previous) assert.deepEqual(metrics.settings.nav, previous.metrics.settings.nav, `${id}: setting navigation moved`)
         }
+        if (surface.name === 'plugins-installed') {
+          const toolbar = page.getByRole('search')
+          const plugin = page.getByRole('listitem', { name: '合成开发插件' })
+          await toolbar.getByRole('button', { name: '插件排序' }).press('Enter')
+          await page.getByRole('option', { name: '字段覆盖' }).click()
+          await toolbar.getByPlaceholder('插件名、站点、字段').fill('fixture-no-match')
+          await plugin.waitFor({ state: 'hidden' })
+          await toolbar.getByRole('button', { name: '清空' }).click()
+          await plugin.waitFor()
+        }
         if (surface.depth) {
           metrics.detailDepth = await page.locator('[data-detail-pane]').count()
           assert.equal(metrics.detailDepth, surface.depth)
@@ -276,6 +307,12 @@ try {
         assert.deepEqual(await page.evaluate(() => window.fixtureUnexpected), [], `${id}: unknown API calls`)
         assert.deepEqual(errors, [], `${id}: browser exceptions`)
         if (surface.name === 'home') {
+          if (!theme.startsWith('glass-')) {
+            const [bar, search] = await Promise.all([titleBar.boundingBox(),
+              page.getByRole('searchbox', { name: '跨媒体库搜索' }).boundingBox()])
+            const inset = search.y - (bar.y + bar.height)
+            assert.ok(inset >= 4 && inset <= 8, `${id}: allow focus ring clearance below the title bar (got ${inset}px)`)
+          }
           const recent = page.locator('#home-recent')
           const discovery = page.locator('#home-discovery')
           const toggle = page.locator('button[aria-controls="home-recent"]')
@@ -298,6 +335,51 @@ try {
             assert.equal(await titleBar.getByText('媒体库', { exact: true }).count(), 0)
             assert.equal(await page.locator('main').getByText(libraryName, { exact: true }).count(), 0)
             await checkLibraryToolbar({ page, width, height, theme, id })
+            const more = page.getByRole('button', { name: 'FIX-001 功能菜单', exact: true })
+            await more.press('Enter')
+            const addToList = page.getByRole('menuitem', { name: '加入清单', exact: true })
+            await addToList.press('Enter')
+            const picker = page.getByRole('dialog', { name: /^加入播放清单/ })
+            await picker.waitFor()
+            await page.keyboard.press('Escape')
+            await picker.waitFor({ state: 'hidden' })
+            assert.ok(await more.evaluate(el => el === document.activeElement), `${id}: closing the picker restores the card menu trigger`)
+          }
+          if (surface.name === 'actresses' && theme.startsWith('glass-')) {
+            const header = page.getByRole('group', { name: surface.toolbar, exact: true })
+            const filter = header.getByRole('button', { name: '筛选', exact: true })
+            await input.press('Tab')
+            assert.ok(await filter.evaluate(el => el === document.activeElement), `${id}: search leads into the joined filter`)
+            await filter.press('Enter')
+            const dialog = header.getByRole('dialog', { name: '筛选' })
+            await dialog.waitFor()
+            const [panel, bounds] = await Promise.all([dialog.boundingBox(), header.boundingBox()])
+            assert.ok(panel.x >= bounds.x && panel.x + panel.width <= bounds.x + bounds.width, `${id}: filter fits the header`)
+            await dialog.getByRole('button', { name: '完成' }).press('Escape')
+            await dialog.waitFor({ state: 'hidden' })
+            assert.ok(await filter.evaluate(el => el === document.activeElement), `${id}: dismissal restores focus`)
+            const gender = header.getByRole('group', { name: '性别筛选' }).getByRole('button', { pressed: true })
+            const sort = header.getByRole('group', { name: '排序字段' }).getByRole('button', { pressed: true })
+            assert.equal(await gender.evaluate(el => getComputedStyle(el, '::before').backgroundColor),
+              await sort.evaluate(el => getComputedStyle(el).backgroundColor), `${id}: selected filters and sort share their tint`)
+            const card = page.locator('[data-actress-card]').first()
+            const before = (await card.boundingBox()).y
+            await card.hover()
+            await card.getByRole('button', { name: /^选择 / }).click()
+            await header.getByRole('toolbar', { name: '多选操作' }).waitFor()
+            assert.ok(Math.abs((await card.boundingBox()).y - before) < 1, `${id}: multi-select preserves the list position`)
+            await header.getByRole('button', { name: '取消选择' }).click()
+          }
+          if (surface.name === 'director' && theme.startsWith('glass-') && width === 1000) {
+            const header = page.getByRole('group', { name: surface.toolbar })
+            const add = header.getByRole('button', { name: '新增' })
+            const [field, action, sort] = await Promise.all([input.boundingBox(), add.boundingBox(),
+              header.getByRole('group', { name: '排序字段' }).boundingBox()])
+            assert.ok(sort.y >= field.y + field.height, `${id}: sort wraps below the search field`)
+            const gap = await header.evaluate(el => parseFloat(getComputedStyle(el.firstElementChild).columnGap))
+            assert.ok(Math.abs(action.x - field.x - field.width - gap) <= 1, `${id}: the count below does not shorten the search field`)
+            await input.press('Tab')
+            assert.ok(await add.evaluate(el => el === document.activeElement), `${id}: Tab follows the first row`)
           }
           await input.focus()
           await page.keyboard.press('Tab')

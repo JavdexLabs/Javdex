@@ -57,7 +57,7 @@ export default function LibraryCoverControl({ inline, disabled }: { inline: bool
   }
 
   return (
-    <div className={styles.anchor} data-inline={inline || undefined}>
+    <div className={styles.anchor}>
       <Button ref={trigger} size="sm" variant={inline ? 'ghost' : 'default'} className={styles.trigger}
         disabled={disabled} aria-label="封面显示" aria-description={`${ratio.label}，${size.title}`}
         title={`调整封面比例和大小（${ratio.label} · ${size.title}）`}

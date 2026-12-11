@@ -4,13 +4,6 @@
   flex: none;
 }
 
-.anchor[data-inline]::before {
-  content: '';
-  height: 18px;
-  margin-inline-end: var(--form-label-gap);
-  border-inline-start: 1px solid var(--border-subtle);
-}
-
 .trigger {
   gap: 6px;
   height: var(--toolbar-control-h, var(--control-h-md));

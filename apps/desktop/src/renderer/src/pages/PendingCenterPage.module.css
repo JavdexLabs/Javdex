@@ -51,6 +51,13 @@
   min-height: var(--control-h-md);
 }
 
+@scope (:root[data-theme^='glass-']) {
+  .typeFilter > button[aria-selected='true'] {
+    border-color: transparent;
+    color: var(--text-accent);
+  }
+}
+
 .tabLabel {
   display: inline-flex;
   align-items: center;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Outlet, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom'
-import { Bot, ListPlus, Pencil, Play, SearchCheck, SearchX } from 'lucide-react'
+import { Bot, FileVideo, Link2, ListPlus, Pencil, Play, SearchCheck, SearchX } from 'lucide-react'
 import type {
   Video,
   VideoResourceDetail
@@ -36,6 +36,7 @@ import {
   getVideoScrapeStatusLabel
 } from '../components/VideoDetailMeta'
 import VideoDetailRatings from '../components/VideoDetailRatings'
+import { ProgressFile } from '../components/DialogProgress'
 import ImagePreviewLightbox from '../components/ImagePreviewLightbox'
 import { useHistoryBackedImagePreviewState } from '../components/ImagePreviewOverlayContext'
 import DetailActionBar from '../components/DetailActionBar'
@@ -43,7 +44,7 @@ import DetailPane, { DetailPaneOverlay } from '../components/DetailPane'
 import DetailSectionTitle from '../components/DetailSectionTitle'
 import { DetailSection, DetailSectionCount, DetailSectionHead } from '../components/DetailSection'
 import EmptyState from '../components/EmptyState'
-import { UI_ICON } from '../components/iconDefaults'
+import { UI_ICON, UI_ICON_MD } from '../components/iconDefaults'
 import { useAppBackground } from '../components/AppBackgroundContext'
 import ActressAvatar from '../components/ActressAvatar'
 import type { VideoEditInput } from '@shared/videoTypes'
@@ -676,6 +677,7 @@ export default function DetailPage(): JSX.Element {
   const codeParts = splitVideoCode(video.code)
   const primaryResource = video.resources.find(resource => resource.is_primary)
   const hasPrimaryResource = Boolean(primaryResource)
+  const primaryKindLabel = primaryResource && VIDEO_RESOURCE_KIND_LABELS[primaryResource.kind]
   const primaryName = primaryResource?.display_name?.trim() || (primaryResource?.kind === 'local'
     ? primaryResource.display_locator.split(/[\\/]/).pop()
     : null)
@@ -878,9 +880,15 @@ export default function DetailPage(): JSX.Element {
                 ]}
               />
               {primaryResource && (
-                <div className={styles.playbackSource}>
-                  <span title={primaryName ?? undefined}>
-                    {VIDEO_RESOURCE_KIND_LABELS[primaryResource.kind]}{primaryName && ` · ${primaryName}`}
+                <div className={styles.playbackSource} role="group" aria-label="播放来源">
+                  <span className={styles.sourceIdentity}>
+                    <span className={styles.sourceIcon}>
+                      {primaryResource.kind === 'local' ? <FileVideo {...UI_ICON_MD} /> : <Link2 {...UI_ICON_MD} />}
+                    </span>
+                    {primaryName && <ProgressFile name={primaryName} />}
+                    {primaryName !== primaryKindLabel && (
+                      <span className={primaryName ? styles.sourceKind : undefined}>{primaryKindLabel}</span>
+                    )}
                   </span>
                   {video.resources.length > 1 && (
                     <Button size="sm" variant="ghost" onClick={() => {

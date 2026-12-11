@@ -2,7 +2,7 @@
   position: relative;
 }
 
-/* Align to the filter end of the search field, clamped to the library header. */
+/* Align with the search field while keeping the panel inside the page header. */
 .anchor[data-joined] {
   position: static;
   flex: none;

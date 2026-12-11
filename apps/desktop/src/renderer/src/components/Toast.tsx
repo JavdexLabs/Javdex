@@ -8,10 +8,11 @@ interface ToastItem {
   id: number
   message: string
   kind: ToastKind
+  replaceKey?: string
 }
 
 interface ToastCtx {
-  show: (message: string, kind?: ToastKind) => void
+  show: (message: string, kind?: ToastKind, replaceKey?: string) => void
 }
 
 const Ctx = createContext<ToastCtx>({ show: () => {} })
@@ -43,10 +44,13 @@ export function ToastProvider({ children }: { children: ReactNode }): JSX.Elemen
     if (trigger?.isConnected && document.activeElement === document.body) trigger.focus()
   }, [detail])
 
-  const show = useCallback((message: string, kind: ToastKind = 'info') => {
+  const show = useCallback((message: string, kind: ToastKind = 'info', replaceKey?: string) => {
     const id = ++counter
-    setItems((prev) => kind === 'error' && prev.some(item => item.kind === kind && item.message === message)
-      ? prev : [...prev, { id, message, kind }])
+    setItems(prev => {
+      if (kind === 'error' && prev.some(item => item.kind === kind && item.message === message)) return prev
+      const remaining = replaceKey ? prev.filter(item => item.replaceKey !== replaceKey) : prev
+      return [...remaining, { id, message, kind, replaceKey }]
+    })
     if (kind === 'error') return
     const timer = setTimeout(() => {
       timers.current.delete(timer)

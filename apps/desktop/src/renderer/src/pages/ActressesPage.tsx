@@ -70,6 +70,7 @@ import { useInfiniteActressList } from '../query/useInfiniteActressList'
 import VirtualActressGrid from '../components/VirtualActressGrid'
 import Button from '../components/Button'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
+import { useTheme } from '../components/ThemeProvider'
 import styles from './ActressesPage.module.css'
 
 const ACTRESS_SORT_OPTIONS: SortSwitchOption<ActressListSortBy>[] = [
@@ -98,6 +99,7 @@ export default function ActressesPage(): JSX.Element {
   const location = useLocation()
   const toast = useToast()
   const { session: desktopSession } = useDesktopSession()
+  const glass = useTheme().appearance.appearanceMode === 'glass'
   const [searchParams, setSearchParams] = useSearchParams()
   const detailOpen = Boolean(useMatch({ path: ROUTE_MATCH.actressDetailOpen, end: false }))
 
@@ -436,10 +438,16 @@ export default function ActressesPage(): JSX.Element {
     })
   }
   const emptyDueToFilter = Boolean(debouncedQ.trim()) || hasAppliedFilters
+  const conflictAction = pendingConflictCount > 0 && (
+    <Button size="sm" className={styles.conflictEntry} onClick={() => navigate(pendingCenterPath({ type: 'actress' }))}>
+      <CircleAlert {...UI_ICON_SM} aria-hidden />
+      待确认 {pendingConflictCount}
+    </Button>
+  )
 
   return (
     <ListPage >
-      <PageHeader>
+      <PageHeader role="group" aria-label="演员工具栏">
         <ListToolbar
           selection={selectionMode && (
             <SelectionToolbar
@@ -475,24 +483,14 @@ export default function ActressesPage(): JSX.Element {
             ariaLabel: '搜索演员',
             onChange: setSearchInput
           }}
-          controls={
+          filter={
             <>
-              {pendingConflictCount > 0 ? (
-                <Button
-                  type="button"
-
-                  size="sm"
-                  className={styles.conflictEntry}
-                  onClick={() => navigate(pendingCenterPath({ type: 'actress' }))}
-                >
-                  <CircleAlert {...UI_ICON_SM} aria-hidden />
-                  待确认 {pendingConflictCount}
-                </Button>
-              ) : null}
-              <FilterPanelAnchor>
-                <FilterTrigger ref={filterBtnRef} open={filterOpen} active={hasAppliedFilters} onClick={() => setFilterOpen((open) => !open)} />
+              {!glass && conflictAction}
+              <FilterPanelAnchor joined={glass}>
+                <FilterTrigger ref={filterBtnRef} open={filterOpen} active={hasAppliedFilters}
+                  joined={glass} disabled={selectionMode} onClick={() => setFilterOpen((open) => !open)} />
                 <ActressFilterPopover
-                  open={filterOpen}
+                  open={filterOpen && !detailOpen && !selectionMode}
                   anchorRef={filterBtnRef}
                   showFaceFilter={faceFilterAvailable}
                   state={{ status: statusFilter, avatar: avatarFilter }}
@@ -519,6 +517,11 @@ export default function ActressesPage(): JSX.Element {
                   onClose={() => setFilterOpen(false)}
                 />
               </FilterPanelAnchor>
+            </>
+          }
+          actions={glass && conflictAction}
+          controls={
+            <>
               <SegmentedControl variant="toolbar" role="group" aria-label="性别筛选">
                 <SegmentedOption
                   type="button"

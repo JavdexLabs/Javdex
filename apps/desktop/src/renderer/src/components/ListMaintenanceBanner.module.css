@@ -54,7 +54,7 @@
   background: var(--text-accent);
 }
 
-@container library-header (width < 960px) {
+@container list-toolbar (width < 960px) {
   .root[data-inline]:not([data-busy]) {
     --notice-detail-display: none;
   }

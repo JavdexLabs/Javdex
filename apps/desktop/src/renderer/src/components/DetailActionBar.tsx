@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Ellipsis } from 'lucide-react'
 import { useFloatingLayer } from '../hooks/useFloatingLayer'
+import { moveMenuItemFocus } from '../lib/menuNavigation'
 import { useInteractionLayer } from '../interaction/useInteractionLayer'
 import DetailIconButton from './DetailIconButton'
 import { DetailMenuAnchor, DetailMenuItem, DetailMenuPanel, DetailMenuSeparator } from './DetailMenu'
@@ -102,23 +103,13 @@ export default function DetailActionBar({
 
   const moveMenuFocus = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (!menuOpen || event.defaultPrevented || event.nativeEvent.isComposing) return
-    const { key, currentTarget } = event
-    if (key === 'Tab' && event.shiftKey && event.target !== moreButtonRef.current) {
+    if (event.key === 'Tab' && event.shiftKey && event.target !== moreButtonRef.current) {
       event.preventDefault()
       moreButtonRef.current?.focus({ preventScroll: true })
       setMoreOpen(false)
       return
     }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) return
-    const items = Array.from(currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:enabled'))
-    if (!items.length) return
-    event.preventDefault()
-    const index = items.findIndex((item) => item === document.activeElement)
-    const step = key === 'ArrowUp' ? -1 : 1
-    const next = key === 'Home' || (key === 'ArrowDown' && index < 0) ? 0
-      : key === 'End' || index < 0 ? items.length - 1
-      : (index + step + items.length) % items.length
-    items[next]?.focus()
+    moveMenuItemFocus(event)
   }
 
   return (

@@ -17,7 +17,7 @@
   --segmented-padding: 0 12px;
   --segmented-font-size: 12px;
 
-  height: var(--toolbar-control-h);
+  height: var(--toolbar-control-h, var(--control-h-md));
 }
 
 .root[data-variant='stretch'] {
@@ -70,7 +70,7 @@
 }
 
 .option:where([aria-pressed='false']) + .option:where([aria-pressed='false'])::after {
-  content: '';
+  content: var(--segmented-divider, '');
   position: absolute;
   inset-block: 25%;
   inset-inline-start: -1px;
@@ -103,7 +103,7 @@
   outline-offset: -3px;
 }
 
-:where(.root[data-variant='subtle']) > .option:disabled {
+.option:disabled {
   cursor: not-allowed;
   opacity: 0.5;
 }
@@ -121,6 +121,27 @@
 }
 
 @scope (:root[data-theme^='glass-']) {
+  .root[data-variant='toolbar'] {
+    --segmented-divider: none;
+
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  :where(.root[data-variant='toolbar']) > .option:where(:enabled):hover::before {
+    background: var(--surface-control-hover);
+  }
+
+  :where(.root[data-variant='toolbar']) > .option[aria-pressed='true'] {
+    color: var(--text-accent);
+    font-weight: 700;
+  }
+
+  :where(.root[data-variant='toolbar']) > .option[aria-pressed='true']::before {
+    background: var(--surface-selected);
+  }
+
   .root[data-variant='subtle'] {
     --segmented-selected-surface: var(--surface-selected);
     --segmented-selected-shadow: none;

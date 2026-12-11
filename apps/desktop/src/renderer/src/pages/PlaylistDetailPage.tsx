@@ -26,6 +26,7 @@ import { UI_ICON } from '../components/iconDefaults'
 import { useDismissOverlaysOnNavigate } from '../hooks/useDismissOverlaysOnNavigate'
 import RelatedLinksList from '../components/RelatedLinksList'
 import Button from '../components/Button'
+import { useTheme } from '../components/ThemeProvider'
 import PlaylistCover from '../components/PlaylistCover'
 import { playlistCoverSource } from '../components/playlistCoverSource'
 import DetailPane, { DetailPaneOverlay, DetailTitleInfo } from '../components/DetailPane'
@@ -47,6 +48,7 @@ const PLAYLIST_VIDEO_SORT_OPTIONS: SortSwitchOption<PlaylistVideoSortBy>[] = [
 ]
 
 export default function PlaylistDetailPage(): JSX.Element {
+  const glass = useTheme().appearance.appearanceMode === 'glass'
   const { playlistId: playlistIdParam } = useParams()
   const playlistId = Number(playlistIdParam)
   const recent = playlistId === RECENT_PLAYBACK_LIST_ID
@@ -282,6 +284,7 @@ export default function PlaylistDetailPage(): JSX.Element {
             className={styles.filter}
             type="button"
             size="sm"
+            variant={glass ? 'ghost' : 'default'}
             aria-label={filterLabel}
             title={filterLabel}
             aria-expanded={resourceFilterOpen}

@@ -240,21 +240,55 @@
 
 .playbackSource {
   display: flex;
+  align-self: flex-start;
   align-items: center;
+  gap: 4px var(--form-label-gap);
   min-width: 0;
-  margin-top: -5px;
-  gap: 6px;
-  color: var(--text-secondary);
-  font-size: 12px;
+  max-width: 100%;
+  margin-block-start: -4px;
 }
 
-.playbackSource > span {
-  overflow: hidden;
+.sourceIdentity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--form-label-gap);
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
   white-space: nowrap;
-  text-overflow: ellipsis;
   user-select: text;
 }
 
+.sourceIcon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--text-muted) 10%, transparent);
+}
+
+.sourceKind {
+  flex: none;
+  padding-inline-start: var(--form-label-gap);
+  border-inline-start: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.15;
+}
+
 .playbackSource > button {
-  flex-shrink: 0;
+  flex: none;
+  white-space: nowrap;
+}
+
+@container detail-page (max-width: 320px) {
+  .playbackSource {
+    flex-wrap: wrap;
+  }
 }

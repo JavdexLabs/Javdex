@@ -17,7 +17,7 @@
 .toolbar {
   flex-wrap: wrap;
   min-height: 48px;
-  padding: 8px 10px;
+  padding: var(--chrome-padding, 8px 10px);
 }
 
 .toolbarStart,
@@ -83,10 +83,6 @@
   background: color-mix(in srgb, var(--text-primary) 10%, transparent);
 }
 
-.toolbarKindToggle {
-  flex-shrink: 0;
-}
-
 .statusPill[data-status='running'] {
   border-color: var(--border-info);
   background: var(--surface-selected);
@@ -141,60 +137,35 @@
   }
 }
 
-.kindToggle {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  padding: 4px;
-  overflow-x: auto;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-nav, var(--radius-sm));
-  background: var(--surface-control);
-}
+@scope (:root:not([data-theme^='glass-'])) {
+  .kindToggle[data-variant='toolbar'] {
+    --segmented-min-width: 52px;
 
-.kindButton {
-  flex: 0 0 auto;
-  min-width: 52px;
-  min-height: var(--control-h-sm);
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-nav, var(--radius-sm));
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--settings-fs-secondary, 12px);
-  font-weight: var(--settings-fw-title, 700);
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background var(--motion-fast),
-    border-color var(--motion-fast),
-    color var(--motion-fast);
-}
+    height: auto;
+    gap: 4px;
+    padding: 4px;
+  }
 
-.kindToggle .kindButton {
-  flex: 1;
-}
+  .kindToggle > button {
+    min-height: var(--control-h-sm);
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    font-weight: var(--settings-fw-title, 700);
+  }
 
-.kindButton:focus-visible {
-  border-color: var(--border-strong);
-  outline: none;
-  background: var(--surface-control-hover);
-  color: var(--text-primary);
-}
+  .kindToggle > button::before {
+    content: none;
+  }
 
-.kindButton:disabled {
-  cursor: not-allowed;
-}
+  .kindToggle > button[aria-pressed='true'] {
+    border-color: var(--border-accent);
+    background: var(--surface-selected);
+    color: var(--text-primary);
+  }
 
-.kindButton:hover:not(:disabled) {
-  border-color: var(--border-strong);
-  background: var(--surface-control-hover);
-  color: var(--text-primary);
-}
-
-.kindButtonActive {
-  border-color: var(--border-accent);
-  background: var(--surface-selected);
-  color: var(--text-primary);
+  .kindToggle > button:where(:enabled):hover {
+    border-color: var(--border-strong);
+    background: var(--surface-control-hover);
+    color: var(--text-primary);
+  }
 }

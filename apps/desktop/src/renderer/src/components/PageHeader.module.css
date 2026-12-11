@@ -4,10 +4,18 @@
   --toolbar-control-h: var(--control-h-md);
 
   margin-inline: var(--window-inset, var(--chrome-inset, 0));
-  padding: var(--chrome-padding, 16px 24px 12px);
+
+  /* The classic title bar provides the gap above the controls. Leave room for their focus ring. */
+  padding: var(--chrome-padding, var(--focus-ring-space) var(--page-pad-x) var(--form-field-gap));
   border-radius: var(--radius-sheet, 0);
   border-bottom: 1px solid var(--page-header-border, var(--border-subtle));
   background: var(--page-header-background, color-mix(in srgb, var(--surface-base) 92%, var(--surface-panel)));
   box-shadow: var(--page-header-shadow, var(--shadow-chrome, none));
   transition: background var(--motion-med), border-color var(--motion-med);
+}
+
+@scope (:root[data-theme^='glass-']) {
+  .root {
+    container: list-toolbar / inline-size;
+  }
 }

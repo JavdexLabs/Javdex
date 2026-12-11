@@ -6,6 +6,13 @@
   gap: var(--form-label-gap);
 }
 
+@scope (:root[data-theme^='glass-']) {
+  .filter[aria-expanded='true'] {
+    background: var(--surface-selected);
+    color: var(--text-accent);
+  }
+}
+
 @container detail-title (max-width: 460px) {
   .filterLabel {
     display: none;

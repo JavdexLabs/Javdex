@@ -27,3 +27,16 @@ it('falls back to the newest valid score and hides the group when no scores rema
   assert.doesNotMatch(render([]), /外部评分/)
   assert.doesNotMatch(render([{ ...rating('Empty', 1, ''), rating_average: null }]), /外部评分/)
 })
+
+it('shows a zero score and includes the vote count only when it is known and positive', () => {
+  const stat = { ...rating('JavDB', 1, ''), rating_average: 0, rating_count: 5920 }
+  const markup = render([stat])
+  assert.match(markup, />0<\/span>/)
+  assert.match(markup, /title="JavDB · 5,920 人"/)
+  assert.match(markup, /> · 5,920 人<\/span>/)
+  for (const rating_count of [null, 0]) {
+    const withoutCount = render([{ ...stat, rating_count }])
+    assert.match(withoutCount, /title="JavDB"/)
+    assert.doesNotMatch(withoutCount, / 人/)
+  }
+})

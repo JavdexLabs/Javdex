@@ -38,6 +38,16 @@
   color: var(--text-accent);
 }
 
+@scope (:root[data-theme^='glass-']) {
+  .filters {
+    --radius-control: var(--radius-nav);
+  }
+
+  .libraryFilter[aria-pressed='true'] {
+    border-color: transparent;
+  }
+}
+
 .libraryDot {
   display: inline-block;
   width: 6px;

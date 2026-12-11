@@ -3,6 +3,7 @@ import IconButton from './IconButton'
 import SelectControl from './SelectControl'
 import styles from './SortSwitch.module.css'
 import { UI_ICON } from './iconDefaults'
+import { useTheme } from './ThemeProvider'
 
 export interface SortSwitchOption<T extends string> {
   value: T
@@ -17,7 +18,6 @@ interface Props<T extends string> {
   dir: 'asc' | 'desc'
   onChange: (value: T, dir: 'asc' | 'desc') => void
   compact?: boolean
-  inline?: boolean
   quickValues?: T[]
 }
 
@@ -28,9 +28,9 @@ export default function SortSwitch<T extends string>({
   dir,
   onChange,
   compact = false,
-  inline = false,
   quickValues
 }: Props<T>): JSX.Element {
+  const inline = useTheme().appearance.appearanceMode === 'glass'
   const active = options.find((option) => option.value === value)
   const nextDir = dir === 'asc' ? 'desc' : 'asc'
   const quickOptions = options.filter((option) => !quickValues || quickValues.includes(option.value))

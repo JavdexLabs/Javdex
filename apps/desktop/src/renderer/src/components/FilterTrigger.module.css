@@ -24,14 +24,6 @@
   border-radius: var(--radius-nav);
 }
 
-.root[data-joined]::before {
-  content: '';
-  position: absolute;
-  inset-block: 24%;
-  inset-inline-start: -1px;
-  border-inline-start: 1px solid var(--border-subtle);
-}
-
 .chevron {
   display: inline-flex;
   align-items: center;

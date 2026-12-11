@@ -36,7 +36,27 @@ export async function checkDetailOperations({ page, name, width, theme, output }
   const buttons = await toolbar.getByRole('button').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().y))
   assert.equal(new Set(buttons).size, 1, 'Keep the More button on the same row as Play')
   assert.equal(await page.locator('[data-resource-row]').count(), last ? 1 : 3)
+  const source = page.getByRole('group', { name: '播放来源', exact: true })
+  const filename = source.getByTitle(strm ? '测试资源 11' : /制作特辑\.mp4$/)
+  const file = await filename.boundingBox()
+  const kind = await source.getByText(strm ? '视频直链' : '本地文件', { exact: true }).boundingBox()
+  assert.ok(file && kind && file.y >= actions.y + actions.height && file.x + file.width <= kind.x,
+    'The playback source shows the name followed by its kind beneath the toolbar')
+  if (!strm) {
+    assert.ok(await filename.evaluate(el => {
+      const tail = document.createRange()
+      tail.selectNodeContents(el.lastChild)
+      return tail.toString().endsWith('.mp4') && tail.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1
+    }), 'The filename extension stays visible')
+  }
+  const switchSource = source.getByRole('button', { name: '切换资源（3）', exact: true })
+  assert.equal(await source.getByRole('button').count(), last ? 0 : 1)
   await snapshot('page')
+  if (!last) {
+    await switchSource.press('Enter')
+    const resources = page.getByRole('region', { name: '影片资源', exact: true })
+    assert.ok(await resources.evaluate(node => node === document.activeElement), 'Resource switching focuses the list')
+  }
   if (last) {
     if (!strm) {
       const playButtons = [

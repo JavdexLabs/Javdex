@@ -54,6 +54,15 @@
   app-region: no-drag;
 }
 
+@scope (:root[data-theme^='glass-']) {
+  .controls:has(button) {
+    padding-inline: 2px;
+    border-radius: var(--radius-nav);
+    background: var(--surface-chrome);
+    box-shadow: var(--shadow-chrome);
+  }
+}
+
 .overlay {
   position: absolute;
   z-index: 2;

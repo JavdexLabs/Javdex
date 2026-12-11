@@ -9,7 +9,6 @@ import {
 } from 'react'
 import { desktopPalette, normalizeAppearance, type DesktopAppearance } from '@shared/desktop/appearance'
 import { PRIVACY_MODE_SCOPES } from '@shared/settingsTypes'
-import { api } from '../api'
 import { applyPrivacyMode, readCachedPrivacyMode, type PrivacyModeSettings } from '../privacyMode'
 import { applyTheme, cacheAppearance, readCachedAppearance } from '../theme'
 
@@ -50,7 +49,7 @@ export function ThemeProvider({ children }: { children: ReactNode }): JSX.Elemen
     const privacyRevision = privacyRevisionRef.current
     const themeRevision = themeRevisionRef.current
     let cancelled = false
-    themeQueueRef.current = api.settings
+    themeQueueRef.current = window.api.settings
       .get()
       .then((s) => {
         if (cancelled) return
@@ -80,7 +79,7 @@ export function ThemeProvider({ children }: { children: ReactNode }): JSX.Elemen
       .catch(() => {})
       .then(async () => {
         try {
-          await api.settings.update(next)
+          await window.api.settings.update(next)
           savedThemeRef.current = next
           cacheAppearance(next)
         } catch (error) {

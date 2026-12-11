@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { navigateToVideoDetail } from '../listView/listNavigation'
+import { moveMenuItemFocus } from '../lib/menuNavigation'
 import type { Video, VideoCard } from '@shared/videoTypes'
 import { assetUrl } from '../api'
 import { useDisplayMode } from './DisplayModeContext'
-import { useEscapeKey } from '../hooks/useEscapeKey'
 import { useDismissOverlaysOnNavigate } from '../hooks/useDismissOverlaysOnNavigate'
 import { Ellipsis, Film, ListMinus, Pencil } from 'lucide-react'
-import IconButton from './IconButton'
-import MediaTileActionButton from './MediaTileActionButton'
-import { UI_ICON, UI_ICON_SM } from './iconDefaults'
+import FloatingLayer from './FloatingLayer'
+import { PosterActionButton, PosterActions } from './PosterActions'
+import { prepareMediaTileAction } from './MediaTileActionButton'
+import { UI_ICON } from './iconDefaults'
 import { getVideoResourceBadgeSummary } from './videoResourceBadges'
 import BuiltinPlaylistButton from './BuiltinPlaylistButton'
 import styles from './PosterCard.module.css'
@@ -89,10 +90,18 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
   const [tallCover, setTallCover] = useState<string | null>(null)
   const [failedCover, setFailedCover] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
-  const menuRef = useRef<HTMLDivElement>(null)
-  const hasQuickActions = Boolean(
-    onAddToPlaylist || onScrape || onMarkScrapeSuccess || onDelete || (onEdit && builtinActions === 'all')
-  )
+  const moreRef = useRef<HTMLButtonElement>(null)
+  const firstItemRef = useRef<HTMLButtonElement>(null)
+  const menuId = useId()
+  const menuItems = [
+    { label: '编辑元数据', run: builtinActions === 'all' ? onEdit : undefined },
+    { label: '加入清单', run: onAddToPlaylist },
+    { label: '刮削元数据', run: onScrape },
+    { label: '标记为刮削成功', run: video.scraped_status !== 1 ? onMarkScrapeSuccess : undefined },
+    { label: deleteLabel, run: onDelete, danger: true }
+  ].filter(item => item.run)
+  const hasMenu = menuItems.length > 0
+  const hasActions = Boolean(builtinActions || onEdit || onRemove || hasMenu)
   const resourceBadges = getVideoResourceBadgeSummary(video.resource_kinds ?? [])
 
   const dismissMenu = useCallback(() => {
@@ -100,17 +109,19 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
   }, [])
 
   useDismissOverlaysOnNavigate(dismissMenu, location.pathname)
-
-  useEscapeKey(() => setMenuOpen(false), menuOpen)
-
   useEffect(() => {
-    if (!menuOpen) return
-    const onPointerDown = (e: PointerEvent): void => {
-      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false)
-    }
-    window.addEventListener('pointerdown', onPointerDown)
-    return () => window.removeEventListener('pointerdown', onPointerDown)
-  }, [menuOpen])
+    if (menuOpen && (selectionMode || !hasMenu)) dismissMenu()
+  }, [dismissMenu, hasMenu, menuOpen, selectionMode])
+  useEffect(() => {
+    const anchor = moreRef.current
+    if (!menuOpen || !anchor || typeof IntersectionObserver === 'undefined') return
+    // The portal survives clipping by the poster grid while the card scrolls away.
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) dismissMenu()
+    })
+    observer.observe(anchor)
+    return () => observer.disconnect()
+  }, [dismissMenu, menuOpen])
 
   const onCoverLoad = (e: React.SyntheticEvent<HTMLImageElement>): void => {
     const img = e.currentTarget
@@ -150,6 +161,17 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
     if (e.shiftKey) e.preventDefault()
     setMenuOpen(false)
     onToggleSelect?.(video, e)
+  }
+
+  const onMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return
+    if (event.key === 'Tab') {
+      moreRef.current?.focus({ preventScroll: true })
+      if (event.shiftKey) event.preventDefault()
+      dismissMenu()
+      return
+    }
+    moveMenuItemFocus(event)
   }
 
   return (
@@ -215,89 +237,43 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
             onClick={stopAndToggleSelect}
           />
         )}
-        {!selectionMode && onRemove && (
-          <MediaTileActionButton
-            action="delete"
-            className={`${styles.removeAction} ${styles.hoverControl}`}
-            icon={<ListMinus {...UI_ICON_SM} />}
-            label={`从清单移出 ${video.code}`}
-            title="移出清单"
-            disabled={removeDisabled}
-            onClick={() => {
-              setMenuOpen(false)
-              onRemove(video)
-            }}
-          />
-        )}
-        {!selectionMode && builtinActions && <BuiltinPlaylistButton video={video} kind="watch_later" className={`${styles.iconAction} ${styles.watchAction} ${styles.hoverControl}`} />}
-        {!selectionMode && builtinActions === 'all' && <BuiltinPlaylistButton video={video} kind="favorites" className={`${styles.iconAction} ${styles.hoverControl} ${styles.editAction}`} />}
-        {!selectionMode && onEdit && builtinActions !== 'all' && (
-          <IconButton
-            className={`${styles.iconAction} ${styles.editAction} ${styles.hoverControl}`}
-            icon={<Pencil {...UI_ICON} />}
-            label={`编辑 ${video.code} 元数据`}
-            title="编辑元数据"
-            onClick={(e) => stopAndRun(e, onEdit)}
-          />
-        )}
-        {!selectionMode && hasQuickActions && (
-          <div
-            ref={menuRef}
-            className={`${styles.menuWrap} ${styles.hoverControl}`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <IconButton
-              className={styles.iconAction}
-              icon={<Ellipsis {...UI_ICON} />}
-              label={`${video.code} 功能菜单`}
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              title="更多"
-              onClick={(e) => {
-                e.stopPropagation()
-                setMenuOpen((open) => !open)
-              }}
-            />
-            {menuOpen && (
-              <div className={styles.actionMenu} role="menu">
-                {onEdit && builtinActions === 'all' && <button type="button" role="menuitem" onClick={e => stopAndRun(e, onEdit)}>编辑元数据</button>}
-                {onAddToPlaylist && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={(e) => stopAndRun(e, onAddToPlaylist)}
-                  >
-                    加入清单
-                  </button>
-                )}
-                {onScrape && (
-                  <button type="button" role="menuitem" onClick={(e) => stopAndRun(e, onScrape)}>
-                    刮削元数据
-                  </button>
-                )}
-                {onMarkScrapeSuccess && video.scraped_status !== 1 && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={(e) => stopAndRun(e, onMarkScrapeSuccess)}
-                  >
-                    标记为刮削成功
-                  </button>
-                )}
-
-                {onDelete && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    data-danger="true"
-                    onClick={(e) => stopAndRun(e, onDelete)}
-                  >
-                    {deleteLabel}
-                  </button>
-                )}
-              </div>
+        {!selectionMode && hasActions && (
+          <PosterActions label={`${video.code} 快捷操作`}>
+            {onRemove && (
+              <PosterActionButton
+                className={styles.removeAction} icon={<ListMinus {...UI_ICON} />}
+                label={`从清单移出 ${video.code}`} hint="移出清单" disabled={removeDisabled}
+                onClick={event => { prepareMediaTileAction(event); dismissMenu(); onRemove(video) }}
+              />
             )}
-          </div>
+            {builtinActions === 'all' && <BuiltinPlaylistButton video={video} kind="favorites" />}
+            {onEdit && builtinActions !== 'all' && (
+              <PosterActionButton icon={<Pencil {...UI_ICON} />} label={`编辑 ${video.code} 元数据`}
+                hint="编辑元数据" onClick={e => stopAndRun(e, onEdit)} />
+            )}
+            {builtinActions && <BuiltinPlaylistButton video={video} kind="watch_later" />}
+            {hasMenu && (
+              <PosterActionButton ref={moreRef} icon={<Ellipsis {...UI_ICON} />} label={`${video.code} 功能菜单`}
+                hint="更多操作" aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuOpen ? menuId : undefined}
+                onClick={e => { e.stopPropagation(); setMenuOpen(open => !open) }} />
+            )}
+            {menuOpen && hasMenu && (
+              <FloatingLayer open anchorRef={moreRef} initialFocusRef={firstItemRef} side="top" align="end" offset={6}
+                className={styles.actionMenu} onClose={dismissMenu}>
+                <div role="menu" id={menuId} aria-label={`${video.code} 更多操作`} onKeyDown={onMenuKeyDown}>
+                  {menuItems.map((item, index) => (
+                    <button key={item.label} ref={index === 0 ? firstItemRef : undefined} type="button"
+                      role="menuitem" tabIndex={-1} data-danger={item.danger} onClick={event => {
+                        moreRef.current?.focus({ preventScroll: true })
+                        stopAndRun(event, item.run)
+                      }}>
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </FloatingLayer>
+            )}
+          </PosterActions>
         )}
       </div>
       <div className={styles.meta}>

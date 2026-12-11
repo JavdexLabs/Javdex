@@ -1,9 +1,11 @@
 import TextInput from '../TextInput'
-import { useMemo, useState } from 'react'
+import SearchInput from '../SearchInput'
+import { useMemo, useState, type ChangeEvent } from 'react'
 import type { ScraperPluginDescriptor } from '@shared/scrapeTypes'
 import { ALL_ACTRESS_SCRAPE_FIELDS, ALL_VIDEO_SCRAPE_FIELDS } from '@shared/scrapeTypes'
 import PluginCard from '../PluginCard'
 import SelectControl from '../SelectControl'
+import { useTheme } from '../ThemeProvider'
 import { SettingsCard, SettingsEmptyPanel, SettingsRow, SettingsSectionBlock } from './SettingsPrimitives'
 import type { PluginKind } from './PluginConfigModals'
 import Button from '../Button'
@@ -114,8 +116,14 @@ export default function PluginsSettingsPanel({
   onSetDefault: (kind: PluginKind, name: string) => void
   onCreateComposite: (kind: PluginKind) => void
 }): JSX.Element {
+  const glass = useTheme().appearance.appearanceMode === 'glass'
   const [searchQuery, setSearchQuery] = useState('')
   const [sortMode, setSortMode] = useState<PluginSortMode>('default')
+  const searchProps = {
+    value: searchQuery,
+    onChange: (event: ChangeEvent<HTMLInputElement>) => setSearchQuery(event.target.value),
+    placeholder: '插件名、站点、字段'
+  }
   const normalizedQuery = normalizeSearch(searchQuery)
   const videoPlugins = useMemo(
     () => [...videoUserPlugins, ...videoCompositePlugins],
@@ -226,18 +234,19 @@ export default function PluginsSettingsPanel({
       ) : (
         <>
           <div className={styles.toolbar} role="search">
-            <label className={styles.toolbarSearch}>
-              <span>搜索</span>
-              <TextInput
-                density="workspace" className={styles.searchInput}
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="插件名、站点、字段"
-              />
-            </label>
+            {glass ? (
+              <SearchInput variant="toolbar" fullWidth aria-label="搜索插件" {...searchProps} />
+            ) : (
+              <label className={styles.toolbarSearch}>
+                <span>搜索</span>
+                <TextInput density="workspace" className={styles.searchInput} {...searchProps} />
+              </label>
+            )}
             <label className={styles.toolbarSort}>
               <span>排序</span>
               <SelectControl
+                aria-label="插件排序"
+                variant={glass ? 'inline' : 'default'}
                 value={sortMode}
                 onChange={(event) => setSortMode(event.target.value as PluginSortMode)}
               >
@@ -247,7 +256,7 @@ export default function PluginsSettingsPanel({
               </SelectControl>
             </label>
             {searchQuery && (
-              <Button type="button" size="sm" onClick={() => setSearchQuery('')}>
+              <Button type="button" size="sm" variant={glass ? 'ghost' : 'default'} onClick={() => setSearchQuery('')}>
                 清空
               </Button>
             )}

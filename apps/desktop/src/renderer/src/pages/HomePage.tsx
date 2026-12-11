@@ -202,7 +202,7 @@ export default function HomePage(): JSX.Element {
 
   return (
     <ListPage >
-      <PageHeader className={styles.header}>
+      <PageHeader className={styles.header} role="group" aria-label="首页工具栏">
         <ListToolbar
           leading={
             <div className={styles.heading}>
@@ -224,7 +224,7 @@ export default function HomePage(): JSX.Element {
               </span>
             )
           }}
-          controls={hasSearch && (
+          filter={hasSearch && (
             <Button size="sm" variant="ghost" disabled={normalizedSearch !== urlSearch.trim()} onClick={openLibraryFilter}>
               按媒体库筛选
             </Button>

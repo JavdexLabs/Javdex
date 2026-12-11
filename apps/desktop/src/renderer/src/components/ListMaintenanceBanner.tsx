@@ -2,6 +2,7 @@ import { X } from 'lucide-react'
 import { UI_ICON_SM } from './iconDefaults'
 import IconButton from './IconButton'
 import Button from './Button'
+import { useTheme } from './ThemeProvider'
 import styles from './ListMaintenanceBanner.module.css'
 
 export default function ListMaintenanceBanner({
@@ -15,7 +16,6 @@ export default function ListMaintenanceBanner({
   primaryDisabled = false,
   primaryDisabledReason,
   secondaryDisabled = false,
-  inline = false,
   busy = false,
   className = ''
 }: {
@@ -29,10 +29,10 @@ export default function ListMaintenanceBanner({
   primaryDisabled?: boolean
   primaryDisabledReason?: string
   secondaryDisabled?: boolean
-  inline?: boolean
   busy?: boolean
   className?: string
 }): JSX.Element {
+  const inline = useTheme().appearance.appearanceMode === 'glass'
   return (
     <div className={`${styles.root}${className ? ` ${className}` : ''}`} role="status"
       data-inline={inline || undefined} data-busy={busy || undefined}>

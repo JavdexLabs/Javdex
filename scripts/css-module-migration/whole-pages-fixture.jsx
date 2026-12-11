@@ -68,7 +68,9 @@ const videoDetail = scopedVideoDetailSchema.parse({
   maker: null, publisher: null, director: null, series: null, maker_organization_id: null,
   publisher_organization_id: null, director_id: null, series_id: null, duration_seconds: 7200,
   last_scraped_at: null, updated_at: null, add_time: '2026-09-20T08:00:00Z',
-  external_stats: [], actresses: [], tags: [], links: [], assets: [], resource_count: 1,
+  external_stats: [{ id: 1, video_id: 1, source: 'JavDB', rating_average: 4.6, rating_count: 5920,
+    is_default: 1, fetched_at: '2026-09-20' }],
+  actresses: [], tags: [], links: [], assets: [], resource_count: 1,
   primary_resource_kind: 'local', resolved_duration_seconds: 7200,
   resources: [{ id: 11, video_id: 1, library_id: 3, root_id: 1, kind: 'local',
     display_name: '较长的影片资源文件名.mp4',
@@ -133,6 +135,10 @@ const conflictQueue = [{ normalizedName: conflictGroup.normalizedName, displayNa
 const pluginPackage = { schemaVersion: 1, kind: 'video', name: '合成开发插件', version: '1.0.0',
   description: '仅用于验证恢复工作区布局，不用于真实运行。', homepage: 'https://example.test',
   supportedFields: ['title'], code: 'module.exports = async ctx => ({ code: ctx.code, title: "合成资料" })' }
+const installedPlugins = scenario === 'plugins-installed' ? [{
+  kind: 'video', name: pluginPackage.name, version: pluginPackage.version, description: '工具栏验收插件',
+  source: 'user', removable: true, exportable: true, supportedFields: ['title']
+}] : []
 const pluginSnapshot = { cursor: 1, input: { mode: 'create', kind: 'video', siteName: pluginPackage.name,
   siteUrl: pluginPackage.homepage, supportedFields: ['title'] },
   result: { sessionId: 'fixture-plugin-session', status: 'waiting_user', package: pluginPackage,
@@ -204,7 +210,8 @@ const definitions = {
       })) }
     } },
   videos: { list: async (_scope, query) => catalog(videos, query), years: async () => [2026],
-    get: async (_scope, id) => detail({ ...videoDetail, id, resources: videoDetail.resources.map(resource => ({ ...resource, video_id: id })) },
+    get: async (_scope, id) => detail({ ...videoDetail, id, external_stats: id === videoDetail.id ? videoDetail.external_stats : [],
+      resources: videoDetail.resources.map(resource => ({ ...resource, video_id: id })) },
       scenario === 'stack-video' && id === 2 ? state : catalogState) },
   playlists: { onWatchLaterRemoved: subscribe, listPage: async query => catalog(playlists, query, { hasExactName: false }),
     metadata: async () => detail({ id: 1, generation: 1, revision: 1,
@@ -230,7 +237,7 @@ const definitions = {
     onBatchProgress: subscribe, onRematchBatchProgress: subscribe,
     pagePending: async query => catalog(pendingScenario ? scrapeQueue : [], query, {}, pendingScenario ? 'ready' : catalogState),
     getPending: async () => detail(pendingScrape),
-    listPlugins: async () => [], listPluginDetails: async () => [], onVideoBatchProgress: subscribe,
+    listPlugins: async () => installedPlugins.map(plugin => plugin.name), listPluginDetails: async () => installedPlugins, onVideoBatchProgress: subscribe,
     videoBatchCount: async () => 48 },
   actressScrape: { conflictSummary: async () => ({ groupCount: pendingScenario ? 1 : 0,
     conflictGroupCount: pendingScenario ? 1 : 0, applicableGroupCount: 0, pendingScrapeCount: pendingScenario ? 1 : 0, pendingNameClaimGroupCount: 0 }),

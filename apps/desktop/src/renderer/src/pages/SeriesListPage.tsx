@@ -50,7 +50,7 @@ export default function SeriesListPage(): JSX.Element {
   }
   return (
     <ListPage >
-      <PageHeader >
+      <PageHeader role="group" aria-label="系列工具栏">
         <ListToolbar
           search={{
             value: searchInput,
@@ -59,20 +59,20 @@ export default function SeriesListPage(): JSX.Element {
             onChange: setSearchInput
           }}
           controls={
-            <>
-              <SortSwitch
-                label="排序"
-                options={SORT_OPTIONS}
-                value={sortBy}
-                dir={sortDir}
-                compact
-                onChange={patchSort}
-              />
-              <Button type="button" variant="primary" size="sm" onClick={() => setCreating(true)}>
-                <Plus {...UI_ICON_SM} aria-hidden />
-                新增
-              </Button>
-            </>
+            <SortSwitch
+              label="排序"
+              options={SORT_OPTIONS}
+              value={sortBy}
+              dir={sortDir}
+              compact
+              onChange={patchSort}
+            />
+          }
+          actions={
+            <Button type="button" variant="primary" size="sm" onClick={() => setCreating(true)}>
+              <Plus {...UI_ICON_SM} aria-hidden />
+              新增
+            </Button>
           }
           resultCount={
             <ResultCount width="facet" aria-live="polite">

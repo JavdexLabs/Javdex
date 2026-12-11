@@ -4,13 +4,6 @@
   gap: 20px;
 }
 
-@scope (:root[data-theme^='glass-']) {
-  .header {
-    --page-header-background: transparent;
-    --page-header-shadow: none;
-  }
-}
-
 .heading {
   flex: 0 0 auto;
   min-width: 140px;

@@ -12,10 +12,10 @@
   justify-content: space-between;
   gap: 10px;
   flex-shrink: 0;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-chrome, var(--border-subtle));
   border-radius: var(--radius-sheet, var(--radius-md));
-  background: var(--surface-sheet, var(--surface-panel));
-  box-shadow: var(--shadow-sheet, none);
+  background: var(--surface-chrome, var(--surface-sheet, var(--surface-panel)));
+  box-shadow: var(--shadow-chrome, var(--shadow-sheet, none));
 }
 
 .main {

@@ -315,6 +315,7 @@ function FaceScan() {
 }
 const { default: MediaTileActionButton } = await import('../../apps/desktop/src/renderer/src/components/MediaTileActionButton')
 const { default: VirtualPosterGrid } = await import('../../apps/desktop/src/renderer/src/components/VirtualPosterGrid')
+const { ToastProvider } = await import('../../apps/desktop/src/renderer/src/components/Toast')
 const { default: VirtualActressGrid } = await import('../../apps/desktop/src/renderer/src/components/VirtualActressGrid')
 const actresses = Array.from({ length: 200 }, (_, index) => ({ id: index + 1, main_name: `演员-${index + 1}`, gender: 'female', avatar_path: null, video_count: 1, scraped_status: 1 }))
 function ActressGrid() {
@@ -557,19 +558,19 @@ function PluginDevCodeModalFixture() {
   return <main data-plugin-code-modal-host>{open && <PluginDevCodeModal kind="video" pluginName="Fixture Plugin"
     code={Array.from({ length: 14 }, () => fixturePluginCode).join('\n\n')} onClose={() => setOpen(false)} />}</main>
 }
-function PluginDevKindToggleFixture() {
+function PluginDevKindToggle({ disabled = false }) {
   const [kind, setKind] = useState('video')
+  return <SegmentedControl variant="toolbar" className={pluginDevPanelStyles.kindToggle} aria-label="插件类型">
+    {['video', 'actress'].map(value => <SegmentedOption key={value} selected={kind === value}
+      disabled={disabled} onClick={() => setKind(value)}>{value === 'video' ? '影片' : '演员'}</SegmentedOption>)}
+  </SegmentedControl>
+}
+function PluginDevKindToggleFixture() {
   return <main data-plugin-dev-kind-toggle-host style={{ padding: 24, maxWidth: 640 }}>
-    <div className={`${pluginDevPanelStyles.kindToggle} ${pluginDevPanelStyles.toolbarKindToggle}`}
-      role="group" aria-label="插件类型">
-      {['video', 'actress'].map((value) => <button key={value} type="button"
-        className={`${pluginDevPanelStyles.kindButton}${kind === value ? ` ${pluginDevPanelStyles.kindButtonActive}` : ''}`}
-        onClick={() => setKind(value)}>{value === 'video' ? '影片' : '演员'}</button>)}
-    </div>
+    <PluginDevKindToggle />
   </main>
 }
 function PluginDevWorkspaceFixture({ settings = false }) {
-  const [kind, setKind] = useState('video')
   const [status, setStatus] = useState('waiting')
   return <main data-plugin-dev-workspace-host
     className={settings ? `${settingsWorkspaceStyles.root} ${settingsWorkspaceStyles.pluginDevPage}` : undefined}
@@ -577,11 +578,7 @@ function PluginDevWorkspaceFixture({ settings = false }) {
     <WorkbenchShell className={`${pluginDevPanelStyles.shell}${settings ? ` ${pluginDevPanelStyles.shellSettings}` : ''}`} style={{ width: '100%', minHeight: 0 }}>
       <WorkbenchToolbar className={pluginDevPanelStyles.toolbar}>
         <div className={pluginDevPanelStyles.toolbarStart}>
-          <div className={`${pluginDevPanelStyles.kindToggle} ${pluginDevPanelStyles.toolbarKindToggle}`} role="group" aria-label="插件类型">
-            {['video', 'actress'].map(value => <button key={value} type="button"
-              className={`${pluginDevPanelStyles.kindButton}${kind === value ? ` ${pluginDevPanelStyles.kindButtonActive}` : ''}`}
-              onClick={() => setKind(value)}>{value === 'video' ? '影片' : '演员'}</button>)}
-          </div>
+          <PluginDevKindToggle disabled={status === 'running'} />
           <WorkbenchStatusPill className={pluginDevPanelStyles.statusPill} data-status={status}>
             {status === 'waiting' ? '等待确认' : '运行中'}
           </WorkbenchStatusPill>
@@ -1206,14 +1203,14 @@ function Grid() {
   }))
   window.api.playlists.addVideo = async (playlistId, videoId) => { window.fixtureBuiltinMemberships.add(`${playlistId}:${videoId}`); return true }
   window.api.playlists.removeVideo = async (playlistId, videoId) => { window.fixtureBuiltinMemberships.delete(`${playlistId}:${videoId}`); return true }
-  return <><VirtualPosterGrid videos={videos} selectionMode={selectionMode} selectedIds={selected} builtinActions={builtinActions ? 'all' : undefined}
+  return <ToastProvider><VirtualPosterGrid videos={videos} selectionMode={selectionMode} selectedIds={selected} builtinActions={builtinActions ? 'all' : undefined}
     onEdit={() => setAction('编辑已触发')} onDelete={() => setAction('删除已触发')}
     onToggleSelect={video => setSelected(previous => {
       const next = new Set(previous)
       if (next.has(video.id)) next.delete(video.id)
       else next.add(video.id)
       return next
-    })} /><button style={{ position: 'fixed', right: 24, bottom: 16, zIndex: 10 }} onClick={() => setSelectionMode(false)}>浏览模式</button><button style={{ position: 'fixed', right: 120, bottom: 16, zIndex: 10 }} onClick={() => setBuiltinActions(true)}>默认清单操作</button><output style={{ position: 'fixed', right: 24, bottom: 48 }}>{action}</output></>
+    })} /><button style={{ position: 'fixed', right: 24, bottom: 16, zIndex: 10 }} onClick={() => setSelectionMode(false)}>浏览模式</button><button style={{ position: 'fixed', right: 120, bottom: 16, zIndex: 10 }} onClick={() => setBuiltinActions(true)}>默认清单操作</button><output style={{ position: 'fixed', right: 24, bottom: 48 }}>{action}</output></ToastProvider>
 }
 function Controls() {
   const [selected, setSelected] = useState('女')

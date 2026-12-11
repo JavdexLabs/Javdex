@@ -13,6 +13,7 @@ Object.defineProperty(globalThis, 'React', { configurable: true, value: React })
 Object.defineProperty(globalThis, 'window', {
   configurable: true,
   value: Object.assign(new EventTarget(), {
+    setTimeout, clearTimeout,
     api: {
       settings: {
         get: async () => ({
@@ -28,10 +29,11 @@ Object.defineProperty(globalThis, 'window', {
   })
 })
 setMaxListeners(0, window)
-Object.defineProperty(globalThis, 'document', { configurable: true, value: {
-  documentElement: {}, activeElement: null, body: { appendChild() {} },
+Object.defineProperty(globalThis, 'document', { configurable: true, value: Object.assign(new EventTarget(), {
+  documentElement: {}, activeElement: null,
+  body: { nodeType: 1, children: [], appendChild() {}, createNodeMock: () => null },
   createElement: () => ({ style: {}, offsetWidth: 100, appendChild() {}, remove() {} })
-} })
+}) })
 Object.defineProperty(globalThis, 'getComputedStyle', { configurable: true, value: () => ({ getPropertyValue: () => '' }) })
 Object.defineProperty(globalThis, 'ResizeObserver', { configurable: true, value: class { observe() {} disconnect() {} } })
 Object.defineProperty(globalThis, 'requestAnimationFrame', { configurable: true, value: () => 0 })
@@ -102,8 +104,8 @@ it('resizes film cards while keeping actress cards and columns stable at the sam
 
 it('retains card buttons and open menus through parent updates, count changes and reordering', async () => {
   client = new QueryClient()
-  const render = (videos: VideoCard[], selectedIds = new Set<number>()) => <QueryClientProvider client={client}>
-    <MemoryRouter><Grid videos={videos} builtinActions="all" selectedIds={selectedIds} onDelete={() => {}} /></MemoryRouter>
+  const render = (videos: VideoCard[], selectedIds = new Set<number>(), selectionMode = false) => <QueryClientProvider client={client}>
+    <MemoryRouter><Grid videos={videos} builtinActions="all" selectedIds={selectedIds} selectionMode={selectionMode} onDelete={() => {}} /></MemoryRouter>
   </QueryClientProvider>
   await act(async () => { renderer = TestRenderer.create(render([video(1), video(2)]), { createNodeMock: () => viewport }) })
   const favorite = () => renderer!.root.findAllByType('button').filter(button => button.props['aria-label'] === '加入收藏')
@@ -119,6 +121,10 @@ it('retains card buttons and open menus through parent updates, count changes an
   assert.equal(favorite()[0], original, 'changing inner height must not replace the grid inner component')
   act(() => renderer!.update(render([video(2), video(1)])))
   assert.equal(favorite()[1], original, 'card identity follows the video rather than its grid position')
+  act(() => renderer!.update(render([video(2), video(1)], new Set([1]), true)))
+  assert.equal(favorite().length, 0)
+  act(() => renderer!.update(render([video(2), video(1)])))
+  assert.equal(renderer!.root.findAllByProps({ role: 'menu' }).length, 0, 'return to browsing with the menu dismissed')
 })
 
 it('renders pagination controls in paged mode and slices items by page size', async () => {

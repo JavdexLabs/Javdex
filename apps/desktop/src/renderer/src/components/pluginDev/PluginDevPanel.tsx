@@ -20,6 +20,7 @@ import { api } from '../../api'
 import { settingsPath } from '../../settings/settingsRoutes'
 import IconButton from '../IconButton'
 import Button from '../Button'
+import { SegmentedControl, SegmentedOption } from '../SegmentedControl'
 import ConfirmModal from '../ConfirmModal'
 import { useToast } from '../Toast'
 import { UI_ICON_MD } from '../iconDefaults'
@@ -997,28 +998,22 @@ export default function PluginDevPanel({
     >
       <WorkbenchToolbar className={styles.toolbar}>
         <div className={styles.toolbarStart}>
-          <div
-            className={`${styles.kindToggle} ${styles.toolbarKindToggle}`}
-            role="group"
-            aria-label="插件类型"
-          >
-            <button
-              type="button"
-              className={`${styles.kindButton}${kind === 'video' ? ` ${styles.kindButtonActive}` : ''}`}
+          <SegmentedControl variant="toolbar" className={styles.kindToggle} aria-label="插件类型">
+            <SegmentedOption
+              selected={kind === 'video'}
               disabled={busy !== null}
               onClick={() => changeKind('video')}
             >
               影片
-            </button>
-            <button
-              type="button"
-              className={`${styles.kindButton}${kind === 'actress' ? ` ${styles.kindButtonActive}` : ''}`}
+            </SegmentedOption>
+            <SegmentedOption
+              selected={kind === 'actress'}
               disabled={busy !== null}
               onClick={() => changeKind('actress')}
             >
               演员
-            </button>
-          </div>
+            </SegmentedOption>
+          </SegmentedControl>
           <WorkbenchStatusPill className={styles.statusPill} data-status={statusTone}>
             {agentStatus || llmReady
               ? agentStatusLabel(agentStatus, agentStep, currentArtifactReady)

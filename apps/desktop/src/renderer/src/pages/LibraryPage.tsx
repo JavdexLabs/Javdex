@@ -718,7 +718,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
         <PageHeader>
           <ListToolbar
             title="已归档媒体库"
-            controls={
+            actions={
               <Button
                 type="button"
                 size="sm"
@@ -803,7 +803,6 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
             ariaLabel: '搜索',
             onChange: setSearchInput
           }}
-          grouped={groupedToolbar}
           filter={
             <FilterPanelAnchor joined={groupedToolbar}>
               <FilterTrigger ref={filterBtnRef} open={filterOpen} active={hasAppliedFilters}
@@ -823,7 +822,6 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
             <>
               <SortSwitch
                 label="排序"
-                inline={groupedToolbar}
                 options={SORT_SWITCH_OPTIONS}
                 quickValues={['release_date', 'add_time']}
                 value={sortBy}
@@ -870,7 +868,6 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
 
           {showUnscrapedBanner ? (
             <ListMaintenanceBanner
-              inline={groupedToolbar}
               busy={videoBatchActive}
               title={`全库 ${unscrapedCount} 部影片未刮削`}
               detail={

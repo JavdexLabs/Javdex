@@ -1,5 +1,5 @@
 .header {
   --toolbar-search-max-width: none;
 
-  container: library-header / inline-size;
+  container: library-header list-toolbar / inline-size;
 }

@@ -16,6 +16,7 @@ import { checkAppShell } from './css-module-migration/app-shell-check.mjs'
 import { checkSharedChrome } from './css-module-migration/shared-chrome-check.mjs'
 import { checkNativeEditor } from './css-module-migration/native-editors-check.mjs'
 import { installStableScreenshots } from './lib/stable-screenshot.mjs'
+import { contrast } from './lib/color-contrast.mjs'
 
 const repo = process.cwd()
 const output = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-css-modules-'))
@@ -29,6 +30,34 @@ async function checkTransparentPhotoSurface(surface) {
     return [style.backgroundColor, style.backgroundImage, style.boxShadow]
   })
   assert.deepEqual(paint, ['rgba(0, 0, 0, 0)', 'none', 'none'], 'the window-wide photo tint stays visible through the detail surface')
+}
+
+async function checkSelectedPosterMark(button) {
+  await button.hover()
+  const samples = await button.evaluate(async el => {
+    const root = document.documentElement
+    const originalTheme = root.dataset.theme
+    const ctx = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })
+    const paint = color => { ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1) }
+    const pixel = () => Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3)
+    const readings = []
+    try {
+      for (const theme of ['graphite', 'warm', 'slate', 'light', 'glass-day', 'glass-night']) {
+        root.dataset.theme = theme
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        paint('white')
+        paint(getComputedStyle(el.closest('[role="group"]')).backgroundColor)
+        paint(getComputedStyle(el).backgroundColor)
+        const background = pixel()
+        paint(getComputedStyle(el).color)
+        readings.push({ theme, background, foreground: pixel() })
+      }
+    } finally { root.dataset.theme = originalTheme }
+    return readings
+  })
+  for (const { theme, foreground, background } of samples) {
+    assert.ok(contrast(foreground, background) >= 3, `${theme}: selected poster icon must remain legible on white artwork`)
+  }
 }
 
 try {
@@ -1467,13 +1496,17 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       const video = host.getByRole('button', { name: '影片' })
       const actress = host.getByRole('button', { name: '演员' })
       await video.waitFor()
-      assert.equal(await video.evaluate(el => getComputedStyle(el).flexGrow), '1')
+      assert.equal(await video.getAttribute('aria-pressed'), 'true')
+      const group = host.getByRole('group', { name: '插件类型' })
+      const before = await group.boundingBox()
+      assert.ok(Math.abs((await video.boundingBox()).width - (await actress.boundingBox()).width) <= 1)
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
       await page.waitForTimeout(180)
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}.png`) })
-      await actress.click()
-      assert.equal(await actress.evaluate(el => getComputedStyle(el).flexGrow), '1')
-      await page.waitForFunction(() => document.querySelector('[aria-label="插件类型"] button:last-child')?.className.includes('kindButtonActive'))
+      await actress.press('Space')
+      assert.equal(await actress.getAttribute('aria-pressed'), 'true')
+      assert.equal(await video.getAttribute('aria-pressed'), 'false')
+      assert.ok(Math.abs((await group.boundingBox()).width - before.width) <= 1, 'Switching kinds keeps the toolbar stable')
       await page.waitForTimeout(180)
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}-selected.png`) })
       assert.deepEqual(errors, [])
@@ -1495,6 +1528,9 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}.png`) })
       await host.getByRole('button', { name: '查看代码' }).click()
       await host.getByText('运行中', { exact: true }).waitFor()
+      const kind = host.getByRole('group', { name: '插件类型' }).getByRole('button').first()
+      assert.ok(await kind.isDisabled())
+      assert.ok(await kind.evaluate(el => getComputedStyle(el).cursor === 'not-allowed' && Number(getComputedStyle(el).opacity) < 1))
       await page.waitForTimeout(180)
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}-running.png`) })
       await host.getByRole('button', { name: '连接设置' }).focus()
@@ -2145,11 +2181,12 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       await page.getByRole('button', { name: '浏览模式', exact: true }).click()
       await first.hover()
       const edit = page.getByRole('button', { name: '编辑 TEST-1 元数据', exact: true })
+      const actions = first.getByRole('group', { name: 'TEST-1 快捷操作', exact: true })
       const checkCardAction = async button => {
         const { width, height } = await button.boundingBox()
         assert.deepEqual([width, height], [32, 32])
-        assert.equal(await button.evaluate(el => getComputedStyle(el).bottom), '6px')
       }
+      assert.equal(await actions.evaluate(el => getComputedStyle(el).bottom), '6px')
       await checkCardAction(edit)
       await edit.click()
       await page.getByText('编辑已触发', { exact: true }).waitFor()
@@ -2161,32 +2198,63 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       await first.hover()
       const favorite = first.getByRole('button', { name: '加入收藏', exact: true })
       const watch = first.getByRole('button', { name: '加入稍后观看', exact: true })
-      for (const button of [favorite, watch]) {
-        await checkCardAction(button)
-        assert.equal(await button.evaluate(el => getComputedStyle(el).position), 'absolute')
-      }
-      assert.equal(await favorite.evaluate(el => getComputedStyle(el).left), '6px')
+      const more = first.getByRole('button', { name: 'TEST-1 功能菜单', exact: true })
+      for (const button of [favorite, watch, more]) await checkCardAction(button)
       const cardBounds = await first.boundingBox()
       const watchBounds = await watch.boundingBox()
       assert.ok(Math.abs(watchBounds.x + watchBounds.width / 2 - cardBounds.x - cardBounds.width / 2) < 1)
+      const favoriteBounds = await favorite.boundingBox()
+      const moreBounds = await more.boundingBox()
+      const gap = watchBounds.x - favoriteBounds.x - favoriteBounds.width
+      assert.ok(gap >= 0 && gap <= 4)
+      assert.equal(moreBounds.x - watchBounds.x - watchBounds.width, gap)
+      await favorite.hover()
+      await first.getByRole('tooltip').getByText('加入收藏', { exact: true }).waitFor()
       await favorite.click()
       const removeFavorite = first.getByRole('button', { name: '移出收藏', exact: true })
       await removeFavorite.waitFor()
       assert.equal(await removeFavorite.getAttribute('aria-pressed'), 'true')
+      await page.getByText('TEST-1 已加入收藏', { exact: true }).waitFor()
+      if (width === 1440 && theme === 'graphite') await checkSelectedPosterMark(removeFavorite)
       await watch.click()
-      await first.getByRole('button', { name: '移出稍后观看', exact: true }).waitFor()
-      await first.getByRole('button', { name: '移出稍后观看', exact: true }).click()
+      const removeWatch = first.getByRole('button', { name: '移出稍后观看', exact: true })
+      await removeWatch.waitFor()
+      await page.getByText('TEST-1 已加入稍后观看', { exact: true }).waitFor()
+      if (width === 1440 && theme === 'graphite') await checkSelectedPosterMark(removeWatch)
+      await removeWatch.click()
       await first.getByRole('button', { name: '加入稍后观看', exact: true }).waitFor()
+      await page.getByText('TEST-1 已移出稍后观看', { exact: true }).waitFor()
+      assert.equal(await page.getByText('TEST-1 已加入稍后观看', { exact: true }).count(), 0)
       assert.equal(await first.getByRole('button', { name: '编辑 TEST-1 元数据', exact: true }).count(), 0)
-      await first.getByRole('button', { name: 'TEST-1 功能菜单', exact: true }).click()
+      await page.keyboard.press('Tab')
+      await first.getByRole('tooltip').getByText('更多操作', { exact: true }).waitFor()
+      await page.keyboard.press('Enter')
+      const firstItem = page.getByRole('menuitem', { name: '编辑元数据', exact: true })
+      await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem')
+      assert.equal(await firstItem.evaluate(el => el === document.activeElement), true)
+      await page.keyboard.press('End')
+      assert.ok(await page.getByRole('menuitem', { name: '删除影片' }).evaluate(el =>
+        el === document.activeElement && getComputedStyle(el).outlineStyle === 'solid'))
+      await page.keyboard.press('Escape')
+      assert.equal(await more.evaluate(el => el === document.activeElement), true)
+      await more.click()
       await page.getByRole('menuitem', { name: '编辑元数据', exact: true }).click()
       await page.getByText('编辑已触发', { exact: true }).waitFor()
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}-builtin.png`) })
-      await first.evaluate(el => { el.parentElement.parentElement.parentElement.scrollTop = 1500 })
+      await more.press('Enter')
+      await firstItem.waitFor()
+      const viewport = await first.evaluateHandle(el => el.parentElement.parentElement.parentElement)
+      const hideAnchorAt = Math.ceil(await more.evaluate(el =>
+        el.getBoundingClientRect().bottom - el.closest('[data-video-card]').parentElement.parentElement.parentElement.getBoundingClientRect().top)) + 12
+      await viewport.evaluate((el, y) => { el.scrollTop = y }, hideAnchorAt)
+      await firstItem.waitFor({ state: 'hidden' })
+      assert.equal(await viewport.evaluate(el => el.scrollTop), hideAnchorAt, 'closing an offscreen menu preserves scroll')
+      await viewport.evaluate(el => { el.scrollTop = 1500 })
       await page.waitForFunction(() => {
         const code = document.querySelector('[data-video-card] [data-video-code]')?.textContent
         return Boolean(code && code !== 'TEST-1')
       })
+      assert.equal(await viewport.evaluate(el => el.scrollTop), 1500, 'unmounting the menu trigger preserves scroll')
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
       assert.deepEqual(errors, [])
       results.push({ name, width, height, theme, metrics })

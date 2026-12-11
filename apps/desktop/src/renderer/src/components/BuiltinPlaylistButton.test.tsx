@@ -5,6 +5,7 @@ import TestRenderer, { act } from 'react-test-renderer'
 import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query'
 import type { VideoCard } from '@shared/videoTypes'
 import { ToastProvider } from './Toast'
+import { renderedText } from '../test/renderedText'
 
 const requests: Array<{ resolve: (value: typeof memberships) => void; reject: (error: Error) => void }> = []
 const writes: unknown[][] = []
@@ -60,6 +61,10 @@ function buttons(): TestRenderer.ReactTestInstance[] {
   return renderer!.root.findAllByType('button').filter(button => button.props['aria-pressed'] !== undefined)
 }
 
+function messages(): string[] {
+  return renderer!.root.findByProps({ role: 'status' }).children.map(renderedText)
+}
+
 for (const kind of ['favorites', 'watch_later'] as const) {
   it(`${kind} keeps its icon stable and blocks duplicate clicks until the write succeeds`, async () => {
     await mount(kind)
@@ -83,14 +88,18 @@ for (const kind of ['favorites', 'watch_later'] as const) {
     assert.equal(buttons()[0].props['aria-pressed'], false)
     assert.equal(buttons()[0].findByType('svg'), icon)
     assert.equal(icon.props.fill, fill)
+    assert.deepEqual(messages(), [])
     await act(async () => requests[0].resolve(memberships))
     const target = memberships.find(item => item.system_kind === kind)!
     assert.deepEqual(writes, [['add', target.id, video.id, { P: { generation: target.generation, revision: target.revision } }]])
     assert.equal(buttons()[0].props['aria-busy'], true, 'remain locked through the write, not only the membership lookup')
+    assert.deepEqual(messages(), [], 'a write still in flight must not announce success')
     await act(async () => { complete(true); await pending })
     assert.equal(buttons()[0], original, 'keep the same button mounted')
     assert.ok(buttons().every(button => button.props['aria-pressed'] === true), 'synchronize other copies after success')
     assert.equal(buttons()[0].props['aria-busy'], false)
+    const name = kind === 'favorites' ? '收藏' : '稍后观看'
+    assert.deepEqual(messages(), [`TEST-007 已加入${name}`], 'only the initiating card announces the result')
     assert.deepEqual(reads, [], 'membership must not refetch the wall or unrelated library metadata')
     const page = client.getQueryData<{ items: VideoCard[]; total: number }>(pageKey)!
     assert.equal(page.items[0][kind === 'favorites' ? 'is_favorite' : 'is_watch_later'], 1)
@@ -103,6 +112,7 @@ for (const kind of ['favorites', 'watch_later'] as const) {
     assert.equal(writes[1][0], 'remove')
     assert.equal(writes[1][1], target.id)
     assert.ok(buttons().every(button => button.props['aria-pressed'] === false))
+    assert.deepEqual(messages(), [`TEST-007 已移出${name}`], 'replace the previous confirmation for this film')
     assert.equal(client.getQueryData<{ items: VideoCard[] }>(pageKey)!.items[0][kind === 'favorites' ? 'is_favorite' : 'is_watch_later'], 0)
     assert.deepEqual(reads, [])
   })
@@ -116,15 +126,31 @@ it('keeps the confirmed selection on read/write failure, shows the error and per
   await act(async () => { requests[0].reject(new Error('读取失败')); await pending })
   assert.equal(buttons()[0].props['aria-pressed'], true)
   assert.equal(buttons()[0].props['aria-busy'], false)
-  assert.match(JSON.stringify(renderer!.toJSON()), /读取失败/)
+  assert.match(messages()[0], /TEST-007 更新收藏失败。读取失败/)
   finishWrite = async () => { throw new Error('保存失败') }
   act(() => { pending = buttons()[0].props.onClick(event) })
   await act(async () => { requests[1].resolve(memberships.map(item => ({ ...item, contains_video: true }))); await pending })
   assert.equal(buttons()[0].props['aria-pressed'], true)
   assert.equal(buttons()[0].props['aria-busy'], false)
-  assert.match(JSON.stringify(renderer!.toJSON()), /保存失败/)
+  assert.match(messages()[1], /TEST-007 更新收藏失败。保存失败/)
+  assert.equal(messages().length, 2)
   finishWrite = async () => true
   act(() => { pending = buttons()[0].props.onClick(event) })
   await act(async () => { requests[2].resolve(memberships.map(item => ({ ...item, contains_video: true }))); await pending })
   assert.equal(buttons()[0].props['aria-pressed'], false)
 })
+
+for (const selected of [false, true]) {
+  it(`honors the displayed ${selected ? 'remove' : 'add'} action when membership has already changed elsewhere`, async () => {
+    await mount('favorites', selected)
+    let pending!: Promise<void>
+    act(() => { pending = buttons()[0].props.onClick({ stopPropagation() {} }) })
+    await act(async () => {
+      requests[0].resolve(memberships.map(item => ({ ...item, contains_video: !selected })))
+      await pending
+    })
+    assert.deepEqual(writes, [])
+    assert.ok(buttons().every(button => button.props['aria-pressed'] === !selected))
+    assert.deepEqual(messages(), [`TEST-007 已${selected ? '移出' : '加入'}收藏`])
+  })
+}

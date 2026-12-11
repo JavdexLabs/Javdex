@@ -95,7 +95,7 @@ export default function GlobalSearchPage(): JSX.Element {
 
   return (
     <ListPage >
-      <PageHeader className={styles.header}>
+      <PageHeader className={styles.header} role="group" aria-label="搜索工具栏">
         <ListToolbar
           search={{
             value: searchInput,

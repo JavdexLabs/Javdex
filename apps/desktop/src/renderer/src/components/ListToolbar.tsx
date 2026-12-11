@@ -1,11 +1,11 @@
 import type { ReactNode, Ref } from 'react'
 import styles from './ListToolbar.module.css'
 import SearchInput from './SearchInput'
+import { useTheme } from './ThemeProvider'
 
 interface ListToolbarProps {
   selection?: ReactNode
   leading?: ReactNode
-  grouped?: boolean
   filter?: ReactNode
   actions?: ReactNode
   search?: {
@@ -27,7 +27,6 @@ interface ListToolbarProps {
 export default function ListToolbar({
   selection,
   leading,
-  grouped = false,
   filter,
   actions,
   search,
@@ -35,6 +34,7 @@ export default function ListToolbar({
   controls,
   resultCount
 }: ListToolbarProps): JSX.Element {
+  const grouped = useTheme().appearance.appearanceMode === 'glass'
   const hasTitle = title != null
   const hasControls = Boolean(filter || controls || actions)
   const searchInput = search ? (
@@ -62,10 +62,23 @@ export default function ListToolbar({
   if (grouped) {
     return (
       <div className={styles.grouped} data-selecting={Boolean(selection) || undefined}>
-        <div className={styles.queryGroup}>{field}{filter}</div>
-        <div className={styles.viewGroup}>{controls}</div>
-        <div className={styles.actionGroup}>{actions}</div>
-        <div className={styles.groupedCount}>{resultCount}</div>
+        <div className={styles.start}>
+          {leading}
+          {field ? (
+            <div className={styles.queryGroup}>
+              {field}
+              {filter && <div className={styles.queryEnd}>{filter}</div>}
+            </div>
+          ) : (
+            <>
+              {hasTitle && <div className={styles.title}>{title}</div>}
+              {filter}
+            </>
+          )}
+        </div>
+        {controls && <div className={styles.viewGroup}>{controls}</div>}
+        {actions && <div className={styles.actionGroup}>{actions}</div>}
+        {resultCount != null && <div className={styles.groupedCount}>{resultCount}</div>}
         {selectionBar}
       </div>
     )

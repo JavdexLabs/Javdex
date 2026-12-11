@@ -108,10 +108,15 @@ it('does not resurrect a draft when detail navigation interrupts debounce',async
 
 it('retries a failed first playlist page',async()=>{
   await mount()
+  assert.match(text(renderer!.root), /共 … 个/)
   await act(async()=>requests[0].reject(new Error('page failed')))
   assert.match(text(renderer!.root),/播放清单加载失败/)
+  assert.equal(text(renderer!.root).match(/数量未知/g)?.length, 2)
   assert.equal(renderer!.root.findAllByProps({role:'alert'}).length,0)
-  await click('重试');await resolve(requests.length-1)
+  await click('重试')
+  assert.match(text(renderer!.root), /共 … 个/)
+  await resolve(requests.length-1)
+  assert.doesNotMatch(text(renderer!.root), /数量未知|共 …|刷新失败/)
   assert.ok(cards().length > 0 && cards().length <= 8)
 })
 
@@ -123,9 +128,24 @@ it('keeps the playlist grid and retry when a later page fails',async()=>{
   assert.equal(renderer!.root.findAllByType(Grid).length,1)
   assert.equal(renderer!.root.findAllByProps({role:'alert'}).length,1)
   assert.match(text(renderer!.root),/later failed/)
+  assert.match(text(renderer!.root), /共 125 个刷新失败/)
   await click('重试')
+  assert.match(text(renderer!.root), /共 125 个刷新失败/)
   for (let index = 2; index < requests.length; index++) await resolve(index, requests[index].query.offset ?? 0)
   assert.ok(cards().some(card=>text(card).includes('List 61')))
+  assert.doesNotMatch(text(renderer!.root), /刷新失败/)
+})
+
+it('does not publish a partial total when the local recent-playback list is unavailable', async () => {
+  Object.assign(api, { recentPlayback: {
+    metadata: async () => { throw new Error('history is offline') },
+    onChanged: () => () => {}
+  } })
+  await mount()
+  await resolve(0, 0, 0)
+  assert.match(text(renderer!.root), /数量未知/)
+  const custom = renderer!.root.findByProps({ 'aria-label': '我的清单' })
+  assert.match(text(custom), /共 0 个/)
 })
 
 it('actual import provider reads paged custom options only when its append picker opens',async()=>{

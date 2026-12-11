@@ -48,7 +48,7 @@
   border-color: var(--accent);
   background: var(--surface-primary, var(--accent));
   box-shadow: var(--shadow-primary, none);
-  color: var(--workspace-button-primary-text, var(--text-on-accent));
+  color: var(--text-on-accent);
 }
 
 .primary:hover {

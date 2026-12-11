@@ -2,13 +2,11 @@ import { SegmentedControl, SegmentedOption } from '../SegmentedControl'
 import SettingsActionLabel from './SettingsActionLabel'
 import Switch from '../Switch'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, RectangleHorizontal, RectangleVertical } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import {
   LIST_PAGE_SIZES,
   PRIVACY_MODE_SCOPES,
   normalizeListPageSize,
-  type CoverDisplayMode,
-  type CoverSizePreset,
   type ListLoadMode,
   type ListPageSize,
   type PrivacyModeScope,
@@ -40,6 +38,7 @@ import { UI_ICON_SM } from '../iconDefaults'
 import { SettingsCard, SettingsHeaderSwitch } from './SettingsPrimitives'
 import { useDisplayMode } from '../DisplayModeContext'
 import CoverSizeSwitch from '../CoverSizeSwitch'
+import { COVER_MODE_OPTIONS } from '../coverDisplayOptions'
 import SelectControl from '../SelectControl'
 import Button from '../Button'
 import SettingsToggleList from '../SettingsToggleList'
@@ -114,8 +113,6 @@ type AppearanceSettingsPatch = Partial<Pick<
   | 'videoDetailUseFirstSampleBackground'
   | 'actressDetailUseFirstGalleryBackground'
   | 'showVideoResourceTypeBadges'
-  | 'coverDisplayMode'
-  | 'coverSizePreset'
   | 'listLoadMode'
   | 'listPageSize'
   | 'closeToTray'
@@ -297,9 +294,7 @@ export default function AppearanceSettingsPanel(props: AppearancePanelProps): JS
 function ThemeSettings({ settings, appearance, onAppearanceChange, onPatchSettings }: AppearancePanelProps): JSX.Element {
   const {
     mode,
-    setMode,
-    coverSize,
-    setCoverSize,
+    persistCoverMode,
     listLoadMode,
     setListLoadMode,
     listPageSize,
@@ -310,22 +305,6 @@ function ThemeSettings({ settings, appearance, onAppearanceChange, onPatchSettin
   const toggleResourceTypeBadges = async (checked: boolean): Promise<void> => {
     const saved = await onPatchSettings({ showVideoResourceTypeBadges: checked })
     if (saved !== false) syncResourceTypeBadges(checked)
-  }
-
-  const changeCoverDisplayMode = async (next: CoverDisplayMode): Promise<void> => {
-    if (next === mode) return
-    const previous = mode
-    setMode(next)
-    const saved = await onPatchSettings({ coverDisplayMode: next })
-    if (saved === false) setMode(previous)
-  }
-
-  const changeCoverSizePreset = async (next: CoverSizePreset): Promise<void> => {
-    if (next === coverSize) return
-    const previous = coverSize
-    setCoverSize(next)
-    const saved = await onPatchSettings({ coverSizePreset: next })
-    if (saved === false) setCoverSize(previous)
   }
 
   const changeListLoadMode = async (next: ListLoadMode): Promise<void> => {
@@ -364,24 +343,13 @@ function ThemeSettings({ settings, appearance, onAppearanceChange, onPatchSettin
               </span>
             </span>
             <SegmentedControl variant="subtle" title="封面显示方式" role="group" aria-label="封面显示方式">
-              <SegmentedOption
-                type="button"
-                selected={mode === 'portrait'}
-                aria-pressed={mode === 'portrait'}
-                onClick={() => void changeCoverDisplayMode('portrait')}
-              >
-                <RectangleVertical {...UI_ICON_SM} aria-hidden />
-                <span>竖版</span>
-              </SegmentedOption>
-              <SegmentedOption
-                type="button"
-                selected={mode === 'landscape'}
-                aria-pressed={mode === 'landscape'}
-                onClick={() => void changeCoverDisplayMode('landscape')}
-              >
-                <RectangleHorizontal {...UI_ICON_SM} aria-hidden />
-                <span>横版</span>
-              </SegmentedOption>
+              {COVER_MODE_OPTIONS.map(({ value, label, icon: Icon }) => (
+                <SegmentedOption key={value} selected={mode === value}
+                  onClick={() => { if (value !== mode) void persistCoverMode(value) }}>
+                  <Icon {...UI_ICON_SM} />
+                  <span>{label}</span>
+                </SegmentedOption>
+              ))}
             </SegmentedControl>
           </div>
           <div className={styles.coverRow}>
@@ -391,11 +359,7 @@ function ThemeSettings({ settings, appearance, onAppearanceChange, onPatchSettin
                 调整首页、媒体库、搜索结果和详情页中的影片卡片大小
               </span>
             </span>
-            <CoverSizeSwitch
-              variant="subtle"
-              value={coverSize}
-              onChange={(next) => void changeCoverSizePreset(next)}
-            />
+            <CoverSizeSwitch variant="subtle" />
           </div>
           <div className={styles.coverRow}>
             <span className={styles.coverCopy}>

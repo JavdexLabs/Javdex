@@ -1,6 +1,6 @@
 import PageHeader from '../components/PageHeader'
 import ListPage from '../components/ListPage'
-import ResultCount from '../components/ResultCount'
+import ResultCount, { CountLabel } from '../components/ResultCount'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import { ListVideo, SearchX } from 'lucide-react'
@@ -169,8 +169,9 @@ export default function PlaylistsPage(): JSX.Element {
             </>
           }
           resultCount={
-            <ResultCount  aria-live="polite">
-              共 {page.known && builtins.total !== undefined ? page.total + builtins.total : '…'} 个
+            <ResultCount width="media" aria-live="polite">
+              <CountLabel total={page.known && builtins.total !== undefined ? page.total + builtins.total : undefined}
+                unit="个" failed={Boolean(page.error || builtins.error || builtins.recentError)} />
             </ResultCount>
           }
         />
@@ -185,7 +186,12 @@ export default function PlaylistsPage(): JSX.Element {
         {(hasBuiltins || builtins.error || builtins.recentError) && <BuiltinPlaylistSection lists={builtins} activeId={activeId}
           onOpen={id => navigateToPlaylistDetail(navigate, location, id)} />}
         <section className={styles.customSection} aria-label="我的清单">
-          <h2 className={styles.sectionTitle}>我的清单 <span className={styles.sectionCount}>{page.known ? `共 ${page.total} 个` : '…'}</span></h2>
+          <h2 className={styles.sectionTitle}>
+            我的清单
+            <span className={styles.sectionCount}>
+              <CountLabel total={page.known ? page.total : undefined} unit="个" failed={Boolean(page.error)} />
+            </span>
+          </h2>
           {renderList()}
         </section>
       </ListSurface>

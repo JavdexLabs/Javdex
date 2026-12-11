@@ -1,0 +1,111 @@
+.anchor {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.anchor[data-inline]::before {
+  content: '';
+  height: 18px;
+  margin-inline-end: var(--form-label-gap);
+  border-inline-start: 1px solid var(--border-subtle);
+}
+
+.trigger {
+  gap: 6px;
+  height: var(--toolbar-control-h, var(--control-h-md));
+  white-space: nowrap;
+}
+
+.trigger[aria-expanded='true'] {
+  background: var(--surface-selected);
+  color: var(--text-accent);
+}
+
+.value {
+  min-inline-size: 4em;
+  text-align: center;
+}
+
+.panel {
+  width: min(248px, calc(100vw - 2 * var(--form-section-gap)));
+  max-height: calc(100dvh - 2 * var(--form-section-gap));
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-overlay);
+  background: var(--surface-popover, var(--surface-panel));
+  backdrop-filter: var(--material-filter, none);
+  box-shadow: var(--shadow-elevated);
+}
+
+.content {
+  display: grid;
+  gap: var(--form-field-gap);
+  padding: var(--form-section-gap);
+}
+
+.choices {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  padding: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-nav, var(--radius-md));
+  background: var(--surface-control);
+}
+
+.choice {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--control-h-sm);
+  border-radius: inherit;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.radio {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.choice:hover {
+  background: var(--surface-control-hover);
+  color: var(--text-primary);
+}
+
+.choice:has(:checked) {
+  background: var(--surface-selected);
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.choice:has(:focus-visible) {
+  outline: var(--focus-outline);
+  outline-offset: -2px;
+}
+
+.scope {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+@media (forced-colors: active) {
+  .choice:has(:checked)::after {
+    position: absolute;
+    inset: 0;
+    border: 1px solid Highlight;
+    border-radius: inherit;
+    pointer-events: none;
+    content: '';
+  }
+}

@@ -10,6 +10,9 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { Clapperboard, FolderOpen, Palette, Settings, Wifi } from 'lucide-react'
 import '../../apps/desktop/src/renderer/src/styles/global.css'
 
+const coverPreferences = { coverDisplayMode: 'portrait', coverSizePreset: 'md' }
+const readDisplaySettings = () => ({ ...coverPreferences, showVideoResourceTypeBadges: false })
+
 window.React = React
 window.api = {
   actresses: {
@@ -59,7 +62,12 @@ window.api = {
     return () => { delete window.emitAssetProgress }
   } },
   settings: {
-    get: async () => ({ coverDisplayMode: 'portrait', showVideoResourceTypeBadges: false }),
+    get: async () => readDisplaySettings(),
+    update: async patch => {
+      if (Object.keys(patch).some(key => !Object.hasOwn(coverPreferences, key))) throw new Error('Unexpected settings update')
+      Object.assign(coverPreferences, patch)
+      return readDisplaySettings()
+    },
     getOverviewStats: async () => window.fixtureOverviewEmpty
       ? { videos: { total: 0, scraped: 0, unscraped: 0, failed: 0 }, actresses: { total: 0, female: 0, male: 0, scraped: 0, unscraped: 0, failed: 0 }, playlists: 0, tags: 0, galleryAssets: 0, facets: { directors: 0, makers: 0, publishers: 0, series: 0 } }
       : { videos: { total: 120, scraped: 72, unscraped: 40, failed: 8 }, actresses: { total: 90, female: 70, male: 20, scraped: 40, unscraped: 25, failed: 5 }, playlists: 3, tags: 8, galleryAssets: 14, facets: { directors: 5, makers: 4, publishers: 2, series: 6 } },
@@ -1171,7 +1179,7 @@ function ActressTile() {
 }
 const { DisplayModeProvider, useDisplayMode } = await import('../../apps/desktop/src/renderer/src/components/DisplayModeContext')
 function Covers() {
-  const { setMode } = useDisplayMode()
+  const { persistCoverMode } = useDisplayMode()
   // Chrome has no Electron media protocol. Supply the fixture before PosterCard
   // handles a failed image and replaces it with the missing-cover placeholder.
   const loadCover = event => {
@@ -1180,7 +1188,7 @@ function Covers() {
     event.target.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="200"><rect width="100" height="200" fill="teal"/></svg>')
   }
   return <main style={{ padding: 24 }} onErrorCapture={loadCover}>
-    <button onClick={() => setMode('landscape')}>横版封面</button>
+    <button onClick={() => void persistCoverMode('landscape')}>横版封面</button>
     <div style={{ display: 'flex', gap: 24, width: 600 }}>
       {[undefined, 180].map((height, index) => <div key={index} style={{ width: 260 }}>
         <PosterCard video={{ id: index + 1, code: `COVER-${index}`, title: '封面验证', cover_path: 'fixture.svg', scraped_status: 0 }} thumbHeight={height} />

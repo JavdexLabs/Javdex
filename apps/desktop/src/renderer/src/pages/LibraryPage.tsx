@@ -1,8 +1,10 @@
 import FilterTrigger from '../components/FilterTrigger'
+import IconButton from '../components/IconButton'
+import { useTheme } from '../components/ThemeProvider'
 import PageHeader from '../components/PageHeader'
 import ListPage from '../components/ListPage'
 import PageContent from '../components/PageContent'
-import ResultCount from '../components/ResultCount'
+import ResultCount, { CountLabel } from '../components/ResultCount'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMatch, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -56,7 +58,7 @@ import Modal from '../components/Modal'
 import VideoDeleteImpact from '../components/VideoDeleteImpact'
 import ScrapeFieldsModal from '../components/ScrapeFieldsModal'
 import SortSwitch, { type SortSwitchOption } from '../components/SortSwitch'
-import CoverSizeSwitch from '../components/CoverSizeSwitch'
+import LibraryCoverControl from '../components/LibraryCoverControl'
 import {
   LIBRARY_DEFAULTS,
   LIST_PARAM,
@@ -140,6 +142,7 @@ interface PendingDirectorChoice extends SingleScrapeRequest {
 
 export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.Element {
   const queryClient = useQueryClient()
+  const groupedToolbar = useTheme().appearance.appearanceMode === 'glass'
   const toast = useToast()
   const [searchParams, setSearchParams] = useSearchParams()
   const location = useLocation()
@@ -367,7 +370,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
     [toast]
   )
 
-  const { videos, total, loading, loadingMore, hasMore, loadMore, isFetching, refetchSilent, window: catalogWindow } =
+  const { videos, total, knownTotal, loading, loadingMore, hasMore, loadMore, isFetching, refetchSilent, window: catalogWindow } =
     useInfiniteVideoList(scope, query, scopedQueryHash, handlePageError, surfaceMode === 'active')
 
   const unscrapedQuery = useQuery({
@@ -707,6 +710,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
     })
   }
   const emptyDueToFilter = Boolean(debouncedQ.trim()) || hasAppliedFilters
+  const openLibrarySettings = (): void => navigate(mediaLibrarySettingsPath(libraryId, 'sources'))
 
   if (surfaceMode === 'archived' && library) {
     return (
@@ -748,7 +752,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
 
   return (
     <ListPage >
-      <PageHeader className={styles.header}>
+      <PageHeader className={styles.header} role="group" aria-label="媒体库工具栏">
         <ListToolbar
           selection={selectionMode && (
             <SelectionToolbar
@@ -799,24 +803,27 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
             ariaLabel: '搜索',
             onChange: setSearchInput
           }}
+          grouped={groupedToolbar}
+          filter={
+            <FilterPanelAnchor joined={groupedToolbar}>
+              <FilterTrigger ref={filterBtnRef} open={filterOpen} active={hasAppliedFilters}
+                joined={groupedToolbar} disabled={selectionMode} onClick={() => setFilterOpen((open) => !open)} />
+              <LibraryFilterPopover
+                open={filterOpen && surfaceMode === 'active' && !detailOpen}
+                onClose={() => setFilterOpen(false)}
+                years={years}
+                state={filterState}
+                onChange={patchFilters}
+                onReset={resetFilters}
+                anchorRef={filterBtnRef}
+              />
+            </FilterPanelAnchor>
+          }
           controls={
             <>
-              <FilterPanelAnchor>
-                <FilterTrigger ref={filterBtnRef} open={filterOpen} active={hasAppliedFilters} onClick={() => setFilterOpen((o) => !o)} />
-
-                <LibraryFilterPopover
-                  open={filterOpen && surfaceMode === 'active' && !detailOpen}
-                  onClose={() => setFilterOpen(false)}
-                  years={years}
-                  state={filterState}
-                  onChange={patchFilters}
-                  onReset={resetFilters}
-                  anchorRef={filterBtnRef}
-                />
-              </FilterPanelAnchor>
-
               <SortSwitch
                 label="排序"
+                inline={groupedToolbar}
                 options={SORT_SWITCH_OPTIONS}
                 quickValues={['release_date', 'add_time']}
                 value={sortBy}
@@ -828,32 +835,30 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
                   })
                 }
               />
-
-              <CoverSizeSwitch variant="select" className={styles.coverSize} />
-
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                onClick={() => setShowResourceImport(true)}
-              >
+              <LibraryCoverControl inline={groupedToolbar} disabled={selectionMode || detailOpen} />
+            </>
+          }
+          actions={
+            <>
+              <Button type="button" variant="primary" size="sm" onClick={() => setShowResourceImport(true)}>
                 <Plus {...UI_ICON_SM} aria-hidden />
                 添加影片
               </Button>
-
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => navigate(mediaLibrarySettingsPath(libraryId, 'sources'))}
-              >
-                <Settings {...UI_ICON_SM} aria-hidden />
-                设置
-              </Button>
+              {groupedToolbar ? (
+                <IconButton size="control" label="媒体库设置" icon={<Settings {...UI_ICON_SM} />}
+                  onClick={openLibrarySettings} />
+              ) : (
+                <Button size="sm" onClick={openLibrarySettings}>
+                  <Settings {...UI_ICON_SM} aria-hidden />
+                  设置
+                </Button>
+              )}
             </>
           }
           resultCount={
             <ResultCount width="media" aria-live="polite" fetching={isFetching && !loading && videos.length > 0}>
-              共 {loading || libraryQuery.isLoading || libraryQuery.isError || (catalogWindow.error && !total) ? '…' : total} 部
+              <CountLabel total={library ? knownTotal : undefined} unit="部"
+                failed={libraryQuery.isError || (!library && !libraryQuery.isPending) || catalogWindow.error} />
             </ResultCount>
           }
         />
@@ -865,6 +870,8 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
 
           {showUnscrapedBanner ? (
             <ListMaintenanceBanner
+              inline={groupedToolbar}
+              busy={videoBatchActive}
               title={`全库 ${unscrapedCount} 部影片未刮削`}
               detail={
                 videoBatchActive
@@ -895,7 +902,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
           <PageContent >
             <EmptyState loading title="加载中…" />
           </PageContent>
-        ) : libraryQuery.isError || !library ? (
+        ) : !library ? (
           <PageContent >
             <EmptyState
               icon={<Film {...UI_ICON_SM} aria-hidden />}
@@ -937,7 +944,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
               }
             >
               {!emptyDueToFilter && (
-                <Button size="sm" onClick={() => navigate(mediaLibrarySettingsPath(libraryId, 'sources'))}>
+                <Button size="sm" onClick={openLibrarySettings}>
                   {library.rootCount > 0 ? '管理来源与扫描' : '添加来源并扫描'}
                 </Button>
               )}

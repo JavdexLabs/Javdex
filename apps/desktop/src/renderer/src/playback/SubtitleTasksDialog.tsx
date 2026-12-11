@@ -94,7 +94,7 @@ export default function SubtitleTasksDialog({ target, onClose, onOpenLocalModels
   const taskList = <>
     {(loadError || snapshot.error) && <p className={styles.loadError} role="alert">{loadError || snapshot.error}</p>}
     <div className={styles.list} aria-label="字幕任务列表">
-      {tasks.length > 0 && <div className={styles.columns} aria-hidden="true"><span>影片</span><span>生成进度</span><span>状态</span><span>操作</span></div>}
+      {tasks.length > 0 && <div className={styles.columns} data-sticky={filter ? true : undefined} aria-hidden="true"><span>影片</span><span>生成进度</span><span>状态</span><span>操作</span></div>}
       {loading && <EmptyState variant="compact" loading title="正在读取字幕任务…" />}
       {!loading && !loadError && !snapshot.error && !tasks.length && <EmptyState variant="compact" icon={<Captions size={24} />} title={sourceTasks.length ? '没有符合筛选条件的字幕任务' : '暂无字幕任务'}
         description={emptyDescription} />}
@@ -113,7 +113,7 @@ export default function SubtitleTasksDialog({ target, onClose, onOpenLocalModels
       <SubtitleTaskBulkActions key={filter} filter={filter} tasks={tasks} disabled={busy || loading || !!loadError || !!snapshot.error} execute={execute} />
     </div>
     {listAlert}
-    <ScrollViewport key={filter} variant="scroll" role="region" aria-label="字幕任务内容">{taskList}</ScrollViewport>
+    <ScrollViewport key={filter} variant="scroll" className={styles.viewport} role="region" aria-label="字幕任务内容">{taskList}</ScrollViewport>
   </div>
   const existing = prepared?.existingFiles[output]
   const replacing = !!existing?.revision && existing.revision === replaceRevision

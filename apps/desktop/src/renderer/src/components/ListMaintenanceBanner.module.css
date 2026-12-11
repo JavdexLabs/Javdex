@@ -27,9 +27,37 @@
 }
 
 .copy span {
+  display: var(--notice-detail-display, inline);
   color: var(--text-secondary);
   font-size: 11px;
   line-height: 1.45;
+}
+
+.root[data-inline] {
+  --notice-mark: '';
+
+  margin-top: var(--form-label-gap);
+  padding: var(--form-label-gap) 0 0;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+}
+
+.copy::before {
+  content: var(--notice-mark, none);
+  align-self: center;
+  flex: none;
+  width: 3px;
+  height: 16px;
+  border-radius: var(--radius-nav);
+  background: var(--text-accent);
+}
+
+@container library-header (width < 960px) {
+  .root[data-inline]:not([data-busy]) {
+    --notice-detail-display: none;
+  }
 }
 
 .actions {

@@ -2,7 +2,7 @@ import FilterTrigger from '../components/FilterTrigger'
 import { SegmentedControl, SegmentedOption } from '../components/SegmentedControl'
 import PageHeader from '../components/PageHeader'
 import ListPage from '../components/ListPage'
-import ResultCount from '../components/ResultCount'
+import ResultCount, { CountLabel } from '../components/ResultCount'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMatch, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -563,7 +563,7 @@ export default function ActressesPage(): JSX.Element {
               aria-live="polite"
               fetching={isFetching && !loading && items.length > 0}
             >
-              共 {loading || (listQuery.error && !listQuery.total) ? '…' : listQuery.total} 位
+              <CountLabel total={listQuery.knownTotal} unit="位" failed={Boolean(listQuery.error)} />
             </ResultCount>
           }
         />

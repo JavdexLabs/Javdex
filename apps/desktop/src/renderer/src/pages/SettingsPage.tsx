@@ -427,8 +427,6 @@ export default function SettingsPage(): JSX.Element {
         | 'videoDetailUseFirstSampleBackground'
         | 'actressDetailUseFirstGalleryBackground'
         | 'showVideoResourceTypeBadges'
-        | 'coverDisplayMode'
-        | 'coverSizePreset'
         | 'listLoadMode'
         | 'listPageSize'
         | 'closeToTray'

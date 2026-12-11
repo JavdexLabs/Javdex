@@ -1,7 +1,7 @@
 import PageHeader from '../components/PageHeader'
 import ListPage from '../components/ListPage'
 import PageContent from '../components/PageContent'
-import ResultCount from '../components/ResultCount'
+import ResultCount, { CountLabel } from '../components/ResultCount'
 import { useWindowedCatalog } from '../query/useWindowedCatalog'
 import { toScopedVideoCardPage, type ScopedVideoCard, type ScopedVideoCardPage } from '@shared/cardProjection'
 import { useEffect, useMemo, useState } from 'react'
@@ -91,6 +91,7 @@ export default function GlobalSearchPage(): JSX.Element {
 
   const searching = resultsQuery.loading || (resultsQuery.isFetching && total === 0)
   const hasQuery = Boolean(urlQ.trim())
+  const searchSettled = searchInput.trim() === urlQ.trim()
 
   return (
     <ListPage >
@@ -105,7 +106,8 @@ export default function GlobalSearchPage(): JSX.Element {
           resultCount={
             hasQuery ? (
               <ResultCount width="media" aria-live="polite">
-                共 {searching || (resultsQuery.error && !total) ? '…' : total} 部
+                <CountLabel total={searchSettled ? resultsQuery.knownTotal : undefined} unit="部"
+                  failed={searchSettled && Boolean(resultsQuery.error)} />
               </ResultCount>
             ) : null
           }

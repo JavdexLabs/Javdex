@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS } from '@shared/settingsTypes'
 import { DEFAULT_MEDIA_LIBRARY_CONFIG } from '@shared/mediaLibraryTypes'
 import { actressProfileSchema, scopedVideoDetailSchema } from '@shared/catalogDetailSchemas'
 import { DEFAULT_NFO_EXPORT_PREFERENCES } from '@shared/nfoExportTypes'
+import { mediaLibraryKeys } from '../../apps/desktop/src/renderer/src/query/queryKeys'
 import '../../apps/desktop/src/renderer/src/styles/global.css'
 
 // Exercise the production App, route tree and providers. Only the preload interface is replaced;
@@ -22,6 +23,7 @@ const pendingScenario = scenario.startsWith('pending-')
 const pluginDevScenario = scenario === 'plugin-dev'
 const stackScenario = scenario.startsWith('stack-')
 const catalogState = stackScenario ? 'ready' : state
+let libraryReadState = 'ready'
 window.fixtureCalls = []
 window.fixtureUnexpected = []
 const subscribe = () => () => {}
@@ -161,6 +163,7 @@ function catalog(items, query = {}, extra = {}, readState = catalogState) {
 }
 const forbidWrite = () => { throw new Error('Unexpected write in read-only page fixture') }
 const definitions = {
+  tags: { filterOptions: async () => ({ items: [], hasMore: false }) },
   desktop: { pointerTiming: async () => ({ doubleClickMs: 500, source: 'chromium' }) },
   metadataTranslation: { onApplied: subscribe, list: async () => ({ attention: 0 }) },
   playback: { observation: async () => ({ snapshot: null, revision: 0 }), onChanged: subscribe,
@@ -173,8 +176,17 @@ const definitions = {
       unrecognizedFileCount: 0, lastScanStatus: null, lastScanStartedAt: null, lastScanFinishedAt: null,
       lastSuccessfulScanAt: null, lastScanOfflineRootCount: null }] }),
     search: async query => catalog(videos, query) },
-  mediaLibraries: { list: async () => [library], get: async () => library },
+  mediaLibraries: { list: async () => [library], get: async () => detail(library, libraryReadState) },
   settings: { get: async () => settings, getOverviewStats: async () => overview,
+    update: async patch => {
+      const displayPreferences = ['coverDisplayMode', 'coverSizePreset', 'theme', 'appearanceMode', 'glassTone']
+      if (Object.keys(patch).some(key => !displayPreferences.includes(key))) {
+        window.fixtureUnexpected.push('settings.update')
+        return forbidWrite()
+      }
+      Object.assign(settings, patch)
+      return { ...settings }
+    },
     pickFolder: forbidWrite, getLocalModels: async () => modelState, onLocalModelsChanged: subscribe,
     startupPassword: async input => input.action === 'status' ? { enabled: false } : forbidWrite(),
     getModelManagement: async () => {
@@ -274,6 +286,10 @@ const { default: App } = await import('../../apps/desktop/src/renderer/src/App')
 const { default: QueryProvider } = await import('../../apps/desktop/src/renderer/src/query/QueryProvider')
 const { queryClient } = await import('../../apps/desktop/src/renderer/src/query/queryClient')
 queryClient.setDefaultOptions({ queries: { retry: false, refetchOnWindowFocus: false } })
+window.fixtureRefreshLibrary = nextState => {
+  libraryReadState = nextState
+  return queryClient.invalidateQueries({ queryKey: mediaLibraryKeys.detail(library.id), exact: true })
+}
 const router = createHashRouter([{ path: '*', element: <QueryProvider><App /></QueryProvider> }])
 window.fixtureNavigate = router.navigate
 createRoot(document.getElementById('root')).render(<RouterProvider router={router} />)

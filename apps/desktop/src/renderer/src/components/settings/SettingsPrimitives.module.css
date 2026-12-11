@@ -115,6 +115,19 @@
   line-height: var(--settings-lh, 1.45);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  @scope (:root[data-theme^='glass-']) {
+    .disclosure[open] > .disclosureBody {
+      animation: reveal var(--motion-fast);
+    }
+  }
+}
+
+@keyframes reveal {
+  from { opacity: 0.65; }
+  to { opacity: 1; }
+}
+
 .disclosureBody > p {
   margin: 0;
 }

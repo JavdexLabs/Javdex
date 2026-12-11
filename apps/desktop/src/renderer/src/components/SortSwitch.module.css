@@ -25,8 +25,17 @@
 }
 
 .selected.selected {
+  --inline-select-surface: var(--surface-selected);
+  --inline-select-text: var(--text-accent);
+
   color: var(--text-accent);
   background-color: var(--surface-selected);
+}
+
+.inlineMore {
+  --select-control-min-height: 100%;
+
+  font-size: 12px;
 }
 
 .root {
@@ -44,6 +53,14 @@
   --group-divider-inset: 25%;
 
   padding: 2px;
+}
+
+.root[data-inline] {
+  --sort-divider: transparent;
+
+  padding: 2px 0;
+  border-color: transparent;
+  background: transparent;
 }
 
 .fields {
@@ -89,7 +106,7 @@
   inset-block: var(--group-divider-inset, 0);
   left: 0;
   width: 1px;
-  background: var(--border-subtle);
+  background: var(--sort-divider, var(--border-subtle));
   pointer-events: none;
 }
 

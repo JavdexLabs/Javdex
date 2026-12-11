@@ -37,6 +37,42 @@
   gap: var(--form-label-gap);
 }
 
+.choiceGroup[data-option-count] > .choiceContent {
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+}
+
+.choiceGroup[data-option-count='6'] {
+  container: form-choices / inline-size;
+}
+
+.choiceGroup[data-option-count='6'] > .choiceContent {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@container form-choices (min-width: 612px) {
+  .choiceGroup[data-option-count='6'] > .choiceContent {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+@container form-choices (max-width: 309px) {
+  .choiceGroup[data-option-count='6'] > .choiceContent {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@scope (:root[data-theme^='glass-']) {
+  .choiceGroup[data-option-count='6'] {
+    --choice-check: '✓' / '';
+  }
+}
+
+.choiceContent > button[aria-pressed='true']::after {
+  content: var(--choice-check, none);
+  margin-inline-start: auto;
+  color: var(--text-accent);
+}
+
 .formSection {
   display: grid;
   gap: var(--form-field-gap);

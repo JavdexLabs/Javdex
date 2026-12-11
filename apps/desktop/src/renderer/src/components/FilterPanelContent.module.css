@@ -2,14 +2,23 @@
   position: relative;
 }
 
+/* Align to the filter end of the search field, clamped to the library header. */
+.anchor[data-joined] {
+  position: static;
+  flex: none;
+
+  --filter-panel-width: min(380px, 100cqi);
+  --filter-panel-left: max(0px, calc(100% - var(--filter-panel-width)));
+}
+
 .shell {
   position: absolute;
   top: calc(100% + var(--form-label-gap));
-  left: 0;
+  left: var(--filter-panel-left, 0);
   z-index: 60;
   display: flex;
   flex-direction: column;
-  width: min(380px, calc(100vw - 48px));
+  width: var(--filter-panel-width, min(380px, calc(100vw - 48px)));
   max-height: calc(var(--filter-space, 100dvh) - 2 * var(--form-label-gap));
   padding: 0;
   border: 1px solid var(--border-subtle);
@@ -19,6 +28,7 @@
   box-shadow: var(--shadow-elevated);
   overflow: hidden;
   animation: popover-in var(--motion-med);
+  transition-property: none;
 }
 
 @keyframes popover-in {

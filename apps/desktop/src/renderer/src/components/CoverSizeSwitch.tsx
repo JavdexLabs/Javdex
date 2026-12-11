@@ -2,17 +2,7 @@ import type { CoverSizePreset } from '@shared/settingsTypes'
 import { SegmentedControl, SegmentedOption } from './SegmentedControl'
 import { useDisplayMode } from './DisplayModeContext'
 import SelectControl from './SelectControl'
-
-export const COVER_SIZE_OPTIONS: ReadonlyArray<{
-  value: CoverSizePreset
-  label: string
-  title: string
-}> = [
-  { value: 'sm', label: '小', title: '小封面' },
-  { value: 'md', label: '标准', title: '标准封面' },
-  { value: 'lg', label: '大', title: '大封面' },
-  { value: 'xl', label: '特大', title: '特大封面' }
-]
+import { COVER_SIZE_OPTIONS } from './coverDisplayOptions'
 
 interface CoverSizeSwitchProps {
   variant?: 'default' | 'toolbar' | 'stretch' | 'subtle' | 'select'

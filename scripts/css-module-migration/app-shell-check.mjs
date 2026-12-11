@@ -1,38 +1,75 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
+import sharp from 'sharp'
+import { contrast } from '../lib/color-contrast.mjs'
 
-// An unblurred black/white edge tests how much of the actual photo reaches the page.
-async function checkGlassPhoto(page, tone) {
+async function checkPhotoTint(page, mode) {
+  const { data, info } = await sharp(await page.screenshot({ scale: 'css' })).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+  const pixel = (x, y) => {
+    const offset = (y * info.width + x) * info.channels
+    return data.subarray(offset, offset + 3)
+  }
+  const black = pixel(498, 280)
+  const white = pixel(502, 280)
+  const lightThroughPhoto = (white[0] - black[0]) / 255
+  assert.ok(lightThroughPhoto >= (mode === 'glass' ? 0.30 : 0.29), `${mode}: the photo must remain visible`)
+  assert.ok(Math.abs(pixel(800, 54)[0] - pixel(800, 59)[0]) < 5, `${mode}: the title bar and detail must share one tint`)
+  if (mode === 'glass') assert.ok(Math.abs(pixel(3, 280)[0] - black[0]) < 12, 'the glass rail margin shares the window tint')
+
+  const ink = await page.getByText('发行日期', { exact: true }).evaluate(label => {
+    const ctx = new OffscreenCanvas(1, 1).getContext('2d')
+    ctx.fillStyle = getComputedStyle(label).color
+    ctx.fillRect(0, 0, 1, 1)
+    return [...ctx.getImageData(0, 0, 1, 1).data]
+  })
+  const ratio = Math.min(contrast(ink, black), contrast(ink, white))
+  assert.ok(ratio >= 4.5, `${mode}: metadata over black and white photos, minimum contrast ${ratio.toFixed(2)}`)
+}
+
+async function checkDetailPhoto(page, tone) {
   await page.route('**/split-photo.svg', route => route.fulfill({
     contentType: 'image/svg+xml',
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="640"><path d="M0 0h500v640H0z"/><path fill="white" d="M500 0h500v640H500z"/></svg>'
   }))
-  await page.evaluate(async tone => {
-    await window.fixtureShell.appearance('glass', tone)
+  await page.evaluate(() => {
     window.fixtureShell.background.setBackground('video:1', { path: location.origin + '/split-photo.svg' })
-  }, tone)
-  await page.locator('[data-background] img[src$="split-photo.svg"]').waitFor()
-  const shot = await page.screenshot({ scale: 'css' })
-  const result = await page.evaluate(async png => {
-    const image = new Image()
-    image.src = 'data:image/png;base64,' + png
-    await image.decode()
-    const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })
-    ctx.drawImage(image, 0, 0)
-    const pixel = (x, y) => ctx.getImageData(x, y, 1, 1).data[0]
-    const css = getComputedStyle(document.querySelector('main'))
-    return {
-      transmission: (pixel(502, 280) - pixel(498, 280)) / 255,
-      railEdge: Math.abs(pixel(3, 280) - pixel(498, 280)),
-      headerEdge: Math.abs(pixel(800, 54) - pixel(800, 59)),
-      detail: css.getPropertyValue('--detail-scroll-background').trim(),
-      frame: css.getPropertyValue('--list-detail-shell-shadow').trim()
-    }
-  }, shot.toString('base64'))
-  assert.ok(result.transmission >= 0.30, 'the photo must stay clear under the tint')
-  assert.ok(result.railEdge < 12 && result.headerEdge < 5, 'the window must share one continuous photo tint')
-  assert.equal(result.detail, 'transparent')
-  assert.equal(result.frame, 'none')
+    window.fixtureShell.setReading(true)
+  })
+  await page.locator('[data-background] img[src$="split-photo.svg"]').evaluate(img => img.decode())
+  for (const mode of ['classic', 'glass']) {
+    await page.evaluate(([mode, tone]) => window.fixtureShell.appearance(mode, tone), [mode, tone])
+    await checkPhotoTint(page, mode)
+    const css = await page.locator('main').evaluate(main => {
+      const style = getComputedStyle(main)
+      return [style.getPropertyValue('--detail-scroll-background').trim(), style.getPropertyValue('--list-detail-shell-shadow').trim()]
+    })
+    assert.deepEqual(css, ['transparent', 'none'])
+  }
+
+  const stars = page.getByRole('group', { name: '当前评分 3 星，共 5 星' })
+  const third = stars.getByRole('button', { name: '3 星', pressed: true })
+  const glyph = button => button.locator('span').evaluate(el => getComputedStyle(el, '::before').content)
+  assert.match(await glyph(third), /★/)
+  assert.match(await glyph(stars.getByRole('button', { name: '4 星' })), /☆/)
+  await third.press('Enter')
+  const empty = page.getByRole('group', { name: '尚未评分，共 5 星' })
+  await empty.waitFor()
+  assert.equal(await empty.getByRole('button', { pressed: true }).count(), 0)
+  await empty.getByRole('button', { name: '4 星' }).press('Space')
+  await page.getByRole('group', { name: '当前评分 4 星，共 5 星' }).waitFor()
+
+  const scroller = page.locator('[data-detail-pane] [data-scroll-viewport]')
+  const veil = await page.locator('[data-background] > div[aria-hidden] > :last-child').elementHandle()
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await scroller.evaluate(el => { el.scrollTop = 320 })
+  await page.waitForFunction(el => getComputedStyle(el, '::after').content !== 'none' &&
+    parseFloat(getComputedStyle(el, '::after').opacity) > 0.6, veil)
+  await scroller.evaluate(el => { el.scrollTop = 0 })
+  await page.waitForFunction(el => parseFloat(getComputedStyle(el, '::after').opacity) < 0.05, veil)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await scroller.evaluate(el => { el.scrollTop = 320 })
+  assert.equal(await veil.evaluate(el => getComputedStyle(el, '::after').animationName), 'none')
+  await page.evaluate(() => window.fixtureShell.setReading(false))
 }
 
 export async function checkAppShell({ page, name, width, theme, output }) {
@@ -170,7 +207,7 @@ export async function checkAppShell({ page, name, width, theme, output }) {
     const expectedFrameWidth = Math.min(width, (width === 1440 ? 900 : 640) / 2)
     if (kind === 'portrait') assert.ok(Math.abs((await background.locator('img').boundingBox()).width - expectedFrameWidth) < 0.1)
   }
-  if (width === 1000) await checkGlassPhoto(page, theme === 'light' ? 'day' : 'night')
+  if (width === 1000) await checkDetailPhoto(page, theme === 'light' ? 'day' : 'night')
   await page.evaluate(() => window.fixtureShell.privacy(true))
   await background.waitFor({ state: 'detached' })
   await snapshot('-privacy')
@@ -199,14 +236,26 @@ export async function checkAppShell({ page, name, width, theme, output }) {
   const dialog = page.getByRole('dialog', { name: '新建媒体库' })
   await dialog.waitFor()
   assert.equal(await dialog.evaluate(el => el.closest('aside') == null), true)
-  await snapshot('-create')
   await page.keyboard.press(shortcut)
   assert.equal(await sidebar.isVisible(), true)
-  for (const tone of ['day', 'night']) {
-    await page.evaluate(tone => window.fixtureShell.appearance('glass', tone), tone)
-    await snapshot(`-create-glass-${tone}`)
-    assert.equal(await page.locator('html').getAttribute('data-theme'), `glass-${tone}`)
+  for (const palette of [theme, 'glass-day', 'glass-night']) {
+    await page.evaluate(palette => window.fixtureShell.appearance(
+      palette.startsWith('glass-') ? 'glass' : 'classic', palette === 'glass-night' ? 'night' : 'day'
+    ), palette)
+    await snapshot(palette === theme ? '-create' : `-create-${palette}`)
+    assert.equal(await page.locator('html').getAttribute('data-theme'), palette)
     const backdrop = await dialog.evaluate(el => el.parentElement.getBoundingClientRect().toJSON())
+    const groups = await dialog.locator('[data-option-count="6"]').evaluateAll(items => items.map(group => {
+      const buttons = [...group.querySelectorAll('button')]
+      const rows = Map.groupBy(buttons, button => button.getBoundingClientRect().top)
+      return { width: group.clientWidth, overflow: group.scrollWidth > group.clientWidth,
+        perRow: [...rows.values()].map(row => row.length) }
+    }))
+    assert.equal(groups.length, 2, 'the icon and color groups share the same layout')
+    for (const group of groups) {
+      assert.equal(group.overflow, false)
+      assert.deepEqual(group.perRow, group.width >= 612 ? [6] : group.width >= 310 ? [3, 3] : [2, 2, 2])
+    }
     assert.equal(backdrop.width, width)
     assert.equal(backdrop.height, page.viewportSize().height)
     assert.equal(await dialog.evaluate(el => el.contains(document.activeElement)), true)

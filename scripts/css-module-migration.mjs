@@ -22,6 +22,15 @@ const output = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-css-modules-'))
 let server, browser
 const results = []
 const requestedFixtures = new Set((process.env.JAVDEX_CSS_FIXTURE ?? '').split(',').map(name => name.trim()).filter(Boolean))
+
+async function checkTransparentPhotoSurface(surface) {
+  const paint = await surface.evaluate(el => {
+    const style = getComputedStyle(el)
+    return [style.backgroundColor, style.backgroundImage, style.boxShadow]
+  })
+  assert.deepEqual(paint, ['rgba(0, 0, 0, 0)', 'none', 'none'], 'the window-wide photo tint stays visible through the detail surface')
+}
+
 try {
   server = await createServer({ configFile: false, root: path.join(repo, 'scripts/css-module-migration'),
     cacheDir: path.join(output, '.vite'), plugins: [react()],
@@ -712,7 +721,7 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}.png`) })
       await page.locator('[data-list-shell-host]').evaluate(el => window.applyFixtureBackground(el))
       await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-list-detail-overlay]')).backgroundColor === 'rgba(0, 0, 0, 0)')
-      assert.notEqual(await overlay.evaluate(el => getComputedStyle(el).boxShadow), 'none')
+      await checkTransparentPhotoSurface(overlay)
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}-background.png`) })
       assert.deepEqual(errors, [])
       results.push({ name, width, height, theme })
@@ -725,7 +734,7 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       assert.equal(await content.evaluate(el => getComputedStyle(el).paddingLeft), width <= 960 ? '20px' : '32px')
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}.png`) })
       await page.locator('[data-scroll-host]').evaluate(el => window.applyFixtureBackground(el))
-      assert.notEqual(await content.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)')
+      await checkTransparentPhotoSurface(content)
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}-background.png`) })
       assert.deepEqual(errors, [])
       results.push({ name, width, height, theme })
@@ -742,8 +751,7 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}.png`) })
       await page.locator('[data-pane-host]').evaluate(el => window.applyFixtureBackground(el))
       await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-detail-pane-overlay]')).backgroundColor === 'rgba(0, 0, 0, 0)')
-      assert.equal(await overlay.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)')
-      assert.notEqual(await overlay.evaluate(el => getComputedStyle(el).boxShadow), 'none')
+      await checkTransparentPhotoSurface(overlay)
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}-background.png`) })
       assert.deepEqual(errors, [])
       results.push({ name, width, height, theme })

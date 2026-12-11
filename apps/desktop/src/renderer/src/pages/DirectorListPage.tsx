@@ -1,6 +1,6 @@
 import PageHeader from '../components/PageHeader'
 import ListPage from '../components/ListPage'
-import ResultCount from '../components/ResultCount'
+import ResultCount, { CountLabel } from '../components/ResultCount'
 import ContinuousGrid from '../components/ContinuousGrid'
 import FacetCard, { facetCardHeight } from '../components/FacetCard'
 import { useCallback, useState } from 'react'
@@ -75,8 +75,8 @@ export default function DirectorListPage(): JSX.Element {
             </>
           }
           resultCount={
-            <ResultCount width="facet">
-              共 {total ?? '…'} 位导演
+            <ResultCount width="facet" aria-live="polite">
+              <CountLabel total={total} unit="位导演" failed={query.isError} />
             </ResultCount>
           }
         />

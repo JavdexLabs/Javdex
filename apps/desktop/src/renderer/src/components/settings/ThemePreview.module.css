@@ -35,6 +35,22 @@
   background: var(--surface-nav-selected, var(--surface-selected));
 }
 
+@scope (:root[data-theme^='glass-']) {
+  .choice[aria-checked='true'] {
+    background: var(--surface-selected);
+    border-color: color-mix(in srgb, var(--border-accent) 55%, var(--border-subtle));
+    box-shadow: none;
+  }
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  @scope (:root[data-theme^='glass-']) {
+    .choice[aria-checked='true'] {
+      border-color: var(--border-accent);
+    }
+  }
+}
+
 .choice:focus-visible {
   outline: var(--focus-outline);
   outline-offset: 2px;

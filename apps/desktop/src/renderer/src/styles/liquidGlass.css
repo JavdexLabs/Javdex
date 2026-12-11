@@ -27,6 +27,8 @@
   --palette-pearl: oklch(90% 0.052 63);
   --palette-photo-base: var(--bg-2);
   --palette-photo-tint: 67%;
+  --rating-filled: oklch(43% 0.095 65);
+  --surface-progress-track: oklch(64% 0.014 246);
   --palette-shine: oklch(100% 0 0 / 66%);
   --palette-rim: oklch(100% 0 0 / 90%);
   --palette-ink: oklch(33% 0.064 235 / 11%);
@@ -65,6 +67,8 @@
   --palette-pearl: oklch(37% 0.049 31);
   --palette-photo-base: color-mix(in srgb, var(--bg-0) 40%, black);
   --palette-photo-tint: 65%;
+  --rating-filled: oklch(84% 0.15 86);
+  --surface-progress-track: oklch(55% 0.018 245);
   --palette-shine: oklch(92% 0.04 226 / 10%);
   --palette-rim: oklch(98% 0.012 227 / 23%);
   --palette-ink: oklch(8% 0.018 243 / 28%);
@@ -94,8 +98,6 @@
   --list-detail-shell-background: transparent;
   --detail-pane-overlay-background: transparent;
   --surface-photo-veil: var(--surface-base);
-  --photo-filter: none;
-  --shadow-photo-frame: none;
   --surface-control: var(--bg-2);
   --surface-danger: color-mix(in srgb, var(--danger) 10%, var(--surface-panel));
   --surface-success: color-mix(in srgb, var(--success) 10%, var(--surface-panel));
@@ -153,8 +155,8 @@
   --shadow: 0 4px 12px var(--palette-shadow), 0 16px 42px -12px var(--palette-deep-shadow);
   --shadow-elevated: var(--palette-edge), var(--shadow);
   --shadow-floating-control: var(--palette-edge), 0 4px 12px var(--palette-shadow);
-  --shadow-sheet: var(--palette-edge), 0 5px 18px -9px var(--palette-shadow);
-  --shadow-tile: var(--palette-edge), 0 2px 5px -2px var(--palette-shadow);
+  --shadow-sheet: 0 2px 7px -5px var(--palette-shadow);
+  --shadow-tile: none;
   --shadow-control: var(--palette-edge), 0 1px 3px var(--palette-shadow);
   --shadow-field: inset 0 1px 3px var(--palette-ink), 0 1px 0 var(--palette-shine);
   --shadow-primary: inset 0 1px 0 var(--palette-rim), 0 2px 6px color-mix(in srgb, var(--accent) 24%, transparent);
@@ -176,6 +178,61 @@
   --motion-med: 210ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
+/* Expanded playback and its portaled menus keep the same neutral surround in both tones. */
+@scope (:root[data-theme^='glass-']) {
+  [data-control-surface='playback'] {
+    color-scheme: dark;
+    color: var(--text-primary);
+    --surface-base: oklch(18% 0.003 248);
+    --surface-panel: oklch(23% 0.004 248);
+    --surface-elevated: oklch(28% 0.005 248);
+    --surface-control: oklch(32% 0.006 248);
+    --surface-control-hover: oklch(39% 0.008 248);
+    --surface-hover: var(--surface-control-hover);
+    --surface-button: var(--surface-control);
+    --surface-chrome: var(--surface-control);
+    --surface-popover: var(--surface-panel);
+    --desktop-canvas: var(--surface-base);
+    --text-primary: var(--text-on-media);
+    --text-secondary: oklch(87% 0.008 248);
+    --text-muted: oklch(75% 0.009 248);
+    --accent: oklch(81% 0.105 230);
+    --accent-hover: oklch(88% 0.08 228);
+    --text-accent: var(--accent);
+    --text-on-accent: var(--surface-base);
+    --surface-primary: var(--accent);
+    --surface-selected: color-mix(in srgb, var(--accent) 17%, var(--surface-panel));
+    --border-field: oklch(64% 0.012 248);
+    --border-field-hover: var(--text-muted);
+    --border-strong: var(--border-field);
+    --border-subtle: color-mix(in srgb, var(--text-primary) 19%, var(--surface-panel));
+    --border-accent: var(--accent);
+    --field-placeholder: var(--text-muted);
+    --text-success: oklch(84% 0.095 160);
+    --text-warning: oklch(84% 0.11 80);
+    --danger: oklch(80% 0.12 15);
+    --text-danger: var(--danger);
+    --surface-switch: var(--border-field);
+    --surface-switch-on: var(--accent);
+    --surface-switch-thumb: var(--text-on-media);
+    --focus-outline: 2px solid var(--accent);
+    --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+    --shadow-sheet: none;
+    --shadow-control: none;
+    --shadow-chrome: inset 0 0 0 1px var(--border-subtle);
+  }
+}
+
+@media (prefers-contrast: more) {
+  @scope (:root[data-theme^='glass-']) {
+    [data-control-surface='playback'] {
+      --text-secondary: var(--text-primary);
+      --text-muted: var(--text-primary);
+      --border-subtle: var(--border-field);
+    }
+  }
+}
+
 @media (width <= 1120px) {
   :root[data-theme^='glass-'] {
     --nav-item-padding: 10px;
@@ -191,6 +248,7 @@
       --text-photo-muted: color-mix(in srgb, var(--text-primary) 65%, var(--text-muted));
       --text-photo-accent: color-mix(in srgb, var(--text-accent) 78%, var(--text-primary));
       --surface-photo-veil:
+        radial-gradient(ellipse 33% 48% at 85% 34%, color-mix(in srgb, var(--palette-photo-base) 62%, transparent), transparent),
         linear-gradient(
           180deg,
           color-mix(in srgb, var(--palette-photo-base) calc(var(--palette-photo-tint) + 6%), transparent),
@@ -202,7 +260,7 @@
       --dialog-filter: blur(7px) saturate(112%);
       --material-reflection: linear-gradient(145deg, var(--palette-shine), transparent 32%, transparent 76%, var(--palette-shine) 138%);
       --surface-chrome: var(--material-reflection), color-mix(in srgb, var(--surface-panel) 63%, transparent);
-      --surface-sheet: var(--material-reflection), color-mix(in srgb, var(--surface-panel) 78%, transparent);
+      --surface-sheet: color-mix(in srgb, var(--surface-panel) 84%, transparent);
       --surface-popover: var(--material-reflection), color-mix(in srgb, var(--surface-panel) 93%, transparent);
     }
   }

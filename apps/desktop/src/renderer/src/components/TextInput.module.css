@@ -53,7 +53,3 @@
   border-color: var(--border-accent);
   box-shadow: var(--focus-ring);
 }
-
-.root::placeholder {
-  color: var(--field-placeholder, revert);
-}

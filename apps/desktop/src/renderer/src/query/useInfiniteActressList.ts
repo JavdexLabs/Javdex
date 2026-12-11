@@ -16,6 +16,7 @@ export interface InfiniteActressListResult {
   window: CatalogWindow<ActressCard>
   items: ActressCard[]
   total: number
+  knownTotal: number | undefined
   statusCounts: ActressListStatusCounts
   error: unknown
   retry: () => void

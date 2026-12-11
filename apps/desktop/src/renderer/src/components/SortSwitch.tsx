@@ -17,6 +17,7 @@ interface Props<T extends string> {
   dir: 'asc' | 'desc'
   onChange: (value: T, dir: 'asc' | 'desc') => void
   compact?: boolean
+  inline?: boolean
   quickValues?: T[]
 }
 
@@ -27,6 +28,7 @@ export default function SortSwitch<T extends string>({
   dir,
   onChange,
   compact = false,
+  inline = false,
   quickValues
 }: Props<T>): JSX.Element {
   const active = options.find((option) => option.value === value)
@@ -36,7 +38,7 @@ export default function SortSwitch<T extends string>({
   const moreActive = moreOptions.some((option) => option.value === value)
 
   return (
-    <div className={styles.root} data-compact={compact || undefined} aria-label={label}>
+    <div className={styles.root} data-compact={compact || undefined} data-inline={inline || undefined} aria-label={label}>
       <div className={styles.fields} role="group" aria-label={`${label}字段`}>
         {quickOptions.map((option) => (
           <button
@@ -54,7 +56,8 @@ export default function SortSwitch<T extends string>({
       {moreOptions.length > 0 && (
         <SelectControl
           className={styles.more}
-          buttonClassName={`${styles.moreButton}${moreActive ? ` ${styles.selected}` : ''}`}
+          variant={inline ? 'inline' : 'default'}
+          buttonClassName={`${inline ? styles.inlineMore : styles.moreButton}${moreActive ? ` ${styles.selected}` : ''}`}
           aria-label={`${label}更多选项`}
           value={value}
           displayLabel="更多"

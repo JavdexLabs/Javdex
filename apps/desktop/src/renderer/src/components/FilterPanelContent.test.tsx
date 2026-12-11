@@ -30,7 +30,7 @@ it('keeps the filter inside the workspace as the player docks and the toolbar re
   act(() => {
     renderer = TestRenderer.create(<FilterPanelShell panelRef={createRef<HTMLDivElement>()} />, {
       createNodeMock: () => ({
-        parentElement: anchor,
+        offsetParent: anchor,
         closest: (selector: string) => selector === 'main' ? workspace : null,
         style: { setProperty: properties.set.bind(properties) }
       })

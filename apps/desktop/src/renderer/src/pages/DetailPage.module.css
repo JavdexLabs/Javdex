@@ -59,7 +59,7 @@
 }
 
 .summaryText {
-  color: var(--text-1);
+  color: var(--text-secondary);
   line-height: 1.65;
   white-space: pre-wrap;
   user-select: text;
@@ -83,7 +83,7 @@
 }
 
 .code {
-  color: var(--accent-hover);
+  color: var(--text-accent);
   font-weight: 700;
 }
 

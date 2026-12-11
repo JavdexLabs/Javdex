@@ -22,7 +22,6 @@
 .cover {
   object-fit: cover;
   object-position: center;
-  filter: var(--photo-filter, saturate(1.03) brightness(0.88));
 }
 
 .frame {
@@ -38,7 +37,6 @@
   height: 100%;
   object-fit: cover;
   object-position: center top;
-  filter: var(--photo-filter, saturate(1.03) brightness(0.9));
 }
 
 .edgeFade {
@@ -58,24 +56,39 @@
 }
 
 .shade {
-  --image-shade:
-    var(--background-shade-gradient),
-    color-mix(in srgb, var(--surface-base) 18%, transparent);
-
   position: absolute;
   inset: 0;
   z-index: 2;
-  background: var(--surface-photo-veil, var(--image-shade));
+  background: var(--surface-photo-veil);
 }
 
-.root[data-fit='contain'] .shade {
-  --image-shade:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--surface-base) 24%, transparent),
-      transparent 42%,
-      color-mix(in srgb, var(--surface-base) 10%, transparent)
-    );
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .shade {
+    background: var(--surface-base);
+  }
+}
+
+/* The same window-wide veil fades in as the visible detail scrolls into its reading area. */
+@supports (animation-timeline: scroll()) and (timeline-scope: --detail-reading) {
+  @media (prefers-reduced-motion: no-preference) and (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+    @scope (:root[data-theme^='glass-']) {
+      .shade::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: var(--palette-photo-base);
+        opacity: 0;
+        animation: reading-veil linear both;
+        animation-timeline: --detail-reading;
+        animation-range: 0% min(280px, 100%);
+      }
+    }
+  }
+}
+
+@keyframes reading-veil {
+  from { opacity: 0; }
+  to { opacity: 0.68; }
 }
 
 @keyframes fade-in {

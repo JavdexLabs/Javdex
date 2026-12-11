@@ -48,6 +48,36 @@ try {
       }), 'Back sits to the left and is centered on the two-line heading')
     }
     await openPlaybackSettings(page)
+    if (viewport.width === 1000) {
+      const player = page.locator('[data-playback-session]')
+      const trigger = page.getByRole('button', { name: '音轨', exact: true })
+      const initial = await page.locator('html').getAttribute('data-theme')
+      const palette = el => {
+        const css = getComputedStyle(el)
+        return [css.colorScheme, css.backgroundImage, css.backgroundColor, css.color]
+      }
+      let day
+      for (const theme of ['glass-day', 'glass-night']) {
+        await page.evaluate(async theme => {
+          document.documentElement.dataset.theme = theme
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        }, theme)
+        await trigger.click()
+        const menu = page.getByRole('listbox')
+        assert.equal(await menu.getAttribute('data-control-surface'), 'playback')
+        assert.equal(await menu.evaluate(el => el.closest('[data-playback-session]') === null), true)
+        const colors = [await player.evaluate(palette), await menu.evaluate(palette)]
+        for (const [scheme, image] of colors) assert.deepEqual([scheme, image], ['dark', 'none'])
+        if (day) assert.deepEqual(colors, day, 'the viewing surface and its menu stay neutral in either shell tone')
+        day = colors
+        await page.keyboard.press('Escape')
+        assert.equal(await trigger.evaluate(el => el === document.activeElement), true)
+      }
+      await page.evaluate(theme => {
+        if (theme == null) delete document.documentElement.dataset.theme
+        else document.documentElement.dataset.theme = theme
+      }, initial)
+    }
     const audioLabels = await playbackSettingLabels(page, '音轨')
     assert.match(audioLabels.find(label => label.startsWith('Main')), /eng.*2 声道/)
     assert.match(audioLabels.find(label => label.startsWith('Dub')), /jpn.*6 声道/)
@@ -302,6 +332,9 @@ try {
   await dockedPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/playback-settings.html`)
   await dockedPage.getByRole('button', { name: '返回', exact: true }).press('Enter')
   await dockedPage.getByRole('region', { name: '内置播放器', exact: true }).waitFor()
+  await dockedPage.evaluate(() => { document.documentElement.dataset.theme = 'glass-day' })
+  assert.equal(await dockedPage.locator('[data-playback-session]').getAttribute('data-control-surface'), null)
+  assert.equal(await dockedPage.locator('[data-playback-session]').evaluate(el => getComputedStyle(el).colorScheme), 'light')
   await dockedPage.evaluate(() => document.activeElement?.blur())
   const dockedCommands = await dockedPage.evaluate(() => window.fixtureCommands.length)
   await dockedPage.keyboard.press('ArrowUp')

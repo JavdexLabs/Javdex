@@ -7,6 +7,7 @@ import { api } from '../api'
 import Button from '../components/Button'
 import IconButton from '../components/IconButton'
 import SelectControl from '../components/SelectControl'
+import { ControlSurfaceContext } from '../components/ControlSurfaceContext'
 import { playbackTime } from './playbackTime'
 import { useToast } from '../components/Toast'
 import { InteractionLayerOwner, useInteractionLayer } from '../interaction/useInteractionLayer'
@@ -365,8 +366,9 @@ export default function PlaybackPanel(): JSX.Element | null {
       setRecoverySession(value => value === current.sessionId ? null : value)
     }
   }
-  return <InteractionLayerOwner.Provider value={layer.owner}>
-    <div ref={root} className={styles.root} data-presentation={state.presentation} data-playback-session={state.sessionId}
+  const controlSurface = docked ? undefined : 'playback'
+  return <InteractionLayerOwner.Provider value={layer.owner}><ControlSurfaceContext.Provider value={controlSurface}>
+    <div ref={root} className={styles.root} data-presentation={state.presentation} data-playback-session={state.sessionId} data-control-surface={controlSurface}
       data-controls-visible={chromeShown} data-header-visible={headerShown} data-renderer-fullscreen={rendererFullscreen || undefined}
       role={docked ? 'region' : 'dialog'} aria-modal={docked ? undefined : true} aria-label="内置播放器" tabIndex={-1}
       onPointerMove={rendererFullscreen ? event => locatePointer(event.clientY) : undefined}
@@ -557,5 +559,5 @@ export default function PlaybackPanel(): JSX.Element | null {
         </div>
       </div>}
     </div>
-  </InteractionLayerOwner.Provider>
+  </ControlSurfaceContext.Provider></InteractionLayerOwner.Provider>
 }

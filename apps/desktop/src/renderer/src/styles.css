@@ -1,5 +1,6 @@
 :root,
 [data-theme='graphite'] {
+  color-scheme: dark;
   --bg-0: #101113;
   --bg-1: #17191c;
   --bg-2: #202329;
@@ -11,12 +12,12 @@
   --accent: #5a8fc8;
   --accent-hover: #7fb0dc;
   --accent-soft: rgba(90, 143, 200, 0.16);
+  --rating-filled: #f5c518;
   --danger: #d65a62;
   --success: #4fa36b;
   --warn: #c7924e;
   --radius: 8px;
   --shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-  --background-shade-gradient: linear-gradient(90deg, rgba(0, 0, 0, 0.22), rgba(0, 0, 0, 0.08));
   --page-pad-x: 24px;
   --page-pad-y: 18px;
   --page-pad-bottom: 30px;
@@ -79,6 +80,7 @@
 }
 
 [data-theme='light'] {
+  color-scheme: light;
   --bg-0: #f3f4f6;
   --bg-1: #ffffff;
   --bg-2: #f7f8fa;
@@ -90,6 +92,8 @@
   --accent: #3f6fb5;
   --accent-hover: #2f5fa3;
   --accent-soft: rgba(63, 111, 181, 0.12);
+  --palette-on-accent: #fff;
+  --rating-filled: #986200;
   --danger: #c83f4a;
   --success: #23865a;
   --warn: #b2762d;
@@ -115,6 +119,12 @@
 
   /* Semantic UI tokens. Theme blocks define raw palette values; components use these roles. */
   --surface-base: var(--bg-0);
+  --surface-photo-veil: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface-base) 78%, transparent),
+    color-mix(in srgb, var(--surface-base) 70%, transparent) 22% 50%,
+    color-mix(in srgb, var(--surface-base) 80%, transparent)
+  );
   --surface-progress-track: var(--bg-3);
   --surface-blocking-overlay: rgb(0 0 0 / 75%);
   --surface-panel: var(--bg-1);
@@ -137,11 +147,12 @@
   --text-primary: var(--text-0);
   --text-secondary: var(--text-1);
   --text-muted: var(--text-2);
+  --field-placeholder: var(--text-muted);
   --text-accent: var(--accent-hover);
-  --text-photo-secondary: var(--text-secondary);
-  --text-photo-muted: var(--text-muted);
-  --text-photo-accent: var(--text-accent);
-  --text-on-accent: #fff;
+  --text-photo-secondary: color-mix(in srgb, var(--text-primary) 78%, var(--text-secondary));
+  --text-photo-muted: color-mix(in srgb, var(--text-primary) 75%, var(--text-muted));
+  --text-photo-accent: color-mix(in srgb, var(--text-accent) 42%, var(--text-primary));
+  --text-on-accent: var(--palette-on-accent, var(--surface-base));
   /* Image overlays keep their contrast independently of the surrounding theme. */
   --text-on-media: #fff;
   --surface-video: black;
@@ -162,8 +173,7 @@
   --border-media-action-hover: rgb(255 255 255 / 78%);
   --gender-female: #e91e8c;
   --gender-male: #42a5f5;
-  --rating-empty: #44444f;
-  --rating-filled: #f5c518;
+  --rating-empty: var(--text-muted);
   --avatar-default-highlight: rgba(255, 255, 255, 0.5);
   --avatar-default-glow: rgba(255, 255, 255, 0.32);
   --avatar-default-shadow: rgba(0, 0, 0, 0.12);
@@ -278,6 +288,10 @@ textarea,
 
 input[type='search']::-webkit-search-cancel-button {
   cursor: pointer;
+}
+
+:where(input, textarea)::placeholder {
+  color: var(--field-placeholder);
 }
 
 textarea {

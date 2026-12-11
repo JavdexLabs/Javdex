@@ -3,10 +3,3 @@
 
   container: library-header / inline-size;
 }
-
-.coverSize {
-  --select-control-min-height: var(--toolbar-control-h, var(--control-h-md));
-
-  flex: 0 0 auto;
-  width: calc(4em + var(--control-h-md) + var(--control-pad-x));
-}

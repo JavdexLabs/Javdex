@@ -1,7 +1,7 @@
 import PageHeader from '../components/PageHeader'
 import ListPage from '../components/ListPage'
 import PageContent from '../components/PageContent'
-import ResultCount from '../components/ResultCount'
+import ResultCount, { CountLabel } from '../components/ResultCount'
 import { useWindowedCatalog } from '../query/useWindowedCatalog'
 import { toScopedVideoCardPage, type ScopedVideoCard, type ScopedVideoCardPage } from '@shared/cardProjection'
 import {
@@ -232,7 +232,8 @@ export default function HomePage(): JSX.Element {
           resultCount={
             hasSearch ? (
               <ResultCount width="media" aria-live="polite">
-                共 {searchLoading || (searchQuery.error && !searchTotal) ? '…' : searchTotal} 部
+                <CountLabel total={searchSettled ? searchQuery.knownTotal : undefined} unit="部"
+                  failed={searchSettled && Boolean(searchQuery.error)} />
               </ResultCount>
             ) : undefined
           }

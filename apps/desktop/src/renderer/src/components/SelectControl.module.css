@@ -6,6 +6,7 @@
 
 .button {
   --select-arrow-color: var(--text-muted);
+  --select-fill: linear-gradient(180deg, color-mix(in srgb, var(--text-primary) 4%, transparent), transparent 68%);
 
   box-sizing: border-box;
   min-width: 0;
@@ -22,11 +23,7 @@
   background-image:
     linear-gradient(45deg, transparent 50%, var(--select-arrow-color) 50%),
     linear-gradient(135deg, var(--select-arrow-color) 50%, transparent 50%),
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--text-primary) 4%, transparent),
-      transparent 68%
-    );
+    var(--select-fill);
   background-position:
     calc(100% - 18px) calc(50% - 2px),
     calc(100% - 13px) calc(50% - 2px),
@@ -91,14 +88,37 @@
   pointer-events: none;
 }
 
+.button[data-inline] {
+  justify-content: center;
+  gap: var(--form-label-gap);
+  padding: 0 var(--control-pad-x);
+  border-color: transparent;
+  border-radius: var(--radius-nav);
+  background: var(--inline-select-surface, transparent);
+  box-shadow: none;
+  color: var(--inline-select-text, var(--text-secondary));
+  white-space: nowrap;
+}
+
+.button[data-inline]:is(:hover, [aria-expanded='true']) {
+  background: var(--surface-control-hover);
+  color: var(--text-primary);
+}
+
+.button[data-inline]:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: -2px;
+}
+
 .root[data-variant='filter'] .button {
+  --select-fill: none;
+
   height: 34px;
   min-height: 34px;
   padding: 0 30px 0 11px;
   font-size: 13px;
   border-radius: var(--radius-control, 8px);
   background-color: var(--surface-base);
-  background-image: none;
   border-color: var(--border-field, var(--border-subtle));
   transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
 }

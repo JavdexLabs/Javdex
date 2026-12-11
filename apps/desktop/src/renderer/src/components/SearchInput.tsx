@@ -2,7 +2,7 @@ import { forwardRef, type InputHTMLAttributes } from 'react'
 import styles from './SearchInput.module.css'
 
 interface Props extends Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> {
-  variant?: 'default' | 'toolbar' | 'compact'
+  variant?: 'default' | 'toolbar' | 'joined' | 'compact'
   fullWidth?: boolean
   withAdornment?: boolean
 }

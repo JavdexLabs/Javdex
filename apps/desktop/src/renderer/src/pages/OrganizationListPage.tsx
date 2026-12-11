@@ -1,6 +1,6 @@
 import PageHeader from '../components/PageHeader'
 import ListPage from '../components/ListPage'
-import ResultCount from '../components/ResultCount'
+import ResultCount, { CountLabel } from '../components/ResultCount'
 import ContinuousGrid from '../components/ContinuousGrid'
 import FacetCard, { facetCardHeight } from '../components/FacetCard'
 import { useCallback, useState } from 'react'
@@ -110,7 +110,7 @@ export default function OrganizationListPage({ role }: Props): JSX.Element {
           }
           resultCount={
             <ResultCount width="facet" aria-live="polite">
-              共 {total ?? '…'} 个{label}
+              <CountLabel total={total} unit={`个${label}`} failed={listQuery.isError} />
             </ResultCount>
           }
         />

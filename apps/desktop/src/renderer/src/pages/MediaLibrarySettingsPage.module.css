@@ -191,13 +191,6 @@
   min-width: 0;
 }
 
-.iconChoices,
-.colorChoices {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
-  gap: 8px;
-}
-
 .iconChoice,
 .colorChoice {
   display: inline-flex;

@@ -2,8 +2,8 @@ import { useLayoutEffect, type HTMLAttributes, type ReactNode, type RefObject } 
 import Button from './Button'
 import styles from './FilterPanelContent.module.css'
 
-export function FilterPanelAnchor({ children }: { children: ReactNode }): JSX.Element {
-  return <div className={styles.anchor}>{children}</div>
+export function FilterPanelAnchor({ children, joined = false }: { children: ReactNode; joined?: boolean }): JSX.Element {
+  return <div className={styles.anchor} data-joined={joined || undefined}>{children}</div>
 }
 
 export function FilterPanelShell({ panelRef, className, children, ...props }: HTMLAttributes<HTMLDivElement> & {
@@ -11,7 +11,7 @@ export function FilterPanelShell({ panelRef, className, children, ...props }: HT
 }): JSX.Element {
   useLayoutEffect(() => {
     const panel = panelRef.current
-    const anchor = panel?.parentElement
+    const anchor = panel?.offsetParent
     if (!panel || !anchor) return
     // The workspace ends above the dock, and the toolbar can wrap onto a second row.
     const workspace = panel.closest('main') ?? document.documentElement

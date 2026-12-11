@@ -132,6 +132,83 @@
   inset: auto 0 0;
 }
 
+.grouped {
+  position: relative;
+  display: grid;
+  grid-template: "query view actions count" auto / minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: var(--form-label-gap) var(--form-field-gap);
+  reading-flow: grid-rows;
+}
+
+.queryGroup {
+  position: relative;
+  grid-area: query;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: var(--toolbar-control-h);
+  padding-inline-end: 2px;
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-search);
+  background: var(--surface-control);
+}
+
+.queryGroup:hover {
+  border-color: var(--border-field-hover, var(--border-strong));
+}
+
+.queryGroup:has(input:focus) {
+  border-color: var(--border-accent);
+  box-shadow: var(--focus-ring);
+}
+
+.viewGroup,
+.actionGroup {
+  display: flex;
+  align-items: center;
+  gap: var(--form-label-gap);
+}
+
+.viewGroup {
+  grid-area: view;
+  min-width: 0;
+  justify-self: start;
+}
+
+.actionGroup {
+  grid-area: actions;
+  justify-self: end;
+}
+
+.actionGroup > button {
+  gap: 4px;
+  height: var(--toolbar-control-h);
+  white-space: nowrap;
+}
+
+.groupedCount {
+  grid-area: count;
+  display: flex;
+  justify-content: end;
+}
+
+.grouped[data-selecting] > :not(.selection) {
+  visibility: hidden;
+}
+
+@container library-header (width < 960px) {
+  .grouped {
+    grid-template:
+      "query actions" auto
+      "view  count" auto / minmax(0, 1fr) auto;
+  }
+
+  .grouped[data-selecting] > .queryGroup {
+    visibility: visible;
+  }
+}
+
 @media (width <= 1120px) {
   .root[data-selecting] > :not(.selection, .end) {
     visibility: visible;

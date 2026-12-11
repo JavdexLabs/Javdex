@@ -192,10 +192,6 @@
   background: var(--workspace-background, var(--surface-base));
 }
 
-.root[data-background='true'] > .workspace {
-  background: var(--workspace-background, color-mix(in srgb, var(--surface-base) 42%, transparent));
-}
-
 .content {
   flex: 1;
   min-height: 0;
@@ -204,21 +200,18 @@
   flex-direction: column;
 }
 
-.root[data-background='true'] .content {
+.root[data-background='true'] {
+  /* The image layer paints one tint across the title bar and every detail pane. */
+  --workspace-background: transparent;
+  --list-page-background: transparent;
+  --detail-scroll-background: transparent;
   --text-secondary: var(--text-photo-secondary);
   --text-muted: var(--text-photo-muted);
   --text-accent: var(--text-photo-accent);
-
-  background: transparent;
-}
-
-.root[data-background='true'] {
-  --list-page-background: var(--workspace-background, color-mix(in srgb, var(--surface-base) 34%, transparent));
-  --detail-scroll-background: var(--list-page-background);
   --page-header-background: transparent;
   --page-header-border: var(--border-chrome, color-mix(in srgb, var(--border-subtle) 58%, transparent));
   --detail-pane-overlay-background: transparent;
-  --detail-pane-overlay-shadow: var(--shadow-photo-frame, inset 0 0 0 1px color-mix(in srgb, var(--border-subtle) 58%, transparent));
+  --detail-pane-overlay-shadow: none;
   --detail-actions-border-color: color-mix(in srgb, var(--text-primary) 13%, transparent);
   --detail-actions-background:
     linear-gradient(
@@ -231,6 +224,14 @@
   --list-detail-shell-background: transparent;
   --list-detail-shell-shadow: var(--detail-pane-overlay-shadow);
   --actress-meta-card-border: color-mix(in srgb, var(--text-primary) 9%, var(--border-subtle));
+}
+
+@scope (:root[data-theme^='glass-']) {
+  .root[data-background='true'] {
+    --detail-reading-timeline: --detail-reading;
+
+    timeline-scope: var(--detail-reading-timeline);
+  }
 }
 
 @media (width <= 1120px) {

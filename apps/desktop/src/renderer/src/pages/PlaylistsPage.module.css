@@ -1,5 +1,6 @@
 .sectionTitle {
   display: flex;
+  min-height: var(--target-min);
   align-items: center;
   gap: var(--form-field-gap);
   margin: 0 0 var(--form-field-gap);

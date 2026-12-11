@@ -10,6 +10,7 @@ export interface InfiniteVideoListResult {
   window: CatalogWindow<ScopedVideoCard>
   videos: ScopedVideoCard[]
   total: number
+  knownTotal: number | undefined
   loading: boolean
   loadingMore: boolean
   hasMore: boolean

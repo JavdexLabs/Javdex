@@ -98,7 +98,10 @@ try {
     assert.deepEqual(errors, [])
     await page.close()
   }
-  for (const [width, height, theme] of [[1600, 1000, 'graphite'], [1600, 1000, 'light'], [1000, 640, 'graphite'], [800, 640, 'light']]) {
+  for (const [width, height, theme] of [
+    [1600, 1000, 'graphite'], [1600, 1000, 'light'], [1600, 1000, 'glass-day'], [1600, 1000, 'glass-night'],
+    [1000, 640, 'graphite'], [800, 640, 'light']
+  ]) {
     const viewport = { width, height }
     const page = await browser.newPage({ viewport, reducedMotion: 'reduce' }), errors = []
     page.on('pageerror', error => errors.push(error.message))
@@ -121,7 +124,12 @@ try {
     assert.ok(await content.evaluate(node => { node.scrollTop = 300; return node.scrollTop > 100 }))
     assert.equal((await filters.boundingBox()).y, filterTop)
     assert.ok((await firstRow.boundingBox()).y < rowTop - 100)
-    if (width === 1600 && theme === 'light') {
+    if (theme.startsWith('glass-')) {
+      const columns = content.locator('[data-sticky]')
+      assert.equal(await columns.evaluate(el => getComputedStyle(el).position), 'sticky')
+      assert.ok(Math.abs((await columns.boundingBox()).y - (await content.boundingBox()).y) < 1)
+    }
+    if (width === 1600 && theme !== 'graphite') {
       assert.deepEqual(errors, [])
       await page.close()
       continue

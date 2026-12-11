@@ -15,6 +15,8 @@ export default function ListMaintenanceBanner({
   primaryDisabled = false,
   primaryDisabledReason,
   secondaryDisabled = false,
+  inline = false,
+  busy = false,
   className = ''
 }: {
   title: string
@@ -27,10 +29,13 @@ export default function ListMaintenanceBanner({
   primaryDisabled?: boolean
   primaryDisabledReason?: string
   secondaryDisabled?: boolean
+  inline?: boolean
+  busy?: boolean
   className?: string
 }): JSX.Element {
   return (
-    <div className={`${styles.root}${className ? ` ${className}` : ''}`} role="status">
+    <div className={`${styles.root}${className ? ` ${className}` : ''}`} role="status"
+      data-inline={inline || undefined} data-busy={busy || undefined}>
       <div className={styles.copy}>
         <strong>{title}</strong>
         {detail ? <span>{detail}</span> : null}
@@ -48,6 +53,7 @@ export default function ListMaintenanceBanner({
         <Button
           type="button"
           size="sm"
+          variant={inline ? 'ghost' : 'default'}
           disabled={primaryDisabled}
           title={primaryDisabled ? primaryDisabledReason : undefined}
           onClick={onPrimary}

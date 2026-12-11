@@ -16,6 +16,22 @@
   font-weight: 500;
 }
 
+.root[data-joined] {
+  position: relative;
+  min-height: var(--control-h-sm);
+  padding-inline: var(--control-pad-x);
+  border-color: transparent;
+  border-radius: var(--radius-nav);
+}
+
+.root[data-joined]::before {
+  content: '';
+  position: absolute;
+  inset-block: 24%;
+  inset-inline-start: -1px;
+  border-inline-start: 1px solid var(--border-subtle);
+}
+
 .chevron {
   display: inline-flex;
   align-items: center;

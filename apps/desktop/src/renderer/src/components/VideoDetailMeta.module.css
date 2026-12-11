@@ -6,13 +6,13 @@
 }
 
 .primaryKey {
-  color: var(--text-2);
+  color: var(--text-muted);
   font-size: 12px;
   font-weight: 600;
 }
 
 .primaryValue {
-  color: var(--text-0);
+  color: var(--text-primary);
   font-size: 13px;
   line-height: 1.45;
   overflow-wrap: anywhere;

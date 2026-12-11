@@ -2,15 +2,15 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 
 // Resolve the actual CSS colors in Chromium, including OKLCH, color-mix() and alpha.
-async function checkGlassContrast(page) {
+async function checkThemeContrast(page) {
   const readings = await page.evaluate(() => {
     const css = getComputedStyle(document.documentElement)
     const ctx = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })
-    function luminance(names) {
+    const token = name => css.getPropertyValue('--' + name).trim()
+    function luminance(layers) {
       ctx.clearRect(0, 0, 1, 1)
-      for (const name of names) {
-        const color = css.getPropertyValue('--' + name).trim()
-        if (!CSS.supports('color', color)) throw Error('Invalid color token ' + name)
+      for (const color of layers) {
+        if (!CSS.supports('color', color)) throw Error('Invalid contrast sample ' + color)
         ctx.fillStyle = color
         ctx.fillRect(0, 0, 1, 1)
       }
@@ -21,19 +21,30 @@ async function checkGlassContrast(page) {
       return 0.2126 * r + 0.7152 * g + 0.0722 * b
     }
     const pairs = []
-    function check(foreground, background, minimum = 4.5) {
-      const base = ['surface-panel', background]
+    function check(foreground, background, minimum = 4.5, base = [token('surface-panel'), token(background)]) {
       const a = luminance(base)
-      const b = luminance([...base, foreground])
+      const b = luminance([...base, token(foreground)])
       pairs.push({ foreground, background, minimum, ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) })
+    }
+    check('text-on-accent', 'accent')
+    check('text-on-accent', 'accent-hover')
+    check('field-placeholder', 'surface-control')
+    if (!document.documentElement.dataset.theme.startsWith('glass-')) {
+      check('text-warning', 'surface-panel')
+      for (const star of ['rating-filled', 'rating-empty']) check(star, 'surface-control', 3)
+      return pairs
     }
     for (const background of ['surface-base', 'surface-panel', 'surface-control']) {
       for (const foreground of ['text-primary', 'text-secondary', 'text-muted', 'text-accent']) check(foreground, background)
     }
-    check('text-on-accent', 'accent')
-    check('text-on-accent', 'accent-hover')
     check('border-field', 'surface-control', 3)
-    check('field-placeholder', 'surface-control')
+    check('surface-progress-track', 'surface-panel', 3)
+    // Use the extremes of a photo with the minimum window tint and the actual rating surface.
+    const tint = `color-mix(in srgb, ${token('palette-photo-base')} ${token('palette-photo-tint')}, transparent)`
+    const ratingSurface = `color-mix(in srgb, ${token('surface-control')} 44%, transparent)`
+    for (const photo of ['black', 'white']) {
+      for (const star of ['rating-filled', 'rating-empty']) check(star, photo, 3, [photo, tint, ratingSurface])
+    }
     for (const status of ['danger', 'warning', 'success']) check('text-' + status, 'surface-' + status)
     return pairs
   })
@@ -76,6 +87,13 @@ export async function checkAppearance({ page, name, width, theme, output }) {
     return
   }
   const radios = host.getByRole('radio')
+  if (width === 1440 && theme === 'graphite') {
+    for (const palette of ['light', 'slate', 'warm', 'graphite']) {
+      await radios.filter({ has: page.locator(`[data-theme="${palette}"]`) }).click()
+      await page.waitForFunction(value => document.documentElement.dataset.theme === value, palette)
+      await checkThemeContrast(page)
+    }
+  }
   await radios.first().focus()
   await page.keyboard.press('ArrowRight')
   assert.equal(await page.evaluate(() => window.lastAppearanceTheme), 'warm')
@@ -92,14 +110,14 @@ export async function checkAppearance({ page, name, width, theme, output }) {
   assert.equal(await palette(), 'glass-day')
   assert.equal(await glass.getAttribute('aria-pressed'), 'true')
   assert.equal(await radios.count(), 2)
-  await checkGlassContrast(page)
+  await checkThemeContrast(page)
   await snapshot('-glass-day')
   await radios.first().focus()
   await page.keyboard.press('ArrowLeft')
   assert.equal(await palette(), 'glass-night')
   assert.equal(await radios.last().getAttribute('aria-checked'), 'true')
   assert.equal(await radios.last().evaluate(el => el === document.activeElement), true)
-  await checkGlassContrast(page)
+  await checkThemeContrast(page)
   await snapshot('-glass-night')
   await classic.click()
   assert.equal(await palette(), 'warm')
@@ -121,7 +139,7 @@ export async function checkAppearance({ page, name, width, theme, output }) {
     for (const [name, value] of [['prefers-reduced-transparency', 'reduce'], ['prefers-contrast', 'more']]) {
       await session.send('Emulation.setEmulatedMedia', { features: [{ name, value }] })
       assert.deepEqual(await surfaces(), { solidChrome: true, filters: ['none', 'none'] }, name)
-      await checkGlassContrast(page)
+      await checkThemeContrast(page)
     }
     await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
     await session.detach()

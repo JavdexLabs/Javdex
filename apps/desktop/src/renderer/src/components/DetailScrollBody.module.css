@@ -7,6 +7,11 @@
   overflow: hidden;
 }
 
+/* Hidden parent details retain their own scroll position without driving the window backdrop. */
+:where([data-detail-pane]:not([data-stacked])) > .shell > [data-scroll-viewport] {
+  scroll-timeline-name: var(--detail-reading-timeline, none);
+}
+
 .footer {
   flex-shrink: 0;
 }

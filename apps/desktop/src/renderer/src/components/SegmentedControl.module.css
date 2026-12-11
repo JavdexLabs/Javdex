@@ -93,8 +93,8 @@
 }
 
 :where(.root[data-variant='subtle']) > .option[aria-pressed='true']::before {
-  background: var(--surface-nav-selected, var(--surface-selected));
-  box-shadow: var(--shadow-nav-selected, inset 0 0 0 1px var(--border-accent));
+  background: var(--segmented-selected-surface, var(--surface-nav-selected, var(--surface-selected)));
+  box-shadow: var(--segmented-selected-shadow, var(--shadow-nav-selected, inset 0 0 0 1px var(--border-accent)));
 }
 
 .option:focus-visible {
@@ -118,6 +118,33 @@
 
 :where(.root[data-variant='subtle']) > .option:where([aria-pressed='true']:not(:disabled)):hover::before {
   background: var(--surface-selected);
+}
+
+@scope (:root[data-theme^='glass-']) {
+  .root[data-variant='subtle'] {
+    --segmented-selected-surface: var(--surface-selected);
+    --segmented-selected-shadow: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  @scope (:root[data-theme^='glass-']) {
+    .root[data-variant='subtle'] {
+      --segmented-selected-shadow: inset 0 0 0 1px var(--border-accent);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @scope (:root[data-theme^='glass-']) {
+    :where(.root[data-variant='subtle']) > .option::before {
+      transition: background var(--motion-fast), scale var(--motion-fast);
+    }
+
+    :where(.root[data-variant='subtle']) > .option:where(:enabled):active::before {
+      scale: 0.96;
+    }
+  }
 }
 
 @media (forced-colors: active) {

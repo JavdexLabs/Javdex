@@ -31,7 +31,7 @@
   height: var(--control-h-md);
 }
 
-.root[data-variant='toolbar'] {
+.root:is([data-variant='toolbar'], [data-variant='joined']) {
   box-sizing: border-box;
   min-width: 160px;
   max-width: var(--toolbar-search-max-width, min(420px, 48vw));
@@ -45,6 +45,16 @@
   background-size: 16px;
 }
 
+.root[data-variant='joined'] {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding-inline-end: var(--control-pad-x);
+  border: 0;
+  background-color: transparent;
+  box-shadow: none;
+}
+
 .root[data-adornment] {
   width: 100%;
   max-width: none;
@@ -56,8 +66,4 @@
     max-width: none;
     flex-basis: 100%;
   }
-}
-
-.root::placeholder {
-  color: var(--field-placeholder, revert);
 }

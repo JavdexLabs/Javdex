@@ -8,6 +8,6 @@
   border-radius: var(--radius-sheet, 0);
   border-bottom: 1px solid var(--page-header-border, var(--border-subtle));
   background: var(--page-header-background, color-mix(in srgb, var(--surface-base) 92%, var(--surface-panel)));
-  box-shadow: var(--shadow-chrome, none);
+  box-shadow: var(--page-header-shadow, var(--shadow-chrome, none));
   transition: background var(--motion-med), border-color var(--motion-med);
 }

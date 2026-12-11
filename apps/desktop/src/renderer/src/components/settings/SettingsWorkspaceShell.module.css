@@ -44,7 +44,6 @@
 
 .overviewPage {
   /* The floating sidebar already consumes part of the start gutter. */
-  --workspace-button-primary-text: var(--surface-base);
   --sidebar-inset: max(0px, var(--sidebar-space, 0px) - var(--sidebar-width, 0px));
 
   display: flex;

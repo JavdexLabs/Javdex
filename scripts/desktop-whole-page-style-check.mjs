@@ -5,6 +5,7 @@ import path from 'node:path'
 import { createServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import { chromium } from 'playwright-core'
+import { checkLibraryToolbar } from './css-module-migration/library-toolbar-check.mjs'
 import { checkSettingsPage } from './css-module-migration/settings-page-check.mjs'
 import { installStableScreenshots } from './lib/stable-screenshot.mjs'
 
@@ -99,7 +100,7 @@ async function checkGlassChrome(page, titleBar, scope, surface, id) {
     titleBar.getByRole('group', { name: '窗口快捷操作', exact: true })
   ]
   if (surface.detail) panels.push(scope.getByRole('toolbar', { name: /操作$/ }))
-  if (surface.name === 'library') panels.push(page.getByRole('searchbox', { name: surface.search, exact: true }).locator('../..'))
+  if (surface.name === 'library') panels.push(page.getByRole('group', { name: '媒体库工具栏', exact: true }))
   if (surface.name === 'appearance') panels.push(page.getByRole('navigation', { name: '设置分类' }))
   for (const panel of panels) {
     const actual = await panel.evaluate(async el => {
@@ -162,6 +163,19 @@ try {
         else if (state === 'empty') await scope.getByText(surface.empty, { exact: false }).first().waitFor()
         else if (surface.loading) await scope.getByText(surface.loading, { exact: false }).first().waitFor()
         else await scope.getByRole('status').first().waitFor()
+        if (surface.search && state === 'error') {
+          await scope.locator('[data-width][aria-live="polite"]').filter({ hasText: /^数量未知$/ }).waitFor()
+        }
+        if (videoDetail && state === 'ready') {
+          const stars = scope.getByRole('group', { name: '当前评分 3 星，共 5 星' }).getByRole('button')
+          await stars.first().waitFor()
+          const readings = await stars.evaluateAll(buttons => buttons.map(button => {
+            const { width, height } = button.getBoundingClientRect()
+            return { width, height, glyph: getComputedStyle(button.firstElementChild, '::before').content }
+          }))
+          assert.deepEqual(readings.map(star => star.glyph), ['"★"', '"★"', '"★"', '"☆"', '"☆"'], id)
+          assert.ok(readings.every(star => star.width >= 24 && star.height >= 24), `${id}: rating targets`)
+        }
         if (state === 'error' && ['actresses.profile', 'playlists.metadata'].includes(surface.method)) {
           assert.equal(await scope.getByText(surface.empty, { exact: true }).count(), 0, id)
           assert.ok(await scope.getByRole('button', { name: '重试', exact: true }).isEnabled(), id)
@@ -282,34 +296,7 @@ try {
             await titleBar.getByText(libraryName, { exact: true }).waitFor()
             assert.equal(await titleBar.getByText('媒体库', { exact: true }).count(), 0)
             assert.equal(await page.locator('main').getByText(libraryName, { exact: true }).count(), 0)
-            for (const testWidth of width === 1440 ? [1128, 1440] : [width]) {
-              await page.setViewportSize({ width: testWidth, height })
-              const toolbar = await input.evaluate(search => {
-                const row = search.parentElement
-                const commands = search.nextElementSibling
-                const field = search.getBoundingClientRect()
-                const filter = commands.querySelector('button').getBoundingClientRect()
-                const count = commands.querySelector('[data-width="media"]').getBoundingClientRect()
-                const bounds = row.getBoundingClientRect()
-                const header = row.parentElement.getBoundingClientRect()
-                const sidebar = document.querySelector('#desktop-sidebar').getBoundingClientRect()
-                return { stacked: filter.top >= field.bottom, divider: getComputedStyle(commands).borderLeftWidth,
-                  outerGapDifference: innerWidth - header.right - sidebar.left,
-                  sidebarGapDifference: header.left - sidebar.right - sidebar.left,
-                  searchInset: field.left - bounds.left, searchGap: bounds.right - field.right,
-                  filterInset: filter.left - bounds.left, countGap: bounds.right - count.right }
-              })
-              assert.ok(Math.abs(toolbar.searchInset) < 1, `${id}: search starts the library toolbar at ${testWidth}px`)
-              assert.ok(Math.abs(toolbar.outerGapDifference) < 1, `${id}: match library and sidebar window insets at ${testWidth}px`)
-              assert.ok(Math.abs(toolbar.sidebarGapDifference) < 1, `${id}: match the middle gap to the window inset at ${testWidth}px`)
-              assert.equal(toolbar.stacked, testWidth !== 1440, `${id}: unexpected command row at ${testWidth}px`)
-              assert.ok(Math.abs(toolbar.countGap) < 1)
-              if (toolbar.stacked) {
-                assert.equal(toolbar.divider, '0px')
-                assert.ok(Math.abs(toolbar.searchGap) < 1 && Math.abs(toolbar.filterInset) < 1,
-                  `${id}: wrapped library search and commands must span the header at ${testWidth}px`)
-              }
-            }
+            await checkLibraryToolbar({ page, width, height, theme, id })
           }
           await input.focus()
           await page.keyboard.press('Tab')

@@ -36,6 +36,7 @@ import { ROUTE_PATH } from '../listView/routePaths'
 import {
   MEDIA_LIBRARY_SETTINGS_TABS,
   MEDIA_LIBRARY_SETTINGS_TAB_LABELS,
+  visibleLibrarySettingsTabs,
   mediaLibrarySettingsPath,
   type MediaLibrarySettingsTab
 } from '../listView/mediaLibraryRoutes'
@@ -668,7 +669,7 @@ export function MediaLibrarySettingsContent({
         <div className={`${styles.libraryTabs} ${sticky.surface}`}>
         <SettingsTabBar
           group="library"
-          tabs={MEDIA_LIBRARY_SETTINGS_TABS.filter(id => id !== 'scraping' || library.productionType !== 'personal').map((id) => ({
+          tabs={visibleLibrarySettingsTabs(library.productionType).map((id) => ({
             id,
             label: MEDIA_LIBRARY_SETTINGS_TAB_LABELS[id]
           }))}
@@ -698,10 +699,10 @@ export function MediaLibrarySettingsContent({
             />
           ) : null}
           {tab === 'sources' && library.productionType === 'personal' && library.status === 'active' && (
-            <PersonalCoverPanel remote={session.mode === 'remote'} key={library.id} libraryId={library.id} disabled={formDisabled || scan.running} />
+            <PersonalCoverPanel remote={session.mode === 'remote'} key={`covers-${library.id}`} libraryId={library.id} disabled={formDisabled || scan.running} />
           )}
           {tab === 'sources' && library.productionType === 'personal' &&
-            <PersonalFileReview key={library.id} library={library} disabled={formDisabled || scan.running} refresh={refreshSurfaces} />}
+            <PersonalFileReview key={`files-${library.id}`} library={library} disabled={formDisabled || scan.running} refresh={refreshSurfaces} />}
           {tab === 'sources' ? (
             <SourcesAndScanSettingsTab
               libraryId={libraryId}

@@ -262,3 +262,64 @@
   .main { grid-template-columns: minmax(0, 1fr); }
   .actions { flex-direction: row; }
 }
+
+.issue {
+  margin-block: 0 var(--form-field-gap);
+  border-radius: var(--radius-control, var(--radius-md));
+  color: var(--text-danger);
+  background: var(--surface-danger);
+}
+
+.issue[data-partial='true'] {
+  color: var(--text-warning);
+  background: var(--surface-warning);
+}
+
+.issueSummary {
+  display: flex;
+  align-items: center;
+  gap: var(--form-label-gap);
+  padding: 6px var(--form-field-gap);
+  min-height: var(--control-h-md);
+  border-radius: inherit;
+  cursor: pointer;
+  list-style: none;
+}
+
+.issueSummary:hover {
+  background: color-mix(in srgb, currentcolor 5%, transparent);
+}
+
+.issueSummary:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: 2px;
+}
+
+.issueAction {
+  flex: none;
+  font-weight: 600;
+}
+
+.reason {
+  min-width: 0;
+  flex: 1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.issue[open] > :where(.issueSummary) > .reason { display: none; }
+.issue[open] > :where(.issueSummary) > .issueAction { flex: 1; }
+.issue[open] > :where(.issueSummary) > .chevron { rotate: 180deg; }
+
+.issueDetail {
+  padding: 0 var(--form-field-gap) var(--form-label-gap);
+  max-height: 9em;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  user-select: text;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}

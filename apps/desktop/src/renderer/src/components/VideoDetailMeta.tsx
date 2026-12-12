@@ -1,5 +1,5 @@
 import { type Ref, Fragment, useEffect, useRef, useState } from 'react'
-import { Check, Copy, Ellipsis, ExternalLink, Link2, Play } from 'lucide-react'
+import { Captions, Check, Copy, Ellipsis, ExternalLink, Link2, Play } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { ScrapedStatus } from '@shared/commonTypes'
 import type { OrganizationRole } from '@shared/classificationTypes'
@@ -18,7 +18,7 @@ import { moveMenuItemFocus } from '../lib/menuNavigation'
 import EmptyState from './EmptyState'
 import DetailSectionTitle from './DetailSectionTitle'
 import { DetailSection, DetailSectionActions, DetailSectionCount, DetailSectionHead } from './DetailSection'
-import { UI_ICON } from './iconDefaults'
+import { UI_ICON, UI_ICON_MD } from './iconDefaults'
 import {
   navigateToDirectorDetail,
   navigateToOrganizationDetail,
@@ -26,7 +26,7 @@ import {
 } from '../listView/listNavigation'
 import { useEscapeKey } from '../hooks/useEscapeKey'
 import { isDismissExemptPortaledTarget } from '../lib/dismissLayerGuards'
-import { VIDEO_RESOURCE_KIND_LABELS } from './videoResourcePresentation'
+import { formatFileSize, VIDEO_RESOURCE_KIND_LABELS } from './videoResourcePresentation'
 import ScrapeStatusBadge from './ScrapeStatusBadge'
 import styles from './VideoDetailMeta.module.css'
 import SubtitleTasksModal from '../playback/SubtitleTasksModal'
@@ -69,19 +69,6 @@ function formatDuration(seconds: number): string {
     return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
   }
   return `${m}:${String(s).padStart(2, '0')}`
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  const units = ['KB', 'MB', 'GB', 'TB'] as const
-  let size = bytes
-  let unitIndex = -1
-  do {
-    size /= 1024
-    unitIndex += 1
-  } while (size >= 1024 && unitIndex < units.length - 1)
-  const rounded = size >= 100 ? size.toFixed(0) : size.toFixed(1)
-  return `${rounded} ${units[unitIndex]}`
 }
 
 export function getVideoScrapeStatusLabel(status: ScrapedStatus): string {
@@ -238,40 +225,51 @@ function useResourceDetailMenu() {
 
 type InspectSubtitles = (resource: VideoResourceDetail) => Promise<SubtitleFilesSnapshot>
 
-function ResourceFileInfo({ resource, onCheckSubtitles }: {
+function ResourceBadges({ resource }: { resource: VideoResourceDetail }) {
+  return (
+    <>
+      {resource.part_number && <span className={styles.badge}>CD{resource.part_number}</span>}
+      {resource.quality && <span className={styles.badge} title={resource.quality}>{resource.quality}</span>}
+      {!!resource.is_missing && <span className={styles.badge} data-tone="warning">文件缺失</span>}
+    </>
+  )
+}
+
+function ResourceSubtitles({ resource, onCheckSubtitles }: {
   resource: VideoResourceDetail
   onCheckSubtitles?: InspectSubtitles
-}): JSX.Element {
+}): JSX.Element | null {
   const [checking, setChecking] = useState(false)
   const [subtitles, setSubtitles] = useState<{ label: string; detail: string }>()
+  if (!onCheckSubtitles || resource.is_missing || (resource.kind !== 'local' && !isHttpStrmResource(resource))) return null
   const inspect = async (): Promise<void> => {
-    if (!onCheckSubtitles) return
     setChecking(true)
     try {
       const snapshot = await onCheckSubtitles(resource)
       const count = snapshot.files.filter(file => file.available).length
       setSubtitles({
-        label: snapshot.error ? '字幕读取失败' : `外挂字幕 ${count}/${snapshot.files.length} 可用`,
+        label: snapshot.error ? '字幕读取失败' : snapshot.files.length ? `外挂字幕 ${count}/${snapshot.files.length} 可用` : '未发现外挂字幕',
         detail: snapshot.error || snapshot.files.map(file => file.name).join('、') || '未发现外挂字幕'
       })
     } catch (error) {
       setSubtitles({ label: '字幕读取失败', detail: (error as Error).message })
     } finally { setChecking(false) }
   }
-  return <>
-    {resource.part_number && <span className={styles.badge}>CD{resource.part_number}</span>}
-    {resource.quality && <span className={styles.badge}>{resource.quality}</span>}
-    {resource.is_missing ? <span className={styles.badge}>文件缺失</span> :
-      onCheckSubtitles && (resource.kind === 'local' || isHttpStrmResource(resource)) && (
-        <>
-          <Button size="sm" variant="ghost" busy={checking} onClick={() => void inspect()}>
-            检查外挂字幕
-          </Button>
-          <span role="status">{subtitles?.label ?? '外挂字幕未检查'}</span>
-          {subtitles && <details><summary>字幕明细</summary>{subtitles.detail}</details>}
-        </>
-      )}
-  </>
+  return (
+    <div className={styles.subtitles}>
+      <Button className={styles.inspect} size="sm" variant="ghost" busy={checking} onClick={() => void inspect()}>
+        <Captions {...UI_ICON_MD} />检查外挂字幕
+      </Button>
+      <div role="status" className={styles.subtitleResult}>
+        {subtitles && (
+          <details className={styles.details}>
+            <summary className={styles.summary} title="字幕明细">{subtitles.label}</summary>
+            {subtitles.detail}
+          </details>
+        )}
+      </div>
+    </div>
+  )
 }
 
 function VideoLocalResourceRow({
@@ -317,11 +315,11 @@ function VideoLocalResourceRow({
     <div data-resource-row className={styles.file}>
       <div className={styles.fileMain}>
         <div className={styles.labelRow}>
-          <span className={styles.fileLabel}>{title}</span>
+          <span className={styles.fileLabel} title={title}>{title}</span>
           <span className={styles.badge}>{VIDEO_RESOURCE_KIND_LABELS.local}</span>
-          <ResourceFileInfo onCheckSubtitles={onCheckSubtitles} resource={resource} key={resource.strm_source_path || resource.display_locator} />
+          <ResourceBadges resource={resource} />
           {isPrimary && (resource.part_number ?? 1) === 1 ? (
-            <span className={styles.badge} title="顶部播放将使用此资源">
+            <span className={styles.badge} data-tone="accent" title="顶部播放将使用此资源">
               默认首盘
             </span>
           ) : null}
@@ -336,8 +334,13 @@ function VideoLocalResourceRow({
             ))}
           </div>
         ) : null}
-        {!isBlank(path) ? <div className={styles.path}>{path}</div> : null}
+        {!isBlank(path) ? <div className={styles.path} title={path}>{path}</div> : null}
       </div>
+      <ResourceSubtitles
+        key={resource.strm_source_path || resource.display_locator}
+        resource={resource}
+        onCheckSubtitles={onCheckSubtitles}
+      />
       <div className={styles.actions}>
         <DetailIconButton
           className={styles.resourceAction}
@@ -478,12 +481,12 @@ function VideoLinkResourceRow({
     <div data-resource-row className={styles.file}>
       <div className={styles.fileMain}>
         <div className={styles.labelRow}>
-          <span className={styles.fileLabel}>{title}</span>
+          <span className={styles.fileLabel} title={title}>{title}</span>
           <span className={styles.badge}>{kind}</span>
           {isStrm ? <span className={styles.badge}>STRM 托管</span> : null}
-          <ResourceFileInfo onCheckSubtitles={onCheckSubtitles} resource={resource} key={resource.strm_source_path || resource.display_locator} />
+          <ResourceBadges resource={resource} />
           {isPrimary && (resource.part_number ?? 1) === 1 ? (
-            <span className={styles.badge} title="顶部播放将打开此资源">
+            <span className={styles.badge} data-tone="accent" title="顶部播放将打开此资源">
               默认首盘
             </span>
           ) : null}
@@ -502,6 +505,11 @@ function VideoLinkResourceRow({
         ) : null}
         {fullLink ? <div className={`${styles.path} ${styles.pathFull}`}>{fullLink}</div> : null}
       </div>
+      <ResourceSubtitles
+        key={resource.strm_source_path || resource.display_locator}
+        resource={resource}
+        onCheckSubtitles={onCheckSubtitles}
+      />
       <div className={styles.actions}>
         <DetailIconButton
           className={styles.resourceAction}

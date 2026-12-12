@@ -105,6 +105,13 @@ try {
           headers: { 'Accept-Ranges': 'bytes', ...(range ? { 'Content-Range': `bytes ${start}-${end}/${movie.length}` } : {}) }, body: movie.subarray(start, end + 1) })
       }
       if (pathname === '/api/videos/17') {
+        if (mode === 'versions') return route.fulfill({ json: {
+          ...film, title: '海岸公路', code: '', personal: true, actresses: [], images: [], tags: [],
+          resources: [
+            { ...resource, versionTitle: '旅行影像完整版 · 4K', partNumber: 1, nextPartId: 2 },
+            { ...resource, name: '日落与海风.mp4', id: 2, isPrimary: false, versionTitle: '旅行影像完整版 · 4K', partNumber: 2 }
+          ]
+        } })
         if (mode === 'loading') { heldDetail = route; return }
         if (mode === 'read-error' && attempts++ === 0) return route.fulfill({ status: 503, json: { error: '合成详情读取失败' } })
         return route.fulfill({ json: mode === 'empty' ? { ...film, cover: null, releaseDate: null, duration: null, rating: 0,
@@ -132,7 +139,7 @@ try {
       await snapshot(page, `${width}-actor-press`)
       await page.mouse.up()
     }
-    for (const state of ['fallback', 'empty', 'play-error', 'read-error']) {
+    for (const state of ['versions', 'fallback', 'empty', 'play-error', 'read-error']) {
       // Reset the actual document before changing fixture responses. Same-hash SPA
       // navigation can reuse the mounted detail and intentionally not refetch it.
       await page.goto(base)
@@ -142,7 +149,18 @@ try {
       const loaded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/videos/17')
       await page.goto(`${base}/#/browse/video/17`)
       await loaded
-      if (state === 'read-error') {
+      if (state === 'versions') {
+        const next = page.getByRole('button', { name: '下一盘', exact: true })
+        await next.waitFor()
+        const bounds = await next.boundingBox()
+        assert.ok(bounds.height >= 48 && bounds.width >= 48 && bounds.x + bounds.width <= width)
+        assert.ok(await page.locator('article button').filter({ hasText: 'CD2' }).first()
+          .evaluate(el => el.scrollWidth <= el.clientWidth))
+        await snapshot(page, `${width}-versions`)
+        await next.click()
+        await page.locator('video[src$="/media/2"]').waitFor()
+        assert.equal(await next.count(), 0)
+      } else if (state === 'read-error') {
         await page.getByRole('alert').filter({ hasText: '合成详情读取失败' }).waitFor()
         await snapshot(page, `${width}-read-error`)
         await page.getByRole('button', { name: '重试', exact: true }).click()

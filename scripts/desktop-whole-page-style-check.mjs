@@ -5,6 +5,7 @@ import path from 'node:path'
 import { createServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import { chromium } from 'playwright-core'
+import { checkPersonalLibrary } from './css-module-migration/personal-library-check.mjs'
 import { checkLibraryToolbar } from './css-module-migration/library-toolbar-check.mjs'
 import { checkSettingsPage } from './css-module-migration/settings-page-check.mjs'
 import { installStableScreenshots } from './lib/stable-screenshot.mjs'
@@ -23,6 +24,7 @@ const stackContexts = [
 const surfaces = [
   { name: 'home', route: '/', toolbar: '首页工具栏', method: 'home.load', ready: '近期添加', states: ['ready'] },
   { name: 'search', route: '/search?q=FIX', toolbar: '搜索工具栏', ready: 'FIX-001', states: ['ready'] },
+  { name: 'personalLibrary', scenario: 'personal', route: '/libraries/3', ready: '海岸公路 · 秋日旅行记录', states: ['ready'] },
   { name: 'library', route: '/libraries/3', toolbar: '媒体库工具栏', search: '搜索', method: 'videos.list', ready: 'FIX-001', empty: '媒体库为空', error: '读取影片失败' },
   { name: 'actresses', route: '/actresses', toolbar: '演员工具栏', search: '搜索演员', method: 'actresses.listPage', ready: '样式验收演员 1：长名称', empty: '暂无演员数据', error: '演员列表加载失败' },
   { name: 'playlists', route: '/playlists', toolbar: '清单工具栏', search: '搜索清单', method: 'playlists.listPage', ready: '样式验收清单 1：较长中文名称', empty: '暂无自定义清单', error: '播放清单加载失败' },
@@ -320,6 +322,7 @@ try {
         assert.equal(metrics.documentHeight, height, `${id}: outer scroll instead of pane scroll`)
         assert.deepEqual(await page.evaluate(() => window.fixtureUnexpected), [], `${id}: unknown API calls`)
         assert.deepEqual(errors, [], `${id}: browser exceptions`)
+        if (surface.name === 'personalLibrary') await checkPersonalLibrary(page)
         if (surface.name === 'home') {
           if (!theme.startsWith('glass-')) {
             const [bar, search] = await Promise.all([titleBar.boundingBox(),

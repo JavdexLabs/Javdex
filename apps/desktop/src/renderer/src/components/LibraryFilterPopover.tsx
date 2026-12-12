@@ -69,10 +69,17 @@ export default function LibraryFilterPopover({
       <FilterPanelContent onReset={onReset} onClose={onClose}>
       <FilterFields>
         <FilterField label="影片与版本">
-          <SelectControl variant="filter" value={state.playback ?? 'all'}
-            onChange={e => onChange({playback: e.target.value as LibraryFilterState['playback']})}>
+          <SelectControl
+            aria-label="影片与版本"
+            variant="filter"
+            menuMinWidth={164}
+            value={state.playback ?? 'all'}
+            onChange={(e) => onChange({ playback: e.target.value as LibraryFilterState['playback'] })}
+          >
             <option value="all">全部</option>
-            {Object.entries(playbackFilterLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+            {Object.entries(playbackFilterLabels).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
           </SelectControl>
         </FilterField>
         {!personal && <>

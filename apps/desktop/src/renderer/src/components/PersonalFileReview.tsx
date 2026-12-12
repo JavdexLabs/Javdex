@@ -10,7 +10,10 @@ import TextInput from './TextInput'
 import SelectControl from './SelectControl'
 import Button from './Button'
 import { useToast } from './Toast'
-import { MediaPanel, MediaRow, MediaName, MediaNote } from './MediaPanel'
+import { ArrowRight, Files } from 'lucide-react'
+import { UI_ICON_MD } from './iconDefaults'
+import { MediaPanel } from './MediaPanel'
+import { formatFileSize } from './videoResourcePresentation'
 import styles from './PersonalFileReview.module.css'
 
 export default function PersonalFileReview({
@@ -22,6 +25,7 @@ export default function PersonalFileReview({
   refresh: () => Promise<void>
   disabled: boolean
 }) {
+  const [mode, setMode] = useState<PersonalReview['action']>('create')
   const [chosen, setChosen] = useState<PersonalCandidate[]>([])
   const [offset, setOffset] = useState(0)
   const page = useQuery({
@@ -31,28 +35,27 @@ export default function PersonalFileReview({
   })
   const [search, setSearch] = useState('')
   const [target, setTarget] = useState<number>()
-  const [original, setOriginal] = useState<string[]>([])
+  const [original, setOriginal] = useState<string[] | null>()
   useEffect(() => {
-    setOriginal([])
-    if (!target) return
+    setOriginal(undefined)
+    if (mode !== 'relocate' || !target) return
     let active = true
     void api.videos
       .get(mediaLibraryCatalogScope(library.id), target)
       .then((video) => {
-        if (active && video?.id === target)
-          setOriginal(
-            video.resources.flatMap((r) =>
-              r.kind === 'local' ? [r.display_locator] : r.strm_source_path ? [r.strm_source_path] : []
-            )
-          )
+        if (!active) return
+        if (video?.id !== target) return setOriginal(null)
+        setOriginal(video.resources.flatMap((r) =>
+          r.kind === 'local' ? [r.display_locator] : r.strm_source_path ? [r.strm_source_path] : []
+        ))
       })
       .catch(() => {
-        if (active) setOriginal([])
+        if (active) setOriginal(null)
       })
     return () => {
       active = false
     }
-  }, [target, library.id])
+  }, [target, library.id, mode])
 
   const [matches, setMatches] = useState<Array<{ id: number; title: string | null }>>([])
   const [busy, setBusy] = useState(false)
@@ -63,7 +66,7 @@ export default function PersonalFileReview({
   const ready = !disabled && !busy && !!chosen.length
   const count = files.length
   useEffect(() => {
-    if (!count) return
+    if (!count || mode === 'create') return
     let active = true
     const timer = window.setTimeout(() => {
       void api.videos
@@ -79,7 +82,7 @@ export default function PersonalFileReview({
       active = false
       window.clearTimeout(timer)
     }
-  }, [search, library.id, count])
+  }, [search, library.id, count, mode])
   async function submit(action: PersonalReview['action']) {
     setBusy(true)
     try {
@@ -101,116 +104,134 @@ export default function PersonalFileReview({
     }
   }
   if (!count && !offset && !chosen.length) return null
+  const directory = (file: PersonalCandidate) =>
+    [library.roots.find((root) => root.id === file.rootId)?.path, file.directory].filter(Boolean).join(' / ')
+  const mapping = (original ?? []).map((old) => ({
+    old,
+    file: chosen.length === 1 && original?.length === 1
+      ? chosen[0]
+      : chosen.find((candidate) => candidate.name === old.split(/[\\/]/).pop())
+  }))
+  const complete = mapping.length === chosen.length && mapping.every(({ file }) => !!file)
+  const canSubmit = ready && (mode === 'create' || (!!target && (mode !== 'relocate' || complete)))
   return (
-    <MediaPanel label="待确认文件">
-      <MediaRow>
-        <strong>
-          待确认文件 · 已选 {chosen.length} / {DIRECT_ID_BATCH_MAX}
-        </strong>
-        {(offset > 0 || current?.hasMorePersonalCandidates) && (
-          <>
-            <Button size="sm" disabled={!offset || busy} onClick={() => setOffset(offset - PAGE_SIZE_MAX)}>
-              上一页
-            </Button>
-            <MediaNote>第 {offset / PAGE_SIZE_MAX + 1} 页</MediaNote>
-            <Button
-              size="sm"
-              disabled={!current?.hasMorePersonalCandidates || busy}
-              onClick={() => setOffset(offset + PAGE_SIZE_MAX)}
-            >
-              下一页
-            </Button>
-          </>
-        )}
-        {chosen.length > 0 && (
-          <Button size="sm" disabled={busy} onClick={() => setChosen([])}>
+    <MediaPanel
+      label="待确认文件"
+      icon={Files}
+      hint="每次处理一部影片。可同时选择同一目录中的多个分盘。"
+      actions={
+        <>
+          <span className={styles.count}>已选 {chosen.length} / {DIRECT_ID_BATCH_MAX}</span>
+          <Button size="sm" variant="ghost" disabled={busy || !chosen.length} onClick={() => setChosen([])}>
             清空选择
           </Button>
-        )}
-      </MediaRow>
-      {offset > 0 && !count && (
-        <MediaNote>
-          {page.isError ? '读取失败，请返回上一页重试' : page.isFetching ? '正在读取…' : '本页已无待确认文件'}
-        </MediaNote>
-      )}
-      <MediaNote>
-        一次处理一部影片。重新定位时须选齐整部影片的文件，多盘须保留原文件名。原目录必须在线。
-      </MediaNote>
+          {(offset > 0 || current?.hasMorePersonalCandidates) && (
+            <>
+              <Button size="sm" disabled={!offset || busy} onClick={() => setOffset(offset - PAGE_SIZE_MAX)}>
+                上一页
+              </Button>
+              <span>第 {offset / PAGE_SIZE_MAX + 1} 页</span>
+              <Button size="sm" disabled={!current?.hasMorePersonalCandidates || busy}
+                onClick={() => setOffset(offset + PAGE_SIZE_MAX)}>
+                下一页
+              </Button>
+            </>
+          )}
+        </>
+      }
+    >
       <div className={styles.files}>
-        {files.map((file) => (
-          <MediaRow as="label" key={file.id}>
-            <Checkbox
-              checked={selected.has(file.id)}
-              disabled={
-                disabled ||
-                busy ||
-                (chosen.length >= DIRECT_ID_BATCH_MAX && !selected.has(file.id)) ||
-                chosen.some((f) => f.directory !== file.directory || f.rootId !== file.rootId)
-              }
-              onChange={() =>
-                setChosen((rows) =>
-                  selected.has(file.id) ? rows.filter((row) => row.id !== file.id) : [...rows, file]
-                )
-              }
-            />
-            <MediaName>
-              {library.roots.find((r) => r.id === file.rootId)?.path} / {file.directory} / {file.name}
-            </MediaName>
-          </MediaRow>
-        ))}
+        {offset > 0 && !count && (
+          <span role="status" className={styles.note}>
+            {page.isError ? '读取失败，请返回上一页重试' : page.isFetching ? '正在读取…' : '本页已无待确认文件'}
+          </span>
+        )}
+        {files.map((file) => {
+          const path = directory(file)
+          const checked = selected.has(file.id)
+          const differentFolder = chosen.length > 0 &&
+            (chosen[0].directory !== file.directory || chosen[0].rootId !== file.rootId)
+          return (
+            <label className={styles.file} key={file.id} data-selected={checked}
+              title={differentFolder ? '一次只能选择同一目录的文件' : undefined}>
+              <Checkbox
+                checked={checked}
+                disabled={disabled || busy || (chosen.length >= DIRECT_ID_BATCH_MAX && !checked) || differentFolder}
+                onChange={() =>
+                  setChosen((rows) => checked ? rows.filter((row) => row.id !== file.id) : [...rows, file])
+                }
+              />
+              <span className={styles.name} title={file.name}>{file.name}</span>
+              <span className={styles.path} title={path}><bdi>{path}</bdi></span>
+              <span className={styles.size}>{file.size == null ? '大小未知' : formatFileSize(file.size)}</span>
+            </label>
+          )
+        })}
       </div>
-      <MediaRow>
-        <Button size="sm" disabled={!ready} onClick={() => void submit('create')}>
-          新建为一部影片（{chosen.length}）
-        </Button>
-        <TextInput
-          aria-label="搜索本库影片"
-          placeholder="搜索已有标题"
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value)
+      <div className={styles.tools} data-create={mode === 'create'}>
+        <SelectControl
+          aria-label="处理方式"
+          value={mode}
+          disabled={busy}
+          onChange={(event) => {
+            setMode(event.target.value as PersonalReview['action'])
             setTarget(undefined)
           }}
-        />
-        <SelectControl
-          aria-label="本库已有影片"
-          value={target ?? ''}
-          onChange={(e) => setTarget(Number(e.target.value) || undefined)}
         >
-          <option value="">选择已有影片</option>
-          {matches.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.title} · #{v.id}
-            </option>
-          ))}
+          <option value="create">新建影片</option>
+          <option value="attach">追加文件</option>
+          <option value="relocate">整片重新定位</option>
         </SelectControl>
-        <Button size="sm" disabled={!ready || !target} onClick={() => void submit('attach')}>
-          追加到同目录影片
+        {mode !== 'create' && (
+          <>
+            <TextInput
+              className={styles.search}
+              aria-label="搜索本库影片"
+              placeholder="搜索已有标题"
+              value={search}
+              disabled={busy}
+              onChange={(e) => {
+                setSearch(e.target.value)
+                setTarget(undefined)
+              }}
+            />
+            <SelectControl
+              aria-label="本库已有影片"
+              value={target ?? ''}
+              disabled={busy}
+              onChange={(e) => setTarget(Number(e.target.value) || undefined)}
+            >
+              <option value="">选择已有影片</option>
+              {matches.map((v) => (
+                <option key={v.id} value={v.id}>{v.title} · #{v.id}</option>
+              ))}
+            </SelectControl>
+          </>
+        )}
+        <Button className={styles.submit} size="sm" variant="primary" busy={busy} disabled={!canSubmit}
+          onClick={() => void submit(mode)}>
+          {mode === 'create' ? '新建为一部影片' : mode === 'attach' ? '追加到同目录影片' : '确认整片重新定位'}
         </Button>
-        <Button
-          size="sm"
-          disabled={!ready || !target || !original.length || original.length !== chosen.length}
-          onClick={() => void submit('relocate')}
-        >
-          确认整片重新定位
-        </Button>
-      </MediaRow>
-      {target && original.length > 0 && (
-        <div className={styles.files}>
+      </div>
+      {mode === 'relocate' && (
+        <div className={styles.preview}>
           <strong>重新定位预览</strong>
-          {original.map((old) => {
-            const file =
-              chosen.length === 1 && original.length === 1
-                ? chosen[0]
-                : chosen.find((f) => f.name === old.split(/[\\/]/).pop())
-            const root = library.roots.find((r) => r.id === file?.rootId)
-            return (
-              <MediaNote key={old}>
-                {old} → {file ? [root?.path, file.directory, file.name].join(' / ') : '未选中对应文件'}
-              </MediaNote>
-            )
-          })}
-          <MediaNote>保留影片资料、版本和盘序。移动后可能需要重新设置播放进度和手动字幕。</MediaNote>
+          <span className={styles.note}>须选齐整部影片的文件，原目录须在线，多盘须保留原文件名。保留影片资料、版本和盘序，移动后可能需要重设播放进度和手动字幕。</span>
+          {target && original === undefined && <span role="status">正在读取原文件…</span>}
+          {target && original === null && <span role="alert" className={styles.missing}>读取失败，请重新选择影片。</span>}
+          {target && original?.length === 0 && <span role="status">这部影片没有可重新定位的文件。</span>}
+          {target && mapping.length > 0 && (
+            <div className={styles.files}>
+              {mapping.map(({ old, file }) => (
+                <div className={styles.mapping} key={old}>
+                  <span>{old}</span>
+                  <ArrowRight {...UI_ICON_MD} />
+                  {file ? <span>{directory(file)} / {file.name}</span> :
+                    <span className={styles.missing}>未选中对应文件</span>}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </MediaPanel>

@@ -248,12 +248,17 @@ export function OverviewSettingsTab({
         void saveIdentity()
       }}
     >
+      <MediaLibraryProductionField
+        remoteMode={remoteMode}
+        draft={identityDraft}
+        current={productionType ?? 'studio'}
+        disabled={formDisabled}
+        onChange={(patch) => setIdentityDraft((old) => old && ({ ...old, ...patch }))}
+      />
       <AppFormSection
         title="身份与侧栏显示"
         hint="名称、图标、颜色和排序用于识别当前媒体库，不会改变库内影片数据。"
       >
-        <MediaLibraryProductionField remoteMode={remoteMode} draft={identityDraft} current={productionType ?? 'studio'} disabled={formDisabled}
-          onChange={patch => setIdentityDraft(old => old && ({...old, ...patch}))} />
         <AppFormField label="媒体库名称">
           <TextInput
             density="workspace" className={styles.textControl}

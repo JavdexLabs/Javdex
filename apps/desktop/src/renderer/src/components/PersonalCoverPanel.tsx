@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import { Images } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import type { PersonalCoverCommand, PersonalCoverProgress } from '@shared/mediaLibraryTypes'
 import { api } from '../api'
 import Button from './Button'
 import { useToast } from './Toast'
-import { MediaPanel, MediaRow, MediaName, MediaNote } from './MediaPanel'
+import { MediaPanel } from './MediaPanel'
+import styles from './PersonalCoverPanel.module.css'
 
 export default function PersonalCoverPanel({
   libraryId,
@@ -42,56 +44,58 @@ export default function PersonalCoverPanel({
       setPending(false)
     }
   }
+  const result = state?.running || (!preview && state?.total) ? state : undefined
+  const processed = result ? result.saved + result.skipped + result.failed : 0
   return (
-    <MediaPanel label="补齐缺失封面">
-      <MediaRow>
-        <MediaName as="strong">补齐缺失封面</MediaName>
-        {state?.running ? (
-          <Button size="sm" disabled={pending} onClick={() => void run('cancel')}>
+    <MediaPanel
+      label="补齐缺失封面"
+      icon={Images}
+      hint={
+        <>
+          优先读取本地图片，缺图时从默认版首盘选帧。跳过链接、STRM 和 VR。封面随资料库共享和备份。
+          {remote && '本机读取远程片段并上传封面，自动补图设备不变。取消后，待补影片会在重连时继续。'}
+        </>
+      }
+      actions={
+        state?.running ? (
+          <Button size="sm" variant="dangerGhost" busy={pending} disabled={pending} onClick={() => void run('cancel')}>
             取消任务
           </Button>
         ) : preview?.total ? (
           <>
-            <Button size="sm" disabled={pending} onClick={() => void run('cancel')}>
+            <Button size="sm" variant="ghost" disabled={pending} onClick={() => void run('cancel')}>
               返回
             </Button>
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={pending || disabled}
-              onClick={() => void run('start')}
-            >
+            <Button size="sm" variant="primary" busy={pending} disabled={disabled} onClick={() => void run('start')}>
               确认补齐 {preview.total} 部
             </Button>
           </>
         ) : (
-          <Button size="sm" disabled={pending || disabled} onClick={() => void run('preview')}>
+          <Button size="sm" busy={pending} disabled={disabled} onClick={() => void run('preview')}>
             预览补齐范围
           </Button>
-        )}
-      </MediaRow>
-      <MediaNote>
-        仅检查没有封面的影片。按本地资料设置优先读取现有图片，再从默认版本的首盘自动选帧。跳过链接、STRM 和
-        VR。封面会随资料库共享和备份。
-        {remote &&
-          '手动任务由本机读取远程影片片段并上传封面，不改变自动补图的执行设备。取消后，待补影片会在重新连接时继续。'}
-      </MediaNote>
-      <div role="status">
-        {state?.running || (!preview && state?.total) ? (
+        )
+      }
+    >
+      <div className={styles.feedback} role="status">
+        {status.isError ? (
+          <span className={styles.error}>无法读取补图进度，请稍后重试。</span>
+        ) : result ? (
           <>
-            {state.running ? '后台处理中，内置播放时暂停' : state.cancelled ? '已取消' : '已完成'} · 共{' '}
-            {state.total} 部，已补 {state.saved}，跳过 {state.skipped}，失败 {state.failed}
-            {state.message && <MediaNote> · {state.message}</MediaNote>}
+            <strong className={styles.status} data-running={result.running}>
+              {result.running ? '处理中' : result.cancelled ? '已取消' : '已完成'}
+            </strong>
+            <progress className={styles.progress} aria-label="补齐封面进度" value={processed} max={result.total || 1} />
+            <span>{processed} / {result.total} 部</span>
+            <span>已补 {result.saved}</span>
+            <span>跳过 {result.skipped}</span>
+            <span className={result.failed ? styles.error : undefined}>失败 {result.failed}</span>
+            {result.running && <span>内置播放时暂停</span>}
+            {result.message && <span className={styles.message}>{result.message}</span>}
           </>
         ) : preview ? (
-          preview.total ? (
-            '不会覆盖已有封面，也不会修改视频文件。'
-          ) : (
-            '没有符合条件的影片。'
-          )
-        ) : status.isError ? (
-          '无法读取补图进度。'
-        ) : null}
+          preview.total ? '只补齐缺失的封面，不会覆盖已有图片或修改视频文件。' : '没有符合条件的影片。'
+        ) : '预览后确认补齐范围，不会覆盖已有图片或修改视频文件。'}
       </div>
     </MediaPanel>
   )

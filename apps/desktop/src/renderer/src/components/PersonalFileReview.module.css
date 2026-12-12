@@ -1,8 +1,112 @@
 .files {
   display: grid;
-  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr);
   max-height: 16rem;
   overflow: auto;
+  overscroll-behavior: contain;
   scrollbar-gutter: stable;
   padding: var(--focus-ring-space);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control, var(--radius-md));
+  background: color-mix(in srgb, var(--surface-control) 55%, transparent);
+}
+
+.count {
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.file {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.15fr) 6em;
+  gap: 2px var(--form-field-gap);
+  min-height: var(--control-h-md);
+  padding: 6px var(--form-label-gap);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.file:has(:disabled) {
+  cursor: not-allowed;
+  color: var(--text-muted);
+}
+
+.file:hover:has(:enabled) { background: var(--surface-control-hover); }
+
+.file[data-selected='true'] {
+  background: var(--surface-selected);
+  color: var(--text-accent);
+}
+
+.name,
+.path {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.name {
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.path {
+  color: var(--text-muted);
+  direction: rtl;
+  text-align: left;
+}
+
+.size {
+  color: var(--text-secondary);
+  text-align: end;
+}
+
+.tools {
+  display: grid;
+  grid-template-columns: 142px minmax(0, 0.75fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--form-label-gap);
+}
+
+.tools[data-create='true'] {
+  grid-template-columns: 142px 1fr;
+}
+
+.search {
+  min-width: 0;
+  width: 100%;
+}
+
+.submit {
+  justify-self: end;
+  white-space: nowrap;
+}
+
+.preview {
+  display: grid;
+  gap: var(--form-label-gap);
+}
+
+.mapping {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: var(--form-label-gap);
+  align-items: center;
+  padding: var(--form-label-gap);
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  user-select: text;
+}
+
+.mapping + .mapping { border-top: 1px solid var(--border-subtle); }
+.missing { color: var(--text-warning); }
+.note { color: var(--text-muted); }
+
+@container media-panel (width < 620px) {
+  .file { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .path { grid-column: 2; }
+  .size { grid-area: 1 / 3; }
+  .tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

@@ -6,7 +6,7 @@ import type { Video, VideoCard } from '@shared/videoTypes'
 import { assetUrl } from '../api'
 import { useDisplayMode } from './DisplayModeContext'
 import { useDismissOverlaysOnNavigate } from '../hooks/useDismissOverlaysOnNavigate'
-import { Ellipsis, Film, ListMinus, Pencil } from 'lucide-react'
+import { Camera, Ellipsis, Film, ListMinus, Pencil } from 'lucide-react'
 import FloatingLayer from './FloatingLayer'
 import { PosterActionButton, PosterActions } from './PosterActions'
 import { prepareMediaTileAction } from './MediaTileActionButton'
@@ -185,7 +185,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
       data-selected={selected || undefined}
       data-menu-open={menuOpen || undefined}
       role="button"
-      aria-label={[video.code, video.title, badge?.text, video.has_pending_scrape && '待确认'].filter(Boolean).join(' · ')}
+      aria-label={[video.code, video.title, versionInfo, badge?.text, video.has_pending_scrape && '待确认'].filter(Boolean).join(' · ')}
       aria-description={releaseDescription}
       aria-pressed={selectionMode ? selected : undefined}
       tabIndex={0}
@@ -218,20 +218,21 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
             {badge && <span className={styles.badge} data-status={badge.cls}>{badge.text}</span>}
           </span>
         )}
-        {showResourceTypeBadges && resourceBadges.visible.length > 0 ? (
+        {(versionInfo || (showResourceTypeBadges && resourceBadges.visible.length > 0)) ? (
           <span
             className={styles.resourceBadges}
-            title={resourceBadges.title}
-            aria-label={`资源类型：${resourceBadges.title}`}
+            title={[showResourceTypeBadges && resourceBadges.title, versionInfo].filter(Boolean).join(' · ')}
+            aria-label={showResourceTypeBadges ? `资源类型：${resourceBadges.title}` : undefined}
           >
-            {resourceBadges.visible.map((item) => (
+            {showResourceTypeBadges && resourceBadges.visible.map((item) => (
               <span key={item.kind} className={styles.resourceBadge}>
                 {item.label}
               </span>
             ))}
-            {resourceBadges.overflow > 0 ? (
+            {showResourceTypeBadges && resourceBadges.overflow > 0 ? (
               <span className={styles.resourceBadge}>+{resourceBadges.overflow}</span>
             ) : null}
+            {versionInfo && <span className={styles.versionInfo}>{versionInfo}</span>}
           </span>
         ) : null}
         {onToggleSelect && (
@@ -283,8 +284,11 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
       </div>
       <div className={styles.meta}>
         <div className={styles.codeRow}>
-          <span className={styles.code} data-video-code title={identity}>{identity}</span>
-          {versionInfo && <small>{versionInfo}</small>}
+          {video.personal ? (
+            <span className={styles.personal}><Camera size={12} aria-hidden />个人拍摄</span>
+          ) : (
+            <span className={styles.code} data-video-code title={identity}>{identity}</span>
+          )}
           {releaseDate && (
             <span className={styles.dateSpace}>
               <time className={styles.releaseDate} dateTime={releaseDate} title={releaseDescription}>
@@ -296,7 +300,9 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
             </span>
           )}
         </div>
-        <div className={styles.title}>{video.personal ? '个人拍摄' : video.title || '— 待刮削 —'}</div>
+        <div className={styles.title} data-personal={video.personal || undefined} title={video.title ?? undefined}>
+          {video.personal ? identity : video.title || '— 待刮削 —'}
+        </div>
       </div>
     </div>
   )

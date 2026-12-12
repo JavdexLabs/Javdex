@@ -39,6 +39,7 @@ import { useAvatarAutoCropBatch } from '../contexts/AvatarAutoCropBatchContext'
 import { pendingCenterPath } from '../listView/pendingRoutes'
 import {
   isMediaLibrarySettingsTab,
+  visibleLibrarySettingsTabs,
   mediaLibrarySettingsPath,
   parseMediaLibrarySettingsLibraryId,
   peekMediaLibrarySettingsLibraryId,
@@ -198,7 +199,8 @@ export default function SettingsPage(): JSX.Element {
     mediaLibrarySettingsLibraries[0] ??
     null
   const activeMediaLibrarySettingsTab: MediaLibrarySettingsTab =
-    isMediaLibrarySettingsTab(activeTab) ? activeTab : 'sources'
+    isMediaLibrarySettingsTab(activeTab) && visibleLibrarySettingsTabs(selectedSettingsLibrary?.productionType).includes(activeTab)
+      ? activeTab : 'sources'
 
   useEffect(() => {
     if (requestedSettingsLibraryId) {
@@ -381,7 +383,9 @@ export default function SettingsPage(): JSX.Element {
 
   const onSettingsTabKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>): void => {
-      const tabs = activeGroup.tabs
+      const tabs = activeGroup.id === 'library'
+        ? visibleLibrarySettingsTabs(selectedSettingsLibrary?.productionType).map((id) => ({ id }))
+        : activeGroup.tabs
       if (tabs.length < 2) return
       const index = tabs.findIndex((tab) => tab.id === activeTab)
       if (index < 0) return

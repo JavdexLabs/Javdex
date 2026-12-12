@@ -86,9 +86,47 @@
 }
 
 .playerCaption {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.playing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
   font-size: 13px;
-  margin: 8px 0 0;
+  margin: 0;
+  line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+.version {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.disc {
+  display: inline-block;
+  margin-right: 6px;
+  color: var(--text-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.filename {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nextPart[data-variant] {
+  min-height: 48px;
+  padding-inline: 12px;
+  color: var(--text-accent);
+  font-size: 14px;
+  white-space: nowrap;
 }
 
 .playerError {

@@ -151,6 +151,7 @@
   pointer-events: none;
 }
 
+.versionInfo,
 .resourceBadge {
   min-width: 0;
   padding: 2px 5px;
@@ -165,6 +166,22 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   backdrop-filter: var(--tile-filter, blur(8px));
+}
+
+.versionInfo {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.resourceBadges:has(> .versionInfo) { right: 6px; }
+
+.personal {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .actions {
@@ -412,4 +429,10 @@
 .thumb:has(> .actions) > .resourceBadges {
   opacity: calc(1 - var(--card-action-opacity, 0));
   transition: opacity var(--motion-fast);
+}
+
+.title[data-personal='true'] {
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
 }

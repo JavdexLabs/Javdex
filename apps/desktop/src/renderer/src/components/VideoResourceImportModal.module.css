@@ -269,3 +269,37 @@
 .fullControl {
   width: 100%;
 }
+
+.personalDialog {
+  width: min(720px, calc(100vw - var(--modal-viewport-inset)));
+  height: min(570px, calc(100vh - var(--modal-viewport-inset)));
+}
+
+.personalForm,
+.personalFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--form-section-gap);
+  min-width: 0;
+}
+
+.personalForm {
+  container: personal-import / inline-size;
+  flex: 1;
+  min-height: 0;
+  padding: var(--focus-ring-space);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+@container personal-import (width > 590px) {
+  .resourceMetaRow {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(180px, 1fr);
+  }
+}
+
+@container personal-import (width <= 420px) {
+  .resourceMetaRow { grid-template-columns: minmax(0, 1fr); }
+}

@@ -1,4 +1,4 @@
-import MediaLibraryProductionField from './MediaLibraryProductionField'
+import MediaLibraryProductionField, { PersonalLibraryOptions } from './MediaLibraryProductionField'
 import TextInput from './TextInput'
 import RemoteRootPicker from '../pages/RemoteRootPicker'
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
@@ -310,11 +310,11 @@ export default function MediaLibraryCreateModal({
               </h4>
               <p className={styles.stepHint}>
                 {step === 0
-                  ? '设置侧栏中可辨识的名称、图标和颜色。'
+                  ? '选择影片的识别方式，并设置侧栏中的名称、图标和颜色。'
                   : step === 1
                     ? '选择此库独占管理的目录；也可以先创建空库。'
                     : step === 2
-                      ? '这些扫描、刮削、列表与首页选项只作用于当前媒体库。'
+                      ? '这些选项只作用于当前媒体库。'
                       : '确认摘要，并决定创建完成后是否立即扫描。'}
               </p>
             </header>
@@ -332,7 +332,7 @@ export default function MediaLibraryCreateModal({
             ) : null}
 
             {step === 0 ? (
-              <AppFormSection title="名称与识别">
+              <div className={styles.identityFields}>
                 <AppFormField label="媒体库名称">
                   <TextInput
                     ref={nameRef}
@@ -346,7 +346,7 @@ export default function MediaLibraryCreateModal({
                     onChange={(event) => patchDraft({ name: event.target.value })}
                   />
                 </AppFormField>
-                <MediaLibraryProductionField remoteMode={remoteMode} draft={draft} disabled={busy} onChange={patch => {
+                <MediaLibraryProductionField showOptions={false} draft={draft} disabled={busy} onChange={patch => {
                   const config = !patch.productionType || (draft.productionType ?? 'studio') === patch.productionType ? draft.config
                     : { ...draft.config, minImportDurationMinutes: patch.productionType === 'personal' ? 0 : 30,
                       defaultSortBy: patch.productionType === 'personal' && draft.config.defaultSortBy === 'code'
@@ -386,7 +386,7 @@ export default function MediaLibraryCreateModal({
                     </button>
                   ))}
                 </AppFormChoiceGroup>
-              </AppFormSection>
+              </div>
             ) : null}
 
             {step === 1 ? (
@@ -431,7 +431,7 @@ export default function MediaLibraryCreateModal({
 
             {step === 2 ? (
               <div className={styles.configSections}>
-                <AppFormSection title="扫描行为">
+                <AppFormSection title="扫描行为" className={styles.scanOptions}>
                   <div className={styles.fieldGrid}>
                     <AppFormField label="自动扫描周期" hint="5–10080 分钟">
                       <TextInput
@@ -483,7 +483,9 @@ export default function MediaLibraryCreateModal({
                     disabled={busy}
                     onChange={(value) => patchConfig('autoScanEnabled', value)}
                   />
-                  {draft.productionType !== 'personal' && <><SettingsSwitchRow
+                  {draft.productionType === 'personal' ? (
+                    <PersonalLibraryOptions draft={draft} disabled={busy} remoteMode={remoteMode} onChange={patchDraft} />
+                  ) : <><SettingsSwitchRow
                     title="同番号自动合并资源"
                     description="扫描到同番号文件时直接加入现有影片成员。"
                     checked={draft.config.autoMergeSameCodeResources}
@@ -505,7 +507,9 @@ export default function MediaLibraryCreateModal({
                 >
                   <SettingsSwitchRow
                     title="自动导入本地 NFO"
-                    description="扫描时读取影片旁的 NFO。仅用于尚未刮削成功的影片；已刮削成功的影片会自动跳过。"
+                    description={draft.productionType === 'personal'
+                      ? '扫描时读取同目录中的影片资料。'
+                      : '扫描时读取影片旁的 NFO。已刮削成功的影片会自动跳过。'}
                     checked={draft.config.autoImportLocalNfo}
                     disabled={busy}
                     onChange={(value) => patchConfig('autoImportLocalNfo', value)}
@@ -607,6 +611,18 @@ export default function MediaLibraryCreateModal({
                         : '关闭'}
                     </dd>
                   </div>
+                  {draft.productionType === 'personal' && (
+                    <>
+                      <div className={styles.summaryItem}>
+                        <dt className={styles.summaryLabel}>新文件先确认</dt>
+                        <dd className={styles.summaryValue}>{draft.reviewPersonal ? '开启' : '关闭'}</dd>
+                      </div>
+                      <div className={styles.summaryItem}>
+                        <dt className={styles.summaryLabel}>自动补齐封面</dt>
+                        <dd className={styles.summaryValue}>{draft.autoPersonalCover ? '开启' : '关闭'}</dd>
+                      </div>
+                    </>
+                  )}
                   <div className={styles.summaryItem}>
                     <dt className={styles.summaryLabel}>首页发现</dt>
                     <dd className={styles.summaryValue}>

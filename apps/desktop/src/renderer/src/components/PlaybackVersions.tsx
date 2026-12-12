@@ -13,7 +13,10 @@ import Button from './Button'
 import TextInput from './TextInput'
 import SelectControl from './SelectControl'
 import { useToast } from './Toast'
-import { MediaPanel, MediaRow, MediaName, MediaNote } from './MediaPanel'
+import { Check, Disc3, ListVideo, Play, SkipForward } from 'lucide-react'
+import { DetailSection, DetailSectionHead, DetailSectionCount } from './DetailSection'
+import DetailSectionTitle from './DetailSectionTitle'
+import { UI_ICON, UI_ICON_MD, UI_ICON_SM } from './iconDefaults'
 import styles from './PlaybackVersions.module.css'
 
 function fileName(r: VideoResourceDetail) {
@@ -89,37 +92,38 @@ export default function PlaybackVersions({
     onPlay(id)
   }
   return (
-    <MediaPanel label="播放版本">
-      <MediaRow>
-        <strong>播放版本 · {groups.length}</strong>
+    <DetailSection className={styles.panel} aria-label="播放版本">
+      <DetailSectionHead className={styles.header}>
+        <DetailSectionTitle grow>播放版本</DetailSectionTitle>
+        <DetailSectionCount>{editing ? draft.length : groups.length} 个版本</DetailSectionCount>
         {editing ? (
           <>
-            <SelectControl
-              value={original ?? ''}
-              aria-label="原始发行状态"
-              onChange={(e) => setOriginal((e.target.value as PlaybackPlan['original']) || null)}
-            >
-              <option value="">未标注原始状态</option>
-              <option value="censored">原始有码</option>
-              <option value="uncensored">原始无码</option>
-            </SelectControl>
+            <div className={styles.original}>
+              <SelectControl
+                value={original ?? ''}
+                aria-label="原始发行状态"
+                disabled={busy}
+                onChange={(e) => setOriginal((e.target.value as PlaybackPlan['original']) || null)}
+              >
+                <option value="">未标注原始状态</option>
+                <option value="censored">原始有码</option>
+                <option value="uncensored">原始无码</option>
+              </SelectControl>
+            </div>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setEditing(null)}>取消</Button>
             <Button size="sm" variant="primary" disabled={stale} busy={busy} onClick={() => void save()}>
               保存整理
-            </Button>
-            <Button size="sm" disabled={busy} onClick={() => setEditing(null)}>
-              取消
             </Button>
           </>
         ) : (
           <>
-            <MediaNote>
-              {video.original_censorship === 'censored'
-                ? '原始有码'
-                : video.original_censorship === 'uncensored'
-                  ? '原始无码'
-                  : ''}
-            </MediaNote>
+            {video.original_censorship && (
+              <span className={styles.note}>
+                {video.original_censorship === 'censored' ? '原始有码' : '原始无码'}
+              </span>
+            )}
             <Button
+              className={styles.action}
               size="sm"
               onClick={() => {
                 setDraft(playbackDraft(video.resources))
@@ -127,16 +131,16 @@ export default function PlaybackVersions({
                 setEditing({ snapshot, resources: video.resources })
               }}
             >
-              整理版本
+              <ListVideo {...UI_ICON_MD} />整理版本
             </Button>
           </>
         )}
-      </MediaRow>
-      {stale && <small role="alert">播放资源已变化，已保留本次编辑。请取消后重新整理。</small>}
+      </DetailSectionHead>
+      {stale && <p className={styles.warning} role="alert">播放资源已变化，已保留本次编辑。请取消后重新整理。</p>}
       {editing && (
-        <MediaNote>
-          把同一版本的分盘移入同组，按盘号播放。独立文件可留空盘号。保存后重扫会保留整理结果。
-        </MediaNote>
+        <p className={styles.note}>
+          同一版本的分盘按盘号播放，独立文件可留空盘号。保存后重新扫描会保留整理结果。
+        </p>
       )}
       {editing
         ? draft.map((version, index) => {
@@ -146,10 +150,11 @@ export default function PlaybackVersions({
               setDraft(next)
             }
             return (
-              <div key={version.parts[0].id} className={styles.version}>
-                <MediaRow>
+              <fieldset key={version.parts[0].id} className={styles.version} disabled={busy} aria-label={`版本 ${index + 1}`}>
+                <div className={styles.versionFields}>
                   <strong>版本 {index + 1}</strong>
                   <TextInput
+                    className={styles.input}
                     aria-label="版本名称"
                     placeholder="版本名称"
                     maxLength={120}
@@ -186,9 +191,10 @@ export default function PlaybackVersions({
                     <option value="flat">平面</option>
                     <option value="vr">VR</option>
                   </SelectControl>
-                  {version.parts.length > 1 && (
+                  {version.parts.length > 1 ? (
                     <Button
                       size="sm"
+                      variant="ghost"
                       onClick={() =>
                         setDraft(
                           draft.flatMap((v) =>
@@ -201,13 +207,18 @@ export default function PlaybackVersions({
                     >
                       解散为独立版本
                     </Button>
-                  )}
-                </MediaRow>
+                  ) : <span className={styles.single}>单文件</span>}
+                </div>
+                <div className={styles.columns} aria-hidden="true">
+                  <span>资源文件</span><span>盘号</span><span>清晰度</span><span>所属版本</span>
+                </div>
                 {version.parts.map((part, i) => (
-                  <MediaRow key={part.id}>
-                    <MediaName>{fileName(byId.get(part.id)!)}</MediaName>
+                  <div className={styles.part} key={part.id}>
+                    <span className={styles.filename} title={fileName(byId.get(part.id)!)}>
+                      {fileName(byId.get(part.id)!)}
+                    </span>
                     <TextInput
-                      className={styles.short}
+                      className={styles.input}
                       type="number"
                       min={1}
                       max={999}
@@ -221,7 +232,7 @@ export default function PlaybackVersions({
                       }
                     />
                     <TextInput
-                      className={styles.short}
+                      className={styles.input}
                       maxLength={30}
                       aria-label="清晰度"
                       placeholder="清晰度"
@@ -244,9 +255,9 @@ export default function PlaybackVersions({
                       ))}
                       {version.parts.length > 1 && <option value={-1}>独立版本</option>}
                     </SelectControl>
-                  </MediaRow>
+                  </div>
                 ))}
-              </div>
+              </fieldset>
             )
           })
         : groups.map((group, index) => {
@@ -256,47 +267,62 @@ export default function PlaybackVersions({
               current ? r.id === current : r.is_primary && (r.part_number ?? 1) === 1 && !r.is_missing
             )
             const next = active && group.find((r) => r.part_number === (active.part_number ?? 1) + 1)
+            const isDefault = group.some((r) => r.is_primary)
+            const mixed = new Set(group.map((r) => r.quality)).size > 1
+            const title = playbackTitle(group, index)
             return (
-              <MediaRow key={first.id}>
-                <strong>{playbackTitle(group, index)}</strong>
-                {group.some((r) => r.is_primary) ? (
-                  <MediaNote>默认</MediaNote>
-                ) : (
-                  <Button
-                    size="sm"
-                    disabled={!!first.is_missing || (first.part_number ?? 1) !== 1}
-                    onClick={() => onDefault(first.id)}
-                  >
-                    设为默认
-                  </Button>
-                )}
-                {!!gaps.length && (
-                  <MediaNote>
-                    缺少 CD{gaps.slice(0, 5).join('、CD')}
-                    {gaps.length > 5 ? ' 等' : ''}
-                  </MediaNote>
-                )}
-                {group.map((r) => (
-                  <Button
-                    key={r.id}
-                    size="sm"
-                    title={fileName(r)}
-                    disabled={!!r.is_missing}
-                    onClick={() => play(r.id)}
-                  >
-                    {r.part_number ? 'CD' + r.part_number : '打开'} {r.quality}{' '}
-                    {r.is_missing ? '文件缺失' : ''}
-                  </Button>
-                ))}
-                {next && !next.is_missing && (
-                  <Button size="sm" onClick={() => play(next.id)}>
-                    下一盘
-                  </Button>
-                )}
-                {group.length === 1 && <MediaName as="small">{fileName(first)}</MediaName>}
-              </MediaRow>
+              <div className={styles.row} key={first.id} role="group" aria-label={title}>
+                <span className={styles.icon} data-default={isDefault}><Disc3 {...UI_ICON} /></span>
+                <div className={styles.identity}>
+                  <strong className={styles.title} title={title}>{title}</strong>
+                  {gaps.length > 0 ? (
+                    <span className={styles.warning}>
+                      缺少 CD{gaps.slice(0, 5).join('、CD')}{gaps.length > 5 ? ' 等' : ''}
+                    </span>
+                  ) : group.length > 1 ? (
+                    <span className={styles.note}>共 {group.length} 盘</span>
+                  ) : (
+                    <span className={styles.filename} title={fileName(first)}>{fileName(first)}</span>
+                  )}
+                </div>
+                <div className={styles.discs}>
+                  {group.map((r) => r.is_missing ? (
+                    <span key={r.id} className={styles.missing} title={fileName(r)}>
+                      {r.part_number && `CD${r.part_number} · `}文件缺失
+                    </span>
+                  ) : (
+                    <Button
+                      key={r.id}
+                      size="sm"
+                      className={styles.action}
+                      title={fileName(r)}
+                      onClick={() => play(r.id)}
+                    >
+                      <Play {...UI_ICON_SM} />
+                      {r.part_number ? 'CD' + r.part_number : '打开'}
+                      {mixed && r.quality && <span className={styles.quality}>{r.quality}</span>}
+                    </Button>
+                  ))}
+                  {next && !next.is_missing && (
+                    <Button size="sm" className={styles.action} variant="ghost" onClick={() => play(next.id)}>
+                      <SkipForward {...UI_ICON_SM} />下一盘
+                    </Button>
+                  )}
+                </div>
+                <div className={styles.defaultAction}>
+                  {isDefault ? (
+                    <span className={styles.badge}><Check {...UI_ICON_SM} />默认版本</span>
+                  ) : (
+                    <Button size="sm" variant="ghost"
+                      disabled={!!first.is_missing || (first.part_number ?? 1) !== 1}
+                      onClick={() => onDefault(first.id)}>
+                      设为默认
+                    </Button>
+                  )}
+                </div>
+              </div>
             )
           })}
-    </MediaPanel>
+    </DetailSection>
   )
 }

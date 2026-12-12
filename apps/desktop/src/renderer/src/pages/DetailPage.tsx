@@ -789,6 +789,7 @@ export default function DetailPage(): JSX.Element {
 
               <DetailActionBar
                 ariaLabel="影片操作"
+                className={primaryResource ? styles.actionsWithSource : undefined}
                 primary={{
                   label: hasPrimaryResource ? '播放' : primaryResource ? '默认首盘不可用' : '无可用资源',
                   icon: <Play {...UI_ICON} aria-hidden />,

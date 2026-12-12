@@ -347,3 +347,13 @@
     grid-template-columns: 1fr;
   }
 }
+
+.identityFields {
+  display: grid;
+  min-width: 0;
+  gap: var(--form-field-gap);
+}
+
+.scanOptions {
+  --settings-switch-row-pad-x: 0px;
+}

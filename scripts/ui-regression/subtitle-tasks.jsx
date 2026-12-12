@@ -72,7 +72,7 @@ const { VideoDetailSecondaryMeta } = await import('../../apps/desktop/src/render
 const content = <div className={layout.shell}><div className={layout.root}>
   <aside className={layout.sidebar} aria-hidden="true" />
   <main className={layout.main}>
-    <VideoDetailSecondaryMeta video={{ resources: [resource] }} onAddResource={() => {}} />
+    <VideoDetailSecondaryMeta video={{ resources: [resource] }} onAddResource={() => {}} onRemoveResource={() => {}} />
     {remote && <SubtitleTasksButton target={target} label="播放设置中的字幕管理" />}
   </main>
 </div></div>

@@ -238,6 +238,11 @@
   width: 100%;
 }
 
+/* The source row immediately follows the toolbar. Scroll them together. */
+.info > .actionsWithSource {
+  top: auto;
+}
+
 .playbackSource {
   display: flex;
   align-self: flex-start;

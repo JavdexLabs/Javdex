@@ -319,6 +319,10 @@ function strictApi(object, prefix = '') {
     return strictApi(value, name)
   } })
 }
+if (scenario === 'personal') {
+  const { preparePersonalLibrary } = await import('./personal-library-fixture.mjs')
+  preparePersonalLibrary({ library, videos, videoDetail, definitions })
+}
 window.api = strictApi(definitions)
 const { default: App } = await import('../../apps/desktop/src/renderer/src/App')
 const { default: QueryProvider } = await import('../../apps/desktop/src/renderer/src/query/QueryProvider')

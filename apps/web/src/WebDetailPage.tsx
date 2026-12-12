@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, SkipForward } from 'lucide-react'
 import { imageThumbnailUrl } from '../../../packages/contracts/src/imageVariants'
 import type { WebDetail } from '../../../packages/contracts/src/webTypes'
 import { api, ApiError } from './client'
@@ -107,6 +107,9 @@ export default function WebDetailPage({
     }
   }, [error])
   const resource = video?.resources.find((r) => r.id === selected && r.playable)
+  const nextPart = resource?.nextPartId
+    ? video?.resources.find((r) => r.id === resource.nextPartId && r.playable)
+    : undefined
   const select = (resourceId: number): void => {
     setPlayRequested(true)
     if (resourceId === selected) {
@@ -172,11 +175,20 @@ export default function WebDetailPage({
                   )
                 }
               />
-              <WebText tone="muted" className={styles.playerCaption}>
-                {resource.versionTitle} {resource.partNumber && `CD${resource.partNumber}`} · {resource.name}
-                {resource.nextPartId && video.resources.some(r => r.id === resource.nextPartId && r.playable) &&
-                  <WebButton onClick={() => select(resource.nextPartId!)}>下一盘</WebButton>}
-              </WebText>
+              <div className={styles.playerCaption}>
+                <WebText tone="muted" className={styles.playing}>
+                  <span className={styles.version}>
+                    {resource.partNumber && <span className={styles.disc}>CD{resource.partNumber}</span>}
+                    {resource.versionTitle || '当前资源'}
+                  </span>
+                  <span className={styles.filename} title={resource.name}>{resource.name}</span>
+                </WebText>
+                {nextPart && (
+                  <WebButton className={styles.nextPart} onClick={() => select(nextPart.id)}>
+                    <SkipForward size={16} aria-hidden="true" />下一盘
+                  </WebButton>
+                )}
+              </div>
             </div>
           )}
           {(!resource || playError) && <div className={styles.playerFallback} data-web-player-fallback>

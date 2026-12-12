@@ -78,6 +78,7 @@ export default function VideoResourceImportModal({
   const { session } = useDesktopSession()
   const remoteMode = session.mode === 'remote'
   const isLibraryImport = !resource && !fixedVideoId
+  const personalImport = personal && isLibraryImport
   const [code, setCode] = useState(fixedCode ?? '')
   const [url, setUrl] = useState(resource?.locator ?? '')
   const [kind, setKind] = useState<VideoResourceKindSelection>(
@@ -91,8 +92,8 @@ export default function VideoResourceImportModal({
     initialSize ? 'initial' : 'manual'
   )
   const [links, setLinks] = useState<RelatedLinkInput[]>([])
-  const [playbackDrafts, setPlaybackDrafts] = useState<PlaybackDraft[]>([])
-  const playbackKeys = useClassificationLinkKeys(0)
+  const [playbackDrafts, setPlaybackDrafts] = useState<PlaybackDraft[]>(() => personalImport ? [emptyPlaybackDraft()] : [])
+  const playbackKeys = useClassificationLinkKeys(playbackDrafts.length)
   const [checking, setChecking] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -426,7 +427,7 @@ export default function VideoResourceImportModal({
       hint={
         isLibraryImport ? (
           <>
-            {personal ? '填写标题，至少添加一条资源链接。' : '登记番号，可选添加链接，不会扫描本地文件。'}扫描请到{' '}
+            {personal ? '填写影片标题和播放链接。本地文件' : '登记番号，可选添加链接，不会扫描本地文件。'}扫描请到{' '}
             <Link
               draggable={false}
               className={styles.hintLink}
@@ -440,7 +441,7 @@ export default function VideoResourceImportModal({
         ) : undefined
       }
       size="md"
-      className={isLibraryImport ? styles.libraryDialog : ''}
+      className={personalImport ? styles.personalDialog : isLibraryImport ? styles.libraryDialog : ''}
       bodyClassName={isLibraryImport ? styles.libraryBody : ''}
       bodyOverflow={isLibraryImport ? 'hidden' : 'auto'}
       confirmText={
@@ -463,8 +464,8 @@ export default function VideoResourceImportModal({
       onConfirm={save}
       onCancel={onCancel}
     >
-      <EditForm variant={isLibraryImport ? 'custom' : 'default'} className={isLibraryImport ? styles.form : undefined}>
-        <EditFormFields variant={isLibraryImport ? 'custom' : 'relaxed'} className={isLibraryImport ? styles.identityPane : undefined}>
+      <EditForm variant={isLibraryImport ? 'custom' : 'default'} className={personalImport ? styles.personalForm : isLibraryImport ? styles.form : undefined}>
+        <EditFormFields variant={isLibraryImport ? 'custom' : 'relaxed'} className={personalImport ? styles.personalFields : isLibraryImport ? styles.identityPane : undefined}>
           {(!personal || isLibraryImport) && <EditFormField
             label={personal ? '影片标题' : '影片番号'}
             htmlFor="resource-code"
@@ -553,7 +554,7 @@ export default function VideoResourceImportModal({
           {!isLibraryImport ? resourceFields : null}
         </EditFormFields>
         {isLibraryImport ? (
-          <div className={styles.linksPane}>
+          <div className={personalImport ? styles.personalFields : styles.linksPane}>
             <EditFormSection
               title="资源链接"
               hint={
@@ -697,7 +698,7 @@ export default function VideoResourceImportModal({
                   }}
                 >
                   <Plus {...UI_ICON_SM} />
-                  添加链接
+                  {personalImport ? '添加资源链接' : '添加链接'}
                 </Button>
               </div>
             </EditFormSection>

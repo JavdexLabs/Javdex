@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
-  ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleMinus, CircleStop,
+  ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleMinus, CircleStop,
   CircleX, FolderSearch, History, ScanLine, TriangleAlert
 } from 'lucide-react'
 import type { MediaLibrarySummary } from '@shared/mediaLibraryTypes'
@@ -181,7 +181,17 @@ function ScanTask({ library, active, refresh, loading, statusUnavailable }: {
             aria-label={`${library.name}的扫描设置与详情`}>设置与详情<ChevronRight {...UI_ICON_MD} /></Link>
         </div>
       </div>
-      {summary?.errorSummary && <p className={styles.alert}><CircleAlert {...UI_ICON} />{summary.errorSummary}</p>}
+      {summary?.errorSummary && (
+        <details className={styles.issue} data-partial={summary.status === 'completed_with_errors'}>
+          <summary className={styles.issueSummary}>
+            <CircleAlert {...UI_ICON_MD} />
+            <span className={styles.reason}>{summary.errorSummary}</span>
+            <span className={styles.issueAction}>扫描详情</span>
+            <ChevronDown className={styles.chevron} {...UI_ICON_MD} />
+          </summary>
+          <div className={styles.issueDetail}>{summary.errorSummary}</div>
+        </details>
+      )}
       {(error || (!active && latest.isError)) && (
         <p className={styles.alert} role="alert"><CircleAlert {...UI_ICON} />{error ?? '扫描结果读取失败，请刷新后重试。'}</p>
       )}

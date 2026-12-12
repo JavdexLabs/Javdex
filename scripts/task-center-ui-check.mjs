@@ -119,6 +119,13 @@ try {
     const rows = page.getByRole('region', { name: /扫描$/ })
     assert.equal(await rows.count(), 4)
     assert.ok(await rows.evaluateAll(items => items.every(row => row.scrollWidth <= row.clientWidth)), 'long paths and names stay within the row')
+    const issue = rows.locator('details').filter({ hasText: '扫描详情' })
+    assert.equal(await issue.evaluate(node => node.open), false)
+    await issue.locator('summary').press('Enter')
+    assert.equal(await issue.evaluate(node => node.open), true)
+    assert.ok(await issue.locator('div').evaluate(node => node.scrollWidth <= node.clientWidth))
+    await issue.locator('summary').press('Space')
+    assert.equal(await issue.evaluate(node => node.open), false)
     const currentHeight = (await current.boundingBox()).height
     const firstMetric = async row => (await row.locator('dl > div').first().boundingBox()).x
     assert.ok(Math.abs(await firstMetric(current) - await firstMetric(completed)) < 1)

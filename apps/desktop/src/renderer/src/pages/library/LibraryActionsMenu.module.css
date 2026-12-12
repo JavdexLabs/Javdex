@@ -8,8 +8,8 @@
 }
 
 .panel {
-  width: 12rem;
-  padding: calc(var(--form-label-gap) / 2);
+  width: 12.5rem;
+  padding: 6px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-overlay);
   background: var(--surface-popover, var(--surface-panel));
@@ -18,12 +18,14 @@
 }
 
 .item {
-  align-items: flex-start;
+  min-height: var(--control-h-md);
+  align-items: center;
   gap: var(--form-label-gap);
 }
 
 .item > svg {
   flex-shrink: 0;
+  color: inherit;
 }
 
 .item:disabled {

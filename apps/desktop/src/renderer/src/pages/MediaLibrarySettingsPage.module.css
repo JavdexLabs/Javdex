@@ -153,6 +153,9 @@
 }
 
 .importPanel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--form-field-gap);
   padding: 0;
   border: 0;
   border-radius: 0;

@@ -143,7 +143,7 @@ export default function EditMetadataModal({ video, onCancel, onSave }: Props): J
   return (
     <Modal
       title="编辑影片资料"
-      subtitle={video.code}
+      subtitle={video.code || video.title || undefined}
       size="xl"
       layout="form"
       busy={saving}
@@ -163,19 +163,21 @@ export default function EditMetadataModal({ video, onCancel, onSave }: Props): J
               label="封面"
               hideLabel
               layout="inline"
-              hint="从本地选择图片替换当前封面；保存后生效。支持 JPG、PNG、WebP。"
+              hint={removeCover
+                ? '保存后将清空封面，并取消这部影片待执行的自动补图。'
+                : '从本地选择图片替换封面，保存后生效。支持 JPG、PNG、WebP。'}
+              extraActions={video.personal && !coverSourcePath && (
+                <Button size="sm" variant={removeCover ? 'ghost' : 'dangerGhost'}
+                  disabled={saving} onClick={() => setRemoveCover(value => !value)}>
+                  {removeCover ? '撤销清空' : '清空封面'}
+                </Button>
+              )}
               currentUrl={removeCover ? null : assetUrl(video.cover_path)}
               onSourcePathChange={path => {
                 setCoverSourcePath(path)
                 if (path) setRemoveCover(false)
               }}
             />
-            {video.personal && !coverSourcePath && <>
-              <Button size="sm" onClick={() => setRemoveCover(value => !value)}>
-                {removeCover ? '撤销清空' : '清空封面'}
-              </Button>
-              {removeCover && <EditFormHint as="p">保存后将清空封面，并取消该片待执行的自动补图。</EditFormHint>}
-            </>}
           </EditFormSection>
         ) : null}
 

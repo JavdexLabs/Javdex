@@ -2,6 +2,40 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { normalizeLocalPathIdentity } from './localPathIdentity'
 
+const windowsMediaMountPrefix = 'win32-mount:'
+
+export function isWindowsMediaMountIdentity(deviceId: string | null): boolean {
+  return deviceId?.startsWith(windowsMediaMountPrefix) ?? false
+}
+
+/** WinFsp local drives can be readable even when Windows cannot return a DOS volume path. */
+export function resolveCanonicalMediaPath(input: string): { realPath: string; windowsFallback: boolean } {
+  try {
+    return { realPath: fs.realpathSync.native(input), windowsFallback: false }
+  } catch (error) {
+    const failure = error as NodeJS.ErrnoException
+    if (process.platform !== 'win32' || failure.code !== 'UNKNOWN' || failure.syscall !== 'realpath' ||
+        !/^[a-z]:[\\/]/i.test(input)) throw error
+
+    const realPath = fs.realpathSync(input)
+    if (path.parse(realPath).root.toLowerCase() !== path.parse(path.resolve(input)).root.toLowerCase()) throw error
+    return { realPath, windowsFallback: true }
+  }
+}
+
+function windowsMediaMountDeviceId(realPath: string, stat: fs.BigIntStats): string {
+  const volume = fs.statSync(path.parse(realPath).root, { bigint: true })
+  if (!volume.isDirectory() || !stat.dev || stat.dev !== volume.dev || !stat.ino ||
+      volume.birthtimeNs <= 0n || stat.birthtimeNs <= 0n) {
+    throw new Error('无法验证媒体库根目录所在挂载卷的身份。')
+  }
+  return `${windowsMediaMountPrefix}${volume.dev}:${volume.birthtimeNs}`
+}
+
+export function isMediaFileOnWindowsMount(deviceId: string, stat: fs.Stats): boolean {
+  return deviceId.startsWith(`${windowsMediaMountPrefix}${stat.dev}:`)
+}
+
 export interface ResolvedMediaLibraryRootPath {
   path: string
   normalizedPath: string
@@ -32,7 +66,8 @@ export function resolveMediaLibraryRootIdentity(
   const resolvedPath = path.normalize(path.resolve(trimmed))
   const normalizedPath = normalizeLocalPathIdentity(resolvedPath)
   try {
-    const realPath = path.normalize(fs.realpathSync.native(resolvedPath))
+    const canonical = resolveCanonicalMediaPath(resolvedPath)
+    const realPath = path.normalize(canonical.realPath)
     const stat = fs.statSync(realPath, { bigint: true })
     if (!stat.isDirectory()) throw new Error('媒体库根路径必须指向目录。')
     return {
@@ -40,8 +75,9 @@ export function resolveMediaLibraryRootIdentity(
       normalizedPath,
       realPath,
       normalizedRealPath: normalizeLocalPathIdentity(realPath),
-      deviceId: stat.dev.toString(),
-      inode: stat.ino.toString()
+      // Virtual volumes can reuse dev/ino. Bind the fallback to both creation times as well.
+      deviceId: canonical.windowsFallback ? windowsMediaMountDeviceId(realPath, stat) : stat.dev.toString(),
+      inode: canonical.windowsFallback ? `${stat.ino}:${stat.birthtimeNs}` : stat.ino.toString()
     }
   } catch (error) {
     if (options.throwOnAccessDenied && ['EACCES', 'EPERM'].includes(String((error as NodeJS.ErrnoException)?.code))) throw error

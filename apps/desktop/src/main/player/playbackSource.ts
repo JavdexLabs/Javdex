@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createAuthorizedMediaLibraryRootFileInspector, MediaLibraryRootFileMissingError, MediaLibraryRootFileAccessError } from '@library/scan/mediaLibraryRootFileGuard'
+import { resolveCanonicalMediaPath } from '@library/mediaLibraryRootPath'
 import { resourceLocatorRevision } from '@library/catalog/catalogPlay'
 import type { PlaybackTarget } from '@shared/desktop/playback'
 import type { CatalogBackend } from '../application/catalogBackend'
@@ -47,7 +48,7 @@ export function createPlaybackSourceResolver(backend: CatalogBackend) {
     } else {
       // An explicit manual import already authorized this catalog locator. Never accept a renderer path.
       try {
-        locator = fs.realpathSync.native(resource.locator)
+        locator = resolveCanonicalMediaPath(resource.locator).realPath
         stat = fs.statSync(locator)
         if (!stat.isFile()) throw new PlaybackFailure('file')
       } catch (error) {

@@ -1,7 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { MediaLibraryRoot } from '@shared/mediaLibraryTypes'
-import { resolveMediaLibraryRootIdentity } from '@library/mediaLibraryRootPath'
+import {
+  isMediaFileOnWindowsMount,
+  isWindowsMediaMountIdentity,
+  resolveCanonicalMediaPath,
+  resolveMediaLibraryRootIdentity
+} from '@library/mediaLibraryRootPath'
 import {
   getMediaLibrary,
   getMediaLibraryRoot,
@@ -120,9 +125,7 @@ function assertRootFile(
   const currentRootPath = requireCurrentRootIdentity(root, expectedRoot)
 
   try {
-    const resolvedFilePath = fs.realpathSync.native(filePath)
-    if (!fs.statSync(resolvedFilePath).isFile()) rejectManagedRootFile()
-    if (!isPathUnderRoot(resolvedFilePath, currentRootPath)) rejectManagedRootFile()
+    inspectFileInsideRoot(filePath, root, currentRootPath)
   } catch (error) {
     if (
       !allowMissing ||
@@ -133,6 +136,23 @@ function assertRootFile(
       rejectManagedRootFile()
     }
   }
+}
+
+function inspectFileInsideRoot(filePath: string, root: Readonly<MediaLibraryRoot>, realPath: string) {
+  const file = resolveCanonicalMediaPath(filePath)
+  const deviceId = root.deviceId
+  const windowsMount = deviceId != null && isWindowsMediaMountIdentity(deviceId)
+  if ((file.windowsFallback && !windowsMount) || !isPathUnderRoot(file.realPath, realPath)) {
+    rejectManagedRootFile()
+  }
+  const stat = fs.statSync(file.realPath)
+  if (!stat.isFile()) rejectManagedRootFile()
+  if (windowsMount) {
+    if (!isMediaFileOnWindowsMount(deviceId, stat)) rejectManagedRootFile()
+    // A cached plan may outlive the mount, even if the same filename exists on its replacement.
+    requireCurrentRootIdentity(root)
+  }
+  return { fileRealPath: file.realPath, stat }
 }
 
 function authorizeRootInspection(
@@ -153,12 +173,7 @@ function inspectAuthorizedRootFile(
 ): AuthorizedMediaLibraryRootFile {
   if (!path.isAbsolute(filePath)) rejectManagedRootFile()
   try {
-    const fileRealPath = fs.realpathSync.native(filePath)
-    const stat = fs.statSync(fileRealPath)
-    if (!stat.isFile() || !isPathUnderRoot(fileRealPath, authorization.realPath)) {
-      rejectManagedRootFile()
-    }
-    return { ...authorization, fileRealPath, stat }
+    return { ...authorization, ...inspectFileInsideRoot(filePath, authorization.root, authorization.realPath) }
   } catch (error) {
     if (
       isMissingPathError(error) &&

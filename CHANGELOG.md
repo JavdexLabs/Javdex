@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 修复
+
+- 修复 Windows 上 CloudDrive2 等 WinFsp 本地挂载盘因真实路径解析失败而无法添加为媒体库来源的问题。
+
 ## 0.9.5-beta.2 — 2026-12-12
 
 ### 功能

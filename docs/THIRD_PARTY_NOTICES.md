@@ -34,7 +34,7 @@ Windows 原生播放 addon 的 MSVC 构建复用已安装的 [node-gyp](https://
 
 ## 本地 AI 运行库
 
-本地翻译提供腾讯 [Hy-MT3 7B Q4_K_M](https://huggingface.co/tencent/Hy-MT3-7B-GGUF) 权重，采用 Apache-2.0。安装和导出会附带许可及来源信息。
+本地翻译提供腾讯的 Hy-MT3 7B Q4_K_M，以及 Hy-MT3-1.8B Q4_K_M 和 Q8_0 权重，均采用 Apache-2.0。安装和导出会附带许可及来源信息。[Hy-MT3 7B](https://huggingface.co/tencent/Hy-MT3-7B-GGUF) · [Hy-MT3-1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/blob/02969629feae5b30a9c084179517a5de188f8862/LICENSE.txt)
 
 Windows x64、macOS 15+ arm64 和 Linux x64 的 Haas 字幕识别使用 [speech.cpp 0.12.0](https://github.com/nyosegawa/speech.cpp/tree/v0.12.0)（MIT）及 [Silero VAD v6.2 GGUF](https://huggingface.co/sakasegawa/Silero-VAD-GGUF)（MIT），从 [Javdex Runtime speech-0.12.0-r1](https://github.com/JavdexLabs/javdex-runtime/releases/tag/speech-0.12.0-r1) 下载。Windows 发行包含从固定 Whisper Vulkan 发行中提取的原版 Vulkan Loader 及其许可。[Haas-ja-v1.0](https://huggingface.co/third-intelligence/Haas-ja-v1.0) 的原始权重为 Apache-2.0，[GGUF 版本](https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF)由 sakasegawa 转换。安装时随组件保留许可和来源信息。
 

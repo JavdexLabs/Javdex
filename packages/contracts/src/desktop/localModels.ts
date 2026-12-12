@@ -1,6 +1,6 @@
-export const LOCAL_TRANSLATION_MODEL_IDS = ['qwen3', 'hy-mt2-7b', 'hy-mt3-7b'] as const
+export const LOCAL_TRANSLATION_MODEL_IDS = ['qwen3', 'hy-mt2-7b', 'hy-mt3-7b', 'hy-mt3-1.8b'] as const
 export const LOCAL_RECOGNITION_MODEL_IDS = ['kotoba', 'haas-ja-v1.0'] as const
-export const LOCAL_MODEL_IDS = ['qwen3', 'kotoba', 'hy-mt2-7b', 'hy-mt3-7b', 'haas-ja-v1.0'] as const
+export const LOCAL_MODEL_IDS = ['qwen3', 'kotoba', 'hy-mt2-7b', 'hy-mt3-7b', 'hy-mt3-1.8b', 'haas-ja-v1.0'] as const
 export type LocalRecognitionModelId = typeof LOCAL_RECOGNITION_MODEL_IDS[number]
 export type LocalTranslationModelId = typeof LOCAL_TRANSLATION_MODEL_IDS[number]
 export type LocalModelId = typeof LOCAL_MODEL_IDS[number]

@@ -17,6 +17,10 @@ test('local model commands reject renderer-selected paths, URLs and arbitrary mo
   assert.equal(schema.safeParse([{ action: 'translation-model', model: 'hy-mt2-7b' }]).success, true)
   assert.equal(schema.safeParse([{ action: 'download', model: 'hy-mt3-7b', variant: 'hy-mt3-7b-q4_k_m' }]).success, true)
   assert.equal(schema.safeParse([{ action: 'translation-model', model: 'hy-mt3-7b' }]).success, true)
+  for (const variant of ['hy-mt3-1.8b-q4_k_m', 'hy-mt3-1.8b-q8_0']) {
+    assert.equal(schema.safeParse([{ action: 'download', model: 'hy-mt3-1.8b', variant }]).success, true)
+    assert.equal(schema.safeParse([{ action: 'download', model: 'hy-mt3-7b', variant }]).success, false)
+  }
   assert.equal(schema.safeParse([{ action: 'translation-model', model: 'index-translate-9b' }]).success, false)
   assert.equal(schema.safeParse([{ action: 'download', model: 'index-translate-9b', variant: 'index-translate-9b-f16' }]).success, false)
   assert.equal(schema.safeParse([{ action: 'download-source', source: 'hf-mirror' }]).success, true)

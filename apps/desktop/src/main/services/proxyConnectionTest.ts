@@ -10,7 +10,7 @@ import { getLocalModels } from './localModels/desktopLocalModels'
 
 async function probeTarget(feature: NetworkProxyFeature): Promise<string> {
   if (feature === 'updates') return RELEASES_API_URL
-  if (feature === 'downloads') return getLocalModels().downloadUrl('kotoba')
+  if (feature === 'downloads') return getLocalModels().downloadUrl('hy-mt3-7b')
   if (feature === 'scrape') {
     const selected = listScraperPlugins().find(plugin => plugin.name === getSettings().defaultScraper)
     if (selected?.homepage) return selected.homepage

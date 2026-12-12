@@ -209,7 +209,7 @@ test('shared environment inventory belongs to each modality and precision tables
   const text = renderer!.root.findByProps({ 'aria-label': '文本运行环境' })
   await act(async () => button('文本基础运行环境组件清单', text).props.onClick())
   assert.match(renderedText(text), /基础运行环境.*必需.*已安装.*GPU 加速支持.*可选.*未安装/)
-  assert.match(renderedText(text), /Qwen3、HY-MT2 的所有精度使用以下组件/)
+  assert.match(renderedText(text), /所有文本模型精度使用以下组件/)
   assert.doesNotMatch(renderedText(text), /共用运行环境|补齐运行环境|GPU 已验证/)
   assert.equal(renderer!.root.findAllByType('table').filter(table => table.props['aria-label'] === '文本基础运行环境组件').length, 1)
   assert.doesNotMatch(renderedText(row('qwen3-q4_k_m')), /CPU 支持已就绪/)

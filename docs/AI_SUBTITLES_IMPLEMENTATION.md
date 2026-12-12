@@ -4,7 +4,7 @@
 
 ## 模型与配置
 
-模型目录包含 Kotoba 两档、Qwen3 四档、HY-MT2 7B 三档和 Hy-MT3 7B Q4_K_M。Windows x64、macOS 15+ arm64 与 Linux x64 提供 Haas-ja-v1.0 Q4_K 和 Q8_0。下载、导入、精度选择和用途绑定是独立动作；不注册已移除的 Index-Translate。实际文件名、发布者、revision、大小与 SHA-256 以 [modelCatalog.ts](../apps/desktop/src/main/services/localModels/modelCatalog.ts) 及其资产表为准，历史来源见[依据索引](references/README.md)。
+模型目录包含 Kotoba 两档、Qwen3 四档、HY-MT2 7B 三档、Hy-MT3 7B Q4_K_M，以及 Hy-MT3-1.8B 的 Q4_K_M 和 Q8_0。1.8B 初始选中 Q4_K_M，两档均无推荐标记。Windows x64、macOS 15+ arm64 与 Linux x64 提供 Haas-ja-v1.0 Q4_K 和 Q8_0。下载、导入、精度选择和用途绑定是独立动作；不注册已移除的 Index-Translate。实际文件名、发布者、revision、大小与 SHA-256 以 [modelCatalog.ts](../apps/desktop/src/main/services/localModels/modelCatalog.ts) 及其资产表为准，历史来源见[依据索引](references/README.md)。
 
 Windows x64、macOS 15+ arm64 和 Linux x64 的新配置默认使用 Haas-ja-v1.0 Q4_K 做识别，其他平台默认使用 Kotoba Q5_0。新配置的字幕及本地文本翻译均默认使用 Hy-MT3 7B Q4_K_M。已有本地用途保留；0.8.0 已有云端配置的用户继续继承应用默认模型。缺少所选权重或用途错误时明确失败，不暗改家族或切换在线服务。
 
@@ -13,11 +13,11 @@ Windows x64、macOS 15+ arm64 和 Linux x64 的新配置默认使用 Haas-ja-v1.
 ### 模型淘汰
 
 1. 发布替代模型并验证识别或翻译的对应调用链。切换新配置的默认用途，沿用已有配置和任务各自保存的精度。
-2. 在 `LOCAL_MODEL_DEFINITIONS` 将淘汰的模型标为 `obsolete: true`。只有本机存在已安装、待修复或未完成下载的文件，或用途设置已保存该模型时，模型页和用途选择器才展示它，并标明「过时」。仅有目录默认精度记录的配置与新用户一样隐藏旧模型。保留原模型 ID、精度、下载来源和推理策略，现有安装可正常推理、修复、导出和删除。
+2. 在 `LOCAL_MODEL_DEFINITIONS` 将淘汰的模型标为 `obsolete: true`。本机有已安装、待修复或未完成下载的文件，或用途设置已绑定该模型时，模型页和用途选择器仍展示它，并标明「过时」。平台默认识别模型也始终可见。仅有目录默认精度记录不会使旧模型可见。保留原模型 ID、精度、下载来源和推理策略，现有安装可正常推理、修复、导出和删除。
 3. 用户可在替代模型就绪后分开切换字幕和文本用途。继续未完成的字幕任务前，将字幕用途切回创建该任务时的模型和精度。元数据任务按保存的模型继续执行。清理最后一份旧文件并切走全部用途后，旧模型入口收起。
 4. 如需彻底停止支持，在后续版本公告迁移路径，再验证旧配置和备份的读取、已安装权重的导出和清理，以及未完成任务的继续或重新生成。通过兼容验证后才移除旧推理运行路径，保留旧模型 ID 用于读取历史记录和提示迁移。
 
-HY-MT2 7B 已进入第 2 步，替代模型为 Hy-MT3 7B Q4_K_M。
+Kotoba Whisper、HY-MT2 7B 和 Qwen3 1.7B 已进入第 2 步，对应的替代模型为 Haas-ja-v1.0 Q4_K、Hy-MT3 7B Q4_K_M 和 Hy-MT3-1.8B。
 
 「Haas 语音识别模型」独立管理 Haas 权重、speech.cpp 及 GGUF 版 Silero VAD，和「Whisper 语音识别模型」中的 Kotoba 共用 FFmpeg。在「功能 → AI 字幕」可切换并保存语音识别用途。引擎和 VAD 从 [Javdex Runtime 的 speech-0.12.0-r1](https://github.com/JavdexLabs/javdex-runtime/releases/tag/speech-0.12.0-r1) 按需下载。Windows x64 的 CPU 和 Vulkan 共用包含 Vulkan Loader 的运行库，新安装只下载一个引擎包。完整旧分拆安装和识别缓存可复用。Apple 芯片 Mac 在 macOS 15 及以上支持 CPU 和 Metal，Linux x64 使用 CPU。Intel Mac、较早版本的 macOS 和 Linux arm64 继续提供 Kotoba。
 

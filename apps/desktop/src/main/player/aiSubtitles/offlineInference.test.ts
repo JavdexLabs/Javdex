@@ -3,9 +3,10 @@ import { test } from 'node:test'
 import { EventEmitter, once } from 'node:events'
 import { createServer } from 'node:http'
 import type { ChildProcess, spawn, SpawnOptions } from 'node:child_process'
-import type { LocalTranslationModelId } from '@shared/desktop/localModels'
+import { LOCAL_TRANSLATION_MODEL_IDS, type LocalTranslationModelId } from '@shared/desktop/localModels'
 import { createOfflineSubtitleInference } from './offlineInference'
 import { createAiRuntimeInstaller } from '../../services/localModels/runtimeInstaller'
+import { localTranslationSettings } from '../../services/localModels/localTranslation'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -161,7 +162,7 @@ test('Haas uses the shared runtime, preserves chunk-relative times and drops out
   } finally { await inference.close() }
 })
 
-for (const model of ['qwen3', 'hy-mt2-7b', 'hy-mt3-7b'] as const) {
+for (const model of LOCAL_TRANSLATION_MODEL_IDS) {
   test(`${model} serializes owned offline text and subtitle requests with its own model policy`, async () => {
     const f = fixture(model)
     try {
@@ -189,7 +190,7 @@ for (const model of ['qwen3', 'hy-mt2-7b', 'hy-mt3-7b'] as const) {
         assert.equal(body.top_p, model === 'qwen3' ? 0.8 : 0.6)
         assert.equal(body.temperature, 0.7)
         assert.equal(body.chat_template_kwargs === undefined, model !== 'qwen3')
-        assert.deepEqual(body.stop, model === 'qwen3' ? undefined : ['<|eos|>', '<|extra_5|>'])
+        assert.deepEqual(body.stop, localTranslationSettings(model).request.stop)
         assert.equal((body.messages as Array<{ role: string }>)[0].role, 'user')
       }
       const message = (f.requests[1].body.messages as Array<{ content: string }>)[0].content

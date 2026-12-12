@@ -221,7 +221,7 @@ test('HY portable assets preserve family and cache identity, shared Qwen weights
   try {
     const qwen = createAiRuntimeInstaller(root, async () => new Response(contents), assets('qwen-fixture.gguf'))
     await qwen.install(new AbortController().signal, () => {}, ['translation-model'])
-    for (const family of ['hy-mt2-7b', 'hy-mt3-7b'] as const) {
+    for (const family of ['hy-mt2-7b', 'hy-mt3-7b', 'hy-mt3-1.8b'] as const) {
       const hyAssets = assets('hy-fixture.gguf').map(item => item.id === 'translation-model'
         ? { ...item, model: { ...item.model!, family, publisher: 'tencent' }, translationModelId: family } : item)
       const hy = createAiRuntimeInstaller(root, async () => new Response(contents), hyAssets)

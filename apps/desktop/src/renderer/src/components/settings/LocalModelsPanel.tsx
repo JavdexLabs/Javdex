@@ -223,8 +223,8 @@ export default function LocalModelsPanel(): JSX.Element {
   const inspected = inspectedModel?.variants.find(variant => variant.id === inspecting?.variant)
   return <div className={styles.root}>
     <LocalAccelerationPanel state={state} disabled={working || anyInUse} execute={execute} failure={failure} requestError={() => setShowError(true)} />
-    {([{ id: 'speech', title: 'Whisper 语音识别模型', icon: <AudioLines {...UI_ICON_SM} />, models: state.models.filter(model => localModelGroup(model.id) === 'speech') },
-      { id: 'speech-experimental', title: 'Haas 语音识别模型', icon: <AudioLines {...UI_ICON_SM} />, models: state.models.filter(model => localModelGroup(model.id) === 'speech-experimental') },
+    {([{ id: 'speech-experimental', title: 'Haas 语音识别模型', icon: <AudioLines {...UI_ICON_SM} />, models: state.models.filter(model => localModelGroup(model.id) === 'speech-experimental') },
+      { id: 'speech', title: 'Whisper 语音识别模型', icon: <AudioLines {...UI_ICON_SM} />, models: state.models.filter(model => localModelGroup(model.id) === 'speech') },
       { id: 'text', title: '文本模型', icon: <TextCursorInput {...UI_ICON_SM} />, models: state.models.filter(model => localModelGroup(model.id) === 'text') }] as const)
       .filter(group => group.id !== 'speech-experimental' || group.models.length > 0).map(group => {
       const models = [...group.models].filter(model => matchesFilter(model, filters[group.id]))

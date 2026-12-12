@@ -16,12 +16,13 @@ export interface LocalModelVariant {
 
 export const DEFAULT_LOCAL_MODEL_VARIANTS: Record<LocalModelId, string> = {
   kotoba: 'kotoba-q5_0', qwen3: 'qwen3-q4_k_m', 'hy-mt2-7b': 'hy-mt2-7b-q4_k_m',
-  'hy-mt3-7b': 'hy-mt3-7b-q4_k_m', 'haas-ja-v1.0': 'haas-ja-v1.0-q4_k'
+  'hy-mt3-7b': 'hy-mt3-7b-q4_k_m', 'hy-mt3-1.8b': 'hy-mt3-1.8b-q4_k_m', 'haas-ja-v1.0': 'haas-ja-v1.0-q4_k'
 }
 
 interface LocalModelDefinition {
   name: string
   obsolete?: true
+  recommendDefaultVariant?: false
   version: string
   purpose: string
   exportName: string
@@ -31,13 +32,13 @@ interface LocalModelDefinition {
   runtimeAssets: AiRuntimeAsset['id'][]
 }
 export const LOCAL_MODEL_DEFINITIONS: Record<LocalModelId, LocalModelDefinition> = {
-  kotoba: { name: 'Kotoba Whisper', version: 'v2.0 GGML', purpose: '日语语音转写',
+  kotoba: { name: 'Kotoba Whisper', obsolete: true, version: 'v2.0 GGML', purpose: '日语语音转写',
     exportName: 'Kotoba-Whisper-ASR', notice: 'Kotoba-Whisper v2.0: Apache-2.0\nhttps://huggingface.co/kotoba-tech/kotoba-whisper-v2.0-ggml\n',
     format: 'GGML', assetId: 'kotoba', runtimeAssets: ['kotoba', 'whisper', 'ffmpeg', 'vad'] },
   'haas-ja-v1.0': { name: 'Haas-ja-v1.0', version: 'v1.0 GGUF', purpose: '日语语音转写',
     exportName: 'Haas-ja-v1.0', notice: HAAS_MODEL_NOTICE, format: 'GGUF', assetId: 'haas',
     runtimeAssets: ['haas', 'speech-cpp', 'haas-vad', 'ffmpeg'] },
-  qwen3: { name: 'Qwen3 1.7B', version: 'Qwen3-1.7B', purpose: '本地文本翻译',
+  qwen3: { name: 'Qwen3 1.7B', obsolete: true, version: 'Qwen3-1.7B', purpose: '本地文本翻译',
     exportName: 'Qwen3-1.7B', notice: 'Qwen3-1.7B: Apache-2.0; GGUF published by Qwen or bartowski\n',
     format: 'GGUF', assetId: 'translation-model', runtimeAssets: ['translation-model', 'translator'] },
   'hy-mt2-7b': { name: 'HY-MT2 7B', obsolete: true, version: 'Hy-MT2-7B', purpose: '本地文本翻译',
@@ -45,6 +46,9 @@ export const LOCAL_MODEL_DEFINITIONS: Record<LocalModelId, LocalModelDefinition>
     format: 'GGUF', assetId: 'translation-model', runtimeAssets: ['translation-model', 'translator'] },
   'hy-mt3-7b': { name: 'Hy-MT3 7B', version: 'Hy-MT3-7B', purpose: '本地文本翻译',
     exportName: 'Hy-MT3-7B', notice: LOCAL_MODEL_NOTICES['hy-mt3-7b'],
+    format: 'GGUF', assetId: 'translation-model', runtimeAssets: ['translation-model', 'translator'] },
+  'hy-mt3-1.8b': { name: 'Hy-MT3-1.8B', version: 'Hy-MT3-1.8B', purpose: '本地文本翻译', recommendDefaultVariant: false,
+    exportName: 'Hy-MT3-1.8B', notice: LOCAL_MODEL_NOTICES['hy-mt3-1.8b'],
     format: 'GGUF', assetId: 'translation-model', runtimeAssets: ['translation-model', 'translator'] }
 }
 
@@ -58,7 +62,7 @@ export const LOCAL_MODEL_VARIANTS: readonly LocalModelVariant[] = repositories.f
   const family = model === 'kotoba' ? 'kotoba-whisper-v2.0' : model === 'qwen3' ? 'qwen3-1.7b' : model
   return {
     id, model, publisher, precision: file.precision.toUpperCase(), format: definition.format,
-    recommended: id === DEFAULT_LOCAL_MODEL_VARIANTS[model],
+    recommended: definition.recommendDefaultVariant !== false && id === DEFAULT_LOCAL_MODEL_VARIANTS[model],
     asset: { id: assetId, label: `${definition.name} · ${file.precision.toUpperCase()} · ${publisher}`,
       ...(isLocalTranslationModel(model) ? { translationModelId: model } : {}),
       filename: file.rfilename,

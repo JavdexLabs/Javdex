@@ -7,19 +7,20 @@ import { DEFAULT_LOCAL_MODEL_VARIANTS, LOCAL_MODEL_VARIANTS, localModelAssets, l
 import { haasRuntimeTargetSupported } from './runtimeManifest'
 
 test('catalog enumerates curated published assets with immutable provenance and unique precision identities', () => {
-  assert.equal(LOCAL_MODEL_VARIANTS.length, 12)
-  assert.equal(new Set(LOCAL_MODEL_VARIANTS.map(item => item.id)).size, 12)
+  assert.equal(LOCAL_MODEL_VARIANTS.length, 14)
+  assert.equal(new Set(LOCAL_MODEL_VARIANTS.map(item => item.id)).size, 14)
   assert.deepEqual(LOCAL_MODEL_VARIANTS.filter(item => item.model === 'kotoba').map(item => item.precision).sort(), ['F16', 'Q5_0'])
   assert.equal(LOCAL_MODEL_VARIANTS.filter(item => item.publisher === 'bartowski').length, 3)
   assert.equal(LOCAL_MODEL_VARIANTS.filter(item => item.publisher === 'Qwen').length, 1)
   assert.deepEqual(LOCAL_MODEL_VARIANTS.filter(item => item.model === 'hy-mt2-7b').map(item => item.precision), ['Q4_K_M', 'Q6_K', 'Q8_0'])
   assert.deepEqual(LOCAL_MODEL_VARIANTS.filter(item => item.model === 'hy-mt3-7b').map(item => item.precision), ['Q4_K_M'])
+  assert.deepEqual(LOCAL_MODEL_VARIANTS.filter(item => item.model === 'hy-mt3-1.8b').map(item => item.precision), ['Q4_K_M', 'Q8_0'])
   for (const item of LOCAL_MODEL_VARIANTS) {
     assert.match(item.asset.url, /^https:\/\/huggingface\.co\/(?:kotoba-tech|Qwen|bartowski|tencent|sakasegawa)\/[^/]+\/resolve\/[a-f0-9]{40}\/[^/]+$/)
     assert.match(item.asset.sha256, /^[a-f0-9]{64}$/)
     assert.ok(Number.isSafeInteger(item.asset.bytes) && item.asset.bytes > 0)
     assert.equal(path.basename(item.asset.filename), item.asset.filename)
-    assert.equal(item.recommended, item.id === DEFAULT_LOCAL_MODEL_VARIANTS[item.model])
+    assert.equal(item.recommended, item.model !== 'hy-mt3-1.8b' && item.id === DEFAULT_LOCAL_MODEL_VARIANTS[item.model])
   }
   assert.deepEqual(LOCAL_MODEL_VARIANTS.filter(item => item.model === 'qwen3').map(item => item.id), [
     'qwen3-q4_k_m', 'qwen3-q5_k_m', 'qwen3-q6_k', 'qwen3-official-q8_0'

@@ -28,7 +28,7 @@ import { DEFAULT_LOCAL_MODEL_VARIANTS, LOCAL_MODEL_DEFINITIONS, LOCAL_MODEL_VARI
 export class LocalModelSetupRequired extends Error {}
 
 const selectedSchema = z.object({ kotoba: z.string(), qwen3: z.string(), 'hy-mt2-7b': z.string(),
-  'hy-mt3-7b': z.string().optional(), 'haas-ja-v1.0': z.string().optional() }).strict()
+  'hy-mt3-7b': z.string().optional(), 'hy-mt3-1.8b': z.string().optional(), 'haas-ja-v1.0': z.string().optional() }).strict()
 const translationRefSchema = z.object({ model: z.enum(LOCAL_TRANSLATION_MODEL_IDS), variant: z.string().min(1) }).strict()
 const usageSchema = z.object({
   subtitleRecognition: z.object({ model: z.enum(LOCAL_RECOGNITION_MODEL_IDS), variant: z.string().min(1) }).strict(),
@@ -182,6 +182,7 @@ export function createLocalModelManager(userData: string, options: {
     ...(usage.textTranslation.mode === 'local' && usage.textTranslation.variant === variant ? ['文本翻译'] : [])
   ]
   const modelVisible = (model: LocalModelId): boolean => !LOCAL_MODEL_DEFINITIONS[model].obsolete
+    || model === defaultRecognition
     || Object.values(usage).some(ref => ref.model === model)
     || variants.some(variant => variant.model === model && variantFiles.get(variant.id))
   function requireVisibleModel(model: LocalModelId): void {

@@ -95,6 +95,25 @@
     ]
   },
   {
+    "model": "hy-mt3-1.8b",
+    "repoId": "tencent/Hy-MT3-1.8B-GGUF",
+    "revision": "02969629feae5b30a9c084179517a5de188f8862",
+    "assets": [
+      {
+        "precision": "Q4_K_M",
+        "rfilename": "Hy-MT3-1.8B-Q4_K_M.gguf",
+        "sha256": "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942",
+        "size": 1348432160
+      },
+      {
+        "precision": "Q8_0",
+        "rfilename": "Hy-MT3-1.8B-Q8_0.gguf",
+        "sha256": "03e246991a57d31fe01ac203331e032eabd327ffd0098e570411b811f6119af8",
+        "size": 1908528448
+      }
+    ]
+  },
+  {
     "model": "haas-ja-v1.0",
     "repoId": "sakasegawa/Haas-ja-v1.0-GGUF",
     "revision": "8cd7a68b89e6e602a8dbad980d0e048cdd998169",

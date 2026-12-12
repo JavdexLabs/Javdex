@@ -141,7 +141,7 @@ export default function LocalRuntimeEnvironment({ environment, state, disabled, 
           {open && <tr className={styles.runtimeDetailsRow} data-runtime-details={row.id}><td colSpan={4} className={styles.runtimeDetailsCell}>
             <div id={`${detailId}-${row.id}`} role="region" aria-label={`${groupName}${row.name}组件清单`} className={styles.preparationDetails}>
               <p className={styles.note}>{row.id === 'gpu' ? '列出当前加速方式所需组件及已安装的其他 GPU 组件；缺少的基础环境会一起安装。实际 GPU 验证结果见下方精度行。'
-                : `${haas ? '所有 Haas 精度' : environment.group === 'speech' ? '所有语音精度' : 'Qwen3、HY-MT2 的所有精度'}使用以下组件；安装完成后，当前选用精度会自动验证。`}</p>
+                : `${haas ? '所有 Haas 精度' : environment.group === 'speech' ? '所有语音精度' : '所有文本模型精度'}使用以下组件。安装完成后，当前选用精度会自动验证。`}</p>
               {components.length > 0 && <div className={styles.componentScroll} role="region" aria-label={`${groupName}${row.name}组件，可横向滚动`} tabIndex={0}>
                 <table className={styles.componentTable} aria-label={`${groupName}${row.name}组件`}>
                   <thead className={styles.componentHead}><tr>{['组件', '后端', '安装状态', '文件大小', '版本', '来源'].map(title => <th className={styles.componentCell} scope="col" key={title}>{title}</th>)}</tr></thead>

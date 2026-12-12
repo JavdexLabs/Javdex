@@ -1,6 +1,6 @@
 ---
 title: 实时 AI 字幕与本地模型
-description: 详解本地 AI 日中字幕推理流水线（Kotoba Whisper 或 Haas + Hy-MT3、HY-MT2 或 Qwen3）、按播放位置优先调度、GPU 加速与端侧模型管理。
+description: 介绍使用 Haas 或 Kotoba Whisper 识别日语、使用 Hy-MT3 翻译的本地字幕流程，以及按播放位置调度、GPU 加速和模型管理。
 ---
 
 面对没有官方中文字幕的生肉日语影片，Javdex 提供了革命性的**端侧离线实时 AI 字幕系统**。无需等待漫长的全片预先离线转录，而是在播放过程中随着进度实时进行语音识别与大模型翻译，完全保护观影隐私且零云端费用。
@@ -36,7 +36,7 @@ sequenceDiagram
   participant Scheduler as 动态切片调度器 (subtitleScheduler)
   participant Audio as ffmpeg 音频提取 (pcm_s16le)
   participant ASR as Haas 或 Kotoba Whisper + Silero VAD
-  participant LLM as 本地大模型翻译 (Hy-MT3 7B / HY-MT2 7B / Qwen3)
+  participant LLM as 本地大模型翻译 (Hy-MT3 7B / 1.8B 等)
   participant Overlay as libmpv 字幕叠加层
 
   Player->>Scheduler: 报告当前播放时间戳 (如 00:15:20)
@@ -69,12 +69,13 @@ sequenceDiagram
 ### 1. 官方支持的预置模型
 - **语音识别组（Speech）**：
   - **Haas-ja-v1.0**：Windows x64、macOS 15+（Apple 芯片）和 Linux x64 的新配置默认使用 Q4_K。在「本地模型 → Haas 语音识别模型」安装运行环境并下载或导入 Q4_K、Q8_0 权重。Windows x64 支持 CPU 和 Vulkan，Apple 芯片 Mac 支持 CPU 和 Metal，Linux x64 使用 CPU。
-  - **`kotoba`（Kotoba Whisper v2.0 GGML）**：其他平台的新配置默认使用 Q5_0。在「本地模型 → Whisper 语音识别模型」管理，搭配 `Silero VAD v6.2.0` 静音过滤。首次准备会列出实际下载量，支持续传和校验修复。
+  - **Kotoba Whisper v2.0 GGML（过时）** 搭配 `Silero VAD v6.2.0` 过滤静音。已有模型文件、未完成下载或已选用 Kotoba 时，仍可在「本地模型 → Whisper 语音识别模型」中管理。不支持 Haas 的平台继续默认使用 Kotoba Q5_0。首次准备会列出实际下载量，支持续传和校验修复。
   - 两种模型均可用于播放时生成和后台批量生成。已有配置沿用已保存的模型，可在「功能 → AI 字幕 → 语音识别」切换。
 - **文本翻译组（Text）**：
   - **`hy-mt3-7b`（Hy-MT3 7B Q4_K_M）**：新配置的字幕翻译和本地文本翻译默认使用此模型。已有配置继续使用所选模型，可以在用途设置中切换。
+  - **Hy-MT3-1.8B** 提供 Q4_K_M（约 1.35 GB）和 Q8_0（约 1.91 GB），两档均无「推荐」标签。可为字幕和本地文本翻译分别选择精度。
   - **HY-MT2 7B（过时）**：已有权重、未完成下载或保存的用途绑定时仍可找到并管理，支持 Q4_K_M、Q6_K 和 Q8_0。可以继续使用原模型完成旧任务，也可以在 Hy-MT3 准备好后按用途切换。
-  - **`qwen3`（Qwen3 1.7B GGUF）**：超轻量级翻译模型，适合显存或性能较受限的设备。
+  - **Qwen3 1.7B（过时）** 在已有模型文件、未完成下载或已选用时仍可继续使用和管理。可以按用途切换到 Hy-MT3-1.8B。
 
 ### 2. 切换国内镜像与断点续传
 - **下载源切换**：在面板中可随时在 `Hugging Face 官方源 (huggingface.co)` 与 `HF-Mirror 国内镜像源 (hf-mirror.com)` 之间切换，国内用户无需代理也能满速下载。
@@ -131,7 +132,7 @@ Linux GPU 支持需要安装对应运行库后启用：先在面板中安装“G
 
 1. **配置文本翻译模型**：前往 **「设置 → AI 服务 → 功能」**，在 **「文本翻译」** 中选择：
    - **`继承应用默认模型`**：调用你配置的云端服务商（如 DeepSeek、OpenAI、Claude、Google Gemini 等 API）进行联网翻译。
-   - **`本地模型 (Hy-MT3 / HY-MT2 / Qwen3)`**：使用端侧本地大模型完全离线翻译，兼顾隐私与零成本。
+   - **本地模型** 使用设备上的模型离线翻译，可选 Hy-MT3 7B 或 Hy-MT3-1.8B。
 2. **单部即时翻译**：在任意影片详情页，点击右上角的 **「翻译资料」**，即可即时翻译该片标题与简介。
 3. **媒体库批量翻译与刮削自动翻译**：
    - 在桌面媒体库多选影片点击 **「翻译元数据」**，或发起刮削时按次开启 **「刮削后自动翻译」**，即可将标题和简介送入后台翻译队列。

@@ -54,7 +54,7 @@ flowchart TB
 
   subgraph Presentation["4. 终端体验与端侧智能"]
     DesktopUI["桌面端渲染进程 + libmpv 原生播放<br/>(展开 / 边看边整理底栏小窗 / 全屏)"]
-    LocalAI["端侧 AI 运行时<br/>(Haas 或 Kotoba Whisper 语音识别，Hy-MT3、HY-MT2 或 Qwen3 翻译)<br/>(MediaPipe 478点人脸头像自动构图)"]
+    LocalAI["端侧 AI 运行时<br/>(Haas 或 Kotoba Whisper 语音识别，Hy-MT3 7B 或 1.8B 翻译)<br/>(MediaPipe 478点人脸头像自动构图)"]
     AgentPlatform["任务工作台 (desktop-work.db)<br/>(批量元数据译稿 · 网页详情采集 · 外部清单导入 · 插件开发)"]
     WebUI["局域网只读 Web 端 &amp; Jellyfin API<br/>(手机/平板/电视浏览器 · Infuse / 网易爆米花等播放器)"]
   end
@@ -92,7 +92,7 @@ Javdex 倡导并严格践行 **本地优先（Local-First）** 架构。理解�
 - **普通扫描与本地播放**：完全离线运行，不产生任何外网网络流量。
 - **元数据刮削与网络代理**：仅在执行刮削时，由客户端访问指定的第三方公网站点（如 JavDB、JavLibrary 等）或你自建的私有 MetaTube 服务端。在「设置 → 网络 → 代理」中默认跟随系统代理，也可按功能（刮削与配套图片、在线 AI、更新检查、模型与运行库下载）单独指定代理或直连。
 - **本地 AI 字幕、本地翻译与人脸检测**：
-  - Haas 或 Kotoba Whisper 语音识别、Hy-MT3 / HY-MT2 / Qwen3 本地大模型翻译（含实时/后台批量 AI 字幕及批量标题简介翻译）与 MediaPipe 人脸检测**完全在本机 CPU / GPU 上离线推理**，绝不将视频、音频或文本上传至任何第三方云端。
+  - Haas 或 Kotoba Whisper 语音识别、Hy-MT3 7B 或 1.8B 本地大模型翻译（含实时/后台批量 AI 字幕及批量标题简介翻译）与 MediaPipe 人脸检测**完全在本机 CPU / GPU 上离线推理**，绝不将视频、音频或文本上传至任何第三方云端。
   - 模型权重只需首次从 Hugging Face 或国内镜像下载一次，后续完全断网可用。
 - **云端大模型与 Agent 功能**：
   - 仅当你主动配置了云端大模型服务商（如 OpenAI、Google Gemini、DeepSeek 等）并执行“网页 Agent 采集”、“外部清单导入”或“云端元数据批量翻译”时，系统才会按需将当前任务所需的上下文发送至你指定的 API 服务。

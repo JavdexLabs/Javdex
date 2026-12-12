@@ -34,6 +34,10 @@ import { createSubtitleFileManagement } from './subtitleFileManagement'
 
 let active: ReturnType<typeof createPlaybackSession> | null = null
 let dispose: (() => Promise<void>) | null = null
+export function builtinPlaybackBusy(): boolean {
+  const phase = active?.snapshot()?.phase
+  return phase === 'playing' || phase === 'opening' || phase === 'buffering'
+}
 export function pauseBuiltinPlayback(): void { active?.pause() }
 export function stopBuiltinPlayback(): void { active?.stop() }
 export function disposeBuiltinPlayback(): Promise<void> {

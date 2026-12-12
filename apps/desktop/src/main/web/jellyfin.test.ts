@@ -14,7 +14,7 @@ import { mediaAssetStore } from '@library/mediaAssetStore'
 import { isBrowserRequest } from '@http/browserRoutes'
 import { hashPassword, verifyPassword, WebSessions } from '@http/auth'
 import { JELLYFIN_DEVICES_FILE, loadJellyfinSessions, reconcileJellyfinCredentials } from '@http/jellyfin/credentials'
-import { JellyfinCatalogQueryReader, makeJellyfinId } from '@http/jellyfin/catalogQuery'
+import { JellyfinCatalogQueryReader, makeJellyfinId, readJellyfinSource } from '@http/jellyfin/catalogQuery'
 import { WebCatalog } from '@http/catalog'
 import { WebServer } from '@http/server'
 import { startFetchServer } from '../../../../../scripts/test-http'
@@ -56,7 +56,7 @@ async function fixture(t: TestContext) {
   fs.writeFileSync(path.join(secondLibraryPath, 'same.mkv'), fixtureBytes)
   fs.writeFileSync(path.join(libraryPath, 'offline.mp4'), fixtureBytes)
   const first = insertTestVideoWithFile(db, { code: 'A%100', title: 'Alpha', summary: 'Public overview',
-    filePath: path.join(libraryPath, 'movie.mp4'), rootId: root1.id, isPrimary: false })
+    filePath: path.join(libraryPath, 'movie.mp4'), rootId: root1.id, isPrimary: true })
   const offline = insertTestVideoWithFile(db, { code: 'ZETA', title: 'Zeta', filePath: path.join(libraryPath, 'offline.mp4'), rootId: root1.id })
   const strm = insertTestVideoWithFile(db, { code: 'STRM', filePath: path.join(libraryPath, 'strm.mp4'), rootId: root1.id })
   const hidden = insertTestVideoWithFile(db, { code: 'HIDDEN', filePath: path.join(libraryPath, 'hidden.mp4'), rootId: root1.id })
@@ -71,7 +71,7 @@ async function fixture(t: TestContext) {
     .png().toFile(coverPath)
   db.prepare('UPDATE videos SET cover_path=?, release_date=? WHERE id=?').run(cover, '2023-01-01', first.videoId)
   db.prepare(`INSERT INTO video_resources(library_id, video_id, kind, locator, resource_key, source_identity, strm_source_path, is_primary)
-    VALUES(1,?,'direct','https://example.invalid/main','strm-main','strm-source','/synthetic/main.strm',1)`).run(first.videoId)
+    VALUES(1,?,'direct','https://example.invalid/main','strm-main','strm-source','/synthetic/main.strm',0)`).run(first.videoId)
   ensureVideoMembership({ libraryId: 2, videoId: first.videoId, addedVia: 'shared' }, db)
   const second = Number(db.prepare(`INSERT INTO video_resources(library_id,video_id,kind,locator,root_id,resource_key,source_identity,is_primary)
     VALUES(2,?,'local',?,?,'second','second-identity',1)`).run(first.videoId, path.join(secondLibraryPath, 'same.mkv'), root2.id).lastInsertRowid)
@@ -106,6 +106,35 @@ async function fixture(t: TestContext) {
   }
   return { db, launch, first, second, libraryPath, secondLibraryPath, secondRootId: root2.id, offline, devicesFile, setNamespace: (id: string) => { namespace = id } }
 }
+
+test('Jellyfin only exposes a supported first disc from the default version, Web retains explicit choices', async t => {
+  const f = await fixture(t)
+  const member = {libraryId:1,videoId:f.first.videoId}
+  const source = () => readJellyfinSource(f.db,member)
+  const web = new WebCatalog(f.db)
+  assert.equal(source()?.id, f.first.fileId)
+  f.db.exec('SAVEPOINT unrooted')
+  f.db.prepare('UPDATE video_resources SET root_id=NULL WHERE id=?').run(f.first.fileId)
+  assert.equal(source(), undefined, 'unrooted local media cannot be streamed')
+  f.db.exec('ROLLBACK TO unrooted; RELEASE unrooted')
+  const alternate = (f.db.prepare('SELECT id FROM video_resources WHERE library_id=1 AND video_id=? AND is_primary=0')
+    .get(member.videoId) as {id:number}).id
+  f.db.prepare("UPDATE video_resources SET version_key='disc',part_number=2,is_primary=0 WHERE id=?").run(f.first.fileId)
+  f.db.prepare("UPDATE video_resources SET version_key='disc',part_number=1,is_primary=1 WHERE id=?").run(alternate)
+  assert.equal(source(),undefined,'unsupported STRM cannot fall through to local CD2')
+  f.db.prepare('UPDATE video_resources SET root_id=(SELECT root_id FROM video_resources WHERE id=?) WHERE id=?').run(f.first.fileId,alternate)
+  assert.equal(source()?.id,alternate)
+  const group = web.detail(member.videoId).resources.filter(r => r.libraryId === 1)
+  assert.deepEqual(group.map(r => r.partNumber),[1,2])
+  assert.equal(group[0].nextPartId,group[1].id)
+  f.db.prepare('UPDATE video_resources SET is_missing=1 WHERE id=?').run(alternate)
+  assert.equal(source(),undefined)
+  assert.equal(web.detail(member.videoId).resources.find(r => r.id === alternate)?.playable,false)
+  assert.throws(() => web.media(member.videoId,alternate))
+  f.db.prepare('DELETE FROM video_resources WHERE id=?').run(alternate)
+  f.db.prepare('UPDATE video_resources SET is_primary=1 WHERE id=?').run(f.first.fileId)
+  assert.equal(source(),undefined,'remaining CD2 is never a start disc')
+})
 
 test('Jellyfin uses current per-library membership, selects local resources and serves poster and byte ranges', async t => {
   const f = await fixture(t)

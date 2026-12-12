@@ -458,6 +458,7 @@ export function createVideoMaintenanceService(
     if (!resource || resource.video_id !== videoId) throw new Error('资源不属于当前影片')
     const resources = readVideoResources(libraryId, videoId)
     if (resources.length === 1) {
+      if (readMediaLibrary(libraryId)?.productionType === 'personal') throw new Error('请预览并删除整部个人拍摄影片，或先添加其他来源')
       if (!lastResourceMode) {
         throw new Error('正在移除最后一个资源，请选择保留影片元数据或删除影片')
       }
@@ -658,7 +659,8 @@ export function createVideoMaintenanceService(
     importLinkResource(input): VideoResourceImportResult {
       return withResourceMaintenance(() => {
         requireActiveMediaLibrary(input.libraryId)
-        const code = normalizeVideoCode(input.code)
+        const personal = readMediaLibrary(input.libraryId)?.productionType === 'personal'
+        const code = personal ? '' : normalizeVideoCode(input.code)
         const drafts = [
           ...(input.url?.trim()
             ? [
@@ -701,6 +703,7 @@ export function createVideoMaintenanceService(
           })
         }
         const result = importLinkResourceRecord({
+          ...(personal ? { title: input.title?.trim() || drafts.find(d => d.displayName?.trim())?.displayName?.trim() } : {}),
           libraryId: input.libraryId,
           code,
           target: input.target,
@@ -805,6 +808,7 @@ export function createVideoMaintenanceService(
     splitResource(libraryId, videoId, resourceId): VideoResourceSplitResult {
       return withResourceMaintenance(() => {
         requireActiveMediaLibrary(libraryId)
+        if (readMediaLibrary(libraryId)?.productionType === 'personal') throw new Error('个人拍摄影片不支持拆分')
         return splitResourceRecord(libraryId, videoId, resourceId)
       })
     },

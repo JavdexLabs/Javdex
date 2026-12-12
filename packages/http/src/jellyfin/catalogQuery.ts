@@ -101,7 +101,7 @@ export type JellyfinCatalogRead = (request: JellyfinCatalogQuery, signal?: Abort
 
 const membershipTables = `FROM library_video_memberships m JOIN media_libraries l ON l.id = m.library_id
   JOIN videos v ON v.id = m.video_id`
-const playableResource = "(kind = 'local' OR (kind IN ('direct', 'web') AND strm_source_path IS NOT NULL AND root_id IS NOT NULL))"
+const playableResource = "is_primary = 1 AND is_missing = 0 AND COALESCE(part_number,1) = 1 AND root_id IS NOT NULL AND (kind = 'local' OR (kind IN ('direct', 'web') AND strm_source_path IS NOT NULL))"
 const visibleConditions = `WHERE m.is_hidden = 0 AND l.status = 'active' AND EXISTS (
     SELECT 1 FROM video_resources r
     WHERE r.library_id = m.library_id AND r.video_id = m.video_id AND ${playableResource}

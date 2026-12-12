@@ -22,7 +22,6 @@ import type {
   VideoMergeResult,
   VideoResource,
   VideoResourceImportResult,
-  VideoResourceKind,
   VideoResourceRemovalResult,
   VideoResourceSplitResult
 } from '@shared/videoTypes'
@@ -155,24 +154,7 @@ export interface CatalogOperationResults {
     fields: (VideoScrapeField | ActressScrapeField)[]
   }
   'videos.sources': CatalogVideoSourcePage
-  'videos.getResource': {
-    locatorRevision: string
-    id: number
-    library_id: number
-    video_id: number
-    root_id: number | null
-    kind: VideoResourceKind
-    locator: string
-    resource_key: string
-    source_identity: string | null
-    strm_source_path: string | null
-    size_bytes: number | null
-    duration_seconds: number | null
-    file_mtime_ms: number | null
-    display_name: string | null
-    is_primary: number
-    add_time: string
-  } | null
+  'videos.getResource': (VideoResource & { locatorRevision: string }) | null
   'tags.list': TagListItem[]
   'tags.listManual': TagListItem[]
   'tags.labels': TagLabel[]
@@ -201,6 +183,10 @@ export interface CatalogOperationResults {
   'videos.importResource': VideoResourceImportResult
   'videos.updateResource': VideoResource
   'videos.updateLocalResourceLabel': VideoResource
+  'videos.organize': boolean
+  'libraries.coverTargets': import('@shared/manage/inputs').PersonalCoverTarget[]
+  'libraries.fillCover': import('@shared/manage/inputs').PersonalCoverOutcome
+  'libraries.reviewFiles': boolean
   'videos.setPrimaryResource': boolean
   'videos.removeResource': VideoResourceRemovalResult
   'videos.previewRemoveFromLibrary': VideoLifecycleImpact

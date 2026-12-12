@@ -166,6 +166,7 @@ function rootRemovalImpactRevision(scope: LibraryRootScope): string {
           ORDER BY id`
       )
       .all(parameters),
+    database.prepare('SELECT * FROM personal_scan_candidates WHERE library_id=@libraryId AND root_id=@rootId ORDER BY id').all(parameters),
     database
       .prepare(
         `SELECT * FROM pending_scan_resources
@@ -582,6 +583,8 @@ export function previewLibraryPathRemoval(scope: LibraryRootScope): LibraryPathR
   const counts = database
     .prepare(
       `SELECT
+         (SELECT COUNT(*) FROM personal_scan_candidates
+           WHERE library_id = @libraryId AND root_id = @rootId) +
          (SELECT COUNT(*) FROM pending_scan_resources
            WHERE library_id = @libraryId AND root_id = @rootId) +
          (SELECT COUNT(*) FROM pending_resource_identities
@@ -759,6 +762,7 @@ function applyPendingLibraryPathCleanupsInTransaction(
   const timestamp = new Date().toISOString()
   const affectedLibraries = new Set<number>()
   for (const job of jobs) {
+    database.prepare('DELETE FROM personal_scan_candidates WHERE library_id=? AND root_id=?').run(job.library_id,job.root_id)
     database
       .prepare('DELETE FROM pending_scan_resources WHERE library_id = ? AND root_id = ?')
       .run(job.library_id, job.root_id)
@@ -809,6 +813,7 @@ function applyPendingLibraryPathCleanupsInTransaction(
       video: { code: string; title: string | null }): void => {
       const returned: unknown = beforeCommit({ section, entry: {
         resourceId: resource.id, videoId: resource.video_id, videoCode: video.code, videoTitle: video.title,
+        ...(!video.code ? {personal: true as const} : {}),
         resourceKind: resource.kind,
         sourcePath: resource.kind === 'local' ? resource.locator : resource.strm_source_path,
         displayName: resource.display_name,
@@ -904,6 +909,7 @@ export function createPendingLibraryPathCleanupPages(cleanups: readonly PendingL
         }
         const event = (section: LibraryPathCleanupAuditEvent['section'], resource: VideoResource): LibraryPathCleanupAuditEvent => ({
           section, entry: { resourceId: resource.id, videoId, videoCode: video.code, videoTitle: video.title,
+        ...(!video.code ? {personal: true as const} : {}),
             resourceKind: resource.kind, sourcePath: resource.kind === 'local' ? resource.locator : resource.strm_source_path,
             displayName: resource.display_name, reason: section === 'removedResources' ? 'removed_library_path' : 'promoted_after_removal' }
         })
@@ -939,6 +945,7 @@ export function createPendingLibraryPathCleanupPages(cleanups: readonly PendingL
       verify()
       const now = new Date().toISOString()
       for (const job of jobs) {
+        db.prepare('DELETE FROM personal_scan_candidates WHERE library_id=? AND root_id=?').run(job.library_id,job.root_id)
         for (const table of ['video_resources', 'pending_scan_resources', 'pending_resource_identities', 'library_unrecognized_files']) {
           const managed = table === 'video_resources' ? "AND (kind='local' OR strm_source_path IS NOT NULL)" : ''
           if (db.prepare(`SELECT 1 FROM ${table} WHERE library_id=? AND root_id=? ${managed} LIMIT 1`).get(job.library_id, job.root_id)) {

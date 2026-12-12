@@ -19,7 +19,7 @@ import type {
 } from '@shared/libraryTypes'
 import {
   MEDIA_LIBRARY_COLORS,
-  MEDIA_LIBRARY_DEFAULT_SORTS,
+  mediaLibraryDefaultSorts,
   MEDIA_LIBRARY_ICONS,
   type MediaLibraryConfigValues,
   type MediaLibraryDetail,
@@ -30,6 +30,7 @@ import { AppFormChoiceGroup, AppFormField, AppFormSection } from '../components/
 import { UI_ICON_SM } from '../components/iconDefaults'
 import { NavIcon } from '../components/NavIcons'
 import SelectControl from '../components/SelectControl'
+import MediaLibraryProductionField from '../components/MediaLibraryProductionField'
 import SettingsSwitchRow from '../components/SettingsSwitchRow'
 import SettingsToggleList from '../components/SettingsToggleList'
 import LibraryScanAuditPanel from '../components/settings/LibraryScanAuditPanel'
@@ -238,11 +239,15 @@ function ScanHistorySummary({
 }
 
 export function OverviewSettingsTab({
+  remoteMode,
+  productionType,
   identityDraft,
   setIdentityDraft,
   formDisabled,
   saveIdentity
 }: {
+  remoteMode?: boolean
+  productionType?: MediaLibraryIdentityDraft['productionType']
   identityDraft: MediaLibraryIdentityDraft
   setIdentityDraft: Dispatch<SetStateAction<MediaLibraryIdentityDraft | null>>
   formDisabled: boolean
@@ -260,6 +265,8 @@ export function OverviewSettingsTab({
         title="身份与侧栏显示"
         hint="名称、图标、颜色和排序用于识别当前媒体库，不会改变库内影片数据。"
       >
+        <MediaLibraryProductionField remoteMode={remoteMode} draft={identityDraft} current={productionType ?? 'studio'} disabled={formDisabled}
+          onChange={patch => setIdentityDraft(old => old && ({...old, ...patch}))} />
         <AppFormField label="媒体库名称">
           <TextInput
             density="workspace" className={styles.textControl}
@@ -414,7 +421,7 @@ export function SourcesSettingsTab({
               <span className={styles.rootActions}>
                 {root.state === 'active' || root.state === 'disabled' ? (
                   <>
-                    {!remoteMode ? (
+                    {!remoteMode && library.productionType !== 'personal' ? (
                       <Button
                         size="sm"
                         disabled={formDisabled}
@@ -594,7 +601,7 @@ export function ScanSettingsTab({
             </div>
           </div>
         </div>
-        <SettingsSectionBlock
+        {library.productionType !== 'personal' && <><SettingsSectionBlock
           className={styles.scanSettingsBlock}
           title="资源归属"
         >
@@ -616,7 +623,7 @@ export function ScanSettingsTab({
               }
             />
           </SettingsToggleList>
-        </SettingsSectionBlock>
+        </SettingsSectionBlock></>}
         <SettingsSectionBlock
           className={styles.scanSettingsBlock}
           title="本地元数据"
@@ -675,7 +682,7 @@ export function ScanSettingsTab({
             </SelectControl>
           </label>
         </SettingsSectionBlock>
-        <SettingsSectionBlock
+        {library.productionType !== 'personal' && <><SettingsSectionBlock
           className={styles.scanSettingsBlock}
           title="扫描后清理"
           hint="只在完整扫描成功且所有目录在线时执行。"
@@ -691,7 +698,7 @@ export function ScanSettingsTab({
               }
             />
           </SettingsToggleList>
-        </SettingsSectionBlock>
+        </SettingsSectionBlock></>}
       </section>
     </>
   )
@@ -762,7 +769,9 @@ export function DisplaySettingsTab({
   configDraft,
   updateConfigDraft,
   formDisabled,
+  productionType
 }: {
+  productionType?: MediaLibraryIdentityDraft['productionType']
   configDraft: MediaLibraryConfigValues
   updateConfigDraft: UpdateConfigDraft
   formDisabled: boolean
@@ -787,7 +796,7 @@ export function DisplaySettingsTab({
                 )
               }
             >
-              {MEDIA_LIBRARY_DEFAULT_SORTS.map((sort) => (
+              {mediaLibraryDefaultSorts(productionType).map((sort) => (
                 <option key={sort} value={sort}>
                   {
                     {

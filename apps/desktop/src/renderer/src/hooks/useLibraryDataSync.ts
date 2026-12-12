@@ -97,6 +97,10 @@ export function useLibraryDataSync(): void {
     onActressBatch: handleActressBatch
   })
 
+  useEffect(() => {
+    return api.mediaLibraries.onPersonalCoversChanged(syncVideoLibrary)
+  }, [syncVideoLibrary])
+
   useEffect(
     () =>
       api.scan.onStateChanged((event) => {

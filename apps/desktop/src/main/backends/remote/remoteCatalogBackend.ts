@@ -58,7 +58,8 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
     allowSelfSignedCertificate: !options.certificateSha256,
     verifyCertificate: options.verifyCertificate
   })
-  const playback = new URL(client.origin).protocol === 'https:' ? createPlaybackBridge(client.origin, client.fetch) : null
+  const bridge = createPlaybackBridge(client.origin, client.fetch)
+  const playback = new URL(client.origin).protocol === 'https:' ? bridge : null
   let generation = options.generation ?? 1
   const identity: CatalogIdentity = { mode: 'remote', catalogId: '' }
   let handshake: HandshakeResult | null = null
@@ -392,7 +393,7 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
   })
 
   const reconnect = async (): Promise<DesktopSession> => {
-    playback?.clear()
+    bridge.clear()
     connectionRevision += 1
     const revision = connectionRevision
     authorizationAbort.abort()
@@ -507,6 +508,7 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
       importResource: m('videos.importResource'),
       updateResource: m('videos.updateResource'),
       updateLocalResourceLabel: m('videos.updateLocalResourceLabel'),
+      organize: m('videos.organize'),
       setPrimaryResource: m('videos.setPrimaryResource'),
       removeResource: m('videos.removeResource'),
       previewRemoveFromLibrary: q('videos.previewRemoveFromLibrary'),
@@ -639,6 +641,9 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
       list: (input, ctx) => query('libraries.list', input ?? {}, ctx?.signal),
       get: q('libraries.get'),
       browseMount: q('libraries.browseMount'),
+      coverTargets: q('libraries.coverTargets'),
+      fillCover: m('libraries.fillCover'),
+      reviewFiles: m('libraries.reviewFiles'),
       create: m('libraries.create'),
       update: (input, ctx) => {
         const { expectedRevision, ...rest } = input as CatalogOperationInput<'libraries.update'> & { expectedRevision?: number }
@@ -959,9 +964,10 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
         }
         const grant = await issue()
         ctx?.signal?.throwIfAborted()
-        if (playback) {
+        if (playback || ctx?.onReadError) {
           const revision = connectionRevision, catalogId = identity.catalogId, serverId = identity.serverId
-          grant.playbackHandle = await playback.grant(grant.playbackHandle, grant.expiresAt, {
+          grant.playbackHandle = await bridge.grant(grant.playbackHandle, grant.expiresAt, {
+            onReadError: ctx?.onReadError,
             signal: ctx?.signal,
             renew: ctx?.sessionBound ? async signal => {
               const current = (): boolean => revision === connectionRevision && catalogId === identity.catalogId && serverId === identity.serverId
@@ -999,10 +1005,10 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
         })
       }
     },
-    releasePlayback: handle => playback?.release(handle),
+    releasePlayback: handle => bridge.release(handle),
     finishExternalPlayback: (handle, opened) => playback?.finishExternal(handle, opened),
     async dispose(): Promise<void> {
-      await playback?.close()
+      await bridge.close()
       await client.close()
       connectionRevision += 1
       authorizationAbort.abort()

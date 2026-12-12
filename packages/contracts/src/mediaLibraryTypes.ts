@@ -49,7 +49,48 @@ export const MEDIA_LIBRARY_DEFAULT_SORTS = [
   'code'
 ] as const satisfies readonly MediaLibraryDefaultSortBy[]
 
+export type ProductionType = 'studio' | 'personal'
+
+export function mediaLibraryDefaultSorts(type?: ProductionType) {
+  return MEDIA_LIBRARY_DEFAULT_SORTS.filter(sort => type !== 'personal' || sort !== 'code')
+}
+
+export interface PersonalCandidate {
+  id: number
+  rootId: number
+  name: string
+  directory: string
+  size: number | null
+}
+
+export interface PersonalCoverCommand {
+  libraryId: number
+  action: 'preview' | 'start' | 'cancel' | 'status'
+  token?: string
+}
+
+export interface PersonalCoverProgress {
+  running: boolean
+  total: number
+  saved: number
+  skipped: number
+  failed: number
+  cancelled: boolean
+  message?: string
+  token?: string
+}
+
+export interface PersonalReview {
+  fileIds: number[]
+  action: 'create' | 'attach' | 'relocate'
+  videoId?: number
+}
+
 export interface MediaLibrary {
+  productionType?: ProductionType
+  reviewPersonal?: boolean
+  autoPersonalCover?: boolean
+  personalCoverDevice?: { name: string; current: boolean; pending: number }
   id: number
   name: string
   icon: MediaLibraryIcon
@@ -124,6 +165,8 @@ export interface MediaLibrarySummary extends MediaLibrary {
 }
 
 export interface MediaLibraryDetail extends MediaLibrarySummary {
+  personalCandidates?: PersonalCandidate[]
+  hasMorePersonalCandidates?: boolean
   roots: MediaLibraryRoot[]
 }
 
@@ -214,6 +257,9 @@ export interface MediaLibraryAutomaticScanState {
 }
 
 export interface CreateMediaLibraryInput {
+  productionType?: ProductionType
+  reviewPersonal?: boolean
+  autoPersonalCover?: boolean
   /** Remote creation uses authorized mount selections, never desktop paths. */
   remoteRoots?: { mountSelectionId: string; relativePath?: string }[]
   name: string
@@ -225,6 +271,9 @@ export interface CreateMediaLibraryInput {
 }
 
 export interface MediaLibraryPatch {
+  productionType?: ProductionType
+  reviewPersonal?: boolean
+  autoPersonalCover?: boolean
   name?: string
   icon?: MediaLibraryIcon
   color?: MediaLibraryColor
@@ -263,6 +312,8 @@ export type CatalogScope =
 
 /** A self-consistent, detached snapshot captured when a scan run begins. */
 export interface MediaLibraryScanSnapshot {
+  readonly productionType?: ProductionType
+  readonly reviewPersonal?: boolean
   readonly libraryId: number
   readonly libraryRevision: number
   readonly configRevision: number

@@ -19,6 +19,11 @@ export function toVideoCard(video: VideoCard): VideoCard {
     scraped_status: video.scraped_status, has_pending_scrape: video.has_pending_scrape,
     ...(video.is_favorite === undefined ? {} : { is_favorite: video.is_favorite }),
     ...(video.is_watch_later === undefined ? {} : { is_watch_later: video.is_watch_later }),
+    ...(video.personal === undefined ? {} : { personal: video.personal }),
+    ...(video.original_censorship ? {original_censorship: video.original_censorship} : {}),
+    ...(video.version_count == null ? {} : {version_count: video.version_count}),
+    ...(video.default_projection ? {default_projection: video.default_projection} : {}),
+    ...(video.default_edition ? {default_edition: video.default_edition} : {}),
     resource_kinds: video.resource_kinds?.slice()
   }
 }

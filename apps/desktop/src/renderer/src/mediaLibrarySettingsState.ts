@@ -11,6 +11,11 @@ import { DEFAULT_MEDIA_LIBRARY_CONFIG } from '@shared/mediaLibraryTypes'
 import type { LibraryPathRemovalPreview } from '@shared/libraryTypes'
 
 export interface MediaLibraryIdentityDraft {
+  productionType?: MediaLibrary['productionType']
+  reviewPersonal?: boolean
+  autoPersonalCover?: boolean
+  personalCoverDevice?: MediaLibrary['personalCoverDevice']
+  takeOverCovers?: boolean
   name: string
   icon: MediaLibrary['icon']
   color: MediaLibrary['color']
@@ -50,6 +55,8 @@ export function buildCreateMediaLibraryInput(
   validateMediaLibraryConfigValues(config)
   return {
     name,
+    ...(draft.productionType ? { productionType: draft.productionType, reviewPersonal: !!draft.reviewPersonal } : {}),
+    ...(draft.productionType === 'personal' && draft.autoPersonalCover ? { autoPersonalCover: true } : {}),
     icon: draft.icon,
     color: draft.color,
     config,
@@ -78,6 +85,9 @@ export function identityDraftFromLibrary(
 ): MediaLibraryIdentityDraft {
   return {
     name: library.name,
+    ...(library.productionType ? { productionType: library.productionType, reviewPersonal: !!library.reviewPersonal } : {}),
+    ...(library.autoPersonalCover ? { autoPersonalCover: true } : {}),
+    ...(library.personalCoverDevice ? { personalCoverDevice: library.personalCoverDevice } : {}),
     icon: library.icon,
     color: library.color,
     position: library.position
@@ -94,6 +104,10 @@ export function buildMediaLibraryIdentityPatch(
     throw new Error('导航排序必须是非负整数')
   }
   const patch: MediaLibraryPatch = {}
+  if (draft.productionType && draft.productionType !== library.productionType) patch.productionType = draft.productionType
+  if (draft.reviewPersonal !== undefined && draft.reviewPersonal !== !!library.reviewPersonal) patch.reviewPersonal = draft.reviewPersonal
+  if (draft.productionType === 'personal' && (draft.takeOverCovers || !!draft.autoPersonalCover !== !!library.autoPersonalCover))
+    patch.autoPersonalCover = !!draft.autoPersonalCover
   if (name !== library.name) patch.name = name
   if (draft.icon !== library.icon) patch.icon = draft.icon
   if (draft.color !== library.color) patch.color = draft.color

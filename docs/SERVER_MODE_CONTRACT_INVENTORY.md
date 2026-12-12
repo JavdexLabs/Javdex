@@ -67,6 +67,12 @@
 
 服务端来源目录选择使用 `libraries.browseMount` 只读操作，仅列出部署配置 `mediaMounts` 的挂载及其中的普通子目录。`libraries.addRoot` 接收挂载名与相对路径，服务端再次解析、拒绝越界和符号链接目录后写入根标记；客户端路径不作为服务端主机路径使用。
 
+## 媒体库类型、播放版本与补图（开发版）
+
+- `libraries.get` 的 `candidateOffset` 从 0 开始。个人拍摄库按文件路径分页返回待确认文件，每页最多 200 条，`hasMorePersonalCandidates` 表示是否还有下一页。`libraries.reviewFiles` 每次处理一部影片，最多接收 200 个待确认文件 ID。写入端复核目录归属与文件状态。
+- `videos.organize` 按影片版本 V 和编辑开始时的播放快照校验。提交内容必须完整覆盖当前库内这部影片的资源，主资源指向默认版首盘。个人拍摄影片通过 `videos.importResource` 手动新建时必须提供标题和播放资源。
+- `libraries.coverTargets` 不指定库时只读取分配给当前可信设备的待补影片，指定库时供手动补图使用。`libraries.fillCover` 使用影片版本 V，支持准备、跳过和提交上传结果。桌面通过授权流取帧，服务器复核来源、封面和自动任务归属。手动清空封面沿用 `videos.edit` 的 `cover.kind = 'clear'`。详见[首版操作与验收](MEDIA_LIBRARY_FIRST_RELEASE.md)。
+
 ## 共享用例与结果校验
 
 本地与服务端共用以下用例与结果合同：

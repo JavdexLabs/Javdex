@@ -1,3 +1,4 @@
+import { isPersonalLibrary, isPersonalVideo, versionStart } from './playbackVersions'
 import { getDb } from './database'
 import { DEFAULT_EXTERNAL_RATING_SQL } from './externalRatingSql'
 import { editExternalRatings, ensureDefaultExternalRating } from './externalRatings'
@@ -872,7 +873,7 @@ export function setPrimaryVideoResource(
     ).run(libraryId, videoId)
     db.prepare(
       'UPDATE video_resources SET is_primary = 1 WHERE id = ? AND library_id = ?'
-    ).run(resourceId, libraryId)
+    ).run(versionStart(db, resourceId), libraryId)
   })()
 }
 
@@ -1009,6 +1010,7 @@ function resolveImportedLinkResources(input: {
 }
 
 export function importVideoLinkResourceRecord(input: {
+  title?: string
   libraryId: number
   code: string
   target: { kind: 'new' } | { kind: 'existing'; videoId: number }
@@ -1023,6 +1025,11 @@ export function importVideoLinkResourceRecord(input: {
   const db = getDb()
   return db.transaction(() => {
     const importedResources = resolveImportedLinkResources(input)
+    const personal = isPersonalLibrary(db,input.libraryId)
+    if (personal && input.code) throw new Error('个人拍摄影片不使用番号')
+    if (personal && input.target.kind === 'new' && (!input.title?.trim() || !importedResources.length)) {
+      throw new Error('创建个人拍摄影片需要标题和播放资源')
+    }
     const relatedLinks = input.links?.length ? prepareRelatedLinks(input.links) : []
     if (
       importedResources.length === 0 &&
@@ -1049,13 +1056,17 @@ export function importVideoLinkResourceRecord(input: {
     let createdVideo = false
     if (input.target.kind === 'existing') {
       const targetVideoId = input.target.videoId
-      video = listVideosByCode(input.code).find((item) => item.id === targetVideoId) ?? null
+      video = personal
+        ? (db.prepare(`SELECT v.id,v.code FROM videos v JOIN library_video_memberships m
+             ON m.video_id=v.id WHERE m.library_id=? AND v.id=?`).get(input.libraryId,targetVideoId) as Pick<Video,'id'|'code'> | undefined) ?? null
+        : listVideosByCode(input.code).find((item) => item.id === targetVideoId) ?? null
       if (!video) throw new Error('所选影片不存在或番号已经变化')
     } else {
       const info = db
         .prepare('INSERT INTO videos (code, scraped_status) VALUES (?, 0)')
         .run(input.code)
       video = { id: Number(info.lastInsertRowid), code: input.code }
+      if (personal) db.prepare('UPDATE videos SET title=? WHERE id=?').run(input.title!.trim(), video.id)
       createdVideo = true
     }
     ensureVideoMembership(
@@ -1808,6 +1819,9 @@ export function mergeVideoRecords(
 ): VideoMergeResult & { obsoletePaths: string[] } {
   const db = getDb()
   if (input.retainedVideoId === input.sourceVideoId) throw new Error('不能合并同一部影片')
+  if (isPersonalVideo(getDb(),input.retainedVideoId) || isPersonalVideo(getDb(),input.sourceVideoId)) {
+    throw new Error('个人拍摄影片不支持合并')
+  }
   const retained = getVideoById(input.retainedVideoId)
   const source = getVideoById(input.sourceVideoId)
   if (!retained || !source) throw new Error('影片不存在')
@@ -2245,6 +2259,7 @@ function buildBatchScrapeWhere(filter: VideoBatchScrapeFilter): {
   params: unknown[]
 } {
   const conditions: string[] = [
+    "v.code <> ''",
     'NOT EXISTS (SELECT 1 FROM pending_video_scrapes pvs WHERE pvs.video_id = v.id)'
   ]
   const params: unknown[] = []

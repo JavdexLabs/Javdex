@@ -1,4 +1,5 @@
-import { DIRECT_ID_BATCH_MAX } from '@shared/protocol/limits'
+import { personalCoverOutcomeSchema, personalCoverTargetSchema } from '@shared/manage/inputs'
+import { DIRECT_ID_BATCH_MAX, PAGE_SIZE_MAX } from '@shared/protocol/limits'
 import { MANAGE_SUBTITLE_MAX_BYTES, SUBTITLE_BASE64_MAX_CHARS } from '@shared/protocol/subtitles'
 import { z } from 'zod'
 import { applyMetadataTranslationResultSchema, translationTargetsResultSchema } from '@shared/metadataTranslation'
@@ -27,6 +28,8 @@ const booleanOperations = {
   'videos.addManualTag': true,
   'videos.addExistingManualTag': true,
   'videos.removeManualTag': true,
+  'videos.organize': true,
+  'libraries.reviewFiles': true,
   'videos.setPrimaryResource': true,
   'actresses.edit': true,
   'actresses.clearMeta': true,
@@ -82,6 +85,8 @@ const complexResultSchemas: CatalogResultSchemas = {
   'playlists.videoPage': playlistVideosPageSchema.nullable(),
   'playlists.listPage': playlistListPageSchema,
   'playlists.applyImport': playlistApplyImportResultSchema,
+  'libraries.coverTargets': z.array(personalCoverTargetSchema).max(PAGE_SIZE_MAX),
+  'libraries.fillCover': personalCoverOutcomeSchema,
   'libraries.browseMount': browseMediaMountResultSchema
 }
 

@@ -424,6 +424,7 @@ export async function scrapeVideo(
 ): Promise<ScrapeOutcome> {
   const video = getVideoById(videoId)
   if (!video) return { ok: false, error: '视频不存在' }
+  if (!video.code) return { ok: false, error: '个人拍摄影片仅支持本地资料' }
 
   const mode = options?.mode ?? 'replace'
   const settings = getSettings()

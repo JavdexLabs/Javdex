@@ -117,7 +117,7 @@ export interface MediaLibraryIpcContract {
     result: MediaLibrarySummary[]
   }
   [IPC.MEDIA_LIBRARY_GET]: {
-    args: [libraryId: number]
+    args: [libraryId: number, candidateOffset?: number]
     result: MediaLibraryDetail | null
   }
   [IPC.MEDIA_LIBRARY_MOUNT_BROWSE]: {
@@ -127,6 +127,14 @@ export interface MediaLibraryIpcContract {
   [IPC.MEDIA_LIBRARY_CREATE]: {
     args: [input: CreateMediaLibraryInput]
     result: MediaLibraryDetail
+  }
+  [IPC.MEDIA_LIBRARY_PERSONAL_COVERS]: {
+    args: [input: import('./mediaLibraryTypes').PersonalCoverCommand]
+    result: import('./mediaLibraryTypes').PersonalCoverProgress
+  }
+  [IPC.MEDIA_LIBRARY_REVIEW_FILES]: {
+    args: [input: import('./mediaLibraryTypes').PersonalReview & { libraryId: number }]
+    result: boolean
   }
   [IPC.MEDIA_LIBRARY_UPDATE]: {
     args: [input: UpdateMediaLibraryInput]

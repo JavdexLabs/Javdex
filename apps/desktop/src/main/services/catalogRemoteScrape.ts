@@ -210,6 +210,7 @@ export async function scrapeVideoThroughCatalog(
     videoId
   })) as VideoDetail | null
   if (!video) return { ok: false, error: '视频不存在' }
+  if (!video.code) return { ok: false, error: '个人拍摄影片仅支持本地资料' }
   const mode = options?.mode ?? 'replace'
   const requested = options?.fields ?? ALL_VIDEO_SCRAPE_FIELDS
   const fieldSources = resolveVideoScrapeFieldSources(scraperName)

@@ -26,7 +26,7 @@ export interface PlaybackHostBridge {
   inspect(): NativePlaybackState
   destroy(): void
 }
-function runtimePath(name?: string, backend = linuxPlaybackBackend()): string {
+export function runtimePath(name?: string, backend = linuxPlaybackBackend()): string {
   const linuxSoftware = process.platform === 'linux' && backend === 'software'
   const filename = name ?? (process.platform === 'linux'
     ? backend === 'software' ? 'playback-software-helper' : 'playback-dmabuf-helper' : 'playback.node')

@@ -29,6 +29,11 @@ export function registerVideoHandlers(
     backend.videos.edit({ videoId: id, fields }, await ipcVideoMutation(backend, id))
   )
   adapter.register(IPC.VIDEO_EDIT, async (id, input, expectedVersions) => {
+    if (input.removeCover) {
+      const { removeCover: _remove, coverSourcePath: _source, ...fields } = input
+      return backend.videos.edit({ videoId: id, fields: { ...fields, cover: { kind: 'clear' } } },
+        await ipcVideoMutation(backend, id, expectedVersions))
+    }
     if (backend.mode !== 'remote' || !input.coverSourcePath) {
       return backend.videos.edit({ videoId: id, fields: input }, await ipcVideoMutation(backend, id, expectedVersions))
     }
@@ -133,6 +138,9 @@ export function registerVideoHandlers(
         { libraryId, videoId, resourceId, label },
         await ipcVideoMutation(backend, videoId)
       )
+  )
+  adapter.register(IPC.VIDEO_ORGANIZE, async (plan) =>
+    backend.videos.organize(plan, await ipcVideoMutation(backend, plan.videoId))
   )
   adapter.register(
     IPC.VIDEO_RESOURCE_SET_PRIMARY,

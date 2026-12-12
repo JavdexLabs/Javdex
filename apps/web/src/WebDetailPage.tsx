@@ -68,7 +68,7 @@ export default function WebDetailPage({
   }
   const selected = query.has('play')
     ? Number(query.get('play'))
-    : video?.resources.find((r) => r.isPrimary &&
+    : video?.resources.find((r) => r.isPrimary && (r.partNumber ?? 1) === 1 &&
       (!query.has('library') || r.libraryId === Number(query.get('library'))))?.id
   const base = new URLSearchParams(query)
   base.delete('play')
@@ -139,7 +139,7 @@ export default function WebDetailPage({
       ) : (
         <>
           <header className={styles.heading}>
-            {video.title && video.title !== video.code && <WebText tone="eyebrow" className={styles.code}>{video.code}</WebText>}
+            {video.code && video.title && video.title !== video.code && <WebText tone="eyebrow" className={styles.code}>{video.code}</WebText>}
             <h1>{video.title || video.code}</h1>
             <div className={styles.metadata}>
               <span>{video.releaseDate || '发行日期未知'}</span>
@@ -173,7 +173,9 @@ export default function WebDetailPage({
                 }
               />
               <WebText tone="muted" className={styles.playerCaption}>
-                当前资源 · {resource.name}
+                {resource.versionTitle} {resource.partNumber && `CD${resource.partNumber}`} · {resource.name}
+                {resource.nextPartId && video.resources.some(r => r.id === resource.nextPartId && r.playable) &&
+                  <WebButton onClick={() => select(resource.nextPartId!)}>下一盘</WebButton>}
               </WebText>
             </div>
           )}

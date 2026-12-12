@@ -1,3 +1,4 @@
+import { playbackFilterLabels } from '../listView/listQueryParams'
 import FilterTrigger from '../components/FilterTrigger'
 import IconButton from '../components/IconButton'
 import { useTheme } from '../components/ThemeProvider'
@@ -301,6 +302,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
   }, [effectiveDefaultScraper])
 
   const filterState: LibraryFilterState = {
+    playback: query.playback,
     status,
     pendingScrape,
     year,
@@ -313,6 +315,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
 
   const patchFilters = (patch: Partial<LibraryFilterState>): void => {
     const updates: Record<string, string | null | undefined> = {}
+    if (patch.playback !== undefined) updates[LIST_PARAM.playback] = patch.playback === 'all' ? null : patch.playback
     if (patch.status !== undefined) {
       updates[LIST_PARAM.status] = patch.status === 'all' ? null : String(patch.status)
     }
@@ -341,6 +344,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
     setSearchParams(
       (prev) =>
         patchSearchParams(prev, {
+          [LIST_PARAM.playback]: null,
           [LIST_PARAM.status]: null,
           [LIST_PARAM.pending]: null,
           [LIST_PARAM.year]: null,
@@ -357,6 +361,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
   const hasNonDefaultSort =
     sortBy !== libraryDefaults.sortBy || sortDir !== libraryDefaults.sortDir
   const hasAppliedFilters =
+    !!query.playback ||
     status !== 'all' ||
     pendingScrape !== 'all' ||
     year !== 'all' ||
@@ -418,7 +423,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
   const { videoBatchActive } = useBatchScrapeActivity()
   const unscrapedCount = unscrapedQuery.data?.total ?? 0
   const showUnscrapedBanner =
-    !unscrapedBannerHidden && !catalogWindow.error && status !== 0 && unscrapedCount > 0
+    library?.productionType !== 'personal' && !unscrapedBannerHidden && !catalogWindow.error && status !== 0 && unscrapedCount > 0
 
   const dismissUnscrapedBanner = (): void => {
     dismissMaintenanceHint(MAINTENANCE_HINT_KEYS.videoBanner)
@@ -655,6 +660,9 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
   }
 
   const appliedFilters: AppliedFilterItem[] = []
+  if (query.playback) appliedFilters.push({
+    key:'playback',label:playbackFilterLabels[query.playback],onRemove:() => patchFilters({playback:'all'})
+  })
   if (status !== 'all') {
     appliedFilters.push({
       key: 'status',
@@ -765,12 +773,12 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
                   icon: <ListPlus {...UI_ICON_SM} aria-hidden />,
                   onClick: () => setShowBulkPlaylist(true)
                 },
-                {
+                ...(library?.productionType === 'personal' ? [] : [{
                   key: 'scrape',
                   label: '刮削元数据',
                   icon: <SearchCheck {...UI_ICON_SM} aria-hidden />,
                   onClick: () => setShowBulkScrape(true)
-                },
+                }]),
                 {
                   key: 'subtitles',
                   label: '生成 AI 字幕',
@@ -799,7 +807,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
           )}
           search={{
             value: searchInput,
-            placeholder: '搜索番号、标题或演员（含别名）…',
+            placeholder: library?.productionType === 'personal' ? '搜索标题或演员…' : '搜索番号、标题或演员（含别名）…',
             ariaLabel: '搜索',
             onChange: setSearchInput
           }}
@@ -808,6 +816,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
               <FilterTrigger ref={filterBtnRef} open={filterOpen} active={hasAppliedFilters}
                 joined={groupedToolbar} disabled={selectionMode} onClick={() => setFilterOpen((open) => !open)} />
               <LibraryFilterPopover
+                personal={library?.productionType === 'personal'}
                 open={filterOpen && surfaceMode === 'active' && !detailOpen}
                 onClose={() => setFilterOpen(false)}
                 years={years}
@@ -822,7 +831,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
             <>
               <SortSwitch
                 label="排序"
-                options={SORT_SWITCH_OPTIONS}
+                options={library?.productionType === 'personal' ? SORT_SWITCH_OPTIONS.filter(option => option.value !== 'code') : SORT_SWITCH_OPTIONS}
                 quickValues={['release_date', 'add_time']}
                 value={sortBy}
                 dir={sortDir}
@@ -964,8 +973,8 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
               void openEdit(video)
             }}
             onAddToPlaylist={setPlaylistTarget}
-            onScrape={setScrapeTarget}
-            onMarkScrapeSuccess={(video) => {
+            onScrape={library?.productionType === 'personal' ? undefined : setScrapeTarget}
+            onMarkScrapeSuccess={library?.productionType === 'personal' ? undefined : (video) => {
               void markScrapeSuccess(video)
             }}
             onDelete={openSingleRemoval}
@@ -977,13 +986,14 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
       {playlistTarget && (
         <AddToPlaylistModal
           videoId={playlistTarget.id}
-          videoCode={playlistTarget.code}
+          videoCode={playlistTarget.code || playlistTarget.title || ''}
           onCancel={() => setPlaylistTarget(null)}
         />
       )}
 
       {showResourceImport && (
         <VideoResourceImportModal
+          personal={library?.productionType === 'personal'}
           libraryId={libraryId}
           onCancel={() => setShowResourceImport(false)}
           onImported={(result) => {

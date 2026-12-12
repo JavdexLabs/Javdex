@@ -9,7 +9,7 @@
 | 本地启动、测试与打包 | [开发指南](DEVELOPMENT.md) |
 | 版本、签名与发布 | [发布规范](VERSIONING_AND_RELEASE.md) |
 | UI 与交互 | [设计规范](UI_DESIGN_GUIDELINES.md)、[桌面界面模式与液态玻璃](DESKTOP_LIQUID_GLASS.md)、[组件契约](UI_COMPONENT_CONTRACTS.md)、[路由与共享返回](ROUTING_DESIGN.md) |
-| 资料与媒体库 | [多媒体库设计](MULTI_LIBRARY_DESIGN.md)、[领域上下文](../CONTEXT.md) |
+| 资料与媒体库 | [媒体库与播放版本首版](MEDIA_LIBRARY_FIRST_RELEASE.md)、[多媒体库设计](MULTI_LIBRARY_DESIGN.md)、[领域上下文](../CONTEXT.md) |
 | 服务端与远程桌面 | [当前状态](SERVER_MODE_NEXT_STEPS.md)、[实现与合同](SERVER_MODE_CONTRACT_INVENTORY.md) |
 | 内置播放与本地 AI | [内置播放](BUILTIN_PLAYBACK.md)、[Linux 兼容播放与改进计划](LINUX_COMPATIBLE_PLAYBACK.md)、[AI 字幕与本地推理](AI_SUBTITLES_IMPLEMENTATION.md)、[智能头像构图](SMART_AVATAR_CROP.md) |
 | 刮削与 Agent | [插件格式](SCRAPER_PLUGIN_FORMAT.md)、[影片更新语义](VIDEO_SCRAPE_UPDATES.md)、[插件开发 Agent](PLUGIN_DEV_AGENT.md)、[外部清单导入](PLAYLIST_IMPORT.md) |
@@ -20,6 +20,7 @@
 ## 决策与证据
 
 - [ADR](adr) 保存架构选择及其理由；现行实现以相应合同和代码为准。
+- [媒体库类型与播放版本设计](MEDIA_LIBRARY_TYPES_AND_PLAYBACK_VERSIONS.md)记录已确认的扫描、影片归属、版本管理和播放规则，附[验收场景](MEDIA_LIBRARY_TYPES_AND_PLAYBACK_VERSIONS.md#验收场景)。首版的交付边界和验证记录见[实施计划](MEDIA_LIBRARY_FIRST_RELEASE.md)。
 - [三平台播放统一方案](adr/0033-unify-desktop-playback-capabilities.md)已落地；各平台实测和未覆盖范围见[播放评审记录](reviews/README.md#三平台播放统一)，历史通过不自动覆盖后续改动。
 - [Jellyfin API 兼容方案](JELLYFIN_WEB_COMPATIBILITY_DESIGN.md)记录首版范围、服务端接口和发布验收条件。Infuse 实机证据另见[实机验收记录](reviews/jellyfin-infuse-direct-mode.md)。
 - [批量元数据翻译](BATCH_METADATA_TRANSLATION_DESIGN.md)记录后台任务、预览和应用的行为与验收场景。

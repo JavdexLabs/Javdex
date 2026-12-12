@@ -7,11 +7,11 @@ import styles from './WebVideoCard.module.css'
 function Poster({ video }: { video: WebVideo }): JSX.Element {
   const [failedCover, setFailedCover] = useState<string | null>(null)
   return <div className={styles.poster}>
-    {video.cover && video.cover !== failedCover ? <img src={imageThumbnailUrl(video.cover, 640)} alt=""
+    {video.cover && video.cover !== failedCover ? <img className={video.personal ? styles.personalCover : undefined} src={imageThumbnailUrl(video.cover, 640)} alt=""
       loading="lazy" decoding="async" onError={() => setFailedCover(video.cover)} />
       : <div className={styles.placeholder} aria-hidden="true"><Film /></div>}
     <span className={styles.play}><Play aria-hidden="true" /></span>
-    <span className={styles.code}>{video.code}</span>
+    <span className={styles.code}>{video.personal ? '个人拍摄' : video.code}</span>
   </div>
 }
 

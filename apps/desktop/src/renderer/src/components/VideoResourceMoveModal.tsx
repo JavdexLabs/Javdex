@@ -49,7 +49,7 @@ export default function VideoResourceMoveModal({
       .then((items) => {
         if (cancelled) return
         const active = items.filter(
-          (library) => library.id !== sourceLibraryId && library.status === 'active'
+          (library) => library.productionType !== 'personal' && library.id !== sourceLibraryId && library.status === 'active'
         )
         setLibraries(items)
         setTargetLibraryId(active[0]?.id ?? null)
@@ -68,7 +68,7 @@ export default function VideoResourceMoveModal({
   const targets = useMemo(
     () =>
       libraries.filter(
-        (library) => library.id !== sourceLibraryId && library.status === 'active'
+        (library) => library.productionType !== 'personal' && library.id !== sourceLibraryId && library.status === 'active'
       ),
     [libraries, sourceLibraryId]
   )

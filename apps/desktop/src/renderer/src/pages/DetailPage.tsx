@@ -71,6 +71,7 @@ import { pendingCenterPath } from '../listView/pendingRoutes'
 import { useScraperPluginCatalog } from '../hooks/useScraperPluginCatalog'
 import { invalidateVideoLibraryQueries } from '../query/invalidateLibraryQueries'
 import { settingsPath } from '../settings/settingsRoutes'
+import PlaybackVersions from '../components/PlaybackVersions'
 import VideoResourceImportModal from '../components/VideoResourceImportModal'
 import VideoResourceMoveModal from '../components/VideoResourceMoveModal'
 import DirectorScrapeChoiceModal from '../components/DirectorScrapeChoiceModal'
@@ -365,7 +366,7 @@ export default function DetailPage(): JSX.Element {
       video,
       videoDetailUseFirstSampleBackground
     )
-    if (path) setBackground(scope, { path, label: video.code })
+    if (path) setBackground(scope, { path, label: video.code || video.title || '' })
     else clearBackground(scope)
   }, [video, videoId, videoDetailUseFirstSampleBackground, clearBackground, setBackground])
 
@@ -676,7 +677,7 @@ export default function DetailPage(): JSX.Element {
 
   const codeParts = splitVideoCode(video.code)
   const primaryResource = video.resources.find(resource => resource.is_primary)
-  const hasPrimaryResource = Boolean(primaryResource)
+  const hasPrimaryResource = Boolean(primaryResource && !primaryResource.is_missing && (primaryResource.part_number ?? 1) === 1)
   const primaryKindLabel = primaryResource && VIDEO_RESOURCE_KIND_LABELS[primaryResource.kind]
   const primaryName = primaryResource?.display_name?.trim() || (primaryResource?.kind === 'local'
     ? primaryResource.display_locator.split(/[\\/]/).pop()
@@ -724,7 +725,7 @@ export default function DetailPage(): JSX.Element {
                 )}
                 {video.title ? `  ${video.title}` : ''}
               </h1>
-              {video.scraped_status !== 1 || video.has_pending_scrape ? (
+              {!video.personal && (video.scraped_status !== 1 || video.has_pending_scrape) ? (
                 <div className={styles.titleBadges}>
                   {video.scraped_status !== 1 ? (
                     <ScrapeStatusBadge status={video.scraped_status}>
@@ -777,7 +778,7 @@ export default function DetailPage(): JSX.Element {
                   onLoad={onCoverLoad}
                 />
               ) : (
-                <CoverPlaceholder>{video.code}</CoverPlaceholder>
+                <CoverPlaceholder>{video.code || video.title}</CoverPlaceholder>
               )}
             </div>
 
@@ -789,7 +790,7 @@ export default function DetailPage(): JSX.Element {
               <DetailActionBar
                 ariaLabel="影片操作"
                 primary={{
-                  label: hasPrimaryResource ? '播放' : '无可用资源',
+                  label: hasPrimaryResource ? '播放' : primaryResource ? '默认首盘不可用' : '无可用资源',
                   icon: <Play {...UI_ICON} aria-hidden />,
                   disabled: !hasPrimaryResource,
                   onClick: () => {
@@ -809,7 +810,7 @@ export default function DetailPage(): JSX.Element {
                     label: '编辑',
                     onClick: () => setShowEdit(true)
                   },
-                  {
+                  ...(video.personal ? [] : [{
                     key: 'agent-scrape',
                     icon: <Bot {...UI_ICON} />,
                     label: 'Agent 刮削',
@@ -826,11 +827,12 @@ export default function DetailPage(): JSX.Element {
                     busy: scraping,
                     disabled: scraping,
                     onClick: () => setShowScrapeFields(true)
-                  }
+                  }])
                 ]}
                 menuItems={[
                   {
                     key: 'correct-code',
+                    hidden: video.personal,
                     label: '修正番号',
                     onClick: openCorrectImport
                   },
@@ -849,6 +851,7 @@ export default function DetailPage(): JSX.Element {
                   },
                   {
                     key: 'merge-video',
+                    hidden: video.personal,
                     label: '合并同番号影片',
                     onClick: () => {
                       void openMergeVideos()
@@ -857,7 +860,7 @@ export default function DetailPage(): JSX.Element {
                   {
                     key: 'mark-success',
                     label: '标记为刮削成功',
-                    hidden: video.scraped_status === 1,
+                    hidden: video.personal || video.scraped_status === 1,
                     onClick: () => {
                       void handleMarkScrapeSuccess()
                     }
@@ -865,6 +868,7 @@ export default function DetailPage(): JSX.Element {
                   { key: 'danger-separator', type: 'separator' },
                   {
                     key: 'clear-meta',
+                    hidden: video.personal,
                     label: '清除元数据',
                     danger: true,
                     onClick: () => setConfirmClear(true)
@@ -961,9 +965,20 @@ export default function DetailPage(): JSX.Element {
         }}
       />
 
+      <PlaybackVersions
+        key={`${video.activeLibraryId}-${video.id}`}
+        video={video} libraryId={video.activeLibraryId}
+        onPlay={id => { void handleOpenResource(id) }}
+        onDefault={id => { void handleSetPrimaryResource(id) }}
+        onChange={() => { void load({ silent: true }); invalidateVideos() }}
+      />
+
       <VideoDetailSecondaryMeta
         resourcesRef={resourcesRef}
         video={video}
+        onCheckSubtitles={resource => api.playback.subtitleFiles({
+          libraryId: resource.library_id, videoId: resource.video_id, resourceId: resource.id
+        })}
         onBuiltinResource={(resourceId) => { void handleBuiltinResource(resourceId) }}
         onOpenResource={(resourceId, player) => {
           void handleOpenResource(resourceId, player)
@@ -978,9 +993,9 @@ export default function DetailPage(): JSX.Element {
         onSetPrimaryResource={(resourceId) => {
           void handleSetPrimaryResource(resourceId)
         }}
-        onSplitResource={setSplitTarget}
-        onMoveResource={openResourceMove}
-        onRemoveResource={openResourceRemoval}
+        onSplitResource={video.personal ? undefined : setSplitTarget}
+        onMoveResource={video.personal ? undefined : openResourceMove}
+        onRemoveResource={video.personal && video.resources.length === 1 ? undefined : openResourceRemoval}
         onAddResource={() => setShowResourceImport(true)}
       />
 
@@ -1142,7 +1157,8 @@ export default function DetailPage(): JSX.Element {
       {showResourceImport && (
         <VideoResourceImportModal
           libraryId={video.activeLibraryId}
-          fixedCode={video.code}
+          personal={video.personal}
+          fixedCode={video.personal ? video.title ?? '' : video.code}
           fixedVideoId={video.id}
           onCancel={() => setShowResourceImport(false)}
           onImported={() => {
@@ -1232,7 +1248,8 @@ export default function DetailPage(): JSX.Element {
       {editResourceTarget && editResourceTarget.kind !== 'local' && (
         <VideoResourceImportModal
           libraryId={video.activeLibraryId}
-          fixedCode={video.code}
+          personal={video.personal}
+          fixedCode={video.personal ? video.title ?? '' : video.code}
           resource={editResourceTarget}
           onCancel={() => closeResourceEditor()}
           onUpdated={resourceUpdated}
@@ -1268,7 +1285,7 @@ export default function DetailPage(): JSX.Element {
       {showAddToPlaylist && (
         <AddToPlaylistModal
           videoId={videoId}
-          videoCode={video.code}
+          videoCode={video.code || video.title || ''}
           onCancel={() => setShowAddToPlaylist(false)}
         />
       )}

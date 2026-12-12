@@ -67,6 +67,7 @@ export interface CatalogVideoCommands {
   importResource: Command<'videos.importResource'>
   updateResource: Command<'videos.updateResource'>
   updateLocalResourceLabel: Command<'videos.updateLocalResourceLabel'>
+  organize: Command<'videos.organize'>
   setPrimaryResource: Command<'videos.setPrimaryResource'>
   removeResource: Command<'videos.removeResource'>
   previewRemoveFromLibrary: Query<'videos.previewRemoveFromLibrary'>
@@ -175,6 +176,9 @@ export interface CatalogLibraryCommands {
   get: Query<'libraries.get'>
   browseMount: Query<'libraries.browseMount'>
   create: Command<'libraries.create'>
+  coverTargets: Query<'libraries.coverTargets'>
+  fillCover: Command<'libraries.fillCover'>
+  reviewFiles: Command<'libraries.reviewFiles'>
   update: Command<'libraries.update'>
   updateConfig: Command<'libraries.updateConfig'>
   addRoot: Command<'libraries.addRoot'>
@@ -276,7 +280,7 @@ export interface CatalogAssetCommands {
   ) => Promise<import('@shared/protocol/uploads').UploadInspectResult>
   grantPlayback: (
     input: CatalogOperationInput<'play.grant'>,
-    ctx?: CatalogQueryContext & { sessionBound?: boolean }
+    ctx?: CatalogQueryContext & { sessionBound?: boolean; onReadError?: () => void }
   ) => Promise<CatalogOperationResults['play.grant']>
   inspectSubtitles: Query<'subtitles.inspect'>
   readSubtitle: Query<'subtitles.read'>

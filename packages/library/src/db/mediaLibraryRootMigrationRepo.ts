@@ -396,6 +396,9 @@ function readPreview(
   const targetLibraryId = positiveId(input.targetLibraryId, '目标媒体库 ID')
   const rootId = positiveId(input.rootId, '来源目录 ID')
   requireDifferentLibraries(sourceLibraryId, targetLibraryId)
+  if (database.prepare("SELECT 1 FROM media_libraries WHERE id IN (?,?) AND production_type='personal'").get(sourceLibraryId,targetLibraryId)) {
+    throw new Error('个人拍摄库不允许跨库迁移目录')
+  }
   const source = requireActiveLibrary(database, sourceLibraryId)
   const target = requireActiveLibrary(database, targetLibraryId)
   const root = requireMovableRoot(database, sourceLibraryId, rootId)

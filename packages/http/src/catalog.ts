@@ -1,3 +1,4 @@
+import { groupPlayback, playbackTitle } from '@shared/playbackVersions'
 import path from 'node:path'
 import type { ImageThumbnailSize } from '@shared/imageVariants'
 import type Database from 'better-sqlite3'
@@ -9,6 +10,7 @@ import type {
 } from '@shared/webTypes'
 import type { Video } from '@shared/videoTypes'
 import { isHttpStrmResource } from '@shared/videoResourceLinks'
+import { isPersonalVideo } from '@library/db/playbackVersions'
 import { getVideoDetail } from '@library/db/videoRepo'
 import { createHomeDiscoveryRepo } from '@library/db/homeDiscoveryRepo'
 import { createAuthorizedMediaLibraryRootFileInspector } from '@library/scan/mediaLibraryRootFileGuard'
@@ -37,6 +39,7 @@ function card(video: Video): WebVideo {
   return {
     id: video.id,
     code: video.code,
+    ...(video.personal ? { personal: true } : {}),
     title: video.title || video.code,
     cover: video.cover_path ? `/api/videos/${video.id}/images/cover` : null,
     releaseDate: video.release_date,
@@ -135,7 +138,10 @@ export class WebCatalog {
     ).count
     const videos = this.db
       .prepare(
-        `SELECT v.* FROM videos v WHERE ${where} ORDER BY ${sorts[sort]}, v.id DESC LIMIT ? OFFSET ?`
+        `SELECT v.*, EXISTS(SELECT 1 FROM library_video_memberships member
+          JOIN media_libraries library ON library.id=member.library_id
+          WHERE member.video_id=v.id AND library.production_type='personal') AS personal
+          FROM videos v WHERE ${where} ORDER BY ${sorts[sort]}, v.id DESC LIMIT ? OFFSET ?`
       )
       .all(...params, PAGE_SIZE, (page - 1) * PAGE_SIZE) as Video[]
     return { items: videos.map(card), total, page, pageSize: PAGE_SIZE }
@@ -161,6 +167,7 @@ export class WebCatalog {
     )
     return {
       ...video,
+      personal: isPersonalVideo(this.db, id),
       resources: video.resources.filter((resource) =>
         libraries.has(resource.library_id)
       )
@@ -168,6 +175,16 @@ export class WebCatalog {
   }
   detail(id: number): WebDetail {
     const video = this.visibleDetail(id)
+    const libraries = new Set(video.resources.map(r => r.library_id))
+    const ordered = Array.from(libraries).flatMap(libraryId =>
+      groupPlayback(video.resources.filter(r => r.library_id === libraryId)).flatMap((group, index) => {
+        const title = playbackTitle(group, index)
+        return group.map((row,i) => {
+          const next = group[i+1]
+          return { row, versionTitle: title,
+            nextPartId: next && !next.is_missing && next.part_number === (row.part_number ?? 1)+1 ? next.id : null }
+        })
+      }))
     return {
       ...card(video),
       summary: video.summary,
@@ -186,7 +203,7 @@ export class WebCatalog {
         .filter((a) => a.type === 'sample' && a.local_path)
         .slice(0, 80)
         .map((a) => `/api/videos/${id}/images/${a.id}`),
-      resources: video.resources.map((r, index) => {
+      resources: ordered.map(({row: r, versionTitle, nextPartId}, index) => {
         const target = r.kind === 'direct' ? externalTarget(r.locator) : null
         const mime =
           VIDEO_MIMES[
@@ -200,18 +217,19 @@ export class WebCatalog {
               )
               .toLowerCase()
           ] ?? null
-        const playable =
+        const playable = !r.is_missing && (
           r.kind === 'local'
             ? r.root_id !== null && mime !== null
-            : Boolean(target)
+            : Boolean(target))
         return {
           id: r.id,
           libraryId: r.library_id,
+          versionTitle, partNumber: r.part_number ?? null, nextPartId,
           isPrimary: Boolean(r.is_primary),
           name: r.display_name?.trim() || (r.kind === 'local' ? r.locator.split(/[\\/]/).pop() : null) || `资源 ${index + 1}`,
           kind: r.kind,
-          downloadUrl: r.kind === 'local' && r.root_id !== null ? `/api/videos/${id}/media/${r.id}?download=1` : null,
-          link: r.kind === 'local' ? null : externalTarget(r.locator,
+          downloadUrl: !r.is_missing && r.kind === 'local' && r.root_id !== null ? `/api/videos/${id}/media/${r.id}?download=1` : null,
+          link: r.is_missing || r.kind === 'local' ? null : externalTarget(r.locator,
             r.kind === 'magnet' ? ['magnet:'] : r.kind === 'ed2k' ? ['ed2k:'] : ['http:', 'https:']),
           format: r.kind === 'local' ? path.extname(r.locator).slice(1).toUpperCase() || null : null,
           sizeBytes: r.size_bytes,
@@ -219,7 +237,7 @@ export class WebCatalog {
           libraryName: (this.db.prepare('SELECT name FROM media_libraries WHERE id = ?').get(r.library_id) as { name: string } | undefined)?.name ?? null,
           mime,
           playable,
-          reason: playable
+          reason: r.is_missing ? '文件缺失，请在桌面端重新定位' : playable
             ? null
             : r.kind === 'local' && r.root_id === null
               ? '此文件未关联启用的媒体库目录，请在桌面端管理'
@@ -263,7 +281,7 @@ export class WebCatalog {
     const resource = this.visibleDetail(id).resources.find(
       (r) => r.id === resourceId
     )
-    if (!resource) throw new WebError(404, '资源不存在')
+    if (!resource || resource.is_missing) throw new WebError(404, '资源不存在')
     if (options?.strm && isHttpStrmResource(resource)) {
       const redirect = externalTarget(resource.locator)
       if (!redirect) throw new WebError(404, 'STRM 资源暂不可用')

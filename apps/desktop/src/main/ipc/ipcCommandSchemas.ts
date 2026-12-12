@@ -1,3 +1,4 @@
+import { playbackPlanSchema } from '@shared/playbackVersions'
 import { APPEARANCE_MODES, CLASSIC_THEMES, GLASS_TONES } from '@shared/desktop/appearance'
 import { backupRequestSchema, desktopBackupFileSchema } from '@shared/protocol/backup'
 import { serverUpdateCommandSchema } from '@shared/serverUpdateTypes'
@@ -172,7 +173,8 @@ const videoLinkResourceDraft = z.object(videoLinkResourceFields).strict()
 const videoLinkImport = z
   .object({
     libraryId: id,
-    code: nonEmptyText,
+    code: z.union([nonEmptyText,z.literal('')]),
+    title: text.optional(),
     target: videoResourceImportTarget,
     url: nonEmptyText.optional(),
     kind: z.enum(['direct', 'web', 'magnet', 'ed2k']).optional(),
@@ -475,6 +477,7 @@ export const videoIpcSchemas = {
   [IPC.VIDEO_RESOURCE_CHECK]: z.tuple([nonEmptyText]),
   [IPC.VIDEO_RESOURCE_UPDATE]: z.tuple([id, id, id, videoLinkUpdate]),
   [IPC.VIDEO_RESOURCE_UPDATE_LOCAL_LABEL]: z.tuple([id, id, id, nullableText]),
+  [IPC.VIDEO_ORGANIZE]: z.tuple([playbackPlanSchema]),
   [IPC.VIDEO_RESOURCE_SET_PRIMARY]: z.tuple([id, id, id]),
   [IPC.VIDEO_RESOURCE_REMOVE]: z.tuple([
     id,

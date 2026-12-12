@@ -9,6 +9,7 @@ export interface LocalNfoAnchor {
 }
 
 export interface LocalNfoIdentityInspection {
+  title?: string | null
   status: 'missing' | 'warning' | 'found'
   code: string | null
   warnings: string[]

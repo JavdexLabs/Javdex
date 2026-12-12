@@ -17,6 +17,7 @@
 #include <thread>
 #endif
 #include "mpvCore.h"
+#include "personalCover.h"
 #include <uv.h>
 #include <algorithm>
 #include <cstdlib>
@@ -263,6 +264,7 @@ napi_value initialize(napi_env env, napi_value exports, const char *name) {
     backend = name;
     napi_value software; napi_create_object(env, &software);
     napi_property_descriptor methods[] = {
+        {"personalCover", nullptr, javdex_cover::read, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"create", nullptr, create, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setBounds", nullptr, setBounds, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setVisible", nullptr, setVisible, nullptr, nullptr, nullptr, napi_default, nullptr},

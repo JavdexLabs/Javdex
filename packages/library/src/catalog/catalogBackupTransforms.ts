@@ -58,6 +58,7 @@ const EXPORT_DELETE_TABLES = [
   'pending_actress_scrapes',
   'pending_actress_name_claims',
   'pending_scan_resources',
+  'personal_scan_candidates',
   'pending_scan_groups',
   'pending_resource_identities',
   'pending_local_file_deletions',
@@ -81,7 +82,7 @@ const EXPORT_DELETE_TABLES = [
   'agent_runs'
 ]
 
-const SETTINGS_DELETE_PREFIXES = ['play-grant:', 'play-token:', 'migration-']
+const SETTINGS_DELETE_PREFIXES = ['play-grant:', 'play-token:', 'migration-', 'server.personalCover.', 'server.pendingCover.']
 
 export function stripExportSecrets(database: Database.Database): void {
   for (const table of EXPORT_DELETE_TABLES) {
@@ -185,6 +186,12 @@ export function applyBackupTransforms(
     locator: string
     strm_source_path: string | null
   }>
+
+  const personal = new Set((database.prepare("SELECT id FROM media_libraries WHERE production_type='personal'").all() as {id:number}[]).map(row => row.id))
+  if (resources.some(r => personal.has(r.library_id) && (r.kind === 'local' || r.strm_source_path)
+    && (r.root_id == null || !mapped.has(r.root_id)))) {
+    throw structuredError('INVALID_INPUT', '个人拍摄库的所有文件来源必须完成目录映射，请补齐映射后恢复。')
+  }
 
   const touched = new Set<string>()
   const convert = database.prepare(

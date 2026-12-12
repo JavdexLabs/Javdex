@@ -92,6 +92,10 @@ function renderResources(
       <VideoDetailSecondaryMeta
         video={video(resources)}
         onMoveResource={onMoveResource}
+        onCheckSubtitles={async () => ({
+          files: [{name:'a.srt', path:'a.srt', source:'directory', available:true, error:null}], error:null
+        })}
+        onRemoveResource={() => undefined}
         onAddResource={() => undefined}
       />
     )
@@ -108,6 +112,50 @@ function actionLabels(): string[] {
 }
 
 describe('video detail resource actions', () => {
+  it('orders discs, offers a manual next action and keeps a gap from being skipped', async () => {
+    const { default: PlaybackVersions } = await import('./PlaybackVersions')
+    const played: number[] = []
+    function show(lastPart: number) {
+      const movie = video([
+        resource({ id: 21, version_key: 'x', part_number: lastPart, is_primary: 0 }),
+        resource({ id: 20, version_key: 'x', part_number: 1 })
+      ])
+      act(() => {
+        renderer = TestRenderer.create(<PlaybackVersions video={movie} libraryId={1}
+          onChange={() => undefined} onPlay={id => played.push(id)} onDefault={() => assert.fail('manual playback changed the default')} />)
+      })
+    }
+    show(2)
+    const next = () => renderer!.root.findAllByType('button').find(button => button.findAllByType('span').some(span => span.children.includes('下一盘')))
+    assert.ok(JSON.stringify(renderer!.toJSON()).indexOf('CD1') < JSON.stringify(renderer!.toJSON()).indexOf('CD2'))
+    act(() => next()!.props.onClick())
+    assert.deepEqual(played, [21])
+    act(() => renderer!.unmount())
+    show(3)
+    assert.equal(next(), undefined)
+    assert.match(JSON.stringify(renderer!.toJSON()),/缺少 CD/)
+  })
+
+  it('preserves a version draft and blocks stale writes when the resource list changes', async () => {
+    const { default: PlaybackVersions } = await import('./PlaybackVersions')
+    const view = (id: number) => <PlaybackVersions video={video([resource({ id })])} libraryId={1}
+      onChange={() => undefined} onPlay={() => undefined} onDefault={() => undefined} />
+    act(() => { renderer = TestRenderer.create(view(11)) })
+    const button = (name: string) => renderer!.root.findAllByType('button').find(item =>
+      item.findAllByType('span').some(span => span.children.includes(name)))!
+    const label = () => renderer!.root.findByProps({ 'aria-label': '版本名称' })
+    act(() => button('整理版本').props.onClick())
+    act(() => label().props.onChange({ target: { value: '草稿' } }))
+    act(() => renderer!.update(view(12)))
+    assert.equal(label().props.value, '草稿')
+    assert.ok(button('保存整理').props.disabled)
+    assert.match(JSON.stringify(renderer!.toJSON()), /播放资源已变化/)
+    act(() => button('取消').props.onClick())
+    act(() => button('整理版本').props.onClick())
+    assert.equal(label().props.value, '')
+    assert.ok(!button('保存整理').props.disabled)
+  })
+
   it('shows copy and external-open actions instead of play for link resources', () => {
     renderResources([resource()])
 
@@ -120,6 +168,16 @@ describe('video detail resource actions', () => {
     const openButton = renderer?.root.findByProps({ 'aria-label': '打开网页链接' })
     assert.match(String(copyButton?.findByType('svg').props.className), /lucide-copy/)
     assert.match(String(openButton?.findByType('svg').props.className), /lucide-external-link/)
+  })
+
+  it('checks external subtitles for one resource only on request', async () => {
+    renderResources([resource({kind:'local',display_locator:'a.mp4'})])
+    const check = renderer!.root.findAllByType('button')
+      .find(button => button.findAllByType('span').some(span => span.children.includes('检查外挂字幕')))
+    assert.ok(check)
+    await act(async () => { check.props.onClick() })
+    assert.match(JSON.stringify(renderer!.toJSON()), /外挂字幕 1\/1 可用/)
+    assert.deepEqual(renderer!.root.findByType('details').children.slice(1), ['a.srt'])
   })
 
   it('keeps the play action for local resources', () => {

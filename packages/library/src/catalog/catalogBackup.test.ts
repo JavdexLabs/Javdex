@@ -252,6 +252,30 @@ test('unrooted resources require explicit omission and disable automatic cleanup
   assert.equal((target.db.prepare('SELECT remove_resource_less_memberships AS n FROM media_library_configs').get() as { n: number }).n, 0)
 })
 
+test('personal restore rechecks the mapped file after preview before replacing the catalog', async () => {
+  const source = fixture()
+  const target = fixture()
+  const root = fs.realpathSync(source.dir)
+  const filePath = path.join(root, 'camera.mp4')
+  fs.writeFileSync(filePath, 'media')
+  const first = insertTestVideoWithFile(source.db, { code: '', filePath, libraryId: 1 })
+  source.db.prepare("UPDATE media_libraries SET production_type='personal' WHERE id=1").run()
+  source.db.prepare('INSERT INTO media_library_roots (id, library_id, path, normalized_path) VALUES (1,1,?,?)').run(root, root)
+  source.db.prepare('UPDATE video_resources SET root_id=1 WHERE video_id=?').run(first.videoId)
+  const { file } = await exported(source)
+  const id = await received(target, file)
+  const mappings = [{ sourceRootId: 1, target: { kind: 'local' as const, path: root } }]
+  const previous = readCatalogIdentity(target.db)
+  const preview = target.request({ action: 'preview', id, mappings }).preview!
+  fs.unlinkSync(filePath)
+  target.request({ action: 'restore', id, digest: preview.digest })
+  const result = await wait(target, id, 'failed')
+  assert.match(result.error ?? '', /个人拍摄影片/)
+  assert.equal(readCatalogIdentity(target.db)?.catalogId, previous?.catalogId)
+  assert.equal(readCatalogIdentity(target.db)?.frozen, false)
+  assert.equal(target.db.prepare('SELECT id FROM videos').get(), undefined)
+})
+
 test('mapping handles Chinese/space Windows paths, missing resources, and duplicate target directories', {
   skip: process.platform !== 'win32' ? 'requires Windows source path semantics' : false
 }, async () => {

@@ -1,3 +1,5 @@
+import sharp from 'sharp'
+import { createRemotePersonalCoverQueue } from '../../desktop/src/main/application/remotePersonalCovers'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -28,6 +30,8 @@ import type { ScopedVideoListResult } from '@shared/catalogTypes'
 import type { LibraryScanLatestSnapshot } from '@shared/libraryTypes'
 import type { CatalogTaskSnapshot } from '@shared/protocol/tasks'
 import { waitForCatalogTask } from '../../desktop/src/main/application/catalogTaskProgress'
+import { playbackDraft, playbackSnapshot } from '@shared/playbackVersions'
+import { ipcVideoMutation } from '../../desktop/src/main/application/mutationContext'
 import { ipcMutation } from '../../desktop/src/main/application/mutationContext'
 import { createLocalCatalogBackend } from '../../desktop/src/main/backends/local/localCatalogBackend'
 import { createRemoteCatalogBackend } from '../../desktop/src/main/backends/remote/remoteCatalogBackend'
@@ -147,6 +151,59 @@ if (hostConfigRaw) {
       child.stderr?.on('data', onErr)
       child.on('exit', onExit)
     })
+  }
+
+  async function verifyPersonalCovers(remote: ReturnType<typeof createRemoteCatalogBackend>, mount: string) {
+    for (const name of ['spring','summer','fall-VR']) fs.writeFileSync(path.join(mount,name+'.mp4'),'fake-media')
+    const library = await remote.libraries.create({
+      name: '自动封面', productionType: 'personal', autoPersonalCover: true,
+      remoteRoots: [{ mountSelectionId: 'personal' }]
+    }, ipcMutation())
+    assert.equal(library.personalCoverDevice?.current, true)
+    const libraryId = library.id
+    const scan = await remote.libraries.runScan({ libraryId },ipcMutation(undefined,versionsFrom(library)))
+    await waitTask(remote, scan.taskId)
+    const pending = await remote.libraries.coverTargets({})
+    assert.equal(pending.length, 2, JSON.stringify(await remote.libraries.get({libraryId})))
+    assert.ok(!JSON.stringify(pending).includes(mount))
+    assert.equal((await remote.libraries.get({ libraryId }))?.personalCoverDevice?.pending, 2)
+    const jpeg = await sharp({ create: { width: 160, height: 100, channels: 3, background: 'teal' } }).jpeg().toBuffer()
+    let calls=0
+    let manual=false
+    const queue = createRemotePersonalCoverQueue(remote, {
+      busy: () => false, changed: () => {},
+      capture: async handle => {
+        assert.equal(new URL(handle).hostname, '127.0.0.1')
+        assert.equal(await (await fetch(handle)).text(),'fake-media')
+        return ++calls === 1 || manual ? jpeg : null
+      }
+    })
+    const status = () => queue.command({action:'status', libraryId})
+    async function done() {
+      for(let i=0;i<300;i++){
+        const progress=await status()
+        if(progress.total && !progress.running) return progress
+        await new Promise(resolve=>setTimeout(resolve,25))
+      }
+      throw new Error('Timed out waiting for remote personal covers')
+    }
+    try {
+      const result=await done()
+      assert.equal(result.saved,1,JSON.stringify(result))
+      assert.equal(result.skipped,1,JSON.stringify(result))
+      assert.deepEqual(await remote.libraries.coverTargets({}),[])
+      const remaining=await remote.libraries.coverTargets({libraryId})
+      assert.equal(remaining.length,1)
+      manual=true
+      const preview=await queue.command({action:'preview',libraryId})
+      assert.equal(preview.total,1)
+      await queue.command({action:'start',libraryId,token:preview.token})
+      assert.equal((await done()).saved,1)
+      assert.equal(calls,3)
+      assert.deepEqual(await remote.libraries.coverTargets({libraryId}),[])
+    } finally {
+      await queue.stop()
+    }
   }
 
   async function waitTask(backend: { tasks: { get: (input: { taskId: string }) => Promise<unknown> } }, taskId: string) {
@@ -489,6 +546,8 @@ if (hostConfigRaw) {
       const remoteDir = path.join(root, 'remote-host')
       const localDir = path.join(root, 'local-desktop')
       const remoteMount = path.join(root, 'remote-media')
+      const personalMount = path.join(root, 'remote-personal')
+      fs.mkdirSync(personalMount)
       const localMount = path.join(root, 'local-media')
       for (const dir of [remoteDir, localDir, remoteMount, localMount]) fs.mkdirSync(dir)
       fs.mkdirSync(path.join(remoteDir, 'media_assets'), { recursive: true })
@@ -503,7 +562,7 @@ if (hostConfigRaw) {
         dataDir: remoteDir,
         imagesDir: path.join(remoteDir, 'media_assets'),
         staticRoot,
-        mediaMounts: { media: remoteMount },
+        mediaMounts: { media: remoteMount, personal: personalMount },
         web: { username: 'viewer', passwordHash }
       }
       const issued = issueDeployToken(remoteConfig, 'initialBind')
@@ -698,6 +757,28 @@ if (hostConfigRaw) {
         } finally {
           remote.queries.getVideo = originalGetVideo
         }
+
+        for (const backend of [local,remote]) {
+          const personal = await backend.libraries.create({ name: '个人影像', productionType: 'personal' },ipcMutation())
+          assert.equal(personal.productionType,'personal')
+          const libraryId = personal.id
+          const {videoId} = await backend.videos.importResource({libraryId,code:'',title:'周末',
+            target:{kind:'new'},url:'https://example.test/weekend.mp4'},ipcMutation())
+          const request = {scope:{kind:'library' as const, libraryId},videoId}
+          const detail = (await backend.queries.getVideo(request))!
+          assert.equal(detail.code,'')
+          assert.equal(detail.personal,true)
+          assert.equal(detail.title,'周末')
+          const versions = playbackDraft(detail.resources)
+          versions[0].projection='vr'
+          await backend.videos.organize({libraryId,videoId,versions,original:'censored',
+            snapshot:playbackSnapshot(detail.resources)},await ipcVideoMutation(backend,videoId))
+          const stored = (await backend.queries.getVideo(request))!
+          assert.equal(stored.original_censorship,'censored')
+          assert.equal(stored.resources[0].projection,'vr')
+        }
+
+        await verifyPersonalCovers(remote, personalMount)
 
         const localNfo = (await local.nfo.getOptions({})) as NfoExportOptions
         const remoteNfo = (await remote.nfo.getOptions({})) as NfoExportOptions

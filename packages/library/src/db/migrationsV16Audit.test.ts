@@ -133,14 +133,15 @@ it('adds combined V16 to the released V15 schema without rewriting any legacy da
       'catalog_writer_claims',
       'catalog_writer_credentials',
       'library_scan_audit_entries',
-      'library_scan_audit_manifests'
+      'library_scan_audit_manifests',
+      'personal_scan_candidates'
     ])
     for (const table of added.filter(row => row.type === 'table')) {
       assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM ${quote(table.name)}`).get() as { n: number }).n, 0)
     }
     const changedSchema = new Set([
       'idx_video_tag_tag_id', 'videos', 'actresses', 'organizations', 'directors', 'series',
-      'playlists', 'video_external_stats', 'media_library_configs'
+      'playlists', 'video_external_stats', 'media_library_configs', 'media_libraries', 'video_resources'
     ])
     assert.deepEqual(
       schema(db).filter(row => !changedSchema.has(row.name) && oldSchema.some(old => old.name === row.name)),

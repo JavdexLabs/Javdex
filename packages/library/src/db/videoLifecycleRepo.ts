@@ -1,3 +1,4 @@
+import { isPersonalLibrary } from './playbackVersions'
 import { pruneEmptyVideoMembership } from './libraryMembershipRepo'
 import { AgentMetadataDraftRepo, type AgentDraftLifecycleSnapshot } from './agentMetadataDraftRepo'
 import { readCatalogIdentity } from '../catalog/catalogIdentity'
@@ -495,6 +496,9 @@ export function createVideoLifecycleRepo(
     const sourceLibraryId = requireId(sourceLibraryIdRaw, '源媒体库 ID')
     const targetLibraryId = requireId(targetLibraryIdRaw, '目标媒体库 ID')
     const resourceId = requireId(resourceIdRaw, '资源 ID')
+    if (isPersonalLibrary(database,sourceLibraryId) || isPersonalLibrary(database,targetLibraryId)) {
+      throw new Error('个人拍摄影片不支持跨库移动')
+    }
     if (sourceLibraryId === targetLibraryId) throw new Error('源媒体库与目标媒体库不能相同')
     const resource = database
       .prepare('SELECT * FROM video_resources WHERE id = ? AND library_id = ?')

@@ -75,6 +75,7 @@
   scale: var(--privacy-image-scale);
 }
 
+.cover[data-personal='true'],
 .thumb[data-mode='landscape'] .cover {
   object-position: center;
 }

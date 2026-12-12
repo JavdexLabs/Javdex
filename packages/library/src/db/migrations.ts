@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3'
+import { upgradePlaybackVersions } from './playbackVersions'
 import { ensureDefaultExternalRating } from './externalRatings'
 import { normalizeActressName } from './actressNameNormalization'
 import { normalizeClassificationName } from '@shared/classificationNameNormalization'
@@ -17,6 +18,7 @@ import {
   CATALOG_IMAGE_UPLOAD_SCHEMA_SQL,
   CATALOG_TASK_SCHEMA_SQL,
   MEDIA_LIBRARY_CORE_SCHEMA_SQL,
+  LIBRARY_PLAYBACK_MIGRATION_SQL,
   MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL,
   MEDIA_LIBRARY_MEMBERSHIP_SCHEMA_SQL,
   MEDIA_LIBRARY_PENDING_SCAN_SCHEMA_SQL,
@@ -31,7 +33,7 @@ import {
   VIDEO_SOURCES_SCHEMA_SQL
 } from './schema'
 
-export const CURRENT_SCHEMA_VERSION = 22
+export const CURRENT_SCHEMA_VERSION = 23
 
 type Migration = {
   version: number
@@ -1557,7 +1559,16 @@ const MIGRATIONS: Migration[] = [
     }
   },
   { version: 21, migrate(database) { database.exec(CATALOG_MULTI_DEVICE_MIGRATION_SQL) } },
-  { version: 22, migrate(database) { database.exec(MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL) } }
+  { version: 22, migrate(database) { database.exec(MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL) } },
+  { version: 23, migrate(database) {
+    // Earlier incremental upgrades also support partial, entity-only schemas.
+    if (!tableExists(database, 'videos') || !tableExists(database, 'video_resources')) return
+    if (columnNames(database, 'media_libraries').has('production_type')
+      && columnNames(database, 'video_resources').has('is_missing')
+      && tableExists(database, 'personal_scan_candidates')) return
+    database.exec(LIBRARY_PLAYBACK_MIGRATION_SQL)
+    upgradePlaybackVersions(database)
+  } }
 ]
 
 function migrationForVersion(version: number): Migration | undefined {
@@ -1610,6 +1621,7 @@ export function migrateDatabase(database: Database.Database): void {
       database.exec(SCHEMA_SQL)
       database.exec(CATALOG_MULTI_DEVICE_MIGRATION_SQL)
       database.exec(MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL)
+      database.exec(LIBRARY_PLAYBACK_MIGRATION_SQL)
       database.pragma(`user_version = ${CURRENT_SCHEMA_VERSION}`)
     })()
     return

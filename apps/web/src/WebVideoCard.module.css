@@ -25,6 +25,10 @@
   object-position: right center;
 }
 
+img.personalCover {
+  object-position: center;
+}
+
 .placeholder {
   display: flex;
   height: 100%;

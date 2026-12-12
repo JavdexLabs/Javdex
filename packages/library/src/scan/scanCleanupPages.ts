@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
 
 export const SCAN_CLEANUP_PAGE_SIZE = 128
-export type CleanupCandidates = 'resources' | 'pendingScan' | 'pendingIdentity' | 'memberships' | 'unrecognized' | 'pendingGroups'
+export type CleanupCandidates = 'resources' | 'personalCandidates' | 'pendingScan' | 'pendingIdentity' | 'memberships' | 'unrecognized' | 'pendingGroups'
 const tables = {
   resources: ['video_resources', 'id'],
+  personalCandidates: ['personal_scan_candidates', 'id'],
   pendingGroups: ['pending_scan_groups', 'id'],
   pendingScan: ['pending_scan_resources', 'id'],
   pendingIdentity: ['pending_resource_identities', 'id'],

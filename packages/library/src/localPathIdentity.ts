@@ -39,3 +39,17 @@ export function isNormalizedLocalPathUnderRoot(
   const relative = path.relative(normalizedRoot, normalizedPath)
   return relative !== '' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
 }
+
+/** Return display components without revealing an absolute parent outside the selected root. */
+export function localFileDisplayParts(filePath: string, root: string) {
+  const directory = path.relative(root,path.dirname(filePath))
+  if (directory.startsWith('..' + path.sep) || directory === '..' || path.isAbsolute(directory)) {
+    throw new Error('文件不在所选目录中')
+  }
+  return {name: path.basename(filePath), directory: directory || '.'}
+}
+
+export function localFileStem(file: string) {
+  const {name,dir} = path.parse(file)
+  return {name, directory:dir}
+}

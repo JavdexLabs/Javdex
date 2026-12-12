@@ -1,10 +1,11 @@
+import MediaLibraryProductionField from './MediaLibraryProductionField'
 import TextInput from './TextInput'
 import RemoteRootPicker from '../pages/RemoteRootPicker'
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { FolderPlus, X } from 'lucide-react'
 import {
   MEDIA_LIBRARY_COLORS,
-  MEDIA_LIBRARY_DEFAULT_SORTS,
+  mediaLibraryDefaultSorts,
   MEDIA_LIBRARY_ICONS,
   type MediaLibraryDetail
 } from '@shared/mediaLibraryTypes'
@@ -194,6 +195,9 @@ export default function MediaLibraryCreateModal({
     try {
       const input = remoteMode
         ? {
+            productionType: draft.productionType,
+            reviewPersonal: draft.reviewPersonal,
+            autoPersonalCover: draft.productionType === 'personal' && draft.autoPersonalCover ? true : undefined,
             name: draft.name.trim(),
             icon: draft.icon,
             color: draft.color,
@@ -342,6 +346,13 @@ export default function MediaLibraryCreateModal({
                     onChange={(event) => patchDraft({ name: event.target.value })}
                   />
                 </AppFormField>
+                <MediaLibraryProductionField remoteMode={remoteMode} draft={draft} disabled={busy} onChange={patch => {
+                  const config = !patch.productionType || (draft.productionType ?? 'studio') === patch.productionType ? draft.config
+                    : { ...draft.config, minImportDurationMinutes: patch.productionType === 'personal' ? 0 : 30,
+                      defaultSortBy: patch.productionType === 'personal' && draft.config.defaultSortBy === 'code'
+                        ? 'add_time' as const : draft.config.defaultSortBy }
+                  patchDraft({ ...patch, config })
+                }} />
                 <AppFormChoiceGroup label="媒体库图标" disabled={busy} optionCount={MEDIA_LIBRARY_ICONS.length}>
                   {MEDIA_LIBRARY_ICONS.map((icon) => (
                     <button
@@ -472,7 +483,7 @@ export default function MediaLibraryCreateModal({
                     disabled={busy}
                     onChange={(value) => patchConfig('autoScanEnabled', value)}
                   />
-                  <SettingsSwitchRow
+                  {draft.productionType !== 'personal' && <><SettingsSwitchRow
                     title="同番号自动合并资源"
                     description="扫描到同番号文件时直接加入现有影片成员。"
                     checked={draft.config.autoMergeSameCodeResources}
@@ -485,7 +496,7 @@ export default function MediaLibraryCreateModal({
                     checked={draft.config.removeResourceLessMemberships}
                     disabled={busy}
                     onChange={(value) => patchConfig('removeResourceLessMemberships', value)}
-                  />
+                  /></>}
                 </AppFormSection>
 
                 <AppFormSection
@@ -501,9 +512,9 @@ export default function MediaLibraryCreateModal({
                   />
                 </AppFormSection>
 
-                <AppFormSection title="刮削与列表默认值" hint="创建后仍可在媒体库设置中调整。">
+                <AppFormSection title={draft.productionType === 'personal' ? '列表默认值' : '刮削与列表默认值'} hint="创建后仍可在媒体库设置中调整。">
                   <div className={styles.fieldGrid}>
-                    <AppFormField label="默认影片刮削器">
+                    {draft.productionType !== 'personal' && <><AppFormField label="默认影片刮削器">
                       <SelectControl
                         value={draft.config.defaultVideoScraper ?? ''}
                         disabled={busy}
@@ -521,7 +532,7 @@ export default function MediaLibraryCreateModal({
                           </option>
                         ))}
                       </SelectControl>
-                    </AppFormField>
+                    </AppFormField></>}
                     <AppFormField label="默认排序">
                       <SelectControl
                         value={draft.config.defaultSortBy}
@@ -533,7 +544,7 @@ export default function MediaLibraryCreateModal({
                           )
                         }
                       >
-                        {MEDIA_LIBRARY_DEFAULT_SORTS.map((sort) => (
+                        {mediaLibraryDefaultSorts(draft.productionType).map((sort) => (
                           <option key={sort} value={sort}>
                             {
                               {
@@ -580,7 +591,7 @@ export default function MediaLibraryCreateModal({
                 <dl className={styles.summaryGrid}>
                   <div className={styles.summaryItem}>
                     <dt className={styles.summaryLabel}>媒体库</dt>
-                    <dd className={styles.summaryValue}>{draft.name.trim()}</dd>
+                    <dd className={styles.summaryValue}>{draft.name.trim()} · {draft.productionType === 'personal' ? '个人拍摄' : '厂商制作'}</dd>
                   </div>
                   <div className={styles.summaryItem}>
                     <dt className={styles.summaryLabel}>来源目录</dt>

@@ -1,3 +1,4 @@
+import Button from './Button'
 import TextInput from './TextInput'
 import TextArea from './TextArea'
 import { useMemo, useState } from 'react'
@@ -94,6 +95,7 @@ export default function EditMetadataModal({ video, onCancel, onSave }: Props): J
   )
   const [actressesFemale, setActressesFemale] = useState({ values: initialActressesFemale, input: '' })
   const [actressesMale, setActressesMale] = useState({ values: initialActressesMale, input: '' })
+  const [removeCover, setRemoveCover] = useState(false)
   const [coverSourcePath, setCoverSourcePath] = useState<string | null>(null)
   const [links, setLinks] = useState<RelatedLinkInput[]>(
     (video.links ?? []).map(({ label, url }) => ({ label, url }))
@@ -127,6 +129,7 @@ export default function EditMetadataModal({ video, onCancel, onSave }: Props): J
         actressesMale: metadataListValues(actressesMale),
         links: nextLinks,
         ...(ratingsChanged ? { externalRatings: externalRatingsFromDraft(externalRatings) } : {}),
+        ...(removeCover && !mediaEditorsHidden ? { removeCover: true } : {}),
         ...(coverSourcePath && !mediaEditorsHidden ? { coverSourcePath } : {})
       })
     } finally {
@@ -161,9 +164,18 @@ export default function EditMetadataModal({ video, onCancel, onSave }: Props): J
               hideLabel
               layout="inline"
               hint="从本地选择图片替换当前封面；保存后生效。支持 JPG、PNG、WebP。"
-              currentUrl={assetUrl(video.cover_path)}
-              onSourcePathChange={setCoverSourcePath}
+              currentUrl={removeCover ? null : assetUrl(video.cover_path)}
+              onSourcePathChange={path => {
+                setCoverSourcePath(path)
+                if (path) setRemoveCover(false)
+              }}
             />
+            {video.personal && !coverSourcePath && <>
+              <Button size="sm" onClick={() => setRemoveCover(value => !value)}>
+                {removeCover ? '撤销清空' : '清空封面'}
+              </Button>
+              {removeCover && <EditFormHint as="p">保存后将清空封面，并取消该片待执行的自动补图。</EditFormHint>}
+            </>}
           </EditFormSection>
         ) : null}
 

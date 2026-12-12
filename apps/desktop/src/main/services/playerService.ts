@@ -145,6 +145,7 @@ export function createPlayerService(
   }
 
   async function openPreferred(resource: VideoResource, libraryId: number, videoId: number, current: () => boolean, player?: 'external'): Promise<PlayResult> {
+    if (resource.is_missing) return { ok: false, error: '文件已缺失，请重新定位或选择其他资源' }
     if (!current()) return staleResult()
     if (resource.library_id !== libraryId || resource.video_id !== videoId) return { ok: false, error: '资源不属于所选影片或媒体库' }
     const strm = isHttpStrmResource(resource)
@@ -234,9 +235,10 @@ export function createPlayerService(
             videoId
           })) as { resources?: Array<VideoResource & { locatorRevision?: string }> } | null
           const primary =
-            detail?.resources?.find((resource) => resource.is_primary === 1) ?? detail?.resources?.[0]
+            detail?.resources?.find((resource) => resource.is_primary === 1)
           if (!current()) return staleResult()
           if (!primary) return { ok: false, error: '影片没有可打开的资源' }
+          if ((primary.part_number ?? 1) !== 1 || primary.is_missing) return { ok: false, error: '默认版本缺少首盘，请手动选择资源' }
           const resource = ((await catalog.queries.getResource({
             libraryId,
             videoId,
@@ -252,6 +254,7 @@ export function createPlayerService(
       if (!readVideo(videoId)) return { ok: false, error: '视频记录不存在' }
       const resource = readPrimaryResource(libraryId, videoId)
       if (!resource) return { ok: false, error: '影片没有可打开的资源' }
+      if ((resource.part_number ?? 1) !== 1) return { ok: false, error: '默认版本缺少首盘，请手动选择资源' }
       return openPreferred(resource, libraryId, videoId, current)
     },
     async openResource(libraryId, resourceId, videoId, player): Promise<PlayResult> {

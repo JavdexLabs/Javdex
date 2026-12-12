@@ -52,6 +52,28 @@ const library: MediaLibraryDetail = {
 }
 
 describe('media-library settings state', () => {
+  it('only persists the local opt-in when requested and can turn it off', () => {
+    const draft = { ...createMediaLibraryDraft(), name:'个人', productionType:'personal' as const }
+    assert.equal(buildCreateMediaLibraryInput(draft).autoPersonalCover, undefined)
+    assert.equal(buildCreateMediaLibraryInput({...draft, autoPersonalCover:true}).autoPersonalCover, true)
+    const original = {...library,productionType:'personal' as const,autoPersonalCover:true}
+    const current = identityDraftFromLibrary(original)
+    assert.equal(buildMediaLibraryIdentityPatch(original,current), null)
+    assert.deepEqual(buildMediaLibraryIdentityPatch(original,{...current,autoPersonalCover:false}),{autoPersonalCover:false})
+  })
+
+  it('preserves the assigned desktop on unrelated edits and explicitly requests a takeover', () => {
+    const original = {
+      ...library, productionType: 'personal' as const, autoPersonalCover: true,
+      personalCoverDevice: { current: false, name: '书房', pending: 2 }
+    }
+    const draft = identityDraftFromLibrary(original)
+    assert.deepEqual(buildMediaLibraryIdentityPatch(original, { ...draft, name: '旅行' }), { name: '旅行' })
+    assert.deepEqual(buildMediaLibraryIdentityPatch(original, { ...draft, takeOverCovers: true }), {
+      autoPersonalCover: true
+    })
+  })
+
   it('builds a trimmed create command, deduplicates roots and still allows an empty library', () => {
     const empty = createMediaLibraryDraft()
     assert.equal(empty.config.minImportDurationMinutes, 30)

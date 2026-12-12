@@ -1,0 +1,10 @@
+.version {
+  display: grid;
+  gap: 0.5rem;
+  padding-block: 0.5rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.short {
+  width: 6rem;
+}

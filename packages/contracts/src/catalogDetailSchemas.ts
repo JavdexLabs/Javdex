@@ -54,6 +54,11 @@ export const actressGalleryAssetSchema = z.object({
 })
 
 export const videoSchema = z.object({
+  original_censorship: z.enum(['censored', 'uncensored']).nullable().optional(),
+  version_count: z.number().optional(),
+  default_edition: z.string().nullable().optional(),
+  default_projection: z.string().nullable().optional(),
+  personal: z.boolean().optional(),
   id: z.number(),
   code: z.string(),
   title: z.string().nullable(),
@@ -89,6 +94,8 @@ export const videoSchema = z.object({
 })
 
 export const videoCardSchema = videoSchema.pick({
+  personal: true,
+  original_censorship: true, version_count: true, default_edition: true, default_projection: true,
   id: true, code: true, title: true, cover_path: true, scraped_status: true,
   has_pending_scrape: true, resource_kinds: true, is_favorite: true, is_watch_later: true
 }).extend({
@@ -97,6 +104,14 @@ export const videoCardSchema = videoSchema.pick({
 })
 
 export const videoResourceSchema = z.object({
+  version_key: z.string().nullable().optional(),
+  version_label: z.string().nullable().optional(),
+  edition: z.enum(['original', 'decensored']).nullable().optional(),
+  projection: z.enum(['flat', 'vr']).nullable().optional(),
+  part_number: z.number().nullable().optional(),
+  quality: z.string().nullable().optional(),
+  is_missing: z.number().optional(),
+  grouping_locked: z.number().optional(),
   id: z.number(),
   library_id: z.number(),
   video_id: z.number(),

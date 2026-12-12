@@ -242,11 +242,16 @@ const api = {
   mediaLibraries: {
     list: (input?: MediaLibraryListInput) =>
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_LIST, input),
-    get: (libraryId: number) => invokeMediaLibrary(IPC.MEDIA_LIBRARY_GET, libraryId),
+    get: (libraryId: number, candidateOffset?: number) => invokeMediaLibrary(IPC.MEDIA_LIBRARY_GET, libraryId, candidateOffset),
     browseMount: (input: BrowseMediaMountInput) =>
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_MOUNT_BROWSE, input),
     create: (input: CreateMediaLibraryInput) =>
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_CREATE, input),
+    onPersonalCoversChanged: (cb: (libraryId: number) => void) => onAppEvent(IPC.PERSONAL_COVERS_CHANGED, cb),
+    personalCovers: (input: import('@shared/mediaLibraryTypes').PersonalCoverCommand) =>
+      invokeMediaLibrary(IPC.MEDIA_LIBRARY_PERSONAL_COVERS, input),
+    reviewFiles: (input: import('@shared/mediaLibraryTypes').PersonalReview & { libraryId: number }) =>
+      invokeMediaLibrary(IPC.MEDIA_LIBRARY_REVIEW_FILES, input),
     update: (input: UpdateMediaLibraryInput) =>
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_UPDATE, input),
     updateConfig: (input: UpdateMediaLibraryConfigInput) =>
@@ -478,6 +483,7 @@ const api = {
         resourceId,
         label
       ),
+    organize: (plan: import('@shared/playbackVersions').PlaybackPlan) => invokeVideo(IPC.VIDEO_ORGANIZE, plan),
     setPrimaryResource: (libraryId: number, videoId: number, resourceId: number) =>
       invokeVideo(IPC.VIDEO_RESOURCE_SET_PRIMARY, libraryId, videoId, resourceId),
     removeResource: (

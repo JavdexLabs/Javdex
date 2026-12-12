@@ -38,6 +38,7 @@ export const CATALOG_METHODS = {
     importResource: true,
     updateResource: true,
     updateLocalResourceLabel: true,
+    organize: true,
     setPrimaryResource: true,
     removeResource: true,
     previewRemoveFromLibrary: true,
@@ -138,6 +139,9 @@ export const CATALOG_METHODS = {
     applyImport: true,
   },
   libraries: {
+    coverTargets: true,
+    fillCover: true,
+    reviewFiles: true,
     list: true,
     get: true,
     browseMount: true,

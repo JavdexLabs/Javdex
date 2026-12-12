@@ -12,6 +12,7 @@
 #include "linuxVulkanModifiers.h"
 #define JAVDEX_STANDALONE_PLAYBACK
 #include "mpvCore.h"
+#include "personalCover.h"
 #include "linuxDmaBuf.h"
 #include "frameTiming.h"
 #include "linuxStageTimings.h"
@@ -522,10 +523,12 @@ void nonblocking(int fd) {
 }
 } // namespace
 int main(int argc, char **argv) {
-    if (argc != 2 || std::string(argv[1]) != "--stdio-v1") return 2;
+    if (argc != 2) return 2;
     const auto host = getppid();
     if (host == 1 || prctl(PR_SET_PDEATHSIG, SIGTERM) != 0 || getppid() != host) return 2;
     signal(SIGPIPE, SIG_IGN);
+    if (std::string(argv[1]) == "--personal-cover") return javdex_cover::run();
+    if (std::string(argv[1]) != "--stdio-v1") return 2;
     Output output;
     try {
         nonblocking(STDIN_FILENO); nonblocking(STDOUT_FILENO); validateTransport(transportFd);

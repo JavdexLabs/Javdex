@@ -105,12 +105,12 @@ function assertRunnableScraper(
 export function createMediaLibraryService(
   dependencies: MediaLibraryServiceDependencies
 ): {
-  create(input: CreateMediaLibraryInput): MediaLibraryDetail
+  create(input: CreateMediaLibraryInput, deviceId?: string): MediaLibraryDetail
   update(input: {
     libraryId: number
     expectedRevision: number
     patch: MediaLibraryPatch
-  }): MediaLibraryDetail
+  }, deviceId?: string): MediaLibraryDetail
   updateConfig(input: {
     libraryId: number
     expectedRevision: number
@@ -138,14 +138,14 @@ export function createMediaLibraryService(
   remove(input: Parameters<typeof deleteMediaLibrary>[0]): MediaLibraryDetail
 } {
   return {
-    create(input) {
+    create(input, deviceId) {
       return dependencies.runResourceMaintenance(() => {
         assertRunnableScraper(input.config?.defaultVideoScraper, dependencies)
-        return dependencies.create(input)
+        return dependencies.create(input, deviceId)
       })
     },
-    update(input) {
-      return dependencies.runResourceMaintenance(() => dependencies.update(input))
+    update(input, deviceId) {
+      return dependencies.runResourceMaintenance(() => dependencies.update(input, deviceId))
     },
     updateConfig(input) {
       return dependencies.runResourceMaintenance(() => {

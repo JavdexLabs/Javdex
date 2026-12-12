@@ -47,7 +47,10 @@ import { mediaLibraryService } from './services/mediaLibraryService'
 import { videoMaintenanceService } from './services/videoMaintenanceService'
 import { videoLifecycleService } from './services/videoLifecycleService'
 import { videoQueryService } from './services/videoQueryService'
-import { disposeBuiltinPlayback, stopBuiltinPlayback } from './player/desktopPlayback'
+import { createRemotePersonalCoverQueue } from './application/remotePersonalCovers'
+import { createPersonalCoverQueue } from '@library/catalog/personalCovers'
+import { capturePersonalCover } from './player/personalCoverCapture'
+import { builtinPlaybackBusy, disposeBuiltinPlayback, stopBuiltinPlayback } from './player/desktopPlayback'
 import { prepareLinuxPlaybackDevice } from './player/linuxPlaybackDevice'
 import { captureInitialLocalModelMode, closeLocalModels } from './services/localModels/desktopLocalModels'
 
@@ -55,6 +58,7 @@ let mainWindow: BrowserWindow | null = null
 let shutdownInProgress = false
 let shutdownReady = false
 let desktopRuntime: DesktopRuntime | null = null
+let personalCovers: ReturnType<typeof createPersonalCoverQueue | typeof createRemotePersonalCoverQueue> | undefined
 let stopMetadataTranslation: (() => void) | undefined
 let startupTask: Promise<void> | undefined
 let bootstrapStarted = false
@@ -313,6 +317,14 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
       appEventAdapter.send(mainWindow?.webContents, IPC.METADATA_TRANSLATION_APPLIED, null)
     })
     stopMetadataTranslation = translation.close
+    const coverHost = {
+      busy: builtinPlaybackBusy,
+      capture: capturePersonalCover,
+      changed: (id: number) => appEventAdapter.send(mainWindow?.webContents, IPC.PERSONAL_COVERS_CHANGED, id)
+    }
+    personalCovers = runtime.mode === 'local'
+      ? createPersonalCoverQueue(coverHost)
+      : createRemotePersonalCoverQueue(runtime.backend, coverHost)
     registerIpcHandlers(
       () => mainWindow,
       (url) => isSameRendererLocation(url, rendererEntryUrl),
@@ -338,10 +350,11 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
         mediaLibraryDesktop:
           runtime.mode === 'local'
             ? {
+                personalCovers: personalCovers?.command,
                 previewRootMigration: (input) => mediaLibraryService.previewRootMigration(input),
                 migrateRoot: (input) => mediaLibraryService.migrateRoot(input)
               }
-            : undefined
+            : { personalCovers: personalCovers.command }
       }
     )
     appCommandAdapter.register(IPC.SETTINGS_STARTUP_PASSWORD, command => password.settings(command))
@@ -390,6 +403,7 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
       return Promise.allSettled([
         playbackDisposal,
         closeLocalModels(),
+        personalCovers?.stop(),
         scanCoordinator.stopAndDrain(),
         catalogReadService.dispose().catch((error: unknown) => {
           readerTerminationFailed = true

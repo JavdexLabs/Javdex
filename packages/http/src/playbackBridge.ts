@@ -7,12 +7,14 @@ import type { PlayGrant } from '@shared/protocol/play'
 const PLAYBACK_POOL_LIMIT = 64
 interface RemoteGrant { url: string; expiresAt: string }
 interface GrantOptions {
+  onReadError?: () => void
   /** A playback session owns this route until release, including while paused. */
   renew?: (signal: AbortSignal) => Promise<RemoteGrant>
   signal?: AbortSignal
   external?: { key: string; grant: PlayGrant }
 }
 interface BridgeGrant {
+  onReadError?: GrantOptions['onReadError']
   url: string
   expires: number
   renew?: GrantOptions['renew']
@@ -217,7 +219,10 @@ export function createPlaybackBridge(origin: string, fetchPinned: (url: string |
             return fetchPinned(grant.url, { method: request.method, headers, signal: controller.signal })
           }).then(remote => {
             if (controller.signal.aborted) { void remote.body?.cancel(); return }
-            if (!remote.ok) console.warn('[playback-bridge] media response failed', remote.status)
+            if (!remote.ok) {
+              grant.onReadError?.()
+              console.warn('[playback-bridge] media response failed', remote.status)
+            }
             // Out-of-process revocation must not leave a reusable cached URL pointing at a dead grant.
             if ([401, 403, 404].includes(remote.status)) grant.external = undefined
             const result: Record<string, string> = {
@@ -228,11 +233,12 @@ export function createPlaybackBridge(origin: string, fetchPinned: (url: string |
             response.writeHead(remote.status, result)
             if (!remote.body || request.method === 'HEAD') { void remote.body?.cancel(); response.end(); return }
             const stream = Readable.fromWeb(remote.body as ReadableStream)
-            stream.on('error', error => { if (!controller.signal.aborted) reportReadFailure(error); response.destroy() })
+            stream.on('error', error => { if (!controller.signal.aborted) { grant.onReadError?.(); reportReadFailure(error) } response.destroy() })
             response.once('close', () => stream.destroy())
             stream.pipe(response)
           }).catch(error => {
             if (controller.signal.aborted) return
+            grant.onReadError?.()
             reportReadFailure(error)
             if (!response.headersSent) { response.writeHead(502); response.end() } else response.destroy()
           })
@@ -253,7 +259,7 @@ export function createPlaybackBridge(origin: string, fetchPinned: (url: string |
       }
       const route = `/${randomBytes(32).toString('hex')}/${encodeURIComponent(fileName)}`
       const handle = `http://127.0.0.1:${port}${route}`
-      grants.set(route, { url, expires, fileName, renew: options.renew, lifetime: new AbortController(), requests: new Set(),
+      grants.set(route, { url, expires, fileName, onReadError: options.onReadError, renew: options.renew, lifetime: new AbortController(), requests: new Set(),
         external: options.external ? { key: options.external.key, grant: { ...options.external.grant, playbackHandle: handle }, pendingOpens: 0, delivered: false } : undefined })
       if (!cleanupTimer) { cleanupTimer = setInterval(prune, 60_000); cleanupTimer.unref() }
       return handle

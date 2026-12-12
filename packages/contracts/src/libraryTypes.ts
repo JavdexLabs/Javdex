@@ -175,6 +175,7 @@ export type LibraryScanFileAuditEntry =
     })
 
 export interface LibraryScanResourceAuditEntry {
+  personal?: true
   resourceId: number
   videoId: number
   videoCode: string

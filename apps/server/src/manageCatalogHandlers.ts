@@ -1,3 +1,5 @@
+import { coverTargets, fillRemoteCover } from '@library/catalog/remotePersonalCovers'
+import { remoteCoverDetail } from '@library/db/personalCoverSettings'
 import { resolveMountSelectionPath } from '@library/scan/mountSelection'
 import { initializeJavdexRootMarker, removeNewJavdexRootMarker, markJavdexRootInitialized } from '@library/scan/javdexRootMarker'
 import { editCatalogActress } from '@library/catalog/catalogActressEdit'
@@ -95,7 +97,7 @@ export const CATALOG_NOT_HANDLED: unique symbol = Symbol('catalog-not-handled')
 export interface HandlerArgs {
   operation: ManageOperationId
   envelope: ManageEnvelope
-  auth: { epoch: number }
+  auth: { epoch: number; claimId?: string }
   database?: Database.Database
 }
 
@@ -756,11 +758,25 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
     })
   },
   'libraries.get'(args) {
-    const input = args.envelope.input as { libraryId: number }
-    return getMediaLibraryDetail(input.libraryId)
+    const input = args.envelope.input as { libraryId: number; candidateOffset?: number }
+    const library = getMediaLibraryDetail(input.libraryId, input.candidateOffset)
+    return library && remoteCoverDetail(library, args.auth.claimId)
+  },
+  'libraries.coverTargets'(args) {
+    if (!args.auth.claimId) throw structuredError('AUTH_REQUIRED', '请先连接可信设备')
+    return coverTargets(args.envelope.input as Parameters<typeof coverTargets>[0], args.auth.claimId)
+  },
+  async 'libraries.fillCover'(args) {
+    if (!args.auth.claimId) throw structuredError('AUTH_REQUIRED', '请先连接可信设备')
+    const input = args.envelope.input as Parameters<typeof fillRemoteCover>[0]
+    const result = await fillRemoteCover(input, args.auth.claimId, {
+      ...requireMutation(args.envelope), writerEpoch: args.auth.epoch, operation: args.operation, input
+    })
+    return { receipt: result.receipt, data: result.data }
   },
   'libraries.create'(args) {
     const input = args.envelope.input as CreateMediaLibraryInput
+    if (input.autoPersonalCover && !args.auth.claimId) throw structuredError('AUTH_REQUIRED', '请先连接可信设备')
     return commit(args, () => runLibrary(() => {
       const { remoteRoots, ...fields } = input
       const roots = (remoteRoots ?? []).map(root => ({
@@ -772,9 +788,9 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
         for (const root of roots) {
           if (initializeJavdexRootMarker(root.path)) createdMarkers.push(root.path)
         }
-        const library = mediaLibraries.create({ ...fields, roots })
+        const library = mediaLibraries.create({ ...fields, roots }, args.auth.claimId)
         for (const root of library.roots) markJavdexRootInitialized(library.id, root.id)
-        return getMediaLibraryDetail(library.id)!
+        return remoteCoverDetail(getMediaLibraryDetail(library.id)!, args.auth.claimId)
       } catch (error) {
         for (const directory of createdMarkers) {
           try { removeNewJavdexRootMarker(directory) } catch { /* Preserve the original error. */ }
@@ -785,25 +801,32 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
   },
   'libraries.update'(args) {
     const input = args.envelope.input as {
+      productionType?: MediaLibraryPatch['productionType']
+      reviewPersonal?: boolean
+      autoPersonalCover?: boolean
       libraryId: number
       name?: string
       icon?: MediaLibraryPatch['icon']
       color?: MediaLibraryPatch['color']
       position?: number
     }
+    if (input.autoPersonalCover && !args.auth.claimId) throw structuredError('AUTH_REQUIRED', '请先连接可信设备')
     const mutation = requireMutation(args.envelope)
     return commit(args, () =>
       runLibrary(() =>
-        mediaLibraries.update({
+        remoteCoverDetail(mediaLibraries.update({
           libraryId: input.libraryId,
           expectedRevision: requireLibraryRevision(mutation.expectedVersions, 'L', mutation.operationId),
           patch: {
             name: input.name,
             icon: input.icon,
+            productionType: input.productionType,
+            reviewPersonal: input.reviewPersonal,
+            autoPersonalCover: input.autoPersonalCover,
             color: input.color,
             position: input.position
           }
-        })
+        }, args.auth.claimId), args.auth.claimId)
       )
     )
   },
@@ -825,10 +848,10 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
     const mutation = requireMutation(args.envelope)
     return commit(args, () =>
       runLibrary(() =>
-        mediaLibraries.archive({
+        remoteCoverDetail(mediaLibraries.archive({
           libraryId: input.libraryId,
           expectedRevision: requireLibraryRevision(mutation.expectedVersions, 'L', mutation.operationId)
-        })
+        }), args.auth.claimId)
       )
     )
   },
@@ -837,10 +860,10 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
     const mutation = requireMutation(args.envelope)
     return commit(args, () =>
       runLibrary(() =>
-        mediaLibraries.restore({
+        remoteCoverDetail(mediaLibraries.restore({
           libraryId: input.libraryId,
           expectedRevision: requireLibraryRevision(mutation.expectedVersions, 'L', mutation.operationId)
-        })
+        }), args.auth.claimId)
       )
     )
   },
@@ -898,7 +921,7 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
 export function dispatchCatalogManage(
   operation: ManageOperationId,
   envelope: ManageEnvelope,
-  auth: { epoch: number },
+  auth: { epoch: number; claimId?: string },
   database?: Database.Database
 ): unknown | typeof CATALOG_NOT_HANDLED {
   const handler = handlers[operation]

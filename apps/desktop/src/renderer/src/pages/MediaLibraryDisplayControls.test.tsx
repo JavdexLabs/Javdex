@@ -28,3 +28,51 @@ it('uses the shared switch for home discovery and keeps changes in the settings 
     renderer.unmount()
   }
 })
+
+it('omits code sorting from personal library defaults', async () => {
+  const { default: SelectControl } = await import('../components/SelectControl')
+  const { DisplaySettingsTab } = await import('./MediaLibrarySettingsTabs')
+  let renderer!: TestRenderer.ReactTestRenderer
+  await act(async () => {
+    renderer = TestRenderer.create(<DisplaySettingsTab configDraft={createMediaLibraryDraft().config}
+      productionType="personal" formDisabled={false} updateConfigDraft={() => undefined} />)
+  })
+  try {
+    const sort = renderer.root.findAllByType(SelectControl)[0]
+    const values = React.Children.toArray(sort.props.children)
+      .filter((option): option is React.ReactElement<{ value: string }> => React.isValidElement(option))
+      .map(option => option.props.value)
+    assert.ok(values.includes('add_time'))
+    assert.ok(!values.includes('code'))
+  } finally {
+    renderer.unmount()
+  }
+})
+
+it('offers automatic covers to local and remote personal libraries and preserves the production type', async () => {
+  const { default: Field } = await import('../components/MediaLibraryProductionField')
+  const draft = { ...createMediaLibraryDraft(), productionType: 'personal' as const }
+  const changes: unknown[] = []
+  const props = { draft, disabled: false, onChange: (patch: unknown) => { changes.push(patch) } }
+  let renderer!: TestRenderer.ReactTestRenderer
+  await act(async () => { renderer = TestRenderer.create(<Field {...props} />) })
+  try {
+    const switches = () => renderer.root.findAllByProps({role:'switch'})
+    assert.equal(switches().length,2)
+    assert.equal(switches()[1].props.checked,false)
+    await act(async () => switches()[1].props.onChange({target:{checked:true}}))
+    assert.deepEqual(changes,[{productionType:'personal',autoPersonalCover:true}])
+    await act(async () => renderer.update(<Field {...props} remoteMode />))
+    assert.equal(switches().length,2)
+    await act(async () => renderer.update(<Field {...props} remoteMode draft={{ ...draft, autoPersonalCover: true,
+      personalCoverDevice: { name: '书房电脑', current: false, pending: 3 } }} />))
+    const takeover = renderer.root.findAllByType('button').find(button => button.findAllByType('span').some(span => span.children.includes('改为本机执行')))
+    assert.ok(takeover)
+    await act(async () => takeover.props.onClick())
+    assert.deepEqual(changes.at(-1), { takeOverCovers: true })
+    await act(async () => renderer.update(<Field {...props} draft={{...draft, productionType:'studio'}} />))
+    assert.equal(switches().length,0)
+  } finally {
+    renderer.unmount()
+  }
+})

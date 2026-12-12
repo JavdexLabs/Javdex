@@ -1,3 +1,5 @@
+import { PLAYBACK_FILTERS } from '../videoTypes'
+import { playbackPlanSchema, personalReviewSchema } from '../playbackVersions'
 import { backupRequestSchema } from '../protocol/backup'
 import { actressProfileEditFieldsSchema } from '../actressEditContract'
 import { z } from 'zod'
@@ -39,6 +41,12 @@ const resourceLocatorInput = z.object({
   resourceId: idSchema,
   locatorRevision: z.string().min(1).max(128)
 }).strict()
+export const personalCoverTargetSchema = resourceLocatorInput.extend({
+  generation: idSchema, revision: idSchema
+})
+export type PersonalCoverTarget = z.infer<typeof personalCoverTargetSchema>
+export const personalCoverOutcomeSchema = z.enum(['capture', 'saved', 'skipped'])
+export type PersonalCoverOutcome = z.infer<typeof personalCoverOutcomeSchema>
 const subtitleFileName = z.string().min(1).max(512).regex(/^[^/\\\p{Cc}]+\.(srt|ass)$/iu)
 const selectSubtitleFile = resourceLocatorInput.extend({ name: subtitleFileName, revision: digestSchema })
 const videoScrapeFieldSchema = z.enum(ALL_VIDEO_SCRAPE_FIELDS as unknown as [string, ...string[]])
@@ -361,6 +369,7 @@ const videoQuerySchema = z
     directorId: idSchema.optional(),
     codePrefix: z.string().max(32).optional(),
     resourceKinds: z.array(resourceFilterSchema).max(6).optional(),
+    playback: z.enum(PLAYBACK_FILTERS).optional(),
     pendingScrape: z.enum(['all', 'pending', 'none']).optional(),
     sortBy: z.enum(['add_time', 'release_date', 'rating', 'external_rating', 'code']).optional(),
     sortDir: sortDirSchema.optional(),
@@ -624,7 +633,8 @@ export const MANAGE_OPERATION_INPUTS = {
   'videos.importResource': z
     .object({
       libraryId: idSchema,
-      code: codeSchema,
+      code: z.union([codeSchema,z.literal('')]),
+      title: limitedTextSchema.optional(),
       target: resourceTargetSchema,
       url: z.string().min(1).max(4096).optional(),
       kind: z.enum(['direct', 'web', 'magnet', 'ed2k']).optional(),
@@ -668,6 +678,7 @@ export const MANAGE_OPERATION_INPUTS = {
       label: limitedTextSchema.nullable()
     })
     .strict(),
+  'videos.organize': playbackPlanSchema,
   'videos.setPrimaryResource': z
     .object({ libraryId: idSchema, videoId: idSchema, resourceId: idSchema })
     .strict(),
@@ -1129,9 +1140,12 @@ export const MANAGE_OPERATION_INPUTS = {
       message: '清单导入至少需要一个影片或导入条目。'
     }),
   'libraries.list': z.object({ includeArchived: z.boolean().optional() }).strict(),
-  'libraries.get': z.object({ libraryId: idSchema }).strict(),
+  'libraries.get': z.object({ libraryId: idSchema, candidateOffset: z.number().int().nonnegative().safe().optional() }).strict(),
   'libraries.create': z
     .object({
+      productionType: z.enum(['studio', 'personal']).optional(),
+      reviewPersonal: z.boolean().optional(),
+      autoPersonalCover: z.boolean().optional(),
       name: limitedTextSchema.min(1),
       icon: z.string().max(40).optional(),
       color: z.string().max(40).optional(),
@@ -1139,9 +1153,26 @@ export const MANAGE_OPERATION_INPUTS = {
       config: mediaLibraryConfigPatchSchema.optional()
     })
     .strict(),
+  'libraries.coverTargets': z.object({
+    // Without a library, only pending imports assigned to the caller are visible.
+    libraryId: idSchema.optional(),
+    afterVideoId: z.number().int().nonnegative().optional()
+  }).strict(),
+  'libraries.fillCover': resourceLocatorInput.extend({
+    automatic: z.boolean(),
+    source: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('prepare') }).strict(),
+      z.object({ kind: z.literal('skip') }).strict(),
+      z.object({ kind: z.literal('upload'), uploadId: uuidSchema }).strict()
+    ])
+  }),
+  'libraries.reviewFiles': personalReviewSchema,
   'libraries.update': z
     .object({
       libraryId: idSchema,
+      productionType: z.enum(['studio', 'personal']).optional(),
+      reviewPersonal: z.boolean().optional(),
+      autoPersonalCover: z.boolean().optional(),
       name: limitedTextSchema.min(1).optional(),
       icon: z.string().max(40).optional(),
       color: z.string().max(40).optional(),

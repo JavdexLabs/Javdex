@@ -65,7 +65,7 @@ export function createPlaybackSourceResolver(backend: CatalogBackend) {
     const library = await backend.libraries.get({ libraryId: target.libraryId })
     if (!library || library.status !== 'active') throw new PlaybackFailure('library')
     const resource = await backend.queries.getResource(target)
-    if (!resource || resource.id !== target.resourceId || resource.video_id !== target.videoId || resource.library_id !== target.libraryId) {
+    if (!resource || resource.is_missing || resource.id !== target.resourceId || resource.video_id !== target.videoId || resource.library_id !== target.libraryId) {
       throw new PlaybackFailure('resource')
     }
     const strm = isHttpStrmResource(resource)

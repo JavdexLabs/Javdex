@@ -116,6 +116,7 @@ export function MediaLibrarySettingsDialogs({
               <>
                 <p className={styles.confirmText}>
                   将在下一次安全扫描中清理该来源的资源记录；磁盘上的源文件不会被删除。
+                  {library.productionType === 'personal' && '失去全部资源的个人影片及其清单引用也将删除。'}
                 </p>
                 <dl className={styles.impactGrid}>
                   <div className={styles.impactItem}>
@@ -131,7 +132,7 @@ export function MediaLibrarySettingsDialogs({
                     </dd>
                   </div>
                   <div className={styles.impactItem}>
-                    <dt className={styles.impactTerm}>可能无资源的影片</dt>
+                    <dt className={styles.impactTerm}>{library.productionType === 'personal' ? '将删除的影片' : '可能无资源的影片'}</dt>
                     <dd className={styles.impactValue}>
                       {rootRemoval.preview.videosBecomingResourceLess}
                     </dd>
@@ -337,9 +338,10 @@ export function MediaLibrarySettingsDialogs({
               此操作无法撤销。请输入媒体库名称“{deletePreview.name}”继续。
             </p>
             <p className={styles.confirmText}>
-              将删除该库的成员关系、资源记录、待确认项和扫描数据；本地与 STRM
-              源文件仍保留。仅属于该库的 {deletePreview.exclusiveVideoCount}{' '}
-              部影片资料会变为未归属，不会永久删除全局影片。
+              将删除该库的成员关系、资源记录、待确认项和扫描数据。保留本地与 STRM 源文件。
+              {library.productionType === 'personal'
+                ? `将永久删除本库 ${deletePreview.exclusiveVideoCount} 部个人影片的资料和清单引用。`
+                : `仅属于该库的 ${deletePreview.exclusiveVideoCount} 部影片资料会变为未归属。`}
             </p>
             <dl className={styles.impactGrid}>
               <div className={styles.impactItem}>

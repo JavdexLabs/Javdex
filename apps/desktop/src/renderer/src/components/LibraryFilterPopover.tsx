@@ -1,3 +1,4 @@
+import { playbackFilterLabels } from '../listView/listQueryParams'
 import { useEffect, useRef, type RefObject } from 'react'
 import type { VideoPendingScrapeFilter, VideoQuery, VideoResourceFilter } from '@shared/videoTypes'
 import type { ScrapedStatus } from '@shared/commonTypes'
@@ -10,6 +11,7 @@ import VideoResourceFilterFieldset from './VideoResourceFilterFieldset'
 import styles from './LibraryFilterPopover.module.css'
 
 export interface LibraryFilterState {
+  playback?: VideoQuery['playback'] | 'all'
   status: ScrapedStatus | 'all'
   pendingScrape: VideoPendingScrapeFilter
   year: number | 'all'
@@ -21,6 +23,7 @@ export interface LibraryFilterState {
 }
 
 interface Props {
+  personal?: boolean
   open: boolean
   onClose: () => void
   years: number[]
@@ -32,6 +35,7 @@ interface Props {
 
 /** Popover panel for library filters (Radarr / Jellyfin-style). */
 export default function LibraryFilterPopover({
+  personal,
   open,
   onClose,
   years,
@@ -64,6 +68,14 @@ export default function LibraryFilterPopover({
     <FilterPanelShell panelRef={panelRef} role="dialog" aria-label="筛选">
       <FilterPanelContent onReset={onReset} onClose={onClose}>
       <FilterFields>
+        <FilterField label="影片与版本">
+          <SelectControl variant="filter" value={state.playback ?? 'all'}
+            onChange={e => onChange({playback: e.target.value as LibraryFilterState['playback']})}>
+            <option value="all">全部</option>
+            {Object.entries(playbackFilterLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+          </SelectControl>
+        </FilterField>
+        {!personal && <>
         <FilterField label="刮削状态">
           <SelectControl
             variant="filter"
@@ -96,6 +108,7 @@ export default function LibraryFilterPopover({
           </SelectControl>
         </FilterField>
 
+        </>}
         <FilterField label="年份">
           <SelectControl
             variant="filter"
@@ -115,14 +128,14 @@ export default function LibraryFilterPopover({
           </SelectControl>
         </FilterField>
 
-        <FilterField label="番号系列" wide>
+        {!personal && <FilterField label="番号系列" wide>
           <TextInput
             variant="filter"
             placeholder="输入系列前缀"
             value={state.codePrefix}
             onChange={(e) => onChange({ codePrefix: e.target.value.toUpperCase() })}
           />
-        </FilterField>
+        </FilterField>}
       </FilterFields>
 
       <VideoResourceFilterFieldset

@@ -7,6 +7,8 @@ export const IPC = {
   MEDIA_LIBRARY_GET: 'mediaLibrary:get',
   MEDIA_LIBRARY_MOUNT_BROWSE: 'mediaLibrary:browseMount',
   MEDIA_LIBRARY_CREATE: 'mediaLibrary:create',
+  MEDIA_LIBRARY_PERSONAL_COVERS: 'mediaLibrary:personalCovers',
+  MEDIA_LIBRARY_REVIEW_FILES: 'mediaLibrary:reviewFiles',
   MEDIA_LIBRARY_UPDATE: 'mediaLibrary:update',
   MEDIA_LIBRARY_CONFIG_UPDATE: 'mediaLibrary:updateConfig',
   MEDIA_LIBRARY_ROOT_ADD: 'mediaLibrary:addRoot',
@@ -97,6 +99,7 @@ export const IPC = {
   SCAN_AUDIT_VIEW_PAGE: 'scan:auditViewPage',
   SCAN_AUDIT_REVEAL_FILE: 'scan:auditRevealFile',
   SCAN_PROGRESS: 'scan:progress', // main -> renderer event
+  PERSONAL_COVERS_CHANGED: 'mediaLibrary:personalCoversChanged',
   SCAN_STATE_CHANGED: 'scan:stateChanged', // main -> renderer event
   FILE_RENAME: 'file:rename',
   FILE_IMPORT_MANUAL: 'file:importManual',
@@ -131,6 +134,7 @@ export const IPC = {
   VIDEO_RESOURCE_CHECK: 'video:resourceCheck',
   VIDEO_RESOURCE_UPDATE: 'video:resourceUpdate',
   VIDEO_RESOURCE_UPDATE_LOCAL_LABEL: 'video:resourceUpdateLocalLabel',
+  VIDEO_ORGANIZE: 'video:organize',
   VIDEO_RESOURCE_SET_PRIMARY: 'video:resourceSetPrimary',
   VIDEO_RESOURCE_REMOVE: 'video:resourceRemove',
   VIDEO_REMOVE_FROM_LIBRARY_PREVIEW: 'video:removeFromLibraryPreview',

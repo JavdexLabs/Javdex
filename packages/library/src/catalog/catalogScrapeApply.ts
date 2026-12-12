@@ -1,3 +1,4 @@
+import { isPersonalVideo } from '@library/db/playbackVersions'
 import type Database from 'better-sqlite3'
 import type { ActressScrapeField, ActressScrapeResult, ActressScrapeUpdateMode } from '@shared/actressScrapeTypes'
 import { ALL_ACTRESS_SCRAPE_FIELDS } from '@shared/actressScrapeTypes'
@@ -165,6 +166,7 @@ export function applyVideoScrapeCandidate(input: {
   versions: { V: NonNullable<ReturnType<typeof readVideoAggregateVersion>> }
 } {
   const database = input.database ?? getDb()
+  if (isPersonalVideo(database, input.videoId)) throw new Error('个人拍摄影片仅支持本地资料')
   assertExpectedVideoVersion(input.videoId, input.expected, input.operationId, database)
   const pending = requireVideoQIfPending(input.videoId, input.expected, input.operationId)
   const video = getVideoById(input.videoId, database)
@@ -376,6 +378,7 @@ export function replacePendingVideoScrapeFromUploads(input: {
   }
 } {
   const database = input.database ?? getDb()
+  if (isPersonalVideo(database, input.videoId)) throw new Error('个人拍摄影片仅支持本地资料')
   assertExpectedVideoVersion(input.videoId, input.expected, input.operationId, database)
   requireVideoQIfPending(input.videoId, input.expected, input.operationId)
   const video = getVideoById(input.videoId, database)

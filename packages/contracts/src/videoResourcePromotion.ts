@@ -4,6 +4,7 @@ function promotionRank(
   resource: VideoResource,
   isLocalAccessible: (path: string) => boolean
 ): number {
+  if (resource.is_missing || (resource.part_number ?? 1) !== 1) return Number.MAX_SAFE_INTEGER
   if (resource.kind === 'local') {
     return isLocalAccessible(resource.locator) ? 0 : Number.MAX_SAFE_INTEGER
   }

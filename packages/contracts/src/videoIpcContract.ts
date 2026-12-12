@@ -111,6 +111,10 @@ export interface VideoIpcContract {
     args: [libraryId: number, videoId: number, resourceId: number, label: string | null]
     result: VideoResource
   }
+  [IPC.VIDEO_ORGANIZE]: {
+    args: [plan: import('./playbackVersions').PlaybackPlan]
+    result: boolean
+  }
   [IPC.VIDEO_RESOURCE_SET_PRIMARY]: {
     args: [libraryId: number, videoId: number, resourceId: number]
     result: boolean

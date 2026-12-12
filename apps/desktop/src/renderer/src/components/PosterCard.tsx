@@ -86,7 +86,11 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
   const cover = assetUrl(video.cover_path, 640)
   const releaseDate = formatCardReleaseDate(video.release_date)
   const releaseDescription = releaseDate && `发行日期 ${releaseDate}`
-  const badge = STATUS_BADGE[video.scraped_status]
+  const badge = !video.personal ? STATUS_BADGE[video.scraped_status] : undefined
+  const identity = video.code || video.title || '影片 #' + video.id
+  const versionInfo = [video.original_censorship === 'censored' ? '有码' : video.original_censorship === 'uncensored' ? '无码' : null,
+    video.default_edition === 'decensored' ? '破解无码' : null, video.default_projection === 'vr' ? 'VR' : null,
+    (video.version_count ?? 0) > 1 ? `${video.version_count} 版` : null].filter(Boolean).join(' · ')
   const [tallCover, setTallCover] = useState<string | null>(null)
   const [failedCover, setFailedCover] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -96,8 +100,8 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
   const menuItems = [
     { label: '编辑元数据', run: builtinActions === 'all' ? onEdit : undefined },
     { label: '加入清单', run: onAddToPlaylist },
-    { label: '刮削元数据', run: onScrape },
-    { label: '标记为刮削成功', run: video.scraped_status !== 1 ? onMarkScrapeSuccess : undefined },
+    { label: '刮削元数据', run: !video.personal ? onScrape : undefined },
+    { label: '标记为刮削成功', run: !video.personal && video.scraped_status !== 1 ? onMarkScrapeSuccess : undefined },
     { label: deleteLabel, run: onDelete, danger: true }
   ].filter(item => item.run)
   const hasMenu = menuItems.length > 0
@@ -200,6 +204,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
             alt=""
             loading="lazy"
             className={styles.cover}
+            data-personal={video.personal || undefined}
             data-tall={tallCover === cover || undefined}
             onLoad={onCoverLoad}
             onError={() => setFailedCover(cover)}
@@ -233,34 +238,34 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
           <CardSelectionButton
             visible={selected || selectionMode}
             selected={selected}
-            label={selected ? `取消选择 ${video.code}` : `选择 ${video.code}`}
+            label={selected ? `取消选择 ${identity}` : `选择 ${identity}`}
             onClick={stopAndToggleSelect}
           />
         )}
         {!selectionMode && hasActions && (
-          <PosterActions label={`${video.code} 快捷操作`}>
+          <PosterActions label={`${identity} 快捷操作`}>
             {onRemove && (
               <PosterActionButton
                 className={styles.removeAction} icon={<ListMinus {...UI_ICON} />}
-                label={`从清单移出 ${video.code}`} hint="移出清单" disabled={removeDisabled}
+                label={`从清单移出 ${identity}`} hint="移出清单" disabled={removeDisabled}
                 onClick={event => { prepareMediaTileAction(event); dismissMenu(); onRemove(video) }}
               />
             )}
             {builtinActions === 'all' && <BuiltinPlaylistButton video={video} kind="favorites" />}
             {onEdit && builtinActions !== 'all' && (
-              <PosterActionButton icon={<Pencil {...UI_ICON} />} label={`编辑 ${video.code} 元数据`}
+              <PosterActionButton icon={<Pencil {...UI_ICON} />} label={`编辑 ${identity} 元数据`}
                 hint="编辑元数据" onClick={e => stopAndRun(e, onEdit)} />
             )}
             {builtinActions && <BuiltinPlaylistButton video={video} kind="watch_later" />}
             {hasMenu && (
-              <PosterActionButton ref={moreRef} icon={<Ellipsis {...UI_ICON} />} label={`${video.code} 功能菜单`}
+              <PosterActionButton ref={moreRef} icon={<Ellipsis {...UI_ICON} />} label={`${identity} 功能菜单`}
                 hint="更多操作" aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuOpen ? menuId : undefined}
                 onClick={e => { e.stopPropagation(); setMenuOpen(open => !open) }} />
             )}
             {menuOpen && hasMenu && (
               <FloatingLayer open anchorRef={moreRef} initialFocusRef={firstItemRef} side="top" align="end" offset={6}
                 className={styles.actionMenu} onClose={dismissMenu}>
-                <div role="menu" id={menuId} aria-label={`${video.code} 更多操作`} onKeyDown={onMenuKeyDown}>
+                <div role="menu" id={menuId} aria-label={`${identity} 更多操作`} onKeyDown={onMenuKeyDown}>
                   {menuItems.map((item, index) => (
                     <button key={item.label} ref={index === 0 ? firstItemRef : undefined} type="button"
                       role="menuitem" tabIndex={-1} data-danger={item.danger} onClick={event => {
@@ -278,7 +283,8 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
       </div>
       <div className={styles.meta}>
         <div className={styles.codeRow}>
-          <span className={styles.code} data-video-code title={video.code}>{video.code}</span>
+          <span className={styles.code} data-video-code title={identity}>{identity}</span>
+          {versionInfo && <small>{versionInfo}</small>}
           {releaseDate && (
             <span className={styles.dateSpace}>
               <time className={styles.releaseDate} dateTime={releaseDate} title={releaseDescription}>
@@ -290,7 +296,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
             </span>
           )}
         </div>
-        <div className={styles.title}>{video.title || '— 待刮削 —'}</div>
+        <div className={styles.title}>{video.personal ? '个人拍摄' : video.title || '— 待刮削 —'}</div>
       </div>
     </div>
   )

@@ -4,7 +4,7 @@
 
 本文面向从源码运行、修改或打包 Javdex 的开发者。安装和日常操作见使用指南。
 
-当前正式版 0.9.3 使用资料库 schema 21，模型管理文档使用格式 4。当前开发版本将资料库升级到 schema 22，为每个媒体库保存文件名导入方式。各版本的实际发布、同版本替换及验证范围见 [发布记录](reviews/README.md)。
+0.9.4 正式版使用资料库 schema 22，模型管理文档使用格式 4。开发版升级到 schema 23，支持[媒体库类型、播放版本和分盘](MEDIA_LIBRARY_FIRST_RELEASE.md)。各版本的实际发布、同版本替换及验证范围见 [发布记录](reviews/README.md)。
 
 ## 环境与本地启动
 
@@ -32,7 +32,7 @@ Linux Electron 图片元数据读取和缩略图使用 Sharp 官方 WASM 后端�
 
 读取时用 `videos.cardsByIds` 分批获取当前卡片字段，再按本机播放时间排序、筛选和分页。资料库确认影片已删除时清理对应记录。远程查询只传按 ID 排序的编号。服务端离线或查询失败时保留本机记录，恢复连接后再读取卡片。
 
-历史版本中，v0.6.2 使用 schema 15，v0.7.x 使用 schema 16，v0.8.0 使用 schema 19：17 引入 catalog 身份、写入凭据和操作回执；18 引入图片上传及关联实体版本保护；19 引入持久任务表。0.7.x 升级至 0.8.0 时执行 16 → 19，已有相同结构不重复升级。0.9.0 至 0.9.3 使用 **schema 21**。开发版本新增的 **schema 22** 在 `media_library_configs` 中增加默认关闭的 `use_filename_as_code`，保留已有设置和配置修订号。具体迁移以 [migrations.ts](../packages/library/src/db/migrations.ts) 为准。
+历史版本中，v0.6.2 使用 schema 15，v0.7.x 使用 schema 16，v0.8.0 使用 schema 19：17 引入 catalog 身份、写入凭据和操作回执；18 引入图片上传及关联实体版本保护；19 引入持久任务表。0.7.x 升级至 0.8.0 时执行 16 → 19，已有相同结构不重复升级。0.9.0 至 0.9.3 使用 **schema 21**。0.9.4 新增的 **schema 22** 在 `media_library_configs` 中增加默认关闭的 `use_filename_as_code`，保留已有设置和配置修订号。开发版 **schema 23** 为旧库设置厂商制作类型，按明确的文件名和目录证据整理连续分盘。具体迁移以 [migrations.ts](../packages/library/src/db/migrations.ts) 为准。
 
 已运行旧开发分支的数据库不属于已发布升级路径。旧不完整 schema 16 与开发 schema 17/18 会明确拒绝打开，保持数据和版本不变；使用匹配的开发构建或升级前备份处理，不要手动降低 `user_version`。合并迁移不会替用户改写已有开发数据库。正式 17 仍靠协议表结构识别，不能仅靠 `user_version = 17` 接受历史实验快照。
 

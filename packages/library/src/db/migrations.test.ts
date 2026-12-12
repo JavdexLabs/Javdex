@@ -10,10 +10,37 @@ import { CURRENT_SCHEMA_VERSION, migrateDatabase } from './migrations'
 import { ActressIdentityConflictWorkflow } from '../../../../apps/desktop/src/main/services/actressIdentityConflictWorkflow'
 import { normalizeLocalPathIdentity } from '@library/localPathIdentity'
 import { releasedV19Database } from '../testFixtures/releasedV19Database'
-import { CATALOG_MULTI_DEVICE_MIGRATION_SQL, SCHEMA_SQL } from './schema'
+import { CATALOG_MULTI_DEVICE_MIGRATION_SQL, MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL, SCHEMA_SQL } from './schema'
 import { authenticateWriter } from '../catalog/catalogWriter'
 import { digestToken } from '../catalog/catalogSecrets'
 import { randomUUID } from 'node:crypto'
+
+it('upgrades V22 by grouping only consecutive unambiguous discs while retaining ids and the chosen edition', () => {
+  const db = new Database(':memory:')
+  try {
+    db.exec(SCHEMA_SQL)
+    db.exec(CATALOG_MULTI_DEVICE_MIGRATION_SQL)
+    db.exec(MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL)
+    db.pragma('user_version = 22')
+    db.exec(`INSERT INTO videos(id,code) VALUES(42,'ABC-123');
+      INSERT INTO library_video_memberships(library_id,video_id,discovery_key) VALUES(1,42,42);`)
+    const files = ['/NAS/cut-CD2.mp4','/NAS/cut-CD1.mp4','/NAS/other-CD1.mkv','/NAS/other-CD3.mkv','/NAS/4K.mp4']
+    const insert = db.prepare(`INSERT INTO video_resources (id,library_id,video_id,kind,locator,resource_key,source_identity,is_primary)
+      VALUES (?,1,42,'local',?,?,?,?)`)
+    files.forEach((file,i) => insert.run(i+1,file,file,file,i === 0 ? 1 : 0))
+    migrateDatabase(db)
+    migrateDatabase(db)
+    assert.deepEqual(db.prepare('SELECT production_type,review_personal FROM media_libraries').get(),{production_type:'studio',review_personal:0})
+    const rows = db.prepare('SELECT id,locator,is_primary,version_key FROM video_resources ORDER BY id').all() as
+      Array<{id:number;locator:string;is_primary:number;version_key:string|null}>
+    assert.deepEqual(rows.map(row => [row.id,row.locator]),files.map((file,i) => [i+1,file]))
+    assert.ok(rows[0].version_key)
+    assert.equal(rows[0].version_key, rows[1].version_key)
+    assert.ok(rows.slice(2).every(row => !row.version_key))
+    assert.deepEqual(rows.filter(row => row.is_primary).map(row => row.id),[2])
+    assert.deepEqual(db.pragma('foreign_key_check'),[])
+  } finally { db.close() }
+})
 
 it('migrates a schema 20 manager to a named device without rotating its credential', () => {
   const db = new Database(':memory:')
@@ -40,7 +67,7 @@ it('upgrades schema 21 with filename-based import off and preserves library revi
     db.prepare('UPDATE media_library_configs SET revision = 7, auto_scan_enabled = 1').run()
 
     migrateDatabase(db)
-    assert.equal(db.pragma('user_version', { simple: true }), 22)
+    assert.equal(db.pragma('user_version', { simple: true }), CURRENT_SCHEMA_VERSION)
     assert.deepEqual(
       db.prepare('SELECT use_filename_as_code, revision, auto_scan_enabled FROM media_library_configs').get(),
       { use_filename_as_code: 0, revision: 7, auto_scan_enabled: 1 }
@@ -818,6 +845,18 @@ describe('database schema', () => {
         DROP INDEX idx_playlists_system_kind;
         ALTER TABLE playlists DROP COLUMN system_kind;
         ALTER TABLE playlists DROP COLUMN remove_after_play;`)
+      db.exec(`DROP TRIGGER personal_single_library;
+        DROP TRIGGER personal_forbid_code;
+        DROP TRIGGER personal_no_transfer;
+        DROP TRIGGER personal_cleanup_after_detach;
+        DROP TABLE personal_scan_candidates;
+        DROP INDEX idx_playback_member;
+        ALTER TABLE media_libraries DROP COLUMN review_personal;
+        ALTER TABLE media_libraries DROP COLUMN production_type;
+        ALTER TABLE videos DROP COLUMN original_censorship;`)
+      for (const column of ['version_key','version_label','edition','projection','part_number','quality','grouping_locked','is_missing']) {
+        db.exec('ALTER TABLE video_resources DROP COLUMN ' + column)
+      }
       db.pragma('user_version = 8')
       db.exec('ALTER TABLE video_external_stats DROP COLUMN is_default')
       db.exec('ALTER TABLE media_library_configs DROP COLUMN use_filename_as_code')

@@ -1,3 +1,5 @@
+import PersonalCoverPanel from '../components/PersonalCoverPanel'
+import PersonalFileReview from '../components/PersonalFileReview'
 import {
   useEffect,
   useMemo,
@@ -158,6 +160,15 @@ export function MediaLibrarySettingsContent({
     await libraryQuery.refetch()
   }
 
+  const refetchLibrary = libraryQuery.refetch
+  const previousScan = useRef(scan.running)
+  useEffect(() => {
+    if (previousScan.current && !scan.running && library?.productionType === 'personal') {
+      void refetchLibrary()
+    }
+    previousScan.current = scan.running
+  }, [scan.running, library?.productionType, refetchLibrary])
+
   const runMutation = async (
     action: Exclude<MediaLibrarySettingsBusyAction, null>,
     successMessage: string,
@@ -197,13 +208,15 @@ export function MediaLibrarySettingsContent({
         toast.show('常规设置没有变化', 'info')
         return true
       }
-      return await runMutation('identity', '媒体库常规设置已保存', () =>
-        api.mediaLibraries.update({
+      return await runMutation('identity', '媒体库常规设置已保存', async () => {
+        const updated = await api.mediaLibraries.update({
           libraryId,
           expectedRevision: library.revision,
           patch
         })
-      )
+        queryClient.setQueryData(queryKey, updated)
+        identityForm.accept(identityDraftFromLibrary(updated), identityDraft)
+      })
     } catch (error) {
       toast.show(messageFromError(error), 'error')
       return false
@@ -372,7 +385,7 @@ export function MediaLibrarySettingsContent({
     candidates: readonly MediaLibrarySummary[] | undefined
   ): MediaLibrarySummary[] =>
     (candidates ?? []).filter(
-      (candidate) => candidate.id !== libraryId && candidate.status === 'active'
+      (candidate) => candidate.productionType !== 'personal' && candidate.id !== libraryId && candidate.status === 'active'
     )
 
   const requestRootMigration = async (
@@ -655,7 +668,7 @@ export function MediaLibrarySettingsContent({
         <div className={`${styles.libraryTabs} ${sticky.surface}`}>
         <SettingsTabBar
           group="library"
-          tabs={MEDIA_LIBRARY_SETTINGS_TABS.map((id) => ({
+          tabs={MEDIA_LIBRARY_SETTINGS_TABS.filter(id => id !== 'scraping' || library.productionType !== 'personal').map((id) => ({
             id,
             label: MEDIA_LIBRARY_SETTINGS_TAB_LABELS[id]
           }))}
@@ -676,12 +689,19 @@ export function MediaLibrarySettingsContent({
         >
           {tab === 'general' ? (
             <OverviewSettingsTab
+              remoteMode={session.mode === 'remote'}
+              productionType={library.productionType}
               identityDraft={identityDraft}
               setIdentityDraft={setIdentityDraft}
               formDisabled={formDisabled}
               saveIdentity={async () => { await saveIdentity() }}
             />
           ) : null}
+          {tab === 'sources' && library.productionType === 'personal' && library.status === 'active' && (
+            <PersonalCoverPanel remote={session.mode === 'remote'} key={library.id} libraryId={library.id} disabled={formDisabled || scan.running} />
+          )}
+          {tab === 'sources' && library.productionType === 'personal' &&
+            <PersonalFileReview key={library.id} library={library} disabled={formDisabled || scan.running} refresh={refreshSurfaces} />}
           {tab === 'sources' ? (
             <SourcesAndScanSettingsTab
               libraryId={libraryId}
@@ -702,7 +722,8 @@ export function MediaLibrarySettingsContent({
               remoteMode={session.mode === 'remote'}
             />
           ) : null}
-          {tab === 'scraping' ? (
+          {tab === 'scraping' && library.productionType === 'personal' && <p>个人拍摄库只读取本地资料。</p>}
+          {tab === 'scraping' && library.productionType !== 'personal' ? (
             <ScrapingSettingsTab
               configDraft={configDraft}
               updateConfigDraft={updateConfigDraft}
@@ -714,6 +735,7 @@ export function MediaLibrarySettingsContent({
           ) : null}
           {tab === 'display' ? (
             <DisplaySettingsTab
+              productionType={library.productionType}
               configDraft={configDraft}
               updateConfigDraft={updateConfigDraft}
               formDisabled={formDisabled}

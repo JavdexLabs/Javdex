@@ -243,6 +243,26 @@ describe('pendingScanRepo media-library scope', () => {
     assert.equal(resourceRows.filter((row) => row.is_primary === 1).length, 1)
   })
 
+  it('starts a confirmed multipart version at CD1 even if CD2 is longer', () => {
+    setupDb()
+    const library = createTestLibrary('Discs')
+    const { groupId } = upsertPendingScanResources(library.id, 'ABC-123', [
+      localInput(library, 'ABC-123-CD2.mp4', { durationSeconds: 3600 }),
+      localInput(library, 'ABC-123-CD1.mp4')
+    ])
+    const current = getPendingScanGroup(library.id, groupId)!
+    const result = resolvePendingScanGroup(library.id, groupId, {
+      expectedRevision: current.revision,
+      assignments: current.resources.map(resource => ({
+        resourceId: resource.id,
+        target: { kind: 'new' as const, groupKey: 'both' }
+      }))
+    })
+    const rows = getDb().prepare(`SELECT part_number, is_primary FROM video_resources
+      WHERE video_id=? ORDER BY part_number`).all(result.createdVideoIds[0])
+    assert.deepEqual(rows, [{ part_number: 1, is_primary: 1 }, { part_number: 2, is_primary: 0 }])
+  })
+
   it('can assign the same global video in two libraries without crossing resources', () => {
     setupDb()
     const first = createTestLibrary('First')

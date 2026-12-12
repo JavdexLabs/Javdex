@@ -1,3 +1,4 @@
+import { organizeVideo, reviewPersonalFiles } from '@library/catalog/playbackOrganization'
 import { createHash } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import { getDb } from '@library/db/database'
@@ -344,6 +345,13 @@ export const remainderHandlers: Partial<Record<ManageOperationId, CatalogHandler
         versions: { V: readVideoAggregateVersion(input.videoId, args.database)! }
       }
     })
+  },
+  'videos.organize'(args) {
+    const input = args.envelope.input as import('@shared/playbackVersions').PlaybackPlan
+    return videoMutation(args, input.videoId, () => organizeVideo(input))
+  },
+  'libraries.reviewFiles'(args) {
+    return commit(args, () => reviewPersonalFiles(args.envelope.input))
   },
   'videos.setPrimaryResource'(args) {
     const input = args.envelope.input as { libraryId: number; videoId: number; resourceId: number }

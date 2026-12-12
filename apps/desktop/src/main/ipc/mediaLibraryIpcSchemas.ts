@@ -1,3 +1,4 @@
+import { personalReviewSchema } from '@shared/playbackVersions'
 import { z } from 'zod'
 import { mountSelectionSchema } from '@shared/manage/primitives'
 import { IPC } from '@shared/ipc-channels'
@@ -66,6 +67,9 @@ const rootPatch = requirePatch(
 const libraryPatch = requirePatch(
   z
     .object({
+      productionType: z.enum(['studio', 'personal']).optional(),
+      reviewPersonal: z.boolean().optional(),
+      autoPersonalCover: z.boolean().optional(),
       name: libraryName.optional(),
       icon: z.enum(MEDIA_LIBRARY_ICONS).optional(),
       color: z.enum(MEDIA_LIBRARY_COLORS).optional(),
@@ -91,7 +95,7 @@ export const mediaLibraryIpcSchemas = {
   [IPC.MEDIA_LIBRARY_LIST]: z.tuple([
     z.object({ includeArchived: z.boolean().optional() }).strict().optional()
   ]),
-  [IPC.MEDIA_LIBRARY_GET]: z.tuple([positiveSafeInteger]),
+  [IPC.MEDIA_LIBRARY_GET]: z.tuple([positiveSafeInteger, z.number().int().nonnegative().safe().optional()]),
   [IPC.MEDIA_LIBRARY_MOUNT_BROWSE]: z.tuple([z.object({
     mountSelectionId: nonEmptyText.max(200).optional(),
     relativePath: z.string().max(1024).optional(),
@@ -100,6 +104,9 @@ export const mediaLibraryIpcSchemas = {
   [IPC.MEDIA_LIBRARY_CREATE]: z.tuple([
     z
       .object({
+        productionType: z.enum(['studio', 'personal']).optional(),
+        reviewPersonal: z.boolean().optional(),
+        autoPersonalCover: z.boolean().optional(),
         name: libraryName,
         icon: z.enum(MEDIA_LIBRARY_ICONS).optional(),
         color: z.enum(MEDIA_LIBRARY_COLORS).optional(),
@@ -110,6 +117,12 @@ export const mediaLibraryIpcSchemas = {
       })
       .strict()
   ]),
+  [IPC.MEDIA_LIBRARY_PERSONAL_COVERS]: z.tuple([z.object({
+    libraryId: positiveSafeInteger,
+    action: z.enum(['preview', 'start', 'cancel', 'status']),
+    token: z.string().uuid().optional()
+  }).strict()]),
+  [IPC.MEDIA_LIBRARY_REVIEW_FILES]: z.tuple([personalReviewSchema]),
   [IPC.MEDIA_LIBRARY_UPDATE]: z.tuple([
     revisionInput.extend({ patch: libraryPatch }).strict()
   ]),

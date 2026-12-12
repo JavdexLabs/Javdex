@@ -65,7 +65,7 @@ function ResourceCard({ resource: r, selected, duplicate, play, copy, explain }:
   explain: (resource: WebResource, opener: HTMLElement) => void
 }): JSX.Element {
   const kind = { local: '本地视频', direct: '直连视频', web: '网页链接', magnet: '磁力链接', ed2k: '电驴链接' }[r.kind] || '链接资源'
-  const metadata = [r.format || kind,
+  const metadata = [r.versionTitle, r.partNumber ? `CD${r.partNumber}` : null, r.format || kind,
     r.sizeBytes && r.sizeBytes > 0 ? `${(r.sizeBytes / (r.sizeBytes >= 1024 ** 3 ? 1024 ** 3 : 1024 ** 2)).toFixed(1)} ${r.sizeBytes >= 1024 ** 3 ? 'GB' : 'MB'}` : null,
     r.durationSeconds && r.durationSeconds > 0 ? `${Math.round(r.durationSeconds / 60)} 分钟` : null,
     duplicate ? r.libraryName : null].filter(Boolean).join(' · ')
@@ -74,7 +74,7 @@ function ResourceCard({ resource: r, selected, duplicate, play, copy, explain }:
     <span className={styles.info}>
       <span className={styles.name} title={r.name}>{r.name}</span>
       <span className={styles.metadata}><small title={metadata}>{metadata}</small>
-        {r.isPrimary && <span className={styles.primary} aria-label="主资源" title="主资源">主</span>}
+        {r.isPrimary && <span className={styles.primary} aria-label="默认版本" title="默认版本">默认</span>}
         {!r.playable && r.kind === 'local' && <span className={styles.availability}>
           {r.downloadUrl ? '仅下载' : '不可用'}
         </span>}

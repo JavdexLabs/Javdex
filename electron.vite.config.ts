@@ -123,6 +123,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve('apps/desktop/src/main/index.ts'),
+          personalCoverHost: resolve('apps/desktop/src/main/player/personalCoverHost.ts'),
           playbackHost: resolve('apps/desktop/src/main/player/playbackHost.ts'),
           playbackInteropWorker: resolve('apps/desktop/src/main/player/playbackInteropWorker.ts'),
           backupSourceWorker: resolve('apps/desktop/src/main/services/backupSourceWorker.ts'),

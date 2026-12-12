@@ -1737,3 +1737,61 @@ ${AGENT_METADATA_SCHEMA_SQL}
 ${BUILTIN_PLAYLIST_SEEDS_SQL}
 
 `
+
+/** V23. An ungrouped resource stands for a whole, independently selectable edition. */
+export const LIBRARY_PLAYBACK_MIGRATION_SQL = `
+ALTER TABLE media_libraries ADD COLUMN production_type TEXT NOT NULL DEFAULT 'studio'
+  CHECK(production_type IN ('studio','personal'));
+ALTER TABLE media_libraries ADD COLUMN review_personal INTEGER NOT NULL DEFAULT 0 CHECK(review_personal IN (0,1));
+ALTER TABLE videos ADD COLUMN original_censorship TEXT CHECK(original_censorship IN ('censored','uncensored'));
+ALTER TABLE video_resources ADD COLUMN version_key TEXT;
+ALTER TABLE video_resources ADD COLUMN version_label TEXT;
+ALTER TABLE video_resources ADD COLUMN edition TEXT CHECK(edition IN ('original','decensored'));
+ALTER TABLE video_resources ADD COLUMN projection TEXT CHECK(projection IN ('flat','vr'));
+ALTER TABLE video_resources ADD COLUMN part_number INTEGER CHECK(part_number BETWEEN 1 AND 999);
+ALTER TABLE video_resources ADD COLUMN quality TEXT;
+ALTER TABLE video_resources ADD COLUMN grouping_locked INTEGER NOT NULL DEFAULT 0 CHECK(grouping_locked IN (0,1));
+ALTER TABLE video_resources ADD COLUMN is_missing INTEGER NOT NULL DEFAULT 0 CHECK(is_missing IN (0,1));
+CREATE INDEX idx_playback_member ON video_resources(library_id,video_id,version_key,part_number);
+
+CREATE TABLE personal_scan_candidates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  library_id INTEGER NOT NULL,
+  root_id INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  mtime_ms INTEGER NOT NULL,
+  duration_seconds INTEGER,
+  title TEXT,
+  UNIQUE(library_id, path),
+  FOREIGN KEY(root_id,library_id) REFERENCES media_library_roots(id,library_id) ON DELETE CASCADE
+);
+
+CREATE TRIGGER personal_single_library BEFORE INSERT ON library_video_memberships
+WHEN NOT EXISTS (SELECT 1 FROM library_video_memberships WHERE library_id=NEW.library_id AND video_id=NEW.video_id)
+AND (
+  ((SELECT production_type FROM media_libraries WHERE id=NEW.library_id)='personal'
+    AND ((SELECT code FROM videos WHERE id=NEW.video_id)<>'' OR EXISTS (
+      SELECT 1 FROM library_video_memberships WHERE video_id=NEW.video_id)))
+  OR EXISTS (SELECT 1 FROM library_video_memberships m JOIN media_libraries l ON l.id=m.library_id
+    WHERE m.video_id=NEW.video_id AND l.production_type='personal')
+)
+BEGIN SELECT RAISE(ABORT,'个人拍摄影片不能跨库或使用番号'); END;
+
+CREATE TRIGGER personal_forbid_code BEFORE UPDATE OF code ON videos
+WHEN NEW.code<>'' AND EXISTS (SELECT 1 FROM library_video_memberships m JOIN media_libraries l
+  ON l.id=m.library_id WHERE m.video_id=NEW.id AND l.production_type='personal')
+BEGIN SELECT RAISE(ABORT,'个人拍摄影片不使用番号'); END;
+
+CREATE TRIGGER personal_no_transfer BEFORE UPDATE OF library_id, video_id ON video_resources
+WHEN (NEW.library_id<>OLD.library_id OR NEW.video_id<>OLD.video_id)
+AND EXISTS (SELECT 1 FROM media_libraries WHERE id IN (OLD.library_id,NEW.library_id) AND production_type='personal')
+BEGIN SELECT RAISE(ABORT,'个人拍摄资源不支持迁移、拆分或合并'); END;
+
+-- Ordinary removal of the last source is rejected by the write module. Explicit
+-- root/library cleanup removes records only, preserving files on the volume.
+CREATE TRIGGER personal_cleanup_after_detach AFTER DELETE ON video_resources
+WHEN EXISTS (SELECT 1 FROM media_libraries WHERE id=OLD.library_id AND production_type='personal')
+AND NOT EXISTS (SELECT 1 FROM video_resources WHERE video_id=OLD.video_id)
+BEGIN DELETE FROM videos WHERE id=OLD.video_id; END;
+`

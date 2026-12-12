@@ -1,3 +1,4 @@
+import { organizeVideo, reviewPersonalFiles } from '@library/catalog/playbackOrganization'
 import { createLocalBackup } from './localBackup'
 import { applyDesktopManagedDraft, findReadyDesktopManagedDraft, discardDesktopManagedDraft } from '../../services/agentMetadata/desktopDraftStore'
 import {
@@ -406,6 +407,9 @@ export function createLocalCatalogBackend(
         input.resourceId,
         input.label
       )
+    },
+    async organize(input) {
+      return organizeVideo(input)
     },
     async setPrimaryResource(input) {
       return videos.setPrimaryResource(input.libraryId, input.videoId, input.resourceId)
@@ -865,10 +869,15 @@ export function createLocalCatalogBackend(
       return listMediaLibraries({ includeArchived: input.includeArchived })
     },
     async get(input) {
-      return getMediaLibraryDetail(input.libraryId)
+      return getMediaLibraryDetail(input.libraryId, input.candidateOffset)
     },
     async browseMount() {
       throw structuredError('UNSUPPORTED_CAPABILITY', '本地目录使用本机文件选择器')
+    },
+    async coverTargets() { throw structuredError('UNSUPPORTED_CAPABILITY', '本地库使用本机补图队列') },
+    async fillCover() { throw structuredError('UNSUPPORTED_CAPABILITY', '本地库使用本机补图队列') },
+    async reviewFiles(input) {
+      return reviewPersonalFiles(input)
     },
     async create(input) {
       return libraries.create(input as CreateMediaLibraryInput)
@@ -886,6 +895,9 @@ export function createLocalCatalogBackend(
         expectedRevision: (input as { expectedRevision?: number }).expectedRevision ?? 0,
         patch: {
           name: input.name,
+          productionType: input.productionType,
+          reviewPersonal: input.reviewPersonal,
+          autoPersonalCover: input.autoPersonalCover,
           icon: input.icon as CreateMediaLibraryInput['icon'],
           color: input.color as CreateMediaLibraryInput['color'],
           position: input.position

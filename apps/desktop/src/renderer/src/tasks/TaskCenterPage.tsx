@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Captions, FolderSearch, Languages, ListChecks, Search } from 'lucide-react'
 import { api } from '../api'
 import ScrollViewport from '../components/ScrollViewport'
@@ -14,7 +14,8 @@ import { scanKeys } from '../query/queryKeys'
 import TaskCenterFrame from './TaskCenterFrame'
 import { parseTaskTab, taskCenterPath, type TaskTab } from './taskCenterRoutes'
 import { subtitleIsRunning, subtitleProgress, type SubtitleTaskFilter } from './taskCenterState'
-import { ScrapeTaskList, ScanTaskList } from './TaskPanels'
+import { ScrapeTaskList } from './TaskPanels'
+import ScanTaskList from './ScanTaskList'
 import styles from './TaskCenter.module.css'
 import TranslationTasks from './TranslationTasks'
 
@@ -36,6 +37,7 @@ function OverviewRow({ icon, title, hint, children, state, tab, warning = false,
 export default function TaskCenterPage(): JSX.Element {
   const location = useLocation(), navigate = useNavigate()
   const tab = parseTaskTab(location.search)
+  const queryClient = useQueryClient()
   const data = useTaskCenterData()
   const { catalogReadsEnabled, session } = useDesktopSession()
   const batches = useBatchScrapeActivity()
@@ -44,7 +46,12 @@ export default function TaskCenterPage(): JSX.Element {
   const [refreshing, setRefreshing] = useState(false)
   const refresh = async (): Promise<void> => {
     setRefreshing(true)
-    try { await Promise.allSettled([data.refresh(), scans.refetch(), ...(batches.refresh ? [batches.refresh()] : [])]) } finally { setRefreshing(false) }
+    try {
+      await Promise.allSettled([
+        data.refresh(), scans.refetch(), batches.refresh?.(),
+        tab === 'scan' && queryClient.refetchQueries({ queryKey: scanKeys.taskResults, type: 'active' })
+      ])
+    } finally { setRefreshing(false) }
   }
   const tasks = data.subtitles.data?.tasks ?? []
   const subtitle = tasks.find(subtitleIsRunning) ?? tasks.find(job => job.status === 'queued')
@@ -108,7 +115,10 @@ export default function TaskCenterPage(): JSX.Element {
         </div>
         <p className={styles.notice}>任务可在对应分类中暂停、继续或查看结果。任务关闭应用后的恢复方式以各分类说明为准。</p>
       </>}
-      {tab === 'scan' && <ScanTaskList libraries={data.libraries.data ?? []} loading={data.libraries.isPending} error={data.libraries.isError || scans.isError} active={scans.data ?? []} refresh={refresh} />}
+      {tab === 'scan' && <ScanTaskList
+        libraries={data.libraries.data ?? []} loading={data.libraries.isPending || scans.isPending}
+        error={data.libraries.isError || scans.isError} active={scans.data ?? []} refresh={refresh}
+      />}
       {tab === 'scrape' && <ScrapeTaskList />}
       {tab === 'subtitles' && <SubtitleTasksDialog filter={filter} onFilterChange={value => navigate(taskCenterPath('subtitles', value))} />}
       {tab === 'translation' && <TranslationTasks key={JSON.stringify([session.catalogId, session.serverId, session.generation])}

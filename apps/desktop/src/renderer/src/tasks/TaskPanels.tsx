@@ -1,20 +1,15 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { FolderSearch, Search } from 'lucide-react'
-import type { MediaLibrarySummary } from '@shared/mediaLibraryTypes'
-import type { LibraryScanProgressEvent } from '@shared/libraryTypes'
+import { Search } from 'lucide-react'
 import { api } from '../api'
 import Button from '../components/Button'
 import disclosureRow from '../components/DisclosureRow.module.css'
 import EmptyState from '../components/EmptyState'
 import { useBatchScrapeActivity } from '../hooks/useBatchScrapeActivity'
-import { mediaLibrarySettingsPath } from '../listView/mediaLibraryRoutes'
 import { pendingCenterPath } from '../listView/pendingRoutes'
 import { settingsPath } from '../settings/settingsRoutes'
 import { batchStatusLabel } from '../settings/settingsDisplay'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
-import { scanKeys } from '../query/queryKeys'
 import styles from './TaskCenter.module.css'
 
 export function ScrapeTaskList(): JSX.Element {
@@ -86,49 +81,4 @@ export function ScrapeTaskList(): JSX.Element {
     </section>)}
     {canConfirm && <section className={styles.task} aria-label="确认终止刮削"><p>终止当前批量任务？已经写入的资料保留，未完成部分不再继续。</p><div className={styles.actions}><Button size="sm" variant="danger" disabled={busy || !canControl} onClick={() => void command('discard', confirmedBatch.jobId)}>确认终止</Button><Button size="sm" disabled={busy} onClick={() => setConfirm(null)}>返回</Button></div></section>}
   </div>
-}
-
-export function ScanTaskList({ libraries, loading, error, active, refresh }: {
-  libraries: MediaLibrarySummary[]; loading: boolean; error: boolean; active: LibraryScanProgressEvent[]; refresh(): Promise<void>
-}): JSX.Element {
-  return <div>
-    <p className={styles.notice}>按媒体库查看正在执行和最近一次扫描。扫描期间显示已处理文件数，取消后保留已提交的结果。</p>
-    {error && <p className={styles.error} role="alert">扫描状态读取失败，请刷新后重试。</p>}
-    {!libraries.length && !error && (
-      <EmptyState variant="compact" loading={loading} icon={<FolderSearch size={24} aria-hidden />}
-        title={loading ? '正在读取媒体库…' : '暂无媒体库'}
-        description={!loading && '添加媒体库及来源目录后，可在此查看扫描进度。'}>
-        {!loading && <Link draggable={false} className={styles.link} to={settingsPath('library')}>打开媒体库设置</Link>}
-      </EmptyState>
-    )}
-    {libraries.map(library => <ScanTask key={library.id} library={library} active={active.find(run => run.libraryId === library.id)} refresh={refresh} statusUnavailable={error || loading} />)}
-  </div>
-}
-
-function ScanTask({ library, active, refresh, statusUnavailable }: { library: MediaLibrarySummary; active?: LibraryScanProgressEvent; refresh(): Promise<void>; statusUnavailable: boolean }): JSX.Element {
-  const { capabilities, catalogReadsEnabled } = useDesktopSession()
-  const latest = useQuery({ queryKey: scanKeys.taskResult(library.id), queryFn: () => api.scan.getAuditHeader(library.id), enabled: catalogReadsEnabled })
-  const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null)
-  const summary = latest.data?.summary
-  async function cancel(): Promise<void> {
-    if (!active || busy) return
-    setBusy(true); setError(null)
-    try {
-      if (!await api.scan.cancel(active.runId)) setError('该扫描已结束，请刷新状态。')
-      await refresh()
-    } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
-    finally { setBusy(false) }
-  }
-  const status = active ? '扫描中' : statusUnavailable ? '状态未知' : latest.isPending ? '读取中…' : latest.isError ? '读取失败' : !summary ? '尚未扫描' : ({ success: '已完成', completed_with_errors: '完成，部分失败', failed: '扫描失败', cancelled: '已取消' } as const)[summary.status]
-  return <section className={styles.task} aria-label={`${library.name}扫描`}>
-    <div className={styles.taskHead}><h2>{library.name}</h2><span className={styles.muted}>{status}</span></div>
-    {active ? <><p>已扫描 {active.progress.scanned} 个文件 · 已导入 {active.progress.imported}</p>{active.progress.currentFile && <p className={styles.muted}>{active.progress.currentFile}</p>}</>
-      : summary && <><p>扫描 {summary.scannedFiles} · 新增 {summary.resourcesAdded} · 更新 {summary.resourcesUpdated} · 失败 {summary.failedFiles}</p><p className={styles.muted}>{new Date(summary.finishedAt).toLocaleString()}</p>{summary.errorSummary && <p className={styles.error}>{summary.errorSummary}</p>}</>}
-    {(error || latest.isError) && <p className={styles.error} role="alert">{error ?? '扫描结果读取失败，请重试。'}</p>}
-    <div className={styles.actions}>
-      <Link draggable={false} className={styles.link} to={mediaLibrarySettingsPath(library.id, 'sources')}>扫描设置与详细结果</Link>
-      {library.pendingScanGroupCount > 0 && <Link draggable={false} className={styles.link} to={pendingCenterPath({ type: 'scan', libraryId: library.id })}>处理资源归属（{library.pendingScanGroupCount}）</Link>}
-      {active && <Button size="sm" variant="dangerGhost" className={styles.stopAction} disabled={busy || !capabilities.editCatalog.allowed} onClick={() => void cancel()}>取消扫描</Button>}
-    </div>
-  </section>
 }

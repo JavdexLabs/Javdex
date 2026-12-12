@@ -48,6 +48,7 @@ import {
   type MediaLibraryConfigKey,
   type MediaLibraryIdentityDraft
 } from '../mediaLibrarySettingsState'
+import { SCAN_TRIGGER_LABEL, formatScanTime } from '../mediaLibraryScanState'
 import { mediaLibraryVideoDetailPath } from '../listView/mediaLibraryRoutes'
 import {
   pendingCenterPath,
@@ -57,25 +58,11 @@ import styles from './MediaLibrarySettingsPage.module.css'
 import { api } from '../api'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
 
-const SCAN_TRIGGER_LABEL: Record<LibraryScanSummary['trigger'], string> = {
-  manual: '手动',
-  startup: '启动后',
-  interval: '定时',
-  resume: '唤醒后'
-}
-
 const SCAN_STATUS_LABEL: Record<LibraryScanSummary['status'], string> = {
   success: '成功',
   completed_with_errors: '完成但有失败项',
   cancelled: '已取消',
   failed: '失败'
-}
-
-function formatScanTime(value: string): string {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleString('zh-CN', { hour12: false })
 }
 
 const ICON_LABELS: Record<(typeof MEDIA_LIBRARY_ICONS)[number], string> = {

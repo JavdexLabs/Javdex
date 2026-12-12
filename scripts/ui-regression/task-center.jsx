@@ -16,14 +16,28 @@ window.taskCommands = []
 window.failTasks = false
 let scanActive = true
 let onBatch = () => {}
-const libraries = [{ id: 1, name: '默认媒体库', pendingScanGroupCount: 2 }]
+const params = new URLSearchParams(location.search)
+const scanScene = params.get('scene') === 'scan'
+const libraries = [{ id: 1, name: '默认媒体库', icon: 'film', color: 'blue', activeRootCount: 1, pendingScanGroupCount: 2 }]
+if (scanScene) libraries.push(
+  { id: 2, name: '未归档', icon: 'cloud', color: 'slate', activeRootCount: 1, pendingScanGroupCount: 0 },
+  { id: 3, name: '用来验证任务中心在窄窗口下能否展示较长名称的媒体库', icon: 'folder', color: 'green', activeRootCount: 2, pendingScanGroupCount: 0 },
+  { id: 4, name: '收藏', icon: 'star', color: 'amber', activeRootCount: 0, pendingScanGroupCount: 0 }
+)
+const scanSummary = { status: 'success', trigger: 'manual', finishedAt: '2026-12-12T09:10:09+08:00',
+  scannedFiles: 398, resourcesAdded: 12, resourcesUpdated: 5, failedFiles: 0 }
+const scanResults = scanScene ? {
+  1: { ...scanSummary, status: 'cancelled', scannedFiles: 128 },
+  2: scanSummary,
+  3: { ...scanSummary, status: 'completed_with_errors', scannedFiles: 123456789, failedFiles: 3,
+    errorSummary: '无法读取文件，请检查目录权限。' + '/媒体资料'.repeat(50) }
+} : {}
 let batch = { jobId: 'video-batch', status: 'running', total: 200, current: 80, success: 78, pending: 2, failed: 0, currentCode: 'DEMO-081', logs: [{ time: '10:30', code: 'DEMO-080', level: 'success', message: '已写入资料' }] }
 let tasks = [
   { id: 'running', title: 'DEMO-001 · 山间旅程', status: 'running', duration: 100, recognizedSeconds: 65, translatedSeconds: 42 },
   { id: 'queued', title: 'DEMO-002 · 海岸漫步', status: 'queued', duration: 100, recognizedSeconds: 0, translatedSeconds: 0 },
   { id: 'save', title: 'DEMO-003 · 森林清晨', status: 'awaiting-save', duration: 100, recognizedSeconds: 100, translatedSeconds: 100, error: '同名文件已存在' }
 ].map(task => ({ ...task, target: { libraryId: 1, videoId: 2, resourceId: 3 }, audioIndex: 0, output: 'bilingual', outputName: null }))
-const params = new URLSearchParams(location.search)
 const subtitleScene = params.get('scene') === 'subtitles'
 if (subtitleScene) tasks = [
   { id: 'running', title: 'DEMO-001 · 山间旅程', status: 'running', duration: 7200, recognizedSeconds: 3600, translatedSeconds: 3024 },
@@ -65,9 +79,14 @@ window.api = {
       onBatch(batch)
       return true
     }])) },
-  scan: { getActive: async () => scanActive ? [{ libraryId: 1, runId: 'scan', progress: { scanned: 128, imported: 20, currentFile: 'DEMO-004.mp4' } }] : [],
-    cancel: async () => { window.taskCommands.push('scan-cancel'); scanActive = false; return true },
-    getAuditHeader: async () => ({ summary: null, snapshot: null, unrecognizedCount: 0 }),
+  scan: { getActive: async () => scanActive ? [{ libraryId: 1, runId: 'scan', progress: {
+    scanned: 128, imported: 20, currentFile: '/视频目录'.repeat(20) + '/DEMO-004.mp4'
+  } }] : [],
+    cancel: async runId => { window.taskCommands.push('scan-cancel'); if (runId !== 'scan') return false; scanActive = false; return true },
+    getAuditHeader: async id => {
+      if (window.failScanHeader === id) throw new Error('模拟读取扫描结果失败')
+      return { summary: scanResults[id] ?? null, snapshot: null, unrecognizedCount: 0 }
+    },
     pagePendingQueue: async () => ({ items: [], total: 2, offset: 0 }), countPendingQueue: async () => 2 },
   playback: { subtitleTasks: async () => { if (window.failTasks) throw new Error('模拟字幕任务读取失败'); return { tasks, error: null } },
     subtitleTaskCommand: async command => {
@@ -107,7 +126,7 @@ const content = <div className={layout.shell}><div className={layout.root}><Side
     <Route path="/tasks" element={<TaskCenterPage />} /><Route path="/pending/*" element={<PendingCenterShell />} />
     <Route path="/settings/*" element={<Link to="/tasks">返回任务中心</Link>} />
   </Routes></main></div></div>
-createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[subtitleScene ? '/tasks?tab=subtitles' : '/tasks']}><BatchScrapeProvider>
+createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[subtitleScene ? '/tasks?tab=subtitles' : scanScene ? '/tasks?tab=scan' : '/tasks']}><BatchScrapeProvider>
   {params.get('mode') === 'remote' ? <DesktopSessionContext.Provider value={{
     session: { ...ASSUMED_LOCAL_SESSION, mode: 'remote', catalogId: 'fixture-catalog', serverId: 'fixture-server' },
     capabilities: createRemoteDesktopCapabilities(), catalogReadsEnabled: true

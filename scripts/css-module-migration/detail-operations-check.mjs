@@ -172,4 +172,47 @@ export async function checkDetailOperations({ page, name, width, theme, output }
   await rejectCommand()
   await snapshot('remove-error')
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await dialog.waitFor({ state: 'detached' })
+
+  // Leave room to scroll the same resource to either edge of the detail pane.
+  const row = page.locator('[data-resource-row]').last()
+  const more = row.getByRole('button', { name: '更多', exact: true })
+  await more.focus()
+  await row.evaluate(el => {
+    el.style.transitionProperty = 'none'
+    el.style.marginBlock = '100vh'
+    el.scrollIntoView({ block: 'end' })
+  })
+  const trigger = await more.boundingBox()
+  await page.keyboard.press('Enter')
+  const menu = row.getByRole('menu')
+  await menu.waitFor()
+  assert.equal((await more.boundingBox()).y, trigger.y, 'Focusing the menu keeps the resource in place')
+  const popup = await menu.boundingBox()
+  assert.ok(popup.y >= 0 && popup.y + popup.height <= trigger.y,
+    `Resource menu should open above a low trigger: ${JSON.stringify({ popup, trigger })}`)
+  assert.ok(await menu.evaluate(el => el.scrollHeight === el.clientHeight), 'The full menu fits above the trigger')
+  await row.evaluate(el => el.scrollIntoView({ block: 'start' }))
+  await row.locator('[role="menu"][data-placement="bottom"]').waitFor()
+  const moved = await more.boundingBox()
+  const below = await menu.boundingBox()
+  assert.ok(below.y >= moved.y + moved.height && below.y + below.height <= page.viewportSize().height)
+
+  // Neither side fits. The last command stays reachable inside the menu.
+  await page.setViewportSize({ width, height: 380 })
+  await row.evaluate(el => el.scrollIntoView({ block: 'center' }))
+  await page.waitForFunction(() => {
+    const panel = document.querySelector('[data-resource-row] [role="menu"]')
+    return panel && panel.scrollHeight > panel.clientHeight
+  })
+  await page.keyboard.press('End')
+  assert.ok(await menu.getByRole('menuitem').last().evaluate(el => {
+    const item = el.getBoundingClientRect()
+    const panel = el.closest('[role="menu"]').getBoundingClientRect()
+    return document.activeElement === el && item.top >= panel.top && item.bottom <= panel.bottom &&
+      panel.top >= 0 && panel.bottom <= innerHeight
+  }))
+  await page.keyboard.press('Escape')
+  await menu.waitFor({ state: 'detached' })
+  assert.ok(await more.evaluate(el => document.activeElement === el))
 }

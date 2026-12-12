@@ -1,6 +1,5 @@
 import { playbackFilterLabels } from '../listView/listQueryParams'
 import FilterTrigger from '../components/FilterTrigger'
-import IconButton from '../components/IconButton'
 import { useTheme } from '../components/ThemeProvider'
 import PageHeader from '../components/PageHeader'
 import ListPage from '../components/ListPage'
@@ -53,6 +52,7 @@ import AddToPlaylistModal from '../components/AddToPlaylistModal'
 import AddVideosToPlaylistModal from '../components/AddVideosToPlaylistModal'
 import BatchSubtitleModal from '../playback/BatchSubtitleModal'
 import BatchMetadataTranslationModal from './library/BatchMetadataTranslationModal'
+import LibraryActionsMenu from './library/LibraryActionsMenu'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
 import EditMetadataModal from '../components/EditMetadataModal'
 import Modal from '../components/Modal'
@@ -157,9 +157,9 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
   const [subtitleIds, setSubtitleIds] = useState<number[] | null>(null)
   const [translationSelection, setTranslationSelection] = useState<{ scopeKey: string; videoIds: number[] } | null>(null)
   const { session, capabilities } = useDesktopSession()
-  const translationScopeKey = JSON.stringify([libraryId, session.mode, session.catalogId, session.generation])
+  const libraryScopeKey = JSON.stringify([libraryId, session.mode, session.catalogId, session.generation])
   const canTranslate = capabilities.editCatalog.allowed
-  useEffect(() => setTranslationSelection(null), [translationScopeKey, canTranslate])
+  useEffect(() => setTranslationSelection(null), [libraryScopeKey, canTranslate])
   const [editingVideo, setEditingVideo] = useState<VideoDetail | null>(null)
   const [editLoadingId, setEditLoadingId] = useState<number | null>(null)
   const [scrapeTarget, setScrapeTarget] = useState<VideoCard | null>(null)
@@ -793,7 +793,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
                   icon: <Languages {...UI_ICON_SM} aria-hidden />,
                   disabled: !canTranslate || selectingRange,
                   title: !canTranslate ? '当前资料库无法编辑' : selectingRange ? '正在读取所选影片' : undefined,
-                  onClick: () => setTranslationSelection({ scopeKey: translationScopeKey, videoIds: [...selectedIds] })
+                  onClick: () => setTranslationSelection({ scopeKey: libraryScopeKey, videoIds: [...selectedIds] })
                 },
                 {
                   key: 'delete',
@@ -851,15 +851,12 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
                 <Plus {...UI_ICON_SM} aria-hidden />
                 添加影片
               </Button>
-              {groupedToolbar ? (
-                <IconButton size="control" label="媒体库设置" icon={<Settings {...UI_ICON_SM} />}
-                  onClick={openLibrarySettings} />
-              ) : (
-                <Button size="sm" onClick={openLibrarySettings}>
-                  <Settings {...UI_ICON_SM} aria-hidden />
-                  设置
-                </Button>
-              )}
+              <LibraryActionsMenu
+                key={libraryScopeKey}
+                library={library}
+                disabled={selectionMode || detailOpen}
+                onSettings={openLibrarySettings}
+              />
             </>
           }
           resultCount={
@@ -1015,7 +1012,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
         <BatchSubtitleModal key={libraryId} libraryId={libraryId} videoIds={subtitleIds} onClose={() => setSubtitleIds(null)} />
       )}
 
-      {canTranslate && translationSelection?.scopeKey === translationScopeKey && (
+      {canTranslate && translationSelection?.scopeKey === libraryScopeKey && (
         <BatchMetadataTranslationModal
           libraryId={libraryId}
           libraryName={library?.name ?? `媒体库 #${libraryId}`}

@@ -185,7 +185,8 @@ const definitions = {
       unrecognizedFileCount: 0, lastScanStatus: null, lastScanStartedAt: null, lastScanFinishedAt: null,
       lastSuccessfulScanAt: null, lastScanOfflineRootCount: null }] }),
     search: async query => catalog(videos, query) },
-  mediaLibraries: { list: async () => [library], get: async () => detail(library, libraryReadState) },
+  mediaLibraries: { list: async () => [library], get: async () => detail(library, libraryReadState),
+    onPersonalCoversChanged: subscribe },
   settings: { get: async () => settings, getOverviewStats: async () => overview,
     update: async patch => {
       const displayPreferences = ['coverDisplayMode', 'coverSizePreset', 'theme', 'appearanceMode', 'glassTone']
@@ -326,6 +327,17 @@ queryClient.setDefaultOptions({ queries: { retry: false, refetchOnWindowFocus: f
 window.fixtureRefreshLibrary = nextState => {
   libraryReadState = nextState
   return queryClient.invalidateQueries({ queryKey: mediaLibraryKeys.detail(library.id), exact: true })
+}
+// Only the library toolbar scenario opts in to a manually settled scan.
+window.fixtureEnableLibraryScan = () => {
+  queryClient.setQueryData(mediaLibraryKeys.detail(library.id), { ...library, rootCount: 1, activeRootCount: 1 })
+  definitions.scan.run = id => new Promise((resolve, reject) => {
+    window.fixtureFinishScan = error => {
+      delete window.fixtureFinishScan
+      if (error) reject(new Error(error))
+      else resolve({ libraryId: id, runId: 'toolbar-scan', imported: 2, failed: 0, offlineFolders: [] })
+    }
+  })
 }
 const router = createHashRouter([{ path: '*', element: <QueryProvider><App /></QueryProvider> }])
 window.fixtureNavigate = router.navigate

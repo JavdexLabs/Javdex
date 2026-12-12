@@ -1,4 +1,4 @@
-import { type Ref, Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type Ref, Fragment, useEffect, useRef, useState } from 'react'
 import { Check, Copy, Ellipsis, ExternalLink, Link2, Play } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { ScrapedStatus } from '@shared/commonTypes'
@@ -224,9 +224,6 @@ function useResourceDetailMenu() {
     setMenuOpen(false)
   }
   useEscapeKey(closeMenu, menuOpen)
-  useLayoutEffect(() => {
-    if (menuOpen) menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:enabled')?.focus()
-  }, [menuOpen])
   useEffect(() => {
     if (!menuOpen) return
     const onDocClick = (event: MouseEvent): void => {

@@ -1,0 +1,41 @@
+.trigger[data-ui='icon-button'] {
+  --icon-glyph-size: 18px;
+}
+
+.trigger[aria-expanded='true'] {
+  background: var(--surface-selected);
+  color: var(--text-accent);
+}
+
+.panel {
+  width: 12rem;
+  padding: calc(var(--form-label-gap) / 2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-overlay);
+  background: var(--surface-popover, var(--surface-panel));
+  backdrop-filter: var(--material-filter, none);
+  box-shadow: var(--shadow-elevated);
+}
+
+.item {
+  align-items: flex-start;
+  gap: var(--form-label-gap);
+}
+
+.item > svg {
+  flex-shrink: 0;
+}
+
+.item:disabled {
+  background: transparent;
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.hint {
+  display: block;
+  margin-top: calc(var(--form-label-gap) / 2);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: normal;
+}

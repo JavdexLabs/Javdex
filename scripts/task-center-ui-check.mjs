@@ -99,6 +99,44 @@ try {
     await page.close()
   }
   for (const [width, height, theme] of [
+    [1440, 900, 'light'], [1440, 900, 'glass-night'], [1000, 640, 'graphite'], [1000, 640, 'glass-day'], [800, 640, 'glass-night']
+  ]) {
+    const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' }), errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/task-center.html?theme=${theme}&scene=scan`)
+    const current = page.getByRole('region', { name: '默认媒体库扫描' })
+    const completed = page.getByRole('region', { name: '未归档扫描' })
+    const refresh = page.getByRole('button', { name: '刷新任务' })
+    await current.getByText('扫描中', { exact: true }).waitFor()
+    await completed.getByText('已完成', { exact: true }).waitFor()
+    await page.getByText('部分失败', { exact: true }).waitFor()
+    await page.getByText('尚未扫描', { exact: true }).waitFor()
+    assert.deepEqual(await current.locator('dd').allTextContents(), ['128', '20'])
+    assert.deepEqual(await completed.locator('dd').allTextContents(), ['398', '12', '5', '0'])
+    assert.equal(await page.getByRole('progressbar').count(), 0, 'scans have no total file count')
+    assert.equal(await current.getByRole('link', { name: /确认资源归属/ }).getAttribute('href'), '/pending?type=scan&lib=1')
+    assert.equal(await completed.getByRole('link', { name: /设置与详情/ }).getAttribute('href'), '/settings/library/sources?library=2')
+    const rows = page.getByRole('region', { name: /扫描$/ })
+    assert.equal(await rows.count(), 4)
+    assert.ok(await rows.evaluateAll(items => items.every(row => row.scrollWidth <= row.clientWidth)), 'long paths and names stay within the row')
+    const currentHeight = (await current.boundingBox()).height
+    const firstMetric = async row => (await row.locator('dl > div').first().boundingBox()).x
+    assert.ok(Math.abs(await firstMetric(current) - await firstMetric(completed)) < 1)
+    await current.getByRole('button', { name: '取消扫描' }).click()
+    await current.getByText('已取消', { exact: true }).waitFor()
+    assert.equal((await current.boundingBox()).height, currentHeight)
+    assert.deepEqual(await page.evaluate(() => window.taskCommands), ['scan-cancel'])
+    await page.evaluate(() => { window.failScanHeader = 2 })
+    await refresh.click()
+    await completed.getByRole('alert').waitFor()
+    await page.evaluate(() => { window.failScanHeader = null })
+    await refresh.click()
+    await completed.getByText('已完成', { exact: true }).waitFor()
+    assert.equal(await completed.getByRole('alert').count(), 0)
+    assert.deepEqual(errors, [])
+    await page.close()
+  }
+  for (const [width, height, theme] of [
     [1600, 1000, 'graphite'], [1600, 1000, 'light'], [1600, 1000, 'glass-day'], [1600, 1000, 'glass-night'],
     [1000, 640, 'graphite'], [800, 640, 'light']
   ]) {
@@ -218,6 +256,7 @@ try {
     await page.close()
   }
   console.log('Task center: 3 sizes; overview counts, category routing, batch controls, scan cancellation, subtitle save/filter, pending workbench and error recovery passed (synthetic RPC).')
+  console.log('Scan tasks passed in classic and glass themes, including long paths, aligned counts, cancellation, scoped links and result refresh.')
   console.log('Subtitle tasks: 3 sizes and both desktop previews; filename fallback, progress, filters, menu keyboard/focus, row-local confirmation, export target and scoped failures passed.')
 } finally {
   await browser?.close(); await server?.close()

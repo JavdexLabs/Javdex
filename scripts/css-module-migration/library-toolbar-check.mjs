@@ -1,5 +1,50 @@
 import assert from 'node:assert/strict'
 
+async function checkLibraryActions(page, trigger) {
+  const menu = page.getByRole('menu', { name: '媒体库操作', exact: true })
+  const settings = menu.getByRole('menuitem', { name: '媒体库设置', exact: true })
+  const scan = menu.getByRole('menuitem', { name: '扫描当前媒体库', exact: true })
+  const current = await page.evaluate(() => location.hash)
+  const runs = () => page.evaluate(() => window.fixtureCalls.filter(call => call.name === 'scan.run').map(call => call.args))
+  await trigger.click()
+  assert.ok(await scan.isDisabled(), 'An empty source list cannot start a scan')
+  await menu.getByText('请先添加或启用来源目录').waitFor()
+  await settings.click()
+  await page.waitForFunction(() => location.hash === '#/settings/library/sources?library=3')
+  await page.getByRole('tab', { name: '来源与扫描' }).waitFor()
+  assert.deepEqual(await runs(), [])
+  await page.goBack()
+  await page.waitForFunction(hash => location.hash === hash, current)
+  const poster = page.locator('[data-video-card]').first()
+  await poster.waitFor()
+  const mounted = await poster.elementHandle()
+  await page.evaluate(() => window.fixtureEnableLibraryScan())
+  await trigger.press('Enter')
+  await menu.locator('[role="menuitem"]:enabled').nth(1).waitFor()
+  await page.waitForFunction(() => document.activeElement?.textContent === '媒体库设置')
+  await page.keyboard.press('ArrowDown')
+  assert.ok(await scan.evaluate(el => document.activeElement === el))
+  await page.keyboard.press('Enter')
+  await menu.waitFor({ state: 'detached' })
+  assert.deepEqual(await runs(), [[3]], 'Run one full scan of the active library')
+  await trigger.click()
+  assert.ok(await menu.getByRole('menuitem', { name: '正在扫描…' }).isDisabled())
+  assert.ok(await settings.isEnabled())
+  await page.keyboard.press('Escape')
+  await menu.waitFor({ state: 'detached' })
+  assert.ok(await trigger.evaluate(el => el === document.activeElement))
+  await page.evaluate(() => window.fixtureFinishScan())
+  await page.getByText(/扫描完成，新导入 2 部/).waitFor()
+  assert.equal(await page.evaluate(() => location.hash), current)
+  assert.ok(await mounted.evaluate(el => el.isConnected), 'Starting the scan keeps the list mounted')
+  await trigger.click()
+  await scan.click()
+  await page.evaluate(() => window.fixtureFinishScan('测试目录不可用'))
+  await page.getByText(/扫描失败，测试目录不可用/).waitFor()
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  assert.deepEqual(await runs(), [[3], [3]])
+}
+
 async function checkCoverDisplay(page, trigger) {
   const panel = page.getByRole('dialog', { name: '封面显示' })
   const ratios = panel.getByRole('group', { name: '封面比例' })
@@ -56,6 +101,7 @@ export async function checkLibraryToolbar({ page, width, height, theme, id }) {
   const button = name => header.getByRole('button', { name, exact: true })
   const filter = button('筛选')
   const add = button('添加影片')
+  const more = button('媒体库更多操作')
   const release = button('发行')
   const cover = button('封面显示')
   for (const w of width === 1440 ? [1128, 1280, 1440] : [width]) {
@@ -72,8 +118,8 @@ export async function checkLibraryToolbar({ page, width, height, theme, id }) {
         middleGapDifference: box.left - sidebar.right - sidebar.left
       }
     })
-    const [field, trigger, sort, size, primary, count] = await Promise.all([
-      search, filter, release, cover, add, header.locator('[data-width="media"]')
+    const [field, trigger, sort, size, primary, actions, count] = await Promise.all([
+      search, filter, release, cover, add, more, header.locator('[data-width="media"]')
     ].map(control => control.boundingBox()))
     const stacked = w <= 1128
     const sameRow = (a, b) => Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < 2
@@ -81,6 +127,7 @@ export async function checkLibraryToolbar({ page, width, height, theme, id }) {
     assert.ok(Math.abs(field.x - bounds.left) <= 1 && Math.abs(count.x + count.width - bounds.right) <= 1, id)
     assert.equal(sort.y >= field.y + field.height, stacked, id)
     assert.ok(sameRow(sort, size) && sameRow(sort, count), id)
+    assert.ok(sameRow(primary, actions) && actions.x >= primary.x + primary.width, id)
     if (glass) {
       assert.ok(sameRow(field, trigger) && sameRow(field, primary), id)
       assert.ok(Math.abs(field.x + field.width - trigger.x) < 2, 'search and filter share a single field')
@@ -96,6 +143,7 @@ export async function checkLibraryToolbar({ page, width, height, theme, id }) {
       assert.ok(sameRow(trigger, primary), id)
     }
   }
+  await checkLibraryActions(page, more)
   await checkCoverDisplay(page, cover)
   const firstCard = await page.locator('[data-video-card]').first().elementHandle()
   const count = header.locator('[data-width="media"]')

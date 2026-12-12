@@ -5,10 +5,13 @@
 
 .panel {
   position: absolute;
-  top: calc(100% + 8px);
+  top: calc(100% + var(--detail-menu-gap));
   right: 0;
   z-index: 70;
   min-width: 178px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   padding: 6px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-overlay);
@@ -19,7 +22,7 @@
 
 .panel[data-placement='top'] {
   top: auto;
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + var(--detail-menu-gap));
 }
 
 .item {

@@ -194,6 +194,7 @@ export interface LibraryScanResourceAuditEntry {
 }
 
 export interface LibraryScanDeletedVideoAuditEntry {
+  personal?: true
   videoId: number
   videoCode: string
   videoTitle: string | null

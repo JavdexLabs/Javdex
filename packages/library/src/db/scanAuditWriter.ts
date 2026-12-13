@@ -29,7 +29,7 @@ function validateEntry(section: ScanAuditSection, value: Record<string, unknown>
     case 'removedResources':
     case 'promotedResources': valid = isResourceEntry(value); break
     case 'deletedVideos':
-      valid = positiveId(value.videoId) && text(value.videoCode) &&
+      valid = positiveId(value.videoId) && (text(value.videoCode) || (value.personal === true && value.videoCode === '')) &&
         (value.videoTitle === null || typeof value.videoTitle === 'string') && value.reason === 'resource_less'
       break
     case 'pendingGroups':

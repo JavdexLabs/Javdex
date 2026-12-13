@@ -29,7 +29,7 @@ import { AppFormChoiceGroup, AppFormField, AppFormSection } from '../components/
 import { UI_ICON_SM } from '../components/iconDefaults'
 import { NavIcon } from '../components/NavIcons'
 import SelectControl from '../components/SelectControl'
-import MediaLibraryProductionField from '../components/MediaLibraryProductionField'
+import MediaLibraryProductionField, { PersonalCleanupSwitch } from '../components/MediaLibraryProductionField'
 import SettingsSwitchRow from '../components/SettingsSwitchRow'
 import SettingsToggleList from '../components/SettingsToggleList'
 import MediaLibraryScanRunButton from '../components/settings/MediaLibraryScanRunButton'
@@ -570,23 +570,31 @@ export function ScanSettingsTab({
             </SelectControl>
           </label>
         </SettingsSectionBlock>
-        {library.productionType !== 'personal' && <><SettingsSectionBlock
+        <SettingsSectionBlock
           className={styles.scanSettingsBlock}
           title="扫描后清理"
-          hint="只在完整扫描成功且所有目录在线时执行。"
+          hint={library.productionType === 'personal' ? undefined : '只在完整扫描成功且所有目录在线时执行。'}
         >
           <SettingsToggleList compact>
-            <SettingsSwitchRow
-              title="扫描后自动清理无资源成员"
-              description="仅移除当前媒体库中的成员关系，不会删除媒体目录中的源文件；仍被任一清单引用的影片会保留，不会被自动清理"
-              checked={configDraft.removeResourceLessMemberships}
-              disabled={formDisabled}
-              onChange={(value) =>
-                void updateConfigImmediately('removeResourceLessMemberships', value)
-              }
-            />
+            {library.productionType === 'personal' ? (
+              <PersonalCleanupSwitch
+                enabled={configDraft.removeMissingPersonalResources}
+                disabled={formDisabled}
+                onChange={(value) => void updateConfigImmediately('removeMissingPersonalResources', value)}
+              />
+            ) : (
+              <SettingsSwitchRow
+                title="扫描后自动清理无资源成员"
+                description="仅移除当前媒体库中的成员关系，不会删除媒体目录中的源文件。仍被任一清单引用的影片会保留。"
+                checked={configDraft.removeResourceLessMemberships}
+                disabled={formDisabled}
+                onChange={(value) =>
+                  void updateConfigImmediately('removeResourceLessMemberships', value)
+                }
+              />
+            )}
           </SettingsToggleList>
-        </SettingsSectionBlock></>}
+        </SettingsSectionBlock>
       </section>
     </>
   )

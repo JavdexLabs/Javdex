@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { getDb } from '@library/db/database'
 import { fileHints, inferPlaybackVersions, isPersonalLibrary } from '@library/db/playbackVersions'
-import { insertLocalVideoResource, insertStrmVideoResource } from '@library/db/videoRepo'
+import { getPrimaryVideoResource, insertLocalVideoResource, insertStrmVideoResource } from '@library/db/videoRepo'
 import type { VideoResource } from '@shared/videoTypes'
 import { isStrmFile, readStrmFile } from './strmParser'
 
@@ -42,7 +42,9 @@ function attach(libraryId: number, file: DiscoveredFile, videoId?: number) {
       db.prepare("INSERT INTO videos(code,title) VALUES('',?)").run(file.title || info.name).lastInsertRowid
     )
   const target = isStrmFile(file.path) ? readStrmFile(file.path) : null
-  const common = { libraryId, videoId: id, rootId: file.root_id }
+  // Cleaning up CD1 can leave later discs without a playable default. Never replace a chosen version.
+  const isPrimary = videoId != null && info.part === 1 && !getPrimaryVideoResource(libraryId, id)
+  const common = { libraryId, videoId: id, rootId: file.root_id, isPrimary }
   const resourceId = target
     ? insertStrmVideoResource({
         ...common,

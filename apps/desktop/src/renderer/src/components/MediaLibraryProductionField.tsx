@@ -56,7 +56,7 @@ export default function MediaLibraryProductionField({
       {current && (current !== type ? (
         <p className={styles.warning} role="status">
           仅空库可切换。保存后保留来源目录，最短时长改为 {personal ? 0 : 30} 分钟，
-          {personal ? '关闭' : '开启'}同番号归并，启用本地 NFO，清空默认刮削器，关闭文件名番号和自动清理。
+          {personal ? '关闭' : '开启'}同番号归并，启用本地 NFO，清空默认刮削器，关闭文件名番号，{personal ? '开启缺失资源自动清理' : '关闭无资源成员自动清理'}。
         </p>
       ) : (
         <p className={styles.note}>仅当库中没有影片、资源、待处理文件或运行任务时，才能切换类型。</p>
@@ -65,6 +65,22 @@ export default function MediaLibraryProductionField({
         <PersonalLibraryOptions draft={draft} disabled={disabled} remoteMode={remoteMode} onChange={onChange} />
       )}
     </div>
+  )
+}
+
+export function PersonalCleanupSwitch({ enabled, disabled, onChange }: {
+  enabled?: boolean
+  disabled: boolean
+  onChange: (enabled: boolean) => void
+}) {
+  return (
+    <SettingsSwitchRow
+      title="自动移除缺失资源"
+      description="扫描在线目录时移除缺失资源。无剩余资源时删除影片、资料及清单引用。关闭后保留影片并标记「文件缺失」。"
+      checked={enabled ?? true}
+      disabled={disabled}
+      onChange={onChange}
+    />
   )
 }
 

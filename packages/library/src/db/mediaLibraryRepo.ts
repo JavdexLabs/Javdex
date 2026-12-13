@@ -1,4 +1,5 @@
 import { personalCoversEnabled, setPersonalCovers } from './personalCoverSettings'
+import { personalCleanupColumn, setPersonalCleanup } from './personalCleanupSettings'
 import { createHash } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import {
@@ -68,6 +69,7 @@ interface MediaLibraryConfigRow {
   use_filename_as_code: 0 | 1
   auto_merge_same_code_resources: 0 | 1
   auto_import_local_nfo: 0 | 1
+  remove_missing_personal_resources: number | null
   remove_resource_less_memberships: 0 | 1
   default_video_scraper: string | null
   default_sort_by: MediaLibraryConfig['defaultSortBy']
@@ -109,6 +111,7 @@ interface MediaLibrarySummaryRow {
   use_filename_as_code: 0 | 1
   auto_merge_same_code_resources: 0 | 1
   auto_import_local_nfo: 0 | 1
+  remove_missing_personal_resources: number | null
   remove_resource_less_memberships: 0 | 1
   default_video_scraper: string | null
   default_sort_by: MediaLibraryConfig['defaultSortBy']
@@ -168,6 +171,7 @@ const SUMMARY_SELECT_SQL = `
     config.use_filename_as_code,
     config.auto_merge_same_code_resources,
     config.auto_import_local_nfo,
+    ${personalCleanupColumn},
     config.remove_resource_less_memberships,
     config.default_video_scraper,
     config.default_sort_by,
@@ -301,6 +305,10 @@ function normalizeConfigPatch(input: MediaLibraryConfigPatch): MediaLibraryConfi
     }
     patch.autoImportLocalNfo = input.autoImportLocalNfo
   }
+  if (input.removeMissingPersonalResources !== undefined) {
+    if (typeof input.removeMissingPersonalResources !== 'boolean') validationError('移除缺失资源开关必须是布尔值。')
+    patch.removeMissingPersonalResources = input.removeMissingPersonalResources
+  }
   if (input.removeResourceLessMemberships !== undefined) {
     if (typeof input.removeResourceLessMemberships !== 'boolean') {
       validationError('无资源成员清理开关必须是布尔值。')
@@ -394,6 +402,9 @@ function hydrateConfig(row: MediaLibraryConfigRow): MediaLibraryConfig {
     useFilenameAsCode: Boolean(row.use_filename_as_code),
     autoMergeSameCodeResources: Boolean(row.auto_merge_same_code_resources),
     autoImportLocalNfo: Boolean(row.auto_import_local_nfo),
+    ...(row.remove_missing_personal_resources == null ? {} : {
+      removeMissingPersonalResources: Boolean(row.remove_missing_personal_resources)
+    }),
     removeResourceLessMemberships: Boolean(row.remove_resource_less_memberships),
     defaultVideoScraper: row.default_video_scraper,
     defaultSortBy: row.default_sort_by,
@@ -441,6 +452,7 @@ function hydrateSummary(row: MediaLibrarySummaryRow): MediaLibrarySummary {
       use_filename_as_code: row.use_filename_as_code,
       auto_merge_same_code_resources: row.auto_merge_same_code_resources,
       auto_import_local_nfo: row.auto_import_local_nfo,
+      remove_missing_personal_resources: row.remove_missing_personal_resources,
       remove_resource_less_memberships: row.remove_resource_less_memberships,
       default_video_scraper: row.default_video_scraper,
       default_sort_by: row.default_sort_by,
@@ -497,7 +509,9 @@ function requireActiveLibrary(row: MediaLibraryRow): void {
 
 function getConfigRow(database: Database.Database, libraryId: number): MediaLibraryConfigRow | null {
   return (
-    (database.prepare('SELECT * FROM media_library_configs WHERE library_id = ?').get(libraryId) as
+    (database.prepare(`SELECT config.*, ${personalCleanupColumn}
+      FROM media_library_configs config JOIN media_libraries library ON library.id=config.library_id
+      WHERE config.library_id = ?`).get(libraryId) as
       | MediaLibraryConfigRow
       | undefined) ?? null
   )
@@ -1031,6 +1045,7 @@ export function createMediaLibrary(input: CreateMediaLibraryInput, deviceId?: st
       setPersonalCovers(database, id, true, deviceId)
     }
     insertConfig(database, id, config)
+    if (production === 'personal' && config.removeMissingPersonalResources === false) setPersonalCleanup(database, id, false)
     for (const root of preparedRoots) {
       if (includesValue(MANAGED_ROOT_STATES, root.state)) assertRootAvailable(database, root)
       insertRoot(database, id, root, timestamp)
@@ -1092,6 +1107,7 @@ export function updateMediaLibrary(input: {
       }
       updates.push('production_type = @production')
       parameters.production = type
+      setPersonalCleanup(database, input.libraryId, true)
       database.prepare(`UPDATE media_library_configs SET min_import_duration_minutes=?, use_filename_as_code=0,
         auto_merge_same_code_resources=?,auto_import_local_nfo=1,remove_resource_less_memberships=0,
         default_video_scraper=NULL,default_sort_by=CASE WHEN default_sort_by='code' THEN 'add_time' ELSE default_sort_by END,
@@ -1207,6 +1223,9 @@ export function updateMediaLibraryConfig(input: {
         'REVISION_CONFLICT',
         '媒体库配置已被其他操作更新，请刷新后重试。'
       )
+    }
+    if (library.production_type === 'personal' && patch.removeMissingPersonalResources !== undefined) {
+      setPersonalCleanup(database, input.libraryId, patch.removeMissingPersonalResources)
     }
     return hydrateConfig(requireConfigRow(database, input.libraryId))
   }).immediate()
@@ -1981,6 +2000,7 @@ export function deleteMediaLibrary(input: {
         .prepare('DELETE FROM pending_scan_resources WHERE library_id = ?')
         .run(input.libraryId)
       setPersonalCovers(database, input.libraryId, false)
+      setPersonalCleanup(database, input.libraryId, true)
       database.prepare('DELETE FROM video_resources WHERE library_id = ?').run(input.libraryId)
       database
         .prepare('DELETE FROM library_unrecognized_files WHERE library_id = ?')

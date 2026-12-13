@@ -88,6 +88,31 @@ it('offers explicit remount confirmation only for the affected local root', asyn
 })
 
 describe('ScanSettingsTab', () => {
+  it('defaults personal libraries to cleanup and lets the user keep missing resources', async () => {
+    const { ScanSettingsTab } = await import('./MediaLibrarySettingsTabs')
+    const updates: Array<[string, unknown]> = []
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <ScanSettingsTab
+          libraryId={library.id}
+          library={{ ...library, productionType: 'personal' }}
+          scan={{ running: false } as never}
+          latestScanSummary={null}
+          configDraft={DEFAULT_MEDIA_LIBRARY_CONFIG}
+          updateConfigImmediately={async (key, value) => { updates.push([key, value]) }}
+          formDisabled={false}
+          navigate={() => undefined}
+        />
+      )
+    })
+    const row = renderer!.root.findAllByType('label').find(item => nodeText(item).includes('自动移除缺失资源'))
+    assert.ok(row)
+    const toggle = row.findByProps({ role: 'switch' })
+    assert.equal(toggle.props.checked, true)
+    await act(async () => toggle.props.onChange({ target: { checked: false } }))
+    assert.deepEqual(updates, [['removeMissingPersonalResources', false]])
+  })
+
   it('renders scan rule defaults and saves switch changes immediately', async () => {
     const { ScanSettingsTab } = await import('./MediaLibrarySettingsTabs')
     const updates: Array<[string, unknown]> = []

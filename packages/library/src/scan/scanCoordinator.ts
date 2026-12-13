@@ -516,22 +516,39 @@ export class ScanCoordinator {
           throw new Error('Cleanup audit callback must be synchronous')
         }
       }
+      const personal = snapshot.productionType === 'personal'
+      const missingPolicy = !personal ? 'studio'
+        : snapshot.config.removeMissingPersonalResources === false ? 'keep' : 'remove'
+      const deletedVideoEntry = (video: RemovedResourceLessMembership): LibraryScanDeletedVideoAuditEntry => ({
+        ...video,
+        ...(personal ? { personal: true } : {}),
+        reason: 'resource_less'
+      })
       const recordRemovedMembership = (video: RemovedResourceLessMembership): void => {
-        recordCleanupAudit({ section: 'deletedVideos', entry: { ...video, reason: 'resource_less' } })
+        recordCleanupAudit({ section: 'deletedVideos', entry: deletedVideoEntry(video) })
       }
       const cleanupResources = <T,>(
         apply: (record: (event: LibraryPathCleanupAuditEvent) => void) => T,
         onRemoved = recordRemovedMembership
       ): { value: T; removedMembershipCount: number } => {
-        const affectedVideos = new Set<number>()
+        const affectedVideos = new Map<number, LibraryScanResourceAuditEntry>()
         const value = apply(event => {
           recordCleanupAudit(event)
-          if (event.section === 'removedResources') affectedVideos.add(event.entry.videoId)
+          if (event.section === 'removedResources') affectedVideos.set(event.entry.videoId, event.entry)
         })
+        let removedMembershipCount = 0
+        // personal_cleanup_after_detach deletes the video and membership with the last source.
+        if (personal) {
+          for (const [videoId, { videoCode, videoTitle }] of affectedVideos) {
+            if (this.dependencies.getVideoById(videoId)) continue
+            onRemoved({ videoId, videoCode, videoTitle })
+            removedMembershipCount++
+          }
+          return { value, removedMembershipCount }
+        }
         // Confirmed resource removals can prune their own extra memberships even
         // if the scan cannot safely sweep the entire library.
-        const ids = [...affectedVideos]
-        let removedMembershipCount = 0
+        const ids = [...affectedVideos.keys()]
         for (let i = 0; i < ids.length; i += SCAN_CLEANUP_PAGE_SIZE) {
           removedMembershipCount += this.dependencies.removeResourceLessMembershipPage(
             request.libraryId, ids.slice(i, i + SCAN_CLEANUP_PAGE_SIZE), onRemoved, undefined, false
@@ -581,7 +598,7 @@ export class ScanCoordinator {
               })
             }
             return cleanupResources(record =>
-              this.removeMissingAccessibleResources(request.libraryId, safeRootsById, record, false, refs, snapshot?.productionType === 'personal')
+              this.removeMissingAccessibleResources(request.libraryId, safeRootsById, record, false, refs, missingPolicy)
             )
           }, countResourceCleanup, () => beforeCleanupPage('resources'))
           if (!controller.signal.aborted && isFullScan && pendingPathCleanups.length) {
@@ -654,7 +671,7 @@ export class ScanCoordinator {
           if (!writer) removedMemberships.push(video)
         }
         const resourceCleanup = cleanupResources(record => {
-          const missingResources = this.removeMissingAccessibleResources(request.libraryId, safeRootsById, record, !writer, undefined, snapshot?.productionType === 'personal')
+          const missingResources = this.removeMissingAccessibleResources(request.libraryId, safeRootsById, record, !writer, undefined, missingPolicy)
           const deferredCleanup = isFullScan && pendingPathCleanups.length > 0
             ? this.dependencies.applyPendingPathCleanups(pendingPathCleanups, event => {
                 record(event)
@@ -692,12 +709,7 @@ export class ScanCoordinator {
       for (const resource of cleanup.deferredRemoved) auditState.removedResources.push(resource)
       for (const resource of cleanup.deferredPromoted) auditState.promotedResources.push(resource)
       if (!writer) for (const video of cleanup.removedMemberships) {
-        auditState.deletedVideos.push({
-          videoId: video.videoId,
-          videoCode: video.videoCode,
-          videoTitle: video.videoTitle,
-          reason: 'resource_less'
-        })
+        auditState.deletedVideos.push(deletedVideoEntry(video))
       }
       }
       const status =
@@ -1000,7 +1012,7 @@ export class ScanCoordinator {
     recordAudit: (event: LibraryPathCleanupAuditEvent) => void,
     collectEntries = true,
     candidates?: Iterable<LocalVideoResourceRef>,
-    personal = false
+    missingPolicy: 'studio' | 'keep' | 'remove' = 'studio'
   ): {
     removed: number
     promoted: number
@@ -1011,43 +1023,42 @@ export class ScanCoordinator {
     let promoted = 0
     const removedResources: LibraryScanResourceAuditEntry[] = []
     const promotedResources: LibraryScanResourceAuditEntry[] = []
+    const restore = (resource: VideoResource, root: Readonly<MediaLibraryRoot>, source: string) => {
+      if (!resource.is_missing) return resource
+      this.dependencies.authorizeRootFile(libraryId, root.id, source, root)
+      getDb().prepare('UPDATE video_resources SET is_missing=0 WHERE id=? AND library_id=?')
+        .run(resource.id, libraryId)
+      return { ...resource, is_missing: 0 }
+    }
     for (const ref of candidates ?? this.dependencies.listLocalResources(libraryId)) {
       const resource = this.dependencies.getResourceById(libraryId, ref.resource_id)
       if (!resource?.root_id) continue
       const root = accessibleRoots.get(resource.root_id)
       if (!root) continue
       if (resource.kind !== 'local' && !resource.strm_source_path) continue
-      const pathState = this.dependencies.inspectPath(ref.locator)
+      let pathState = this.dependencies.inspectPath(ref.locator)
+      if (pathState === 'missing') {
+        this.dependencies.authorizeRootDeletionTarget(libraryId, root.id, ref.locator, root)
+        // Authorization also permits existing files. Confirm absence before a cascading deletion.
+        if (missingPolicy === 'remove') pathState = this.dependencies.inspectPath(ref.locator)
+      }
       if (pathState === 'present') {
-        if (resource.is_missing) {
-          this.dependencies.authorizeRootFile(libraryId,root.id,ref.locator,root)
-          getDb().prepare('UPDATE video_resources SET is_missing=0 WHERE id=? AND library_id=?').run(resource.id,libraryId)
-        }
+        restore(resource, root, ref.locator)
         continue
       }
       if (pathState === 'unknown') {
         throw new Error(`无法确认本地资源是否存在：${ref.locator}`)
       }
 
-      this.dependencies.authorizeRootDeletionTarget(
-        libraryId,
-        root.id,
-        ref.locator,
-        root
-      )
-      // Preserve the entry point of a multipart version while later discs remain.
+      // Studio libraries preserve the entry point of a multipart version while later discs remain.
       // Promoting another version here silently changes the user's default.
-      const keepFirstDisc = resource.part_number === 1 && resource.version_key &&
+      const keepFirstDisc = missingPolicy === 'studio' && resource.part_number === 1 && resource.version_key &&
         this.dependencies.listResources(libraryId, ref.video_id)
           .some(item => item.version_key === resource.version_key && (item.part_number ?? 1) > 1)
-      if (personal || keepFirstDisc) {
+      if (missingPolicy === 'keep' || keepFirstDisc) {
         getDb().prepare('UPDATE video_resources SET is_missing=1 WHERE id=? AND library_id=? AND is_missing=0').run(resource.id,libraryId)
         continue
       }
-      const remaining = resource.is_primary
-        ? this.dependencies.listResources(libraryId, ref.video_id)
-          .filter((item) => item.id !== resource.id)
-        : []
       const removedAudit = this.resourceAuditEntry(resource, 'missing')
       if (!removedAudit && (!collectEntries || this.dependencies.recordCleanupAudit)) {
         throw new Error('Cannot record cleanup audit for a missing video')
@@ -1062,9 +1073,20 @@ export class ScanCoordinator {
         if (collectEntries) removedResources.push(removedAudit)
       }
       if (!resource.is_primary) continue
+      const remaining = this.dependencies.listResources(libraryId, ref.video_id)
+        .filter((item) => item.id !== resource.id)
+      // A sibling may be on a later cleanup page. Check its source now so a restored
+      // file can be selected and a missing STRM file is never promoted as an ordinary link.
+      const eligible = missingPolicy === 'remove' ? remaining.flatMap(item => {
+        const source = item.kind === 'local' ? item.locator : item.strm_source_path
+        if (!source) return [item]
+        const owner = item.root_id && accessibleRoots.get(item.root_id)
+        if (!owner || this.dependencies.inspectPath(source) !== 'present') return []
+        return [restore(item, owner, source)]
+      }) : remaining
       const promotedResource = selectPrimaryVideoResourceCandidate(
-        remaining,
-        (locator) => this.dependencies.inspectPath(locator) === 'present'
+        eligible,
+        (locator) => missingPolicy === 'remove' || this.dependencies.inspectPath(locator) === 'present'
       )
       if (!promotedResource) continue
       this.dependencies.setPrimaryResource(libraryId, ref.video_id, promotedResource.id)
@@ -1094,6 +1116,7 @@ export class ScanCoordinator {
     const video = this.dependencies.getVideoById(resource.video_id)
     if (!video) return null
     return {
+      ...(!video.code ? { personal: true as const } : {}),
       resourceId: resource.id,
       videoId: video.id,
       videoCode: video.code,

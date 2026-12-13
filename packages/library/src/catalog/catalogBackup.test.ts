@@ -164,6 +164,25 @@ test('omitting a file preserves the chosen edition or promotes only an available
   }
 })
 
+test('restores the personal cleanup opt-out without carrying over runtime or unrelated settings', async () => {
+  const source = fixture()
+  const target = fixture('remote')
+  source.db.exec("UPDATE media_libraries SET production_type = 'personal' WHERE id = 1")
+  const key = 'library.removeMissingPersonalResources.1'
+  const put = source.db.prepare('INSERT INTO catalog_settings(key,value_json,updated_at) VALUES(?,?,?)')
+  for (const name of [key, key + '0', key + '.other', 'desktop.personalCover.1', 'play-token:abc', 'other']) {
+    put.run(name, 'false', new Date().toISOString())
+  }
+  const { file } = await exported(source)
+  const id = await received(target, file)
+  const preview = target.request({ action: 'preview', id, mappings: [] }).preview!
+  target.request({ action: 'restore', id, digest: preview.digest })
+  await wait(target, id, 'completed')
+  assert.deepEqual(target.db.prepare('SELECT key,value_json FROM catalog_settings').all(), [
+    { key, value_json: 'false' }
+  ])
+})
+
 test('older format-1 backups upgrade isolated copies through existing migrations and restore locally and remotely', async t => {
   for (const version of [17, 18, 21, 22, CURRENT_SCHEMA_VERSION]) for (const mode of ['local', 'remote'] as const) await t.test(`${version} -> ${CURRENT_SCHEMA_VERSION}, ${mode}`, async () => {
     const source = fixture(); const target = fixture(mode)

@@ -35,6 +35,7 @@ const mediaLibraryConfigSchema = z
     minImportDurationMinutes: z.number().int().min(0).max(1_440).optional(),
     useFilenameAsCode: z.boolean().optional(),
     autoMergeSameCodeResources: z.boolean().optional(),
+    removeMissingPersonalResources: z.boolean().optional(),
     removeResourceLessMemberships: z.boolean().optional(),
     defaultVideoScraper: scraperName.nullable().optional(),
     defaultSortBy: z.enum(MEDIA_LIBRARY_DEFAULT_SORTS).optional(),

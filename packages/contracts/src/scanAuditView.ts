@@ -97,7 +97,7 @@ export function resourceView(entry: LibraryScanResourceAuditEntry, index: number
   }[entry.reason]
   return {
     key: `resource:${index}:${entry.resourceId}`,
-    title: `${entry.videoCode}${entry.videoTitle ? ` · ${entry.videoTitle}` : ''}`,
+    title: [entry.videoCode, entry.videoTitle].filter(Boolean).join(' · '),
     detail: `${entry.resourceKind.toUpperCase()} · ${reason} · ${
       entry.displayName || entry.sourcePath || '外部目标已隐藏'
     }`,
@@ -208,8 +208,8 @@ export function buildScanAuditViewItems({
     const promoted = matchedAudit.promotedResources.map(resourceView)
     const deleted: ViewItem[] = matchedAudit.deletedVideos.map((entry, index) => ({
       key: `deleted:${index}:${entry.videoId}`,
-      title: `${entry.videoCode}${entry.videoTitle ? ` · ${entry.videoTitle}` : ''}`,
-      detail: '扫描后移出的无资源成员'
+      title: [entry.videoCode, entry.videoTitle].filter(Boolean).join(' · '),
+      detail: entry.personal ? '最后一个资源已移除，个人拍摄影片已删除' : '扫描后移出的无资源成员'
     }))
 
     if (changesFilter === 'removed') return removed

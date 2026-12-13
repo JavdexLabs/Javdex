@@ -476,6 +476,7 @@ const mediaLibraryConfigPatchSchema = z
     useFilenameAsCode: z.boolean().optional(),
     autoMergeSameCodeResources: z.boolean().optional(),
     autoImportLocalNfo: z.boolean().optional(),
+    removeMissingPersonalResources: z.boolean().optional(),
     removeResourceLessMemberships: z.boolean().optional(),
     defaultVideoScraper: z.string().max(200).nullable().optional(),
     defaultSortBy: z.enum(['add_time', 'release_date', 'rating', 'code']).optional(),

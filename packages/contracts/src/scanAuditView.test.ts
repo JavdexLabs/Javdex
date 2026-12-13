@@ -299,7 +299,8 @@ describe('complete historical scan audit view items', () => {
     ]
     audit.deletedVideos = [
       { videoId: 21, videoCode: 'A-1', videoTitle: '标题', reason: 'resource_less' },
-      { videoId: 23, videoCode: 'C-3', videoTitle: null, reason: 'resource_less' }
+      { videoId: 23, videoCode: 'C-3', videoTitle: null, reason: 'resource_less' },
+      { videoId: 24, personal: true, videoCode: '', videoTitle: '旅行', reason: 'resource_less' }
     ]
     const removed: ViewItem[] = [
       { key: 'resource:0:11', title: 'A-1 · 标题', detail: 'LOCAL · 源文件缺失 · /a', path: '/a', videoId: undefined },
@@ -309,7 +310,8 @@ describe('complete historical scan audit view items', () => {
     const promoted: ViewItem[] = [{ key: 'resource:0:13', title: 'A-1', detail: 'DIRECT · 原主资源移除后提升 · 脱敏', path: undefined, videoId: 21 }]
     const deleted: ViewItem[] = [
       { key: 'deleted:0:21', title: 'A-1 · 标题', detail: '扫描后移出的无资源成员' },
-      { key: 'deleted:1:23', title: 'C-3', detail: '扫描后移出的无资源成员' }
+      { key: 'deleted:1:23', title: 'C-3', detail: '扫描后移出的无资源成员' },
+      { key: 'deleted:2:24', title: '旅行', detail: '最后一个资源已移除，个人拍摄影片已删除' }
     ]
     for (const [changesFilter, expected] of [
       ['all', [...removed, ...promoted, ...deleted]], ['removed', removed], ['promoted', promoted], ['deleted', deleted]

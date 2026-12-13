@@ -73,6 +73,7 @@ export const MEDIA_LIBRARY_CONFIG_KEYS = [
   'autoMergeSameCodeResources',
   'autoImportLocalNfo',
   'useFilenameAsCode',
+  'removeMissingPersonalResources',
   'removeResourceLessMemberships',
   'defaultVideoScraper',
   'defaultSortBy',

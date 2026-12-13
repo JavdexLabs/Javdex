@@ -9,6 +9,7 @@ import { BACKUP_FORMAT, BACKUP_FORMAT_VERSION, BACKUP_MAX_BYTES, BACKUP_CHUNK_BY
 import { structuredError, toStructuredError } from '@shared/protocol/errors'
 import { CURRENT_SCHEMA_VERSION, migrateDatabase } from '@library/db/migrations'
 import { registerReadFunctions } from '@library/db/database'
+import { personalCleanupOptOuts, setPersonalCleanup } from '@library/db/personalCleanupSettings'
 import { initializeJavdexRootMarker, markJavdexRootInitialized } from '@library/scan/javdexRootMarker'
 import { resolveMountSelectionPath } from '@library/scan/mountSelection'
 import { resolveLibraryUserDataPath } from '@library/runtime/host'
@@ -133,7 +134,9 @@ function safeImagePath(rel: string): boolean {
 }
 function stripBackupRuntime(db: Database.Database): void {
   stripExportSecrets(db)
+  const keepMissing = personalCleanupOptOuts(db)
   db.exec('DELETE FROM catalog_tasks; DELETE FROM catalog_settings; DELETE FROM catalog_identity;')
+  for (const libraryId of keepMissing) setPersonalCleanup(db, libraryId, false)
 }
 
 async function makeArchive(host: BackupHost, job: StoredJob, db: Database.Database): Promise<void> {

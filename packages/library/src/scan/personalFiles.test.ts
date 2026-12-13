@@ -1,12 +1,14 @@
 import { applyBackupTransforms } from '@library/catalog/catalogBackupTransforms'
 import { previewLibraryPathRemoval, confirmLibraryPathRemoval } from './libraryPathCleanupService'
-import { createScanCoordinator } from './scanCoordinator'
+import { createScanCoordinator, type ScanCoordinatorDependencies } from './scanCoordinator'
+import { readLibraryScanAudit } from './libraryScanAuditStore'
 import {
   archiveMediaLibrary,
   previewMediaLibraryDeletion,
   deleteMediaLibrary,
   createMediaLibrary,
   getMediaLibraryDetail,
+  updateMediaLibraryConfig,
   updateMediaLibrary
 } from '@library/db/mediaLibraryRepo'
 import { createScopedVideoCatalogRepo } from '@library/db/scopedVideoCatalogRepo'
@@ -34,7 +36,20 @@ afterEach(() => {
   else process.env.JAVDEX_TEST_USER_DATA = previous
 })
 
-function fixture() {
+function personalScan(libraryId: number, overrides: Partial<ScanCoordinatorDependencies> = {}) {
+  const coordinator = createScanCoordinator({
+    scanFolders: (request, progress, options) =>
+      scanFolders(request, progress, {
+        ...options,
+        localNfoService: createLibraryLocalNfoScanService(),
+        readDurationSeconds: async () => 60
+      }),
+    ...overrides
+  })
+  return () => coordinator.run({ libraryId })
+}
+
+function fixture(removeMissingPersonalResources?: boolean) {
   directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-personal-')))
   process.env.JAVDEX_TEST_USER_DATA = directory
   initDatabaseAtPath(path.join(directory, 'catalog.db'))
@@ -44,6 +59,7 @@ function fixture() {
   const library = createMediaLibrary({
     name: '个人',
     productionType: 'personal',
+    config: { removeMissingPersonalResources },
     roots: [{ path: mount }]
   })
   const libraryId = library.id
@@ -65,8 +81,9 @@ function fixture() {
 }
 
 it('changes only empty libraries and resets production-specific scan settings', async () => {
-  const { library, libraryId, mount, scan } = fixture()
+  const { library, libraryId, mount, scan } = fixture(false)
   assert.equal(library.autoPersonalCover, true)
+  assert.equal(library.config.removeMissingPersonalResources, false)
   assert.equal(library.config.minImportDurationMinutes, 0)
   const studio = updateMediaLibrary({
     libraryId,
@@ -74,12 +91,14 @@ it('changes only empty libraries and resets production-specific scan settings', 
     patch: { productionType: 'studio' }
   })
   assert.equal(studio.config.minImportDurationMinutes, 30)
+  assert.equal(studio.config.removeMissingPersonalResources, undefined)
   const personal = updateMediaLibrary({
     libraryId,
     expectedRevision: studio.revision,
     patch: { productionType: 'personal' }
   })
   assert.equal(personal.autoPersonalCover, true)
+  assert.equal(personal.config.removeMissingPersonalResources, true)
   fs.writeFileSync(path.join(mount, 'ABC-123.mp4'), 'bytes')
   assert.equal((await scan()).imported, 1)
   assert.throws(
@@ -151,19 +170,160 @@ it('groups same-directory explicit discs only, imports NFO title without a code 
   )
 })
 
-it('imports new files immediately while preserving missing resources through offline and recovery scans', async () => {
-  const { libraryId, mount, videos } = fixture()
+for (const auditStorage of ['entries', 'json'] as const) {
+  it(`removes missing personal discs and deletes only the last source (${auditStorage})`, async () => {
+    const { libraryId, library, mount, videos } = fixture()
+    assert.equal(library.config.removeMissingPersonalResources, true)
+    const first = path.join(mount, '旅行-CD1.mp4')
+    const second = path.join(mount, '旅行-CD2.mp4')
+    for (const file of [first, second]) fs.writeFileSync(file, 'video')
+    const scan = personalScan(libraryId, { auditStorage })
+    await scan()
+    assert.equal(videos().length, 1)
+    const videoId = videos()[0].id
+    const resources = () => listVideoResources(libraryId, videoId)
+    assert.equal(resources().length, 2)
+    fs.renameSync(mount, mount + '-offline')
+    await scan()
+    assert.equal(resources().length, 2)
+    fs.renameSync(mount + '-offline', mount)
+    fs.unlinkSync(first)
+    assert.equal((await scan()).deletedVideos, 0)
+    assert.equal(resources().length, 1)
+    assert.equal(resources()[0].part_number, 2)
+    assert.equal(resources()[0].locator, second)
+    assert.equal(resources()[0].is_primary, 0)
+    fs.writeFileSync(first, 'video')
+    await scan()
+    assert.equal(resources().find(r => r.is_primary)?.locator, first)
+    fs.unlinkSync(first)
+    fs.unlinkSync(second)
+    const result = await scan()
+    assert.equal(result.removed, 2)
+    assert.equal(result.deletedVideos, 1)
+    assert.equal(videos().length, 0)
+    assert.deepEqual(readLibraryScanAudit(libraryId)?.deletedVideos, [
+      { videoId, videoCode: '', videoTitle: '旅行', personal: true, reason: 'resource_less' }
+    ])
+  })
+}
+
+it('keeps a personal film if the source is back by the time cleanup checks the target', async () => {
+  const { libraryId, mount, scan, videos } = fixture()
   const source = path.join(mount, 'camera.mp4')
   fs.writeFileSync(source, 'video')
-  const coordinator = createScanCoordinator({
-    scanFolders: (request, progress, options) =>
-      scanFolders(request, progress, {
-        ...options,
-        localNfoService: createLibraryLocalNfoScanService(),
-        readDurationSeconds: async () => 60
-      })
+  await scan()
+  const id = videos()[0].id
+  let checks = 0
+  const rescan = personalScan(libraryId, {
+    inspectPath: () => ++checks === 1 ? 'missing' : 'present'
   })
-  const scan = () => coordinator.run({ libraryId })
+  assert.equal((await rescan()).removed, 0)
+  assert.equal(videos()[0].id, id)
+})
+
+async function personalVersions() {
+  const { libraryId, mount, videos } = fixture()
+  const scan = personalScan(libraryId)
+  const first = path.join(mount, 'trip-CD1.mp4')
+  const second = path.join(mount, 'trip-CD2.strm')
+  fs.writeFileSync(first, 'video')
+  await scan()
+  fs.writeFileSync(second, 'https://example.com/clip.mp4')
+  await scan()
+  const videoId = videos()[0].id
+  const rows = listVideoResources(libraryId, videoId)
+  assert.equal(rows.length, 2)
+  const version = playbackDraft(rows)[0]
+  savePlaybackPlan(getDb(), {
+    libraryId, videoId, original: null, snapshot: playbackSnapshot(rows),
+    versions: version.parts.map(part => ({ ...version, parts: [{ ...part, number: null }] }))
+  })
+  assert.equal(rows.find(r => r.is_primary)?.locator, first)
+  return { libraryId, scan, videoId, first, second }
+}
+
+it('does not promote a missing STRM source before deleting the last personal version', async () => {
+  const { scan, first, second } = await personalVersions()
+  fs.unlinkSync(first)
+  fs.unlinkSync(second)
+  const result = await scan()
+  assert.equal(result.removed, 2)
+  assert.equal(result.deletedVideos, 1)
+  assert.equal(result.promoted, 0)
+})
+
+it('promotes a restored version even when its missing flag is checked after the removed default', async () => {
+  const { libraryId, scan, videoId, first, second } = await personalVersions()
+  const toggle = (enabled: boolean) => updateMediaLibraryConfig({
+    libraryId, expectedRevision: getMediaLibraryDetail(libraryId)!.config.revision,
+    patch: { removeMissingPersonalResources: enabled }
+  })
+  toggle(false)
+  fs.unlinkSync(first)
+  fs.unlinkSync(second)
+  await scan()
+  assert.equal(listVideoResources(libraryId, videoId).filter(row => row.is_missing).length, 2)
+  fs.writeFileSync(second, 'https://example.com/clip.mp4')
+  toggle(true)
+  const result = await scan()
+  const [resource] = listVideoResources(libraryId, videoId)
+  assert.equal(result.removed, 1)
+  assert.equal(result.promoted, 1)
+  assert.equal(resource.strm_source_path, second)
+  assert.equal(resource.is_missing, 0)
+  assert.equal(resource.is_primary, 1)
+})
+
+it('retains ordinary links and their playlist references when a local source disappears', async () => {
+  const { libraryId, mount, videos } = fixture()
+  const scan = personalScan(libraryId)
+  const file = path.join(mount, 'trip.mp4')
+  fs.writeFileSync(file, 'video')
+  await scan()
+  const videoId = videos()[0].id
+  const { resource } = videoMaintenanceService.importLinkResource({
+    libraryId, code: '', target: { kind: 'existing', videoId }, url: 'https://example.com/trip.mp4'
+  })
+  getDb().prepare('INSERT INTO playlist_video(playlist_id,video_id,position) SELECT id,?,0 FROM playlists LIMIT 1').run(videoId)
+  fs.unlinkSync(file)
+  const result = await scan()
+  assert.equal(result.deletedVideos, 0)
+  assert.equal(result.promoted, 1)
+  assert.deepEqual(listVideoResources(libraryId, videoId).map(row => row.id), [resource!.id])
+  assert.ok(getDb().prepare('SELECT 1 FROM playlist_video WHERE video_id=?').get(videoId))
+})
+
+it('rolls back a personal deletion and its playlist changes if the deletion audit fails', async () => {
+  const { libraryId, mount, videos, scan } = fixture()
+  const file = path.join(mount, 'trip.mp4')
+  fs.writeFileSync(file, 'video')
+  await scan()
+  const videoId = videos()[0].id
+  getDb().prepare('INSERT INTO playlist_video(playlist_id,video_id,position) SELECT id,?,0 FROM playlists LIMIT 1').run(videoId)
+  const reference = () => getDb().prepare('SELECT 1 FROM playlist_video WHERE video_id=?').get(videoId)
+  fs.unlinkSync(file)
+  await assert.rejects(personalScan(libraryId, {
+    recordCleanupAudit: (_, event) => {
+      if (event.section === 'deletedVideos') throw new Error('audit failure')
+    }
+  }), /audit failure/)
+  assert.equal(listVideoResources(libraryId, videoId).length, 1)
+  assert.ok(reference())
+  assert.equal((await personalScan(libraryId)()).deletedVideos, 1)
+  assert.equal(reference(), undefined)
+  assert.equal(videos().length, 0)
+})
+
+it('imports new files immediately while preserving missing resources through offline and recovery scans', async () => {
+  const { libraryId, mount, videos } = fixture()
+  updateMediaLibraryConfig({
+    libraryId, expectedRevision: getMediaLibraryDetail(libraryId)!.config.revision,
+    patch: { removeMissingPersonalResources: false }
+  })
+  const source = path.join(mount, 'camera.mp4')
+  fs.writeFileSync(source, 'video')
+  const scan = personalScan(libraryId)
   await scan()
   const videoId = videos()[0].id
   const rows = () => listVideoResources(libraryId, videoId)
@@ -194,6 +354,18 @@ it('imports new files immediately while preserving missing resources through off
   assert.equal(videos().length, 3)
   assert.equal(rows()[0].id, resource.id)
   assert.equal(rows()[0].is_missing, 0)
+
+  fs.unlinkSync(source)
+  await scan()
+  assert.equal(rows()[0].is_missing, 1)
+  const config = getMediaLibraryDetail(libraryId)!.config
+  assert.equal(config.removeMissingPersonalResources, false)
+  updateMediaLibraryConfig({
+    libraryId, expectedRevision: config.revision, patch: { removeMissingPersonalResources: true }
+  })
+  assert.equal((await scan()).deletedVideos, 1)
+  assert.equal(videos().some(video => video.id === videoId), false)
+  assert.equal(videos().length, 2)
 })
 
 it('requires a titled link, prevents removing the last source and excludes personal records from scraping', () => {

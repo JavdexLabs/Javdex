@@ -110,6 +110,29 @@ afterEach(() => {
 })
 
 describe('MediaLibraryCreateModal', () => {
+  it('defaults personal cleanup on and submits an explicit opt-out', async () => {
+    const { default: MediaLibraryCreateModal } = await import('./MediaLibraryCreateModal')
+    act(() => {
+      renderer = TestRenderer.create(
+        <MediaLibraryCreateModal onCancel={() => {}} onCreated={() => {}} />
+      )
+    })
+    assert.ok(renderer)
+    act(() => renderer?.root.findByProps({ 'aria-label': '个人拍摄' }).props.onChange())
+    act(() => renderer?.root.findByProps({ placeholder: '例如：本地影片、NAS 收藏' })
+      .props.onChange({ target: { value: '旅行' } }))
+    act(() => submitStep())
+    act(() => submitStep())
+    const cleanup = renderer.root.findByProps({ 'aria-label': '自动移除缺失资源' })
+    assert.equal(cleanup.props.checked, true)
+    act(() => cleanup.props.onChange({ target: { checked: false } }))
+    act(() => submitStep())
+    assert.match(renderedText(), /自动移除缺失资源关闭/)
+    act(() => submitStep())
+    await settle()
+    assert.equal(createInput?.config?.removeMissingPersonalResources, false)
+  })
+
   it('validates in place and exposes a keyboard-submit four-step flow', async () => {
     const { default: MediaLibraryCreateModal } = await import('./MediaLibraryCreateModal')
     act(() => {

@@ -1,4 +1,4 @@
-import MediaLibraryProductionField, { PersonalLibraryOptions } from './MediaLibraryProductionField'
+import MediaLibraryProductionField, { PersonalCleanupSwitch, PersonalLibraryOptions } from './MediaLibraryProductionField'
 import TextInput from './TextInput'
 import RemoteRootPicker from '../pages/RemoteRootPicker'
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
@@ -476,7 +476,14 @@ export default function MediaLibraryCreateModal({
                     onChange={(value) => patchConfig('autoScanEnabled', value)}
                   />
                   {draft.productionType === 'personal' ? (
-                    <PersonalLibraryOptions draft={draft} disabled={busy} remoteMode={remoteMode} onChange={patchDraft} />
+                    <>
+                      <PersonalLibraryOptions draft={draft} disabled={busy} remoteMode={remoteMode} onChange={patchDraft} />
+                      <PersonalCleanupSwitch
+                        enabled={draft.config.removeMissingPersonalResources}
+                        disabled={busy}
+                        onChange={(value) => patchConfig('removeMissingPersonalResources', value)}
+                      />
+                    </>
                   ) : <><SettingsSwitchRow
                     title="同番号自动合并资源"
                     description="扫描到同番号文件时直接加入现有影片成员。"
@@ -604,10 +611,16 @@ export default function MediaLibraryCreateModal({
                     </dd>
                   </div>
                   {draft.productionType === 'personal' && (
-                    <div className={styles.summaryItem}>
-                      <dt className={styles.summaryLabel}>自动补齐封面</dt>
-                      <dd className={styles.summaryValue}>{draft.autoPersonalCover ? '开启' : '关闭'}</dd>
-                    </div>
+                    <>
+                      <div className={styles.summaryItem}>
+                        <dt className={styles.summaryLabel}>自动补齐封面</dt>
+                        <dd className={styles.summaryValue}>{draft.autoPersonalCover ? '开启' : '关闭'}</dd>
+                      </div>
+                      <div className={styles.summaryItem}>
+                        <dt className={styles.summaryLabel}>自动移除缺失资源</dt>
+                        <dd className={styles.summaryValue}>{draft.config.removeMissingPersonalResources === false ? '关闭' : '开启'}</dd>
+                      </div>
+                    </>
                   )}
                   <div className={styles.summaryItem}>
                     <dt className={styles.summaryLabel}>首页发现</dt>

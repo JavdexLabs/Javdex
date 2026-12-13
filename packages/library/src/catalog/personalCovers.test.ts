@@ -32,7 +32,8 @@ afterEach(async () => {
 })
 
 async function fixture(automatic?: boolean, afterImport?: 'cancel' | 'fail') {
-  directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-cover-')))
+  // Match the authorized capture path even when Windows TEMP uses an 8.3 alias.
+  directory = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-cover-')))
   process.env.JAVDEX_TEST_USER_DATA = directory
   initDatabaseAtPath(path.join(directory, 'catalog.db'))
   ensureCatalogIdentity()

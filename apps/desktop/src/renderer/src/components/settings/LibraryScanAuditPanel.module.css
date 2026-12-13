@@ -147,6 +147,7 @@
   inset: 4px 0 0;
 }
 
+.list:not(:has(> .virtualViewport)),
 .virtualList { scrollbar-gutter: stable; }
 
 .rowSlot {

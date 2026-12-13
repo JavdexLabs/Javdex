@@ -329,6 +329,22 @@ describe('video detail resource actions', () => {
     assert.equal(movie.resources[0].edition, null)
   })
 
+  it('allows correcting an isolated disc without silently renumbering or changing the saved resource', async () => {
+    const { default: PlaybackVersions } = await import('./PlaybackVersions')
+    const movie = video([resource({ id: 21, part_number: 2 })])
+    act(() => {
+      renderer = TestRenderer.create(<PlaybackVersions video={movie} libraryId={1}
+        onChange={() => undefined} onPlay={() => undefined} onDefault={() => undefined} />)
+    })
+    act(() => renderer!.root.findByProps({ 'aria-label': '整理版本' }).props.onClick())
+    const reset = () => renderer!.root.findAllByType('button').find(item =>
+      item.findAllByType('span').some(span => span.children.includes('改为单文件')))
+    assert.equal(renderer!.root.findAllByProps({ 'aria-label': '盘号' }).length, 0)
+    act(() => reset()!.props.onClick())
+    assert.equal(reset(), undefined)
+    assert.equal(movie.resources[0].part_number, 2)
+  })
+
   it('preserves a version draft and blocks stale writes when the resource list changes', async () => {
     const { default: PlaybackVersions } = await import('./PlaybackVersions')
     const view = (id: number, revision = 1) => <PlaybackVersions video={{ ...video([resource({ id })]), generation: 1, revision }} libraryId={1}

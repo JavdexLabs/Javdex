@@ -65,10 +65,10 @@ export async function assertSubtitleFileOwner(video: string, subtitle: string): 
 
 export async function assertUniqueSubtitleStem(video: string): Promise<void> {
   const leaf = (name: string): string => process.platform === 'win32' ? name.toLowerCase() : name
-  const stem = leaf(path.parse(video).name).normalize('NFC')
+  const owner = stem(video)
   const entries = await fs.readdir(path.dirname(video), { withFileTypes: true })
   if (entries.some(entry => !entry.isDirectory() && leaf(entry.name) !== leaf(path.basename(video)) &&
-      (isVideoFile(entry.name) || isStrmFile(entry.name)) && leaf(path.parse(entry.name).name).normalize('NFC') === stem)) {
+      (isVideoFile(entry.name) || isStrmFile(entry.name)) && stem(entry.name) === owner)) {
     throw new Error('同目录有同名的多个片源，无法确定字幕归属')
   }
 }

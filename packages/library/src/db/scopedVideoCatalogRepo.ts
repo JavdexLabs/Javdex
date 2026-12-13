@@ -180,7 +180,8 @@ function buildWhere(
     conditions.push(memberVersions + ' > 1')
   } else if (filter) {
     const clause = filter === 'missing' ? 'vr.is_missing=1' : filter === 'multipart' ? 'vr.part_number IS NOT NULL'
-      : filter === 'flat' || filter === 'vr' ? 'vr.projection=?' : 'vr.edition=?'
+      : filter === 'flat' || filter === 'vr' ? 'vr.projection=?'
+      : "CASE WHEN v.original_censorship='uncensored' THEN 'original' ELSE vr.edition END=?"
     conditions.push(`EXISTS (SELECT 1 FROM video_resources vr WHERE vr.video_id=v.id
       AND vr.library_id=scope_m.preferred_library_id AND ${clause})`)
     if (filter !== 'missing' && filter !== 'multipart') params.push(filter)

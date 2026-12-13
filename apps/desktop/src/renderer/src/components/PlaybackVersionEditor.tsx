@@ -239,6 +239,13 @@ export default function PlaybackVersionEditor({
               ) : (
                 <span className={styles.count}>{version.parts.length} 个分盘</span>
               )}
+              {single && first.number != null && (
+                <Button size="sm" variant="ghost" className={styles.split}
+                  title="如果此文件是完整影片，清除分盘标记。保存整理后生效，保留名称、清晰度和画面格式。"
+                  onClick={() => update(v => { v.parts[0].number = null })}>
+                  改为单文件
+                </Button>
+              )}
               {single && draft.length > 1 && (
                 <div className={styles.merge}>
                   <SelectControl variant="inline" aria-label="并入其他版本" displayLabel="并入其他版本"

@@ -30,6 +30,21 @@ function resource(overrides: Partial<VideoResource> = {}): VideoResource {
 }
 
 describe('PlayerService', () => {
+  it('does not play a stale remote default after a concurrent edit', async () => {
+    const primary = resource({ part_number: 1 })
+    for (const latest of [null, resource({ is_primary: 0 }), resource({ part_number: 2 }), resource({ is_missing: 1 })]) {
+      const service = createPlayerService({
+        catalog: { mode: 'remote', queries: {
+          getVideo: async () => ({ resources: [primary] }), getResource: async () => latest
+        } } as never,
+        openBuiltin: async () => assert.fail('The original selection is stale')
+      })
+      assert.deepEqual(await service.playVideo(1, 7), {
+        ok: false, error: '默认版本已变化或首盘不可用，请刷新后手动选择资源'
+      })
+    }
+  })
+
   for (const mode of ['local', 'remote'] as const) {
     it(`uses fresh default settings to route ${mode} primary and explicit files to the native owner without launching external programs or marking started`, async t => {
       const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-default-player-'))
@@ -413,6 +428,7 @@ describe('PlayerService', () => {
           getVideo: async () => ({ resources: [{ id: 3, is_primary: 1 }] }),
           getResource: async () => ({
             id: 3,
+            is_primary: 1,
             library_id: 1,
             video_id: 7,
             kind: 'local',

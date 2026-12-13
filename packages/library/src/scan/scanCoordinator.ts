@@ -705,7 +705,6 @@ export class ScanCoordinator {
           ? 'completed_with_errors'
           : 'success'
       finish(status, null, safeRoots)
-      notifyPersonalImports(request.libraryId, personalIds)
       return toScanCompletionResult(result)
     } catch (error) {
       if (error instanceof ScanFoldersFailure && error.partialResult.libraryId === request.libraryId &&
@@ -742,6 +741,8 @@ export class ScanCoordinator {
     } finally {
       progressPublisher.close()
       if (this.activeRun?.controller === controller) this.activeRun = null
+      // Each file commits independently. Cancelling or failing later does not undo those imports.
+      notifyPersonalImports(request.libraryId, personalIds)
       lease.release()
       if (beganRun) {
         this.emit(

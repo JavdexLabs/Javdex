@@ -87,6 +87,22 @@ function explainPlan(database: Database.Database, statement: string): string {
 }
 
 describe('scoped video catalog repo', () => {
+  it('filters by the shared uncensored release even when another library still has edition hints', () => {
+    const db = createFixture()
+    try {
+      const repo = createScopedVideoCatalogRepo(db)
+      db.exec(`UPDATE videos SET original_censorship='uncensored' WHERE id=101;
+        UPDATE video_resources SET edition='decensored' WHERE id=1002;`)
+      for (const libraryId of [1, 2]) {
+        const scope = { kind: 'library' as const, libraryId }
+        assert.ok(repo.list(scope, { playback: 'original' }).items.some(row => row.id === 101))
+        assert.ok(!repo.list(scope, { playback: 'decensored' }).items.some(row => row.id === 101))
+      }
+    } finally {
+      db.close()
+    }
+  })
+
   it('keeps version counts, alternate editions and disc quality inside the library opened by the card', () => {
     const db = createFixture()
     try {

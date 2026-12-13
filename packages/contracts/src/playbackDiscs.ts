@@ -8,7 +8,9 @@ export interface PlaybackDisc {
 /** The caller supplies only the current library, film and version. Never jump over a gap. */
 export function adjacentDisc(discs: PlaybackDisc[], currentId: number, direction: 1 | -1): PlaybackDisc | string | null {
   const current = discs.find(disc => disc.id === currentId)
-  if (!current || !discs.some(disc => (disc.partNumber - current.partNumber) * direction > 0)) return null
+  if (!current) return null
+  if (direction === -1 && current.partNumber === 1) return null
+  if (direction === 1 && !discs.some(disc => disc.partNumber > current.partNumber)) return null
   const number = current.partNumber + direction
   const matches = discs.filter(disc => disc.partNumber === number)
   if (!matches.length) return `缺少 CD${number}，已停止连播`

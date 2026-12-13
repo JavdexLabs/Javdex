@@ -247,11 +247,15 @@ export function createPlayerService(
           if (!current()) return staleResult()
           if (!primary) return { ok: false, error: '影片没有可打开的资源' }
           if ((primary.part_number ?? 1) !== 1 || primary.is_missing) return { ok: false, error: '默认版本缺少首盘，请手动选择资源' }
-          const resource = ((await catalog.queries.getResource({
+          const resource = await catalog.queries.getResource({
             libraryId,
             videoId,
             resourceId: primary.id
-          })) ?? primary) as VideoResource & { locatorRevision?: string }
+          })
+          if (!current()) return staleResult()
+          if (!resource || resource.id !== primary.id || !resource.is_primary || (resource.part_number ?? 1) !== 1 || resource.is_missing) {
+            return { ok: false, error: '默认版本已变化或首盘不可用，请刷新后手动选择资源' }
+          }
           return openPreferred(resource, libraryId, videoId, current)
         } catch (error) {
           return playError(error, '无法读取远程影片资源')

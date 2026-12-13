@@ -422,6 +422,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: var(--focus-ring-space) var(--settings-inset) var(--settings-inset);
   gap: var(--form-field-gap);
 }

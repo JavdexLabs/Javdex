@@ -31,7 +31,7 @@ afterEach(async () => {
   else process.env.JAVDEX_TEST_USER_DATA = previous
 })
 
-async function fixture(automatic?: boolean) {
+async function fixture(automatic?: boolean, afterImport?: 'cancel' | 'fail') {
   directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-cover-')))
   process.env.JAVDEX_TEST_USER_DATA = directory
   initDatabaseAtPath(path.join(directory, 'catalog.db'))
@@ -63,12 +63,16 @@ async function fixture(automatic?: boolean) {
   }
   queue = createPersonalCoverQueue(host)
   const coordinator = createScanCoordinator({
-    scanFolders: (request, progress, options) =>
-      scanFolders(request, progress, {
+    async scanFolders(request, progress, options) {
+      const result = await scanFolders(request, progress, {
         ...options,
         localNfoService: createLibraryLocalNfoScanService(),
         readDurationSeconds: async () => 60
       })
+      if (afterImport === 'fail') throw new Error('scan interrupted after import')
+      if (afterImport === 'cancel') coordinator.cancel()
+      return result
+    }
   })
   const scan = () => coordinator.run({ libraryId })
   const command = (action: 'preview' | 'start' | 'cancel' | 'status', token?: string) =>
@@ -112,6 +116,18 @@ it('captures a missing local cover by default when the library is created withou
   assert.equal((await drain()).saved, 1)
   assert.deepEqual(seen, [file])
 })
+
+for (const outcome of ['cancel', 'fail'] as const) {
+  it(`queues committed personal imports even when the remaining scan ends in ${outcome}`, async () => {
+    const { scan, add, drain, seen } = await fixture(true, outcome)
+    const file = add('trip.mp4')
+    const run = scan()
+    if (outcome === 'fail') await assert.rejects(run, /scan interrupted after import/)
+    else assert.equal((await run).cancelled, true)
+    assert.equal((await drain()).saved, 1)
+    assert.deepEqual(seen, [file])
+  })
+}
 
 it('respects an explicit opt-out and captures only new default first parts after enabling', async () => {
   const { command, library, libraryId, add, covers, drain, scan, seen, changes } = await fixture(false)

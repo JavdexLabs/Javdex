@@ -33,7 +33,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/library.webp" alt="媒体库：竖版封面浏览、搜索、筛选与排序" width="1200">
+  <img src="docs/images/library.webp" alt="液态玻璃白天模式下的媒体库，横版封面显示清晰度标签，顶部可搜索、筛选和排序" width="1200">
 </p>
 
 <p align="center"><sub>影片、人物与图片均为虚构演示资料。</sub></p>
@@ -51,7 +51,7 @@
 - **NAS 常驻与多端观看**：单个 Docker 容器持续扫描，多台电脑授权连接；开启网页服务后，手机、平板和电视既可用浏览器直接观看，也可通过只读 Jellyfin 接口接入 Infuse、网易爆米花等播放器（支持原片串流与外挂／AI 字幕）。
 
 <p align="center">
-  <img src="docs/images/video-detail.webp" alt="影片详情：封面、主题背景、评分、演员、简介和关联资源" width="1000" loading="lazy">
+  <img src="docs/images/video-detail.webp" alt="液态玻璃夜晚模式下的影片详情，展示封面、背景、评分、演员、简介、播放版本和影片资源" width="1200" loading="lazy">
 </p>
 
 ## 下载

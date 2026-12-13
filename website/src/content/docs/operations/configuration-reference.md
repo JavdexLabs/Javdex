@@ -13,7 +13,7 @@ description: Javdex 各平台真实存储路径、userData 与 /program 文件�
 
 | 运行环境 | 核心应用数据目录 (`<userData>`) | 默认图片资源目录 (`media_assets`) | 默认本地 AI 模型与运行库目录 (`local-ai`) |
 | :--- | :--- | :--- | :--- |
-| **Windows 桌面端** | `%APPDATA%\Javdex`<br/>(`C:\Users\<用户名>\AppData\Roaming\Javdex`) | `%APPDATA%\Javdex\media_assets`<br/>（可在“设置 -> 存储 -> 图片资源”中迁移） | **`%LOCALAPPDATA%\Javdex\local-ai`**<br/>(`C:\Users\<用户名>\AppData\Local\Javdex\local-ai`，独立存放在 Local 目录避免撑爆漫游配置；可在设置中迁移) |
+| **Windows 桌面端** | `%APPDATA%\Javdex`<br/>(`C:\Users\<用户名>\AppData\Roaming\Javdex`) | `%APPDATA%\Javdex\media_assets`<br/>（可在「设置 → 存储与导出 → 图片资源」中迁移） | **`%LOCALAPPDATA%\Javdex\local-ai`**<br/>(`C:\Users\<用户名>\AppData\Local\Javdex\local-ai`，独立存放在 Local 目录避免撑爆漫游配置；可在设置中迁移) |
 | **macOS 桌面端** | `~/Library/Application Support/Javdex` | `~/Library/Application Support/Javdex/media_assets` | `~/Library/Application Support/Javdex/local-ai` |
 | **Linux 桌面端** | `${XDG_CONFIG_HOME:-~/.config}/Javdex` | `${XDG_CONFIG_HOME:-~/.config}/Javdex/media_assets` | `${XDG_CONFIG_HOME:-~/.config}/Javdex/local-ai` |
 | **Docker 独立服务端** | `/data`（容器持久化数据卷，严禁 NFS/SMB/FUSE） | `/data/media_assets`（或由 `imagesDir` / `JAVDEX_IMAGES_DIR` 指定独立挂载卷） | 服务端不运行本地 AI 模型（另需挂载 `/program` 托管程序卷与 `/media` 媒体卷） |
@@ -31,7 +31,7 @@ description: Javdex 各平台真实存储路径、userData 与 /program 文件�
 | `media_assets/` | 受管图片根目录：含 `covers/`、`samples/`、`avatars/`、`avatar_sources/`、`actress_gallery/`、`playlists/`、`classifications/` 以及多尺寸缩略图缓存 `.javdex-derived-images/v1/`（上限 `512 MiB`）。 | 可选 AES-256-GCM（开启后文件后缀为 `.javdexenc`） | ✅ 仅正式引用图片（导出时还原为明文） |
 | `.media_assets_key` | 开启图片磁盘加密时生成的 32 字节 AES-256-GCM 主密钥文件。 | 本机文件权限（`0o600`） | ❌ 否 |
 | `settings.json` | 全局应用配置（默认刮削源、组合刮削器字段映射、请求延迟等）。 | 明文 JSON | ❌ 否 |
-| `this-computer.json` | 当前电脑专属配置（本地/远程模式、按功能分流代理、局域网 Web 开关、7 项防窥遮罩、托盘驻留、卡片大小与分页偏好、播放器模式与 AI 字幕开关）。 | 明文 JSON | ❌ 否 |
+| `this-computer.json` | 当前电脑专属配置（本地/远程模式、经典/液态玻璃外观与卡片标签开关、按功能分流代理、局域网 Web 开关、7 项防窥遮罩、托盘驻留、封面比例/大小与分页偏好、播放器模式与 AI 字幕开关）。 | 明文 JSON | ❌ 否 |
 | `startup-password.json` | 桌面应用锁的密码校验值及重试状态。 | 随机盐与 scrypt 哈希、本机文件权限（`0o600`） | ❌ 否 |
 | `ai-configuration.json` | 模型管理 Schema v4 配置（云端服务商列表、工作负载模型指派、本地模型目录与加速后端配置）。 | 明文 JSON | ❌ 否 |
 | `ai-configuration.secrets.json` | 云端大模型服务商的 API Key 密文存储。 | Electron `safeStorage` | ❌ 否 |
@@ -39,8 +39,8 @@ description: Javdex 各平台真实存储路径、userData 与 /program 文件�
 | `writer-secrets.json` / `server-update-secrets.bin` | 远程资料库写入凭据与服务端更新配对元数据。 | Electron `safeStorage` | ❌ 否 |
 | `server-certificates.bin` | 远程服务端 TOFU 首次信任固定的 TLS 自签名证书 SHA-256 指纹库。 | Electron `safeStorage` | ❌ 否 |
 | `playback-progress.json` | 本机视频续播进度记录（上限 `5000` 条，播放满 `5s` 记录，距结尾 `30s` 内自动清除）。 | 明文 JSON | ❌ 否 |
-| `subtitle-tasks/` | 本机后台 AI 字幕任务的 30 秒分段识别与翻译检查点。 | 明文文件 | ❌ 否 |
-| `ai-subtitle-cache/<64hex>/` | 远程播放期间实时生成的 AI 日中字幕 30 秒分片缓存（`<chunkIndex>.json`）。 | 明文 JSON | ❌ 否 |
+| `subtitle-tasks/` | 本机与远程资料库共用桌面后台 AI 字幕任务的 30 秒分段识别与翻译检查点。 | 明文文件 | ❌ 否 |
+| `ai-subtitle-cache/<64hex>/` | 非受管直链等即时播放会话生成的 AI 日中字幕 30 秒分片缓存（`<chunkIndex>.json`）。 | 明文 JSON | ❌ 否 |
 | `scraper_plugins/{video,actress}/` | 用户导入或通过 Agent 创建的自定义刮削插件（`plugin.json` + `index.cjs`）。 | 明文代码 | ❌ 否（用 `.avscraper.json` 导出） |
 | `scraper_resource_cache/` | 插件 `ctx.fetchBuffer` 持久化 HTTP 缓存（如 Gfriends `Filetree.json`）。 | 明文缓存 | ❌ 否 |
 | `Partitions/scraper/` | 独立刮削辅助浏览器的 Chromium Cookie 与登录会话存储分区。 | Chromium 分区 | ❌ 否 |
@@ -157,7 +157,7 @@ description: Javdex 各平台真实存储路径、userData 与 /program 文件�
 | 业务领域 | 表数量 | 精确表名清单 |
 | :--- | :---: | :--- |
 | **1. 分类实体域** | 12 张 | `organizations`（片商/发行商，支持父子层级）、`organization_names`、`organization_name_ownership`、`organization_roles`（`maker`/`publisher`）、`organization_links`；`directors`、`director_names`、`director_links`；`series`（支持归属组织与父子系列）、`series_names`、`series_name_ownership`、`series_links`。 |
-| **2. 媒体库与影片目录域** | 13 张 | `media_libraries`、`media_library_configs`（Schema 22 新增 `use_filename_as_code`）、`media_library_roots`、`videos`（含 `(publisher_organization_id, upper(trim(code)), release_date)` 唯一业务身份索引）、`library_video_memberships`、`video_lifecycle_operations`、`video_resources`（含单主资源唯一索引 `idx_video_resources_single_primary`）、`pending_local_file_deletions`（`.javdex-trash` 两阶段删除账本）、`video_sources`、`video_external_stats`、`video_assets`、`tags`、`video_tag`。 |
+| **2. 媒体库与影片目录域** | 13 张 | `media_libraries`（Schema 23 新增 `production_type` 区分 `studio`/`personal`）、`media_library_configs`（含 `use_filename_as_code`）、`media_library_roots`、`videos`（含 `(publisher_organization_id, upper(trim(code)), release_date)` 唯一业务身份索引与 Schema 23 `original_censorship`）、`library_video_memberships`、`video_lifecycle_operations`、`video_resources`（含单主资源唯一索引及 Schema 23 播放版本/分盘列 `version_key`/`version_label`/`edition`/`projection`/`part_number`/`quality`/`grouping_locked`/`is_missing`）、`pending_local_file_deletions`（`.javdex-trash` 两阶段删除账本）、`video_sources`、`video_external_stats`、`video_assets`、`tags`、`video_tag`。 |
 | **3. 演员与名称所有权域** | 11 张 | `actresses`、`video_actress`、`actress_names`、`actress_name_ownership`（`normalized_name` 全局唯一主键）、`pending_actress_name_claims`、`pending_actress_scrapes`、`pending_actress_scrape_conflicts`、`pending_actress_scrape_resources`、`actress_tags`、`actress_tag`、`actress_gallery_assets`。 |
 | **4. 播放列表与外链域** | 5 张 | `playlists`（含内置 `'我喜欢'`/`favorites` 与 `'稍后观看'`/`watch_later`）、`playlist_video`、`video_links`、`actress_links`、`playlist_links`。 |
 | **5. 任务中心待确认与扫描审计域** | 12 张 | `pending_scan_groups`、`pending_scan_resources`、`pending_video_scrapes`、`pending_video_scrape_sources`、`pending_video_scrape_candidates`、`pending_video_scrape_resources`、`library_scan_runs`、`media_library_scan_state`、`library_unrecognized_files`、`library_root_cleanup_jobs`、`library_scan_audit_manifests`、`library_scan_audit_entries`（触发器保护单调状态机）。 |

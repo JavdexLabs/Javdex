@@ -49,7 +49,7 @@ sequenceDiagram
   Note over Scheduler: 动态锁定当前 30s 分片窗口<br/>[00:15:00 - 00:15:30]，附带 3s 前置上下文
   Scheduler->>Audio: 请求提取音频切片
   Audio-->>Scheduler: 返回 16kHz 单声道 WAV 数据
-  Scheduler->>ASR: whisper-cli 识别日语对白时间轴
+  Scheduler->>ASR: Haas / whisper-cli 识别日语对白时间轴
   ASR-->>Scheduler: 输出精准日语语句及时间点 (Cues)
   Scheduler->>LLM: llama-server 传入前序上下文进行中文翻译
   LLM-->>Scheduler: 逐句返回中文翻译结果
@@ -62,7 +62,7 @@ sequenceDiagram
    - 系统将整片划分为 `30 秒` 的独立计算单元。调度器**永远优先处理当前播放进度所在的那个 30 秒单元**，随后向后预读计算。
    - 当你在播放器中拖动进度条跳转时（超过 5 秒），调度器会立即中止先前的闲置分片，瞬间将算力聚焦到新跳转的播放位置！
 2. **两阶段分离缓存**：
-   - 原文识别和翻译分别校验有效性。本机后台任务的分段检查点保存在 `<userData>/subtitle-tasks/`，远程会话继续使用应用缓存目录。切换翻译模型创建新任务时，可复用同一资源、音轨和识别模型的现存原文检查点；移除任务并清理检查点后需要重新识别。
+   - 原文识别和翻译分别校验有效性。本机与服务端资料库的后台字幕任务分段检查点统一保存在桌面端 `<userData>/subtitle-tasks/`，非受管直链等即时会话缓存保存在 `<userData>/ai-subtitle-cache/`。切换翻译模型创建新任务时，可复用同一资源、音轨和识别模型的现存原文检查点；移除任务并清理检查点后需要重新识别。
 3. **播放绝不中断的故障隔离**：
    - 任何音频提取异常、模型显存不足或推理错误，均被严格限制在后台工作线程中，**绝对不会中断正在进行的视频画面与声音播放**。
 
@@ -101,9 +101,9 @@ sequenceDiagram
 
 | 操作系统 | 推荐加速后端 | 技术实现与配置建议 |
 | :--- | :--- | :--- |
-| **Windows** | **NVIDIA CUDA 12.4**<br/>或 **Vulkan** | 自动模式优先选择已安装的 CUDA 后端；若为 AMD 显卡或 Intel 独显，选择 Vulkan（系统仅枚举 `uma: 0` 的独立显卡）。支持指定具体 GPU 设备。 |
-| **macOS** | **Apple Metal** | macOS 系统原生支持，自动调用 M 系列芯片的统一内存与 GPU 执行加速。 |
-| **Linux x64** | **NVIDIA CUDA 12.8** 或 **Vulkan** | 按需安装语音、文本 GPU 运行库；支持经检测的独显与硬件核显，保留独立 CPU 回退。需要 glibc 2.38+、GCC 14 C++ 运行库及对应显卡驱动。 |
+| **Windows** | **NVIDIA CUDA 12.4**<br/>或 **Vulkan** | 自动模式优先选择已安装的 CUDA 后端；AMD 或 Intel 独显可选 Vulkan（仅枚举 `uma: 0` 独立显卡）。**Haas-ja-v1.0** 支持 CPU 与 Vulkan（Windows 引擎包自带 Vulkan Loader，NVIDIA 独显使用暂存缓冲区上传权重以减轻加载卡顿，并在播放与后台批量任务间复用已加载模型）。 |
+| **macOS** | **Apple Metal** | Apple 芯片原生调用统一内存与 Metal 加速（macOS 15+ Apple 芯片新配置默认使用 Haas-ja-v1.0，支持 CPU 与 Metal）。 |
+| **Linux x64** | **NVIDIA CUDA 12.8** 或 **Vulkan** | 文本翻译与 Whisper 可按需安装 GPU 运行库，支持经检测的独显与硬件核显并保留 CPU 回退；**Haas-ja-v1.0** 在 Linux x64 使用 CPU 推理。需要 glibc 2.38+、GCC 14 C++ 运行库及对应显卡驱动。 |
 | **Linux arm64** | **CPU 模式** | 本次未增加 GPU 后端。 |
 
 Linux GPU 支持需要安装对应运行库后启用：先在面板中安装“GPU 加速支持”，再查看所选模型的实际验证结果。双显卡 Linux 会通过 Vulkan 检测组件继续识别核显；只检测到 NVIDIA 不代表完整枚举已完成。
@@ -134,7 +134,7 @@ Linux GPU 支持需要安装对应运行库后启用：先在面板中安装“G
 除了实时和批量视频字幕，Javdex 还支持将影片的日文原版标题与剧情大意翻译为简体中文，覆盖单部即时翻译、后台批量翻译与刮削联动自动翻译三种方式：
 
 1. **配置文本翻译模型**：前往 **「设置 → AI 服务 → 功能」**，在 **「文本翻译」** 中选择：
-   - **`继承应用默认模型`**：调用你配置的云端服务商（如 DeepSeek、OpenAI、Claude、Google Gemini 等 API）进行联网翻译。
+   - **`继承应用默认模型`**：调用你配置的云端服务商（如 DeepSeek、OpenAI、Claude、Google Gemini 等 API）进行联网翻译。外部模型与各用途默认上下文上限为 **256K**，确认支持 32K 输出的模型单次最大输出默认提升至 **32,768 token**。
    - **本地模型** 使用设备上的模型离线翻译，可选 Hy-MT3 7B 或 Hy-MT3-1.8B。
 2. **单部即时翻译**：在任意影片详情页，点击右上角的 **「翻译资料」**，即可即时翻译该片标题与简介。
 3. **媒体库批量翻译与刮削自动翻译**：

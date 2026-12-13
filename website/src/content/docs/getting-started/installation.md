@@ -12,9 +12,9 @@ Javdex 桌面端支持 64 位 Windows、macOS（Apple Silicon 与 Intel 芯片�
 ## Windows 安装与配置
 
 ### 1. 安装包选择
-- **向导安装包 (`Javdex-Setup-0.9.4-x64.exe`)【推荐】**：
+- **向导安装包 (`Javdex-Setup-0.10.0-x64.exe`)【推荐】**：
   - 基于 NSIS 打包，支持自由选择安装路径，自动创建开始菜单和桌面快捷方式，支持完整卸载。
-- **免安装绿色压缩包 (`Javdex-Setup-0.9.4-x64.zip`)**：
+- **免安装绿色压缩包 (`Javdex-Setup-0.10.0-x64.zip`)**：
   - 解压至任意英文路径文件夹后，双击运行内部的 `Javdex.exe` 即可使用。适合便携携带或多版本测试。
 
 ### 2. Windows Defender SmartScreen 安全提示
@@ -31,8 +31,8 @@ Javdex 桌面端支持 64 位 Windows、macOS（Apple Silicon 与 Intel 芯片�
 ## macOS 安装与配置
 
 ### 1. 架构选择（Apple Silicon vs Intel）
-- **Apple Silicon 芯片 (`Javdex-0.9.4-arm64.dmg`)**：适用于配备 M1 / M2 / M3 / M4 系列芯片的 Mac 电脑。
-- **Intel 芯片 (`Javdex-0.9.4-x64.dmg`)**：适用于搭载 Intel 处理器的传统 Mac 电脑。
+- **Apple Silicon 芯片 (`Javdex-0.10.0-arm64.dmg`)**：适用于配备 M1 / M2 / M3 / M4 系列芯片的 Mac 电脑。
+- **Intel 芯片 (`Javdex-0.10.0-x64.dmg`)**：适用于搭载 Intel 处理器的传统 Mac 电脑。
 
 双击打开下载的 DMG 磁盘映像文件，将 `Javdex.app` 拖入系统的 `Applications`（应用程序）文件夹中即可完成安装。
 
@@ -58,18 +58,18 @@ xattr -dr com.apple.quarantine /Applications/Javdex.app
 ## Linux 安装与配置
 
 ### 1. 软件包格式选择
-- **AppImage 格式 (`Javdex-0.9.4-x86_64.AppImage`)**：
+- **AppImage 格式 (`Javdex-0.10.0-x86_64.AppImage`)**：
   - 通用可执行镜像，适用于几乎所有 Linux 发行版。
   - 下载后赋予可执行权限即可启动：
     ```bash
-    chmod +x Javdex-0.9.4-x86_64.AppImage
-    ./Javdex-0.9.4-x86_64.AppImage
+    chmod +x Javdex-0.10.0-x86_64.AppImage
+    ./Javdex-0.10.0-x86_64.AppImage
     ```
-- **DEB 软件包 (`Javdex-0.9.4-amd64.deb`)**：
+- **DEB 软件包 (`Javdex-0.10.0-amd64.deb`)**：
   - 适用于 Ubuntu、Debian、Linux Mint 等系统。
   - 安装命令：
     ```bash
-    sudo dpkg -i Javdex-0.9.4-amd64.deb
+    sudo dpkg -i Javdex-0.10.0-amd64.deb
     # 若有缺失依赖，可运行修复：
     sudo apt-get install -f
     ```

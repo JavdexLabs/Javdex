@@ -40,7 +40,7 @@ flowchart TB
     ScrapeSources["元数据服务与站点<br/>(JavDB / JavLibrary / MetaTube / Xslist / Gfriends)"]
   end
 
-  subgraph Core["2. 核心资料库引擎 (packages/library · Schema v22)"]
+  subgraph Core["2. 核心资料库引擎 (packages/library · Schema v23)"]
     Scanner["智能扫描器<br/>(11级正则提取 / 按文件名导入 + 二进制头时长探测)"]
     PendingCenter["任务中心 · 待确认 (/pending)<br/>(资源归属 · 刮削多选 · 演员冲突)"]
     SQLite[("SQLite 主数据库 (library.db · WAL)<br/>+ 官方图片库 (media_assets/ 可选加密)")]

@@ -7,6 +7,11 @@
   overflow: hidden;
 }
 
+/* Hidden parent details retain their own scroll position without driving the window backdrop. */
+:where([data-detail-pane]:not([data-stacked])) > .shell > [data-scroll-viewport] {
+  scroll-timeline-name: var(--detail-reading-timeline, none);
+}
+
 .footer {
   flex-shrink: 0;
 }
@@ -27,20 +32,4 @@
     padding-left: 20px;
     padding-right: 20px;
   }
-}
-
-.header {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  margin-bottom: 12px;
-  gap: 8px;
-}
-
-.headerContext {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  align-items: center;
-  overflow: hidden;
 }

@@ -54,7 +54,7 @@ function OrganizationCommandModal<TImpact, TResult>({
   completionErrorMessage,
   renderImpact
 }: CommandModalProps<TImpact, TResult>): JSX.Element {
-  const { impact, error, running, execute } = usePreviewCommand({
+  const { impact, error, running, retry, execute } = usePreviewCommand({
     loadImpact,
     command,
     canExecute,
@@ -64,15 +64,16 @@ function OrganizationCommandModal<TImpact, TResult>({
   return (
     <Modal
       title={title}
+      layout="impact"
       danger
       busy={running}
       closeDisabled={running}
-      confirmText={running ? '处理中…' : title}
+      confirmText={title}
       confirmDisabled={!impact || Boolean(impact && canExecute && !canExecute(impact))}
       onCancel={onCancel}
-      onConfirm={() => void execute()}
+      onConfirm={execute}
     >
-      <ClassificationDeleteNotice pending={!impact} error={error}>
+      <ClassificationDeleteNotice pending={!impact} error={error} onRetry={running ? undefined : () => void retry()}>
         {impact ? renderImpact(impact) : null}
       </ClassificationDeleteNotice>
     </Modal>

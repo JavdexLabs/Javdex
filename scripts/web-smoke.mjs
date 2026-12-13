@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { chromium } from 'playwright-core'
+import { standaloneVersion } from './web-resource-fixture.mjs'
 import { WebServer } from '../packages/http/src/server.ts'
 import { hashPassword } from '../packages/http/src/auth.ts'
 
@@ -26,7 +27,7 @@ const catalog = {
     const items = videos.filter(v => v.title.includes(query.get('q') || '') || v.code.includes(query.get('q') || ''))
     return { items: items.slice((page - 1) * 36, page * 36), total: items.length, page, pageSize: 36 }
   },
-  detail: id => ({ ...videos[id - 1], summary: '这是一条用于布局与播放验证的演示资料。浏览器直接读取原始视频，所有媒体库管理操作保留在桌面端。', maker: 'Javdex 演示', publisher: null, series: '周末放映', director: null, actresses: [{ id: 1, name: '演示演员' }], tags: [{ id: 1, name: '旅行' }, { id: 2, name: '纪录' }], images: [`/api/videos/${id}/images/1`], resources: [{ id: 1, name: '演示视频 · MP4', kind: 'local', mime: 'video/mp4', playable: true, reason: null }, { id: 2, name: '不支持的资源', kind: 'magnet', mime: null, playable: false, reason: '此资源不支持浏览器原生播放' }] }),
+  detail: id => ({ ...videos[id - 1], summary: '这是一条用于布局与播放验证的演示资料。浏览器直接读取原始视频，所有媒体库管理操作保留在桌面端。', maker: 'Javdex 演示', publisher: null, series: '周末放映', director: null, actresses: [{ id: 1, name: '演示演员' }], tags: [{ id: 1, name: '旅行' }, { id: 2, name: '纪录' }], images: [`/api/videos/${id}/images/1`], resources: [{ id: 1, ...standaloneVersion(1), name: '演示视频 · MP4', kind: 'local', mime: 'video/mp4', playable: true, reason: null }, { id: 2, ...standaloneVersion(2, 2), name: '不支持的资源', kind: 'magnet', mime: null, playable: false, reason: '此资源不支持浏览器原生播放' }] }),
   image: id => ({ body: fs.readFileSync(path.resolve(`website/assets/artwork/${artworks[(id - 1) % artworks.length]}.webp`)), mime: 'image/webp' }),
   media: () => ({ file: movie, stat: fs.statSync(movie), mime: 'video/mp4' })
 }

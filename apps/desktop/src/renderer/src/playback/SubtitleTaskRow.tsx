@@ -1,13 +1,18 @@
 import { useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Captions, Check, ChevronDown, ChevronUp, CircleAlert, Ellipsis, Pause, Play } from 'lucide-react'
 import type { SubtitleTaskCommand, SubtitleTaskStatus, SubtitleTaskView } from '@shared/desktop/subtitleTasks'
 import Button from '../components/Button'
+import ConfirmModal from '../components/ConfirmModal'
 import IconButton from '../components/IconButton'
 import FloatingLayer from '../components/FloatingLayer'
 import { DetailMenuItem, DetailMenuSeparator } from '../components/DetailMenu'
 import { subtitleProgress } from '../tasks/taskCenterState'
 import { playbackTime } from './playbackTime'
 import styles from './SubtitleTasks.module.css'
+
+type ConflictResolution = Extract<SubtitleTaskCommand, { action: 'resolve-conflict' }>
+type TaskAction = Exclude<Extract<SubtitleTaskCommand, { id: string }>, ConflictResolution>['action']
 
 const labels: Record<SubtitleTaskStatus, string> = {
   queued: '排队中', running: '生成中', paused: '已暂停', failed: '需处理', saving: '保存中',
@@ -27,22 +32,27 @@ export default function SubtitleTaskRow({ job, busy, error, execute }: {
   const name = taskName(job), detailId = useId(), menuId = useId()
   const [expanded, setExpanded] = useState(false), [menu, setMenu] = useState(false)
   const [confirm, setConfirm] = useState<'remove' | 'delete-output' | null>(null)
+  const [resolution, setResolution] = useState<ConflictResolution | null>(null)
+  const conflict = job.status === 'awaiting-save' ? job.saveConflict : undefined
   const menuButton = useRef<HTMLButtonElement>(null), firstMenuItem = useRef<HTMLButtonElement>(null)
   const attention = job.status === 'failed' || job.status === 'awaiting-save'
   const statusTone = attention ? 'warning' : job.status === 'completed' ? 'success' : ['running', 'saving'].includes(job.status) ? 'accent' : 'neutral'
   const progress = subtitleProgress(job)
   const canExport = job.status === 'completed' || job.status === 'awaiting-save'
-  const replaced = job.status === 'completed' && !job.outputName
+  const replaced = job.status === 'completed' && !job.outputName && !job.skippedExisting
   const canRemove = job.status !== 'saving'
   const primary = ['paused', 'failed'].includes(job.status) ? { action: 'resume', label: '继续', icon: <Play size={14} /> }
     : ['queued', 'running'].includes(job.status) ? { action: 'pause', label: '暂停', icon: <Pause size={14} /> }
-      : job.status === 'awaiting-save' ? { action: 'retry-save', label: '重试保存', icon: null }
+      : job.status === 'awaiting-save' && !conflict ? { action: 'retry-save', label: '重试保存', icon: null }
         : null
-  const command = (action: Extract<SubtitleTaskCommand, { id: string }>['action']): void => {
+  const command = (action: TaskAction): void => {
     setMenu(false)
     void execute({ action, id: job.id })
   }
   const requestRemoval = (action: 'remove' | 'delete-output'): void => { setMenu(false); setConfirm(action) }
+  const requestResolution = (decision: ConflictResolution['decision']): void => {
+    if (conflict) setResolution({ action: 'resolve-conflict', id: job.id, decision, revision: conflict.revision })
+  }
   return <section className={styles.row} aria-label={name} data-status={job.status}>
     <div className={styles.rowMain}>
       <div className={styles.identity}>
@@ -55,10 +65,10 @@ export default function SubtitleTaskRow({ job, busy, error, execute }: {
       <div className={styles.progressColumn}>
         <div className={styles.progressLabel}><span>{job.status === 'completed' ? '生成完成' : job.status === 'queued' ? '等待执行' : '生成进度'}</span><span>{progress == null ? '—' : `${progress}%`}</span></div>
         {progress != null && <progress className={styles.progress} max={100} value={progress} aria-label={`${name}生成进度`} />}
-        <p className={styles.progressHint}>{replaced ? '可另存本次结果' : job.status === 'completed' ? '字幕文件已保存' : job.output === 'bilingual' ? `已译 ${playbackTime(job.translatedSeconds)}` : `已识别 ${playbackTime(job.recognizedSeconds)}`}</p>
+        <p className={styles.progressHint}>{job.skippedExisting ? '已保留原字幕' : replaced ? '可另存本次结果' : job.status === 'completed' ? '字幕文件已保存' : job.output === 'bilingual' ? `已译 ${playbackTime(job.translatedSeconds)}` : `已识别 ${playbackTime(job.recognizedSeconds)}`}</p>
       </div>
       <span className={styles.status} data-tone={statusTone}>
-        {attention ? <CircleAlert size={13} /> : job.status === 'completed' ? <Check size={13} /> : <span className={styles.dot} />}{replaced ? '已替换' : labels[job.status]}
+        {attention ? <CircleAlert size={13} /> : job.status === 'completed' ? <Check size={13} /> : <span className={styles.dot} />}{job.skippedExisting ? '已跳过' : conflict ? '待确认' : replaced ? '已替换' : labels[job.status]}
       </span>
       <div className={styles.actions}>
         {primary ? <Button size="sm" disabled={busy} onClick={() => command(primary.action as 'resume' | 'pause' | 'retry-save')}>{primary.icon}{primary.label}</Button>
@@ -79,20 +89,38 @@ export default function SubtitleTaskRow({ job, busy, error, execute }: {
             <DetailMenuItem ref={firstMenuItem} onClick={() => { setMenu(false); setExpanded(!expanded) }}>{expanded ? '收起详情' : '查看详情'}</DetailMenuItem>
             {canExport && <><DetailMenuItem disabled={busy} onClick={() => command('save-as')}>另存／替换</DetailMenuItem><DetailMenuItem disabled={busy} onClick={() => command('export-srt')}>导出 SRT</DetailMenuItem></>}
             {canRemove && <DetailMenuSeparator />}
-            {job.status === 'completed' && job.outputName && <DetailMenuItem danger disabled={busy} onClick={() => requestRemoval('delete-output')}>删除生成字幕</DetailMenuItem>}
+            {job.status === 'completed' && job.outputName && job.canDeleteOutput !== false && <DetailMenuItem danger disabled={busy} onClick={() => requestRemoval('delete-output')}>删除生成字幕</DetailMenuItem>}
             {canRemove && <DetailMenuItem danger disabled={busy} onClick={() => requestRemoval('remove')}>移除任务</DetailMenuItem>}
           </div>
         </FloatingLayer>
       </div>
     </div>
+    {conflict && <div className={`${styles.confirm} ${styles.conflict}`} role="group" aria-label="同名字幕处理">
+      <div>
+        <strong>同名字幕已存在</strong>
+        <p className={styles.confirmText}>{conflict.name}</p>
+      </div>
+      <div className={styles.confirmActions}>
+        <Button size="sm" disabled={busy} onClick={() => requestResolution('discard')}>丢弃本次</Button>
+        <Button size="sm" variant="primary" disabled={busy} onClick={() => requestResolution('overwrite')}>覆盖保存</Button>
+      </div>
+    </div>}
+    {resolution && conflict?.revision === resolution.revision && createPortal(
+      <ConfirmModal title={resolution.decision === 'overwrite' ? '覆盖已有字幕？' : '丢弃本次生成结果？'}
+        confirmText={resolution.decision === 'overwrite' ? '确认覆盖' : '确认丢弃'} cancelText="返回" danger busy={busy}
+        onCancel={() => setResolution(null)} onConfirm={() => { void execute(resolution); setResolution(null) }}>
+        {resolution.decision === 'overwrite'
+          ? `将用本次生成的字幕替换「${conflict.name}」。`
+          : `保留「${conflict.name}」，移除本次任务和中间结果。下次需要重新生成。`}
+      </ConfirmModal>, document.body)}
     {(job.error || error) && <div className={styles.feedback} data-tone={error ? 'danger' : 'warning'} role={error ? 'alert' : undefined}>
       <CircleAlert size={14} /><span className={styles.feedbackText}>{error || job.error}</span>
-      <Button size="sm" variant="ghost" aria-expanded={expanded} aria-controls={detailId} onClick={() => setExpanded(!expanded)}>{expanded ? '收起详情' : '查看详情'}{expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</Button>
+      {!conflict && <Button size="sm" variant="ghost" aria-expanded={expanded} aria-controls={detailId} onClick={() => setExpanded(!expanded)}>{expanded ? '收起详情' : '查看详情'}{expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</Button>}
     </div>}
     {expanded && <div id={detailId} className={styles.details}>
       <dl className={styles.detailGrid}>
         <div><dt>影片</dt><dd>{name}</dd></div>
-        <div><dt>输出文件</dt><dd>{job.outputName ?? (replaced ? '已由其他任务替换' : '保存后显示文件名')}</dd></div>
+        <div><dt>输出文件</dt><dd>{conflict?.name ?? job.outputName ?? (job.skippedExisting ? '已保留原字幕' : replaced ? '已由其他任务替换' : '保存后显示文件名')}</dd></div>
         <div><dt>处理进度</dt><dd>识别 {playbackTime(job.recognizedSeconds)}{job.output === 'bilingual' && ` · 翻译 ${playbackTime(job.translatedSeconds)}`} / {playbackTime(job.duration)}</dd></div>
         {job.status === 'queued' && <div><dt>排队说明</dt><dd>等待前面的任务，或等待其他影片播放结束。</dd></div>}
         {(error || job.error) && <div><dt>问题详情</dt><dd className={styles.error}>{error || job.error}</dd></div>}

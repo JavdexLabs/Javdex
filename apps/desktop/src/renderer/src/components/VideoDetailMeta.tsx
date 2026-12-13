@@ -8,9 +8,12 @@ import type {
   VideoResourceDetail
 } from '@shared/videoTypes'
 import { VIDEO_BATCH_SCRAPE_STATUS_OPTIONS } from '@shared/videoScrapeTypes'
+import { isHttpStrmResource } from '@shared/videoResourceLinks'
+import { canPlayBuiltinResource } from '@shared/desktop/playback'
 import MetaLink from './MetaLink'
 import DetailIconButton from './DetailIconButton'
 import { DetailMenuAnchor, DetailMenuItem, DetailMenuPanel, DetailMenuSeparator } from './DetailMenu'
+import { moveMenuItemFocus } from '../lib/menuNavigation'
 import EmptyState from './EmptyState'
 import DetailSectionTitle from './DetailSectionTitle'
 import { DetailSection, DetailSectionActions, DetailSectionCount, DetailSectionHead } from './DetailSection'
@@ -22,11 +25,10 @@ import {
 } from '../listView/listNavigation'
 import { useEscapeKey } from '../hooks/useEscapeKey'
 import { isDismissExemptPortaledTarget } from '../lib/dismissLayerGuards'
-import { VIDEO_RESOURCE_KIND_LABELS } from './videoResourcePresentation'
+import { canMoveResourceIndividually, formatFileSize, VIDEO_RESOURCE_KIND_LABELS } from './videoResourcePresentation'
 import ScrapeStatusBadge from './ScrapeStatusBadge'
 import styles from './VideoDetailMeta.module.css'
 import SubtitleTasksModal from '../playback/SubtitleTasksModal'
-import { useDesktopSession } from '../desktop/DesktopSessionContext'
 
 export type VideoPrimaryMetaItem =
   | { key: string; label: string; type: 'text'; value: string }
@@ -68,19 +70,6 @@ function formatDuration(seconds: number): string {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  const units = ['KB', 'MB', 'GB', 'TB'] as const
-  let size = bytes
-  let unitIndex = -1
-  do {
-    size /= 1024
-    unitIndex += 1
-  } while (size >= 1024 && unitIndex < units.length - 1)
-  const rounded = size >= 100 ? size.toFixed(0) : size.toFixed(1)
-  return `${rounded} ${units[unitIndex]}`
-}
-
 export function getVideoScrapeStatusLabel(status: ScrapedStatus): string {
   return VIDEO_BATCH_SCRAPE_STATUS_OPTIONS.find((option) => option.id === status)?.label ?? '未知'
 }
@@ -89,7 +78,7 @@ export function buildVideoPrimaryMetaItems(video: VideoDetail): VideoPrimaryMeta
   const items: VideoPrimaryMetaItem[] = []
 
   if (!isBlank(video.release_date)) {
-    items.push({ key: 'release_date', label: '发行日期', type: 'text', value: video.release_date!.trim() })
+    items.push({ key: 'release_date', label: video.personal ? '拍摄日期' : '发行日期', type: 'text', value: video.release_date!.trim() })
   }
   const durationSeconds = video.resolved_duration_seconds
   if (durationSeconds != null && durationSeconds > 0) {
@@ -182,32 +171,63 @@ function buildRecordItems(video: VideoDetail): SecondaryItem[] {
 function ResourceReassignmentMenuItems({
   resource,
   onClose,
-  onSetPrimaryResource,
+  onMoveResource,
   onSplitResource
 }: {
   resource: VideoResourceDetail
   onClose: () => void
-  onSetPrimaryResource?: (resourceId: number) => void
+  onMoveResource?: (resource: VideoResourceDetail) => void
   onSplitResource?: (resource: VideoResourceDetail) => void
 }): JSX.Element {
   return (
     <>
-      <DetailMenuItem
+      {onMoveResource && canMoveResourceIndividually(resource) && <DetailMenuItem
         onClick={() => {
           onClose()
-          onSetPrimaryResource?.(resource.id)
+          onMoveResource(resource)
         }}
       >
-        设为主资源
-      </DetailMenuItem>
-      <DetailMenuItem
+        移动到其它媒体库
+      </DetailMenuItem>}
+      {!resource.is_primary && onSplitResource && <DetailMenuItem
         onClick={() => {
           onClose()
-          onSplitResource?.(resource)
+          onSplitResource(resource)
         }}
       >
         拆分为独立影片
-      </DetailMenuItem>
+      </DetailMenuItem>}
+    </>
+  )
+}
+
+function useResourceDetailMenu() {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const closeMenu = (): void => {
+    triggerRef.current?.focus({ preventScroll: true })
+    setMenuOpen(false)
+  }
+  useEscapeKey(closeMenu, menuOpen)
+  useEffect(() => {
+    if (!menuOpen) return
+    const onDocClick = (event: MouseEvent): void => {
+      const target = event.target as Node
+      if (!menuRef.current?.contains(target) && !isDismissExemptPortaledTarget(target)) setMenuOpen(false)
+    }
+    document.addEventListener('mousedown', onDocClick)
+    return () => document.removeEventListener('mousedown', onDocClick)
+  }, [menuOpen])
+  return { menuOpen, setMenuOpen, menuRef, triggerRef, closeMenu }
+}
+
+function ResourceBadges({ resource }: { resource: VideoResourceDetail }) {
+  return (
+    <>
+      {resource.part_number && <span className={styles.badge}>CD{resource.part_number}</span>}
+      {resource.quality && <span className={styles.badge} title={resource.quality}>{resource.quality}</span>}
+      {!!resource.is_missing && <span className={styles.badge} data-tone="warning">文件缺失</span>}
     </>
   )
 }
@@ -218,7 +238,6 @@ function VideoLocalResourceRow({
   onOpenResource,
   onBuiltinResource,
   onRevealResource,
-  onSetPrimaryResource,
   onSplitResource,
   onMoveResource,
   onEditResource,
@@ -229,16 +248,13 @@ function VideoLocalResourceRow({
   onOpenResource?: (resourceId: number, player?: 'external') => void
   onBuiltinResource?: (resourceId: number) => void
   onRevealResource?: (resourceId: number) => void
-  onSetPrimaryResource?: (resourceId: number) => void
   onSplitResource?: (resource: VideoResourceDetail) => void
   onMoveResource?: (resource: VideoResourceDetail) => void
   onEditResource?: (resource: VideoResourceDetail) => void
   onRemoveResource?: (resource: VideoResourceDetail) => void
 }): JSX.Element {
-  const [menuOpen, setMenuOpen] = useState(false)
+  const { menuOpen, setMenuOpen, menuRef, triggerRef, closeMenu } = useResourceDetailMenu()
   const [subtitlesOpen, setSubtitlesOpen] = useState(false)
-  const { session } = useDesktopSession()
-  const menuRef = useRef<HTMLDivElement>(null)
   const path = resource.display_locator.trim()
   const title = localResourceDisplayName(resource, multiResources) ?? fileBaseName(path)
   const isPrimary = Boolean(resource.is_primary)
@@ -251,29 +267,16 @@ function VideoLocalResourceRow({
       : null
   ].filter(Boolean) as Array<{ key: string; label: string; value: string }>
 
-  useEscapeKey(() => setMenuOpen(false), menuOpen)
-
-  useEffect(() => {
-    if (!menuOpen) return
-    const onDocClick = (event: MouseEvent): void => {
-      const target = event.target as Node
-      if (menuRef.current?.contains(target)) return
-      if (isDismissExemptPortaledTarget(target)) return
-      setMenuOpen(false)
-    }
-    document.addEventListener('mousedown', onDocClick)
-    return () => document.removeEventListener('mousedown', onDocClick)
-  }, [menuOpen])
-
   return (
     <div data-resource-row className={styles.file}>
       <div className={styles.fileMain}>
         <div className={styles.labelRow}>
-          <span className={styles.fileLabel}>{title}</span>
+          <span className={styles.fileLabel} title={title}>{title}</span>
           <span className={styles.badge}>{VIDEO_RESOURCE_KIND_LABELS.local}</span>
-          {isPrimary ? (
-            <span className={styles.badge} title="顶部播放将使用此资源">
-              主资源
+          <ResourceBadges resource={resource} />
+          {isPrimary && (resource.part_number ?? 1) === 1 ? (
+            <span className={styles.badge} data-tone="accent" title="顶部播放将使用此资源">
+              默认首盘
             </span>
           ) : null}
         </div>
@@ -287,18 +290,22 @@ function VideoLocalResourceRow({
             ))}
           </div>
         ) : null}
-        {!isBlank(path) ? <div className={styles.path}>{path}</div> : null}
+        {!isBlank(path) ? <div className={styles.path} title={path}>{path}</div> : null}
       </div>
       <div className={styles.actions}>
         <DetailIconButton
           className={styles.resourceAction}
           icon={<Play {...UI_ICON} />}
           label="播放此文件"
+          disabled={!!resource.is_missing}
           onClick={() => onOpenResource?.(resource.id)}
         />
-        <DetailMenuAnchor ref={menuRef}>
+        <DetailMenuAnchor ref={menuRef} onKeyDown={moveMenuItemFocus} onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false)
+        }}>
           <DetailIconButton
             className={styles.resourceAction}
+            ref={triggerRef}
             icon={<Ellipsis {...UI_ICON} />}
             label="更多"
             aria-haspopup="menu"
@@ -307,60 +314,48 @@ function VideoLocalResourceRow({
           />
           {menuOpen ? (
             <DetailMenuPanel>
-              {onBuiltinResource && <DetailMenuItem onClick={() => { setMenuOpen(false); onBuiltinResource(resource.id) }}>
+              {!resource.is_missing && onBuiltinResource && <DetailMenuItem onClick={() => { closeMenu(); onBuiltinResource(resource.id) }}>
                 内置播放
               </DetailMenuItem>}
-              {onOpenResource && <DetailMenuItem onClick={() => { setMenuOpen(false); onOpenResource(resource.id, 'external') }}>
+              {!resource.is_missing && onOpenResource && <DetailMenuItem onClick={() => { closeMenu(); onOpenResource(resource.id, 'external') }}>
                 外部播放
               </DetailMenuItem>}
-              {session.mode === 'local' && <DetailMenuItem onClick={() => {
-                // Keep a persistent focus target when the menu item unmounts.
-                menuRef.current?.querySelector<HTMLButtonElement>(':scope > button')?.focus()
-                setMenuOpen(false)
+              <DetailMenuItem onClick={() => {
+                closeMenu()
                 setSubtitlesOpen(true)
-              }}>字幕管理</DetailMenuItem>}
+              }}>字幕管理</DetailMenuItem>
               <DetailMenuItem
                 onClick={() => {
-                  setMenuOpen(false)
+                  closeMenu()
                   onEditResource?.(resource)
                 }}
               >
-                编辑标签
+                编辑名称
               </DetailMenuItem>
-              <DetailMenuItem
+              {onRevealResource && <DetailMenuItem
                 onClick={() => {
-                  setMenuOpen(false)
-                  onRevealResource?.(resource.id)
+                  closeMenu()
+                  onRevealResource(resource.id)
                 }}
               >
                 在文件夹中显示
-              </DetailMenuItem>
-              <DetailMenuItem
-                onClick={() => {
-                  setMenuOpen(false)
-                  onMoveResource?.(resource)
-                }}
-              >
-                移动到其它媒体库
-              </DetailMenuItem>
-              {!isPrimary ? (
-                <ResourceReassignmentMenuItems
-                  resource={resource}
-                  onClose={() => setMenuOpen(false)}
-                  onSetPrimaryResource={onSetPrimaryResource}
-                  onSplitResource={onSplitResource}
-                />
-              ) : null}
-              <DetailMenuSeparator />
-              <DetailMenuItem
+              </DetailMenuItem>}
+              <ResourceReassignmentMenuItems
+                resource={resource}
+                onClose={closeMenu}
+                onMoveResource={onMoveResource}
+                onSplitResource={onSplitResource}
+              />
+              {onRemoveResource && <DetailMenuSeparator />}
+              {onRemoveResource && <DetailMenuItem
                 danger
                 onClick={() => {
-                  setMenuOpen(false)
+                  closeMenu()
                   onRemoveResource?.(resource)
                 }}
               >
                 删除本地文件
-              </DetailMenuItem>
+              </DetailMenuItem>}
             </DetailMenuPanel>
           ) : null}
         </DetailMenuAnchor>
@@ -373,26 +368,26 @@ function VideoLocalResourceRow({
 function VideoLinkResourceRow({
   resource,
   onOpenResource,
+  onBuiltinResource,
   onRevealResource,
   onReadResourceLocator,
   onEditResource,
-  onSetPrimaryResource,
   onSplitResource,
   onMoveResource,
   onRemoveResource
 }: {
   resource: VideoResourceDetail
-  onOpenResource?: (resourceId: number) => void
+  onOpenResource?: (resourceId: number, player?: 'external') => void
+  onBuiltinResource?: (resourceId: number) => void
   onRevealResource?: (resourceId: number) => void
   onReadResourceLocator?: (resourceId: number) => Promise<string | null>
   onEditResource?: (resource: VideoResourceDetail) => void
-  onSetPrimaryResource?: (resourceId: number) => void
   onSplitResource?: (resource: VideoResourceDetail) => void
   onMoveResource?: (resource: VideoResourceDetail) => void
   onRemoveResource?: (resource: VideoResourceDetail) => void
 }): JSX.Element {
-  const [menuOpen, setMenuOpen] = useState(false)
-  const menuRef = useRef<HTMLDivElement>(null)
+  const { menuOpen, setMenuOpen, menuRef, triggerRef, closeMenu } = useResourceDetailMenu()
+  const [subtitlesOpen, setSubtitlesOpen] = useState(false)
   const [fullLink, setFullLink] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const kind = VIDEO_RESOURCE_KIND_LABELS[resource.kind]
@@ -400,6 +395,8 @@ function VideoLinkResourceRow({
   const title = resource.display_name?.trim() || masked
   const isPrimary = Boolean(resource.is_primary)
   const isStrm = Boolean(resource.strm_source_path)
+  const playableStrm = isHttpStrmResource(resource)
+  const playable = canPlayBuiltinResource(resource)
 
   const copyFullLink = async (): Promise<void> => {
     const locator = fullLink ?? (await onReadResourceLocator?.(resource.id))
@@ -418,27 +415,17 @@ function VideoLinkResourceRow({
     if (locator) setFullLink(locator)
   }
 
-  useEscapeKey(() => setMenuOpen(false), menuOpen)
-
-  useEffect(() => {
-    if (!menuOpen) return
-    const onDocClick = (event: MouseEvent): void => {
-      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false)
-    }
-    document.addEventListener('mousedown', onDocClick)
-    return () => document.removeEventListener('mousedown', onDocClick)
-  }, [menuOpen])
-
   return (
     <div data-resource-row className={styles.file}>
       <div className={styles.fileMain}>
         <div className={styles.labelRow}>
-          <span className={styles.fileLabel}>{title}</span>
+          <span className={styles.fileLabel} title={title}>{title}</span>
           <span className={styles.badge}>{kind}</span>
           {isStrm ? <span className={styles.badge}>STRM 托管</span> : null}
-          {isPrimary ? (
-            <span className={styles.badge} title="顶部播放将打开此资源">
-              主资源
+          <ResourceBadges resource={resource} />
+          {isPrimary && (resource.part_number ?? 1) === 1 ? (
+            <span className={styles.badge} data-tone="accent" title="顶部播放将打开此资源">
+              默认首盘
             </span>
           ) : null}
         </div>
@@ -465,13 +452,17 @@ function VideoLinkResourceRow({
         />
         <DetailIconButton
           className={styles.resourceAction}
-          icon={<ExternalLink {...UI_ICON} />}
-          label={`打开${kind}`}
+          icon={playable ? <Play {...UI_ICON} /> : <ExternalLink {...UI_ICON} />}
+          label={playableStrm ? '播放 STRM' : playable ? `播放${kind}` : `打开${kind}`}
+          disabled={!!resource.is_missing}
           onClick={() => onOpenResource?.(resource.id)}
         />
-        <DetailMenuAnchor ref={menuRef}>
+        <DetailMenuAnchor ref={menuRef} onKeyDown={moveMenuItemFocus} onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false)
+        }}>
           <DetailIconButton
             className={styles.resourceAction}
+            ref={triggerRef}
             icon={<Ellipsis {...UI_ICON} />}
             label="更多"
             aria-haspopup="menu"
@@ -480,63 +471,68 @@ function VideoLinkResourceRow({
           />
           {menuOpen ? (
             <DetailMenuPanel>
+              {playable && <>
+                {!resource.is_missing && onBuiltinResource && <DetailMenuItem onClick={() => {
+                  closeMenu()
+                  onBuiltinResource(resource.id)
+                }}>使用内置播放器打开</DetailMenuItem>}
+                {!resource.is_missing && onOpenResource && <DetailMenuItem onClick={() => {
+                  closeMenu()
+                  onOpenResource(resource.id, 'external')
+                }}>使用外部播放器打开</DetailMenuItem>}
+                {playableStrm && <DetailMenuItem onClick={() => {
+                  closeMenu()
+                  setSubtitlesOpen(true)
+                }}>字幕管理</DetailMenuItem>}
+              </>}
               <DetailMenuItem
                 onClick={() => {
-                  setMenuOpen(false)
+                  closeMenu()
                   setFullLink(null)
                   onEditResource?.(resource)
                 }}
               >
                 编辑资源信息
               </DetailMenuItem>
-              {isStrm ? (
+              {isStrm && onRevealResource ? (
                 <DetailMenuItem
                   onClick={() => {
-                    setMenuOpen(false)
-                    onRevealResource?.(resource.id)
+                    closeMenu()
+                    onRevealResource(resource.id)
                   }}
                 >
                   在文件夹中显示
                 </DetailMenuItem>
               ) : null}
+              <ResourceReassignmentMenuItems
+                resource={resource}
+                onClose={closeMenu}
+                onMoveResource={onMoveResource}
+                onSplitResource={onSplitResource}
+              />
               <DetailMenuItem
                 onClick={() => {
-                  setMenuOpen(false)
-                  onMoveResource?.(resource)
-                }}
-              >
-                移动到其它媒体库
-              </DetailMenuItem>
-              {!isPrimary ? (
-                <ResourceReassignmentMenuItems
-                  resource={resource}
-                  onClose={() => setMenuOpen(false)}
-                  onSetPrimaryResource={onSetPrimaryResource}
-                  onSplitResource={onSplitResource}
-                />
-              ) : null}
-              <DetailMenuItem
-                onClick={() => {
-                  setMenuOpen(false)
+                  closeMenu()
                   void toggleFullLink()
                 }}
               >
                 {fullLink ? '隐藏完整链接' : '查看完整链接'}
               </DetailMenuItem>
-              <DetailMenuSeparator />
-              <DetailMenuItem
+              {onRemoveResource && <DetailMenuSeparator />}
+              {onRemoveResource && <DetailMenuItem
                 danger
                 onClick={() => {
-                  setMenuOpen(false)
+                  closeMenu()
                   onRemoveResource?.(resource)
                 }}
               >
                 {isStrm ? '删除 STRM 源文件' : '移除链接资源'}
-              </DetailMenuItem>
+              </DetailMenuItem>}
             </DetailMenuPanel>
           ) : null}
         </DetailMenuAnchor>
       </div>
+      {subtitlesOpen && <SubtitleTasksModal target={{ libraryId: resource.library_id, videoId: resource.video_id, resourceId: resource.id }} onClose={() => setSubtitlesOpen(false)} />}
     </div>
   )
 }
@@ -614,7 +610,6 @@ export function VideoDetailSecondaryMeta({
   onRevealResource,
   onReadResourceLocator,
   onEditResource,
-  onSetPrimaryResource,
   onSplitResource,
   onMoveResource,
   onRemoveResource,
@@ -626,7 +621,6 @@ export function VideoDetailSecondaryMeta({
   onRevealResource?: (resourceId: number) => void
   onReadResourceLocator?: (resourceId: number) => Promise<string | null>
   onEditResource?: (resource: VideoResourceDetail) => void
-  onSetPrimaryResource?: (resourceId: number) => void
   onSplitResource?: (resource: VideoResourceDetail) => void
   onMoveResource?: (resource: VideoResourceDetail) => void
   onRemoveResource?: (resource: VideoResourceDetail) => void
@@ -635,7 +629,7 @@ export function VideoDetailSecondaryMeta({
   const multiResources = video.resources.length > 1
 
   return (
-    <div className={styles.sections}>
+    <div className={styles.sections} role="region" aria-label="影片资源">
       <DetailSection>
         <DetailSectionHead>
           <DetailSectionTitle grow>影片资源</DetailSectionTitle>
@@ -660,7 +654,6 @@ export function VideoDetailSecondaryMeta({
                   onOpenResource={onOpenResource}
                   onBuiltinResource={onBuiltinResource}
                   onRevealResource={onRevealResource}
-                  onSetPrimaryResource={onSetPrimaryResource}
                   onSplitResource={onSplitResource}
                   onMoveResource={onMoveResource}
                   onEditResource={onEditResource}
@@ -671,10 +664,10 @@ export function VideoDetailSecondaryMeta({
                   key={resource.id}
                   resource={resource}
                   onOpenResource={onOpenResource}
+                  onBuiltinResource={onBuiltinResource}
                   onRevealResource={onRevealResource}
                   onReadResourceLocator={onReadResourceLocator}
                   onEditResource={onEditResource}
-                  onSetPrimaryResource={onSetPrimaryResource}
                   onSplitResource={onSplitResource}
                   onMoveResource={onMoveResource}
                   onRemoveResource={onRemoveResource}

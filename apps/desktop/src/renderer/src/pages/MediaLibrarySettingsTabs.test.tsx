@@ -27,6 +27,7 @@ afterEach(() => {
 })
 
 const library = {
+  productionType: 'studio',
   id: 1,
   name: '测试媒体库',
   icon: 'library',
@@ -48,19 +49,45 @@ const library = {
   archivedRootCount: 0
 } satisfies MediaLibraryDetail
 
-describe('ScanSettingsTab', () => {
-  it('builds domain-correct deep links for scan identities and scrape candidates', async () => {
-    const { scanAuditPendingCenterPath } = await import('./MediaLibrarySettingsTabs')
-    assert.equal(
-      scanAuditPendingCenterPath(7, { domain: 'scan', id: 'identity-4' }),
-      '/pending?type=scan&item=scan%3Aidentity-4&lib=7'
-    )
-    assert.equal(
-      scanAuditPendingCenterPath(7, { domain: 'scrape', id: '8' }),
-      '/pending?type=scrape&item=scrape%3A8'
-    )
-  })
+it('offers explicit remount confirmation only for the affected local root', async () => {
+  const { SourcesSettingsTab } = await import('./MediaLibrarySettingsTabs')
+  const preview = {
+    libraryId: 1, rootId: 7, path: '/media', libraryRevision: 1, impactRevision: 'a'.repeat(64),
+    previousDeviceId: '23', currentDeviceId: '35', resourceCount: 3, pendingScanResourceCount: 0,
+    unrecognizedFileCount: 0
+  }
+  const root = {
+    id: 7, libraryId: 1, path: '/media', normalizedPath: '/media', realPath: '/media',
+    normalizedRealPath: '/media', deviceId: '23', inode: '97', position: 0, state: 'disabled' as const,
+    createdAt: library.createdAt, updatedAt: library.updatedAt
+  }
+  const calls: unknown[] = []
+  const unused = async () => { assert.fail('expected an explicit confirmation') }
+  const render = (remoteMode: boolean, changed: boolean) => (
+    <SourcesSettingsTab
+      library={{ ...library, roots: [root] }}
+      remoteMode={remoteMode} formDisabled={false} addRoots={unused}
+      requestRootMigration={unused} requestRootRemoval={unused} cancelRootRemoval={unused} toggleRoot={unused}
+      remounts={changed ? new Map([[root.id, preview]]) : new Map()}
+      requestRootRemount={value => calls.push(value)}
+    />
+  )
+  await act(async () => { renderer = TestRenderer.create(render(false, true)) })
+  const actions = () => renderer!.root.findAllByType('button').map(nodeText)
+  assert.match(nodeText(renderer!.root), /已停用 · 挂载设备号已变化/)
+  assert.ok(!actions().includes('启用') && !actions().includes('移除'))
+  const remount = renderer!.root.findAllByType('button').find(button => nodeText(button) === '重新确认挂载')
+  assert.ok(remount)
+  await act(async () => remount.props.onClick())
+  assert.deepEqual(calls, [preview])
+  for (const normal of [render(true, true), render(false, false)]) {
+    await act(async () => renderer!.update(normal))
+    assert.ok(actions().includes('启用') && actions().includes('移除'))
+    assert.ok(!actions().includes('重新确认挂载'))
+  }
+})
 
+describe('ScanSettingsTab', () => {
   it('renders scan rule defaults and saves switch changes immediately', async () => {
     const { ScanSettingsTab } = await import('./MediaLibrarySettingsTabs')
     const updates: Array<[string, unknown]> = []
@@ -81,8 +108,6 @@ describe('ScanSettingsTab', () => {
             refreshLatest: async () => undefined
           } as never}
           latestScanSummary={null}
-          selectedScanMetric={null}
-          setSelectedScanMetric={() => undefined}
           configDraft={DEFAULT_MEDIA_LIBRARY_CONFIG}
           updateConfigImmediately={async (key, value) => {
             updates.push([key, value])
@@ -120,7 +145,7 @@ it('distinguishes scan history loading, failure with retry and an empty result',
       scan={{running:false,cancelling:false,activeRunId:null,progress:null,error:null,latest:null,
         latestLoading,latestError,start:async()=>undefined,cancel:async()=>undefined,
         refreshLatest:async()=>{retries++}} as never}
-      latestScanSummary={null} selectedScanMetric={null} setSelectedScanMetric={()=>undefined}
+      latestScanSummary={null}
       configDraft={DEFAULT_MEDIA_LIBRARY_CONFIG} updateConfigImmediately={async()=>undefined}
       formDisabled={false} navigate={()=>undefined}/>
   )
@@ -135,26 +160,31 @@ it('distinguishes scan history loading, failure with retry and an empty result',
   await act(async()=>renderer!.update(render(false,null)))
   assert.match(nodeText(renderer!.root),/尚无扫描记录/)
 })
-it('feeds summary-only history into the paged panel and refreshes pages when the header revision advances',async()=>{
- const {ScanSettingsTab}=await import('./MediaLibrarySettingsTabs')
- const summary:import('@shared/libraryTypes').LibraryScanSummary={libraryId:1,runId:'header-only',configRevision:1,trigger:'manual',startedAt:'2026-09-11T00:00:00Z',finishedAt:'2026-09-11T00:01:00Z',status:'success',scannedFiles:0,resourcesAdded:0,resourcesUpdated:0,resourcesRemoved:0,primaryResourcesPromoted:0,videosDeleted:0,skippedFiles:0,failedFiles:0,pendingScanGroups:0,pendingScanResources:0,offlineFolders:[],errorSummary:null}
- const calls:unknown[]=[]
- window.api.scan.getLatest=async()=>{throw new Error('Full snapshot forbidden')}
- window.api.scan.getAuditViewPage=async(snapshot,query)=>{calls.push({snapshot,query});return{snapshot,auditAvailable:false,items:[],total:0,attentionBadgeCount:0,limit:100,offset:0,anchorOffset:null}}
- window.api.scan.pendingAuditPresence=async(_libraryId,ids)=>ids
- window.setTimeout=setTimeout as unknown as typeof window.setTimeout
- window.clearTimeout=clearTimeout as unknown as typeof window.clearTimeout
- window.requestAnimationFrame=callback=>setTimeout(()=>callback(0),0) as unknown as number
- window.cancelAnimationFrame=id=>clearTimeout(id)
- const render=(revision:number)=><ScanSettingsTab libraryId={1} library={library}
-  scan={{running:false,cancelling:false,activeRunId:null,progress:null,error:null,latest:{summary,snapshot:null,unrecognizedCount:0},latestRevision:revision,latestLoading:false,latestError:null,result:null,start:async()=>undefined,cancel:async()=>undefined,refreshLatest:async()=>undefined}}
-  latestScanSummary={summary} selectedScanMetric={null} setSelectedScanMetric={()=>undefined}
-  configDraft={DEFAULT_MEDIA_LIBRARY_CONFIG} updateConfigImmediately={async()=>undefined} formDisabled={false} navigate={()=>undefined}/>
- await act(async()=>{renderer=TestRenderer.create(render(1));await new Promise(resolve=>setTimeout(resolve,20))})
- assert.ok(calls.length>0)
- const first=calls.length
- await act(async()=>{renderer!.update(render(2));await new Promise(resolve=>setTimeout(resolve,20))})
- assert.ok(calls.length>first)
- for(const call of calls){const request=call as {snapshot:{runId:string};query:{limit:number}};assert.equal(request.snapshot.runId,'header-only');assert.equal(request.query.limit,100)}
- assert.match(nodeText(renderer!.root),/审计|明细/)
+
+it('opens the library scan details in the task center without querying pages in settings', async () => {
+  const { ScanSettingsTab } = await import('./MediaLibrarySettingsTabs')
+  const summary = {
+    libraryId: 1, runId: 'header-only', configRevision: 1, trigger: 'manual',
+    startedAt: '2026-09-11T00:00:00Z', finishedAt: '2026-09-11T00:01:00Z',
+    status: 'completed_with_errors', scannedFiles: 33, resourcesAdded: 2, resourcesUpdated: 0, resourcesRemoved: 0,
+    primaryResourcesPromoted: 0, videosDeleted: 0, skippedFiles: 30, failedFiles: 1, pendingScanGroups: 0,
+    pendingScanResources: 0, offlineFolders: [], errorSummary: 'failed'
+  } satisfies import('@shared/libraryTypes').LibraryScanSummary
+  const routes: unknown[] = []
+  let reads = 0
+  window.api.scan.getAuditViewPage = async () => { reads++; throw new Error('Unexpected page query') }
+  await act(async () => {
+    renderer = TestRenderer.create(
+      <ScanSettingsTab libraryId={library.id} library={library} scan={{ running: false } as never}
+        latestScanSummary={summary} configDraft={DEFAULT_MEDIA_LIBRARY_CONFIG}
+        updateConfigImmediately={async () => undefined} formDisabled={false} navigate={path => { routes.push(path) }} />
+    )
+  })
+  assert.match(nodeText(renderer!.root), /33 个文件/)
+  assert.doesNotMatch(nodeText(renderer!.root), /异常与待办/)
+  const open = renderer!.root.findAllByType('button').find(node => nodeText(node) === '查看扫描明细')
+  assert.ok(open)
+  await act(async () => open.props.onClick())
+  assert.deepEqual(routes, ['/tasks?tab=scan&library=1'])
+  assert.equal(reads, 0)
 })

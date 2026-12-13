@@ -1,3 +1,5 @@
+import { PLAYBACK_FILTERS } from '../videoTypes'
+import { playbackPlanSchema } from '../playbackVersions'
 import { backupRequestSchema } from '../protocol/backup'
 import { actressProfileEditFieldsSchema } from '../actressEditContract'
 import { z } from 'zod'
@@ -7,6 +9,7 @@ import { ALL_ACTRESS_SCRAPE_FIELDS } from '../actressScrapeTypes'
 import { NFO_EXPORT_PROFILE_IDS } from '../nfoExportTypes'
 import { SCAN_AUDIT_OUTCOMES, SCAN_AUDIT_SECTIONS } from '../scanAuditReadTypes'
 import { DIRECT_ID_BATCH_MAX, PAGE_SIZE_MAX } from '../protocol/limits'
+import { MANAGE_SUBTITLE_MAX_BYTES, SUBTITLE_BASE64_MAX_CHARS } from '../protocol/subtitles'
 import type { ManageOperationId } from './operations'
 import {
   catalogImageRefSchema,
@@ -32,6 +35,20 @@ import {
 } from './primitives'
 
 const emptyInput = z.object({}).strict()
+const resourceLocatorInput = z.object({
+  libraryId: idSchema,
+  videoId: idSchema,
+  resourceId: idSchema,
+  locatorRevision: z.string().min(1).max(128)
+}).strict()
+export const personalCoverTargetSchema = resourceLocatorInput.extend({
+  generation: idSchema, revision: idSchema
+})
+export type PersonalCoverTarget = z.infer<typeof personalCoverTargetSchema>
+export const personalCoverOutcomeSchema = z.enum(['capture', 'saved', 'skipped'])
+export type PersonalCoverOutcome = z.infer<typeof personalCoverOutcomeSchema>
+const subtitleFileName = z.string().min(1).max(512).regex(/^[^/\\\p{Cc}]+\.(srt|ass)$/iu)
+const selectSubtitleFile = resourceLocatorInput.extend({ name: subtitleFileName, revision: digestSchema })
 const videoScrapeFieldSchema = z.enum(ALL_VIDEO_SCRAPE_FIELDS as unknown as [string, ...string[]])
 const actressScrapeFieldSchema = z.enum(
   ALL_ACTRESS_SCRAPE_FIELDS as unknown as [string, ...string[]]
@@ -211,10 +228,7 @@ const actressScrapeFieldsSchema = z
     (values) => new Set(values).size === values.length,
     'actress scrape fields must be unique'
   )
-const pendingScanAnchorSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('group'), id: idSchema }).strict(),
-  z.object({ kind: z.literal('identity'), id: idSchema }).strict()
-])
+const pendingScanAnchorSchema = z.object({ kind: z.literal('group'), id: idSchema }).strict()
 const scanAuditViewAnchorSchema = z.discriminatedUnion('kind', [
   z
     .object({
@@ -228,7 +242,6 @@ const scanAuditViewAnchorSchema = z.discriminatedUnion('kind', [
 const pendingAuditIdListsSchema = z
   .object({
     groupIds: z.array(idSchema).max(100).default([]),
-    identityIds: z.array(idSchema).max(100).default([]),
     scrapeIds: z.array(idSchema).max(100).default([])
   })
   .strict()
@@ -352,6 +365,7 @@ const videoQuerySchema = z
     directorId: idSchema.optional(),
     codePrefix: z.string().max(32).optional(),
     resourceKinds: z.array(resourceFilterSchema).max(6).optional(),
+    playback: z.enum(PLAYBACK_FILTERS).optional(),
     pendingScrape: z.enum(['all', 'pending', 'none']).optional(),
     sortBy: z.enum(['add_time', 'release_date', 'rating', 'external_rating', 'code']).optional(),
     sortDir: sortDirSchema.optional(),
@@ -498,14 +512,22 @@ export const MANAGE_OPERATION_INPUTS = {
     })
     .strict(),
   'uploads.inspect': z.object({ uploadId: uuidSchema }).strict(),
-  'play.grant': z
-    .object({
-      libraryId: idSchema,
-      videoId: idSchema,
-      resourceId: idSchema,
-      locatorRevision: z.string().min(1).max(128)
-    })
-    .strict(),
+  'play.grant': resourceLocatorInput,
+  'subtitles.inspect': resourceLocatorInput,
+  'subtitles.read': resourceLocatorInput.extend({ output: z.enum(['bilingual', 'japanese']), revision: digestSchema }),
+  'subtitles.publish': resourceLocatorInput.extend({
+    output: z.enum(['bilingual', 'japanese']),
+    anchorRevision: digestSchema,
+    replaceRevision: digestSchema.optional(),
+    content: z.string().min(1).max(MANAGE_SUBTITLE_MAX_BYTES)
+  }),
+  'subtitles.listFiles': resourceLocatorInput,
+  'subtitles.readFile': selectSubtitleFile,
+  'subtitles.attachFile': resourceLocatorInput.extend({
+    name: subtitleFileName, anchorRevision: digestSchema,
+    body: z.string().min(4).max(SUBTITLE_BASE64_MAX_CHARS).regex(/^[A-Za-z0-9+/]+={0,2}$/)
+  }),
+  'subtitles.deleteFile': selectSubtitleFile,
   'tasks.get': z.object({ taskId: uuidSchema }).strict(),
   'tasks.list': z
     .object({
@@ -607,7 +629,8 @@ export const MANAGE_OPERATION_INPUTS = {
   'videos.importResource': z
     .object({
       libraryId: idSchema,
-      code: codeSchema,
+      code: z.union([codeSchema,z.literal('')]),
+      title: limitedTextSchema.optional(),
       target: resourceTargetSchema,
       url: z.string().min(1).max(4096).optional(),
       kind: z.enum(['direct', 'web', 'magnet', 'ed2k']).optional(),
@@ -630,7 +653,7 @@ export const MANAGE_OPERATION_INPUTS = {
     })
     .strict(),
   'videos.getResource': z
-    .object({ libraryId: idSchema, videoId: idSchema, resourceId: idSchema })
+    .object({ libraryId: idSchema, videoId: idSchema, resourceId: idSchema, includeFileRevision: z.boolean().optional() })
     .strict(),
   'videos.updateResource': z
     .object({
@@ -651,6 +674,7 @@ export const MANAGE_OPERATION_INPUTS = {
       label: limitedTextSchema.nullable()
     })
     .strict(),
+  'videos.organize': playbackPlanSchema,
   'videos.setPrimaryResource': z
     .object({ libraryId: idSchema, videoId: idSchema, resourceId: idSchema })
     .strict(),
@@ -1115,6 +1139,8 @@ export const MANAGE_OPERATION_INPUTS = {
   'libraries.get': z.object({ libraryId: idSchema }).strict(),
   'libraries.create': z
     .object({
+      productionType: z.enum(['studio', 'personal']).optional(),
+      autoPersonalCover: z.boolean().optional(),
       name: limitedTextSchema.min(1),
       icon: z.string().max(40).optional(),
       color: z.string().max(40).optional(),
@@ -1122,9 +1148,24 @@ export const MANAGE_OPERATION_INPUTS = {
       config: mediaLibraryConfigPatchSchema.optional()
     })
     .strict(),
+  'libraries.coverTargets': z.object({
+    // Without a library, only pending imports assigned to the caller are visible.
+    libraryId: idSchema.optional(),
+    afterVideoId: z.number().int().nonnegative().optional()
+  }).strict(),
+  'libraries.fillCover': resourceLocatorInput.extend({
+    automatic: z.boolean(),
+    source: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('prepare') }).strict(),
+      z.object({ kind: z.literal('skip') }).strict(),
+      z.object({ kind: z.literal('upload'), uploadId: uuidSchema }).strict()
+    ])
+  }),
   'libraries.update': z
     .object({
       libraryId: idSchema,
+      productionType: z.enum(['studio', 'personal']).optional(),
+      autoPersonalCover: z.boolean().optional(),
       name: limitedTextSchema.min(1).optional(),
       icon: z.string().max(40).optional(),
       color: z.string().max(40).optional(),
@@ -1239,7 +1280,7 @@ export const MANAGE_OPERATION_INPUTS = {
     })
     .strict()
     .refine(
-      (value) => value.groupIds.length + value.identityIds.length + value.scrapeIds.length <= 100,
+      (value) => value.groupIds.length + value.scrapeIds.length <= 100,
       'pending audit ids must total at most 100'
     ),
   'pendingScan.queuePage': z
@@ -1253,14 +1294,6 @@ export const MANAGE_OPERATION_INPUTS = {
   'pendingScan.get': z.object({ groupId: idSchema }).strict(),
   'pendingScan.list': z.object({ libraryId: idSchema.optional() }).strict(),
   'pendingScan.resolve': pendingScanResolutionSchema,
-  'pendingResourceIdentity.get': z.object({ identityId: idSchema }).strict(),
-  'pendingResourceIdentity.list': z.object({ libraryId: idSchema.optional() }).strict(),
-  'pendingResourceIdentity.resolve': z
-    .object({
-      identityId: idSchema,
-      choice: z.enum(['filename', 'nfo', 'discard'])
-    })
-    .strict(),
   'nfo.getOptions': emptyInput,
   'nfo.updatePreferences': nfoPreferencesSchema,
   'nfo.plan': nfoPreferencesSchema

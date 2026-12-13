@@ -7,6 +7,7 @@ import type {
   HomeSnapshot
 } from './catalogTypes'
 import type {
+  ConfirmMediaLibraryRootRemountInput,
   CreateMediaLibraryInput,
   CreateMediaLibraryRootInput,
   MediaLibraryConfig,
@@ -18,6 +19,7 @@ import type {
   MediaLibraryRootMigrationPreview,
   MediaLibraryRootMigrationResult,
   MediaLibraryRootPatch,
+  MediaLibraryRootRemountPreview,
   MediaLibrarySummary,
   MigrateMediaLibraryRootInput
 } from './mediaLibraryTypes'
@@ -128,6 +130,10 @@ export interface MediaLibraryIpcContract {
     args: [input: CreateMediaLibraryInput]
     result: MediaLibraryDetail
   }
+  [IPC.MEDIA_LIBRARY_PERSONAL_COVERS]: {
+    args: [input: import('./mediaLibraryTypes').PersonalCoverCommand]
+    result: import('./mediaLibraryTypes').PersonalCoverProgress
+  }
   [IPC.MEDIA_LIBRARY_UPDATE]: {
     args: [input: UpdateMediaLibraryInput]
     result: MediaLibraryDetail
@@ -154,6 +160,14 @@ export interface MediaLibraryIpcContract {
   }
   [IPC.MEDIA_LIBRARY_ROOT_REMOVE_CANCEL]: {
     args: [input: CancelMediaLibraryRootRemovalInput]
+    result: MediaLibraryRoot
+  }
+  [IPC.MEDIA_LIBRARY_ROOT_REMOUNT_PREVIEW]: {
+    args: [input: { libraryId: number; rootId: number }]
+    result: MediaLibraryRootRemountPreview | null
+  }
+  [IPC.MEDIA_LIBRARY_ROOT_REMOUNT_CONFIRM]: {
+    args: [input: ConfirmMediaLibraryRootRemountInput]
     result: MediaLibraryRoot
   }
   [IPC.MEDIA_LIBRARY_ROOT_MIGRATE_PREVIEW]: {

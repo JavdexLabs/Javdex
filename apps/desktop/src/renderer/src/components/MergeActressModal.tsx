@@ -13,6 +13,7 @@ import { useDebounce } from '../hooks/useDebounce'
 import ActressName from './ActressName'
 import ActressAvatar from './ActressAvatar'
 import Modal from './Modal'
+import MergePreview, { type MergeRecord } from './MergePreview'
 import EmptyState from './EmptyState'
 import { UI_ICON_SM } from './iconDefaults'
 import Button from './Button'
@@ -34,63 +35,23 @@ type MergeCardActress = {
   gallery_count?: number
 }
 
-function MergeActressCard({
-  actress,
-  badge,
-  empty = false,
-  highlighted = false
-}: {
-  actress?: MergeCardActress
-  badge: string
-  empty?: boolean
-  highlighted?: boolean
-}): JSX.Element {
-  const avatar = actress ? assetUrl(actress.avatar_path) : null
-
-  return (
-    <div
-      className={styles.card}
-      data-empty={empty}
-      data-highlighted={highlighted}
-    >
-      <span className={styles.cardBadge}>{badge}</span>
-      {empty ? (
-        <div className={styles.cardAvatar} aria-hidden="true">
-          <span className={styles.cardPlaceholder}>
-            <UserRound {...UI_ICON_SM} />
-          </span>
-        </div>
-      ) : (
-        <ActressAvatar
-          src={avatar}
-          name={actress?.main_name ?? ''}
-          gender={actress?.gender}
-          className={styles.cardAvatar}
-          decorative
-        />
-      )}
-      <div className={styles.cardBody}>
-        {empty ? (
-          <>
-            <div className={styles.cardName} data-muted>选择演员</div>
-            <div className={styles.cardMeta}>在下方列表中选择要并入的一名演员</div>
-          </>
-        ) : (
-          actress && (
-            <>
-              <div className={styles.cardName}>
-                <ActressName name={actress.main_name} gender={actress.gender} />
-              </div>
-              <div className={styles.cardMeta}>
-                {actress.video_count} 部影片
-                {actress.gallery_count != null ? ` · ${actress.gallery_count} 张写真` : ''}
-              </div>
-            </>
-          )
-        )}
-      </div>
-    </div>
-  )
+function actressRecord(actress?: MergeCardActress): MergeRecord {
+  if (!actress) return {
+    image: <div className={styles.cardAvatar} aria-hidden="true"><UserRound {...UI_ICON_SM} /></div>,
+    name: '尚未选择来源',
+    detail: '从下方候选中选择演员'
+  }
+  return {
+    image: <ActressAvatar
+      src={assetUrl(actress.avatar_path)}
+      name={actress.main_name}
+      gender={actress.gender}
+      className={styles.cardAvatar}
+      decorative
+    />,
+    name: <ActressName name={actress.main_name} gender={actress.gender} />,
+    detail: `${actress.video_count} 部影片${actress.gallery_count != null ? ` · ${actress.gallery_count} 张写真` : ''}`
+  }
 }
 
 export default function MergeActressModal(props: Props): JSX.Element {
@@ -175,46 +136,29 @@ function MergeActressSession({
   return (
     <Modal
       title="合并演员"
-      hint={`将另一名${actressGenderMergeLabel(keepActress.gender)}资料并入当前条目。列表只显示可合并候选；影片与写真会保留，对方记录将被删除。`}
-
+      hint={`将所选${actressGenderMergeLabel(keepActress.gender)}并入当前资料。影片和写真会保留，来源档案将删除。`}
       size="md"
+      layout="form"
       className={styles.modal}
-      bodyOverflow="hidden"
+      busy={merging}
+      danger
+      actionHint={selected && `保留「${keepActress.main_name}」档案，主名「${finalMainName}」`}
+      confirmText="确认合并"
+      confirmDisabled={!selected}
       onCancel={onCancel}
-      closeDisabled={merging}
-      actions={
-        <>
-          <Button type="button" onClick={onCancel} disabled={merging}>
-            取消
-          </Button>
-          <Button
-            type="button"
-            variant="danger"
-            disabled={!selected || merging}
-            onClick={() => void doMerge()}
-          >
-            {merging ? '合并中…' : '确认合并'}
-          </Button>
-        </>
-      }
+      onConfirm={doMerge}
     >
       <div className={styles.body}>
-        <div className={styles.flow} data-merge-actress-part="flow" aria-label="合并预览">
-          <MergeActressCard actress={keepCard} badge="保留当前" highlighted />
-          <div className={styles.flowArrow} aria-hidden="true">
-            <span>并入当前</span>
-          </div>
-          <MergeActressCard
-            actress={selectedCard}
-            badge={selected ? '并入后删除' : '选择并入'}
-            empty={!selected}
-            highlighted={Boolean(selected)}
-          />
-        </div>
+        <MergePreview
+          label="合并预览"
+          empty={!selected}
+          source={actressRecord(selectedCard)}
+          target={actressRecord(keepCard)}
+        />
 
         <section className={`${styles.section} ${styles.picker}`} data-merge-actress-part="picker" aria-label="选择演员">
           <div className={styles.sectionHead}>
-            <span className={styles.sectionTitle}>选择要合并的演员</span>
+            <span className={styles.sectionTitle}>选择来源演员</span>
             {!loading && items.length > 0 && (
               <span className={styles.sectionMeta}>可按名称搜索</span>
             )}
@@ -331,21 +275,10 @@ function MergeActressSession({
                 </label>
               </div>
 
-              <ul className={styles.summary}>
-                <li>
-                  当前条目保留为「{finalMainName}」，对方记录将删除
-                </li>
-                <li>
-                  影片合并：{keepVideoCount} + {selected.video_count}，约{' '}
-                  <strong>{mergedVideoCount}</strong> 部关联到保留条目
-                </li>
-                <li>写真与资料字段将合并到保留条目，已有字段优先保留</li>
-                {demotedName && (
-                  <li>
-                    「{demotedName}」将写入别名
-                  </li>
-                )}
-              </ul>
+              <p className={styles.summary}>
+                合并后约关联 <strong>{mergedVideoCount}</strong> 部影片，已有资料优先保留。
+                {demotedName && `「${demotedName}」将写入别名。`}
+              </p>
             </>
           ) : (
             <div className={styles.planEmpty}>

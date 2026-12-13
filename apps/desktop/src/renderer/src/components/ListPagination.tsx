@@ -86,7 +86,7 @@ export default function ListPagination({
         第 {rangeStart}–{rangeEnd} 项 · 共 {total} 项
       </span>
 
-      <div className={styles.center}>
+      <div className={styles.center} data-single-page={totalPages === 1 || undefined}>
         <div className={styles.pagerTrack} data-digits={pageDigits}>
           <button
             type="button"

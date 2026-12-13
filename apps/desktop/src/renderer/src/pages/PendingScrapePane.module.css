@@ -37,13 +37,18 @@
 }
 
 .subjectTitle {
-  color: var(--text-secondary);
-  font-size: 12px;
+  color: var(--text-primary);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .subjectFile {
   color: var(--text-muted);
   font-size: 12px;
+  order: 1;
+  overflow-wrap: anywhere;
 }
 
 .subjectFacts {
@@ -51,11 +56,12 @@
   font-size: 12px;
 }
 
-.subjectTitle,
-.subjectFile {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.subjectFile > summary {
+  width: fit-content;
+  min-height: var(--target-min);
+  align-content: center;
+  cursor: pointer;
+  color: var(--text-accent);
 }
 
 .subjectActions {
@@ -163,9 +169,7 @@
 }
 
 .candidateCopy > strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .candidateRow {
@@ -204,38 +208,61 @@
   aspect-ratio: 1;
 }
 
-.directorOptions {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.directorOption {
-  min-height: var(--control-h-lg);
-  padding: 8px 10px;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-}
-
-.directorOption:has(:focus-visible) {
-  outline: var(--focus-outline);
-  box-shadow: var(--focus-ring);
-}
-
-.directorOption > span {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.directorOption small {
-  color: var(--text-muted);
-}
-
 .source + .source {
   padding-top: 12px;
   border-top: 1px solid var(--border-subtle);
+}
+
+@media (height <= 760px) {
+  .subject {
+    gap: 8px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 5px 8px;
+    margin-bottom: 8px;
+  }
+
+  .subjectCover {
+    display: none;
+  }
+
+  .subjectCopy {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 1px 6px;
+  }
+
+  .subjectTitle,
+  .subjectFile[open] {
+    grid-column: 1 / -1;
+  }
+
+  .sourceHeader {
+    margin-bottom: 6px;
+    align-items: baseline;
+    overflow-wrap: anywhere;
+  }
+
+  .sourceIdentity {
+    flex-flow: row wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+    font-size: 13px;
+  }
+
+  .candidate {
+    grid-template-columns: 70px minmax(0, 1fr);
+    min-height: 0;
+    padding: 8px;
+    gap: 8px;
+    scroll-margin-block: 6px;
+  }
+
+  .candidateCover {
+    width: 70px;
+  }
+
+  .candidateCopy {
+    gap: 4px;
+  }
 }

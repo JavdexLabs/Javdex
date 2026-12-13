@@ -6,6 +6,7 @@ import { ClassificationChoiceList, ClassificationChoiceRow } from './Classificat
 interface Props {
   choice: VideoDirectorChoiceRequired
   busy?: boolean
+  confirmText?: string
   onCancel: () => void
   onChoose: (directorId: number) => void
 }
@@ -13,6 +14,7 @@ interface Props {
 export default function DirectorScrapeChoiceModal({
   choice,
   busy = false,
+  confirmText = '应用所选导演',
   onCancel,
   onChoose
 }: Props): JSX.Element {
@@ -23,7 +25,7 @@ export default function DirectorScrapeChoiceModal({
       title="选择导演"
       hint={`刮削名称“${choice.scrapedName}”匹配到多个导演。请选择正确资料后继续。`}
       size="sm"
-      confirmText="应用所选导演"
+      confirmText={confirmText}
       confirmDisabled={selectedId == null}
       busy={busy}
       onCancel={onCancel}
@@ -34,6 +36,20 @@ export default function DirectorScrapeChoiceModal({
       <ClassificationChoiceList
         role="radiogroup"
         aria-label="导演候选"
+        onKeyDown={event => {
+          if (busy || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+          const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1
+            : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0
+          if (!step && event.key !== 'Home' && event.key !== 'End') return
+          const radios = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'))
+          const index = radios.findIndex(radio => radio === event.target)
+          if (index < 0) return
+          event.preventDefault()
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? radios.length - 1
+            : (index + step + radios.length) % radios.length
+          radios[next].focus()
+          setSelectedId(choice.candidates[next].id)
+        }}
       >
         {choice.candidates.map((candidate, index) => {
           const selected = candidate.id === selectedId
@@ -49,6 +65,7 @@ export default function DirectorScrapeChoiceModal({
               description={aliases}
               extraDescription={candidate.description}
               autoFocus={index === 0}
+              tabIndex={(selectedId == null ? index === 0 : selected) ? 0 : -1}
               disabled={busy}
               onClick={() => setSelectedId(candidate.id)}
             />

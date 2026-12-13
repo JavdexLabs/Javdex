@@ -1,3 +1,4 @@
+import type { ProductionType } from '@shared/mediaLibraryTypes'
 import { generatePath, matchPath } from 'react-router-dom'
 import { formatPositiveRouteId, parsePositiveRouteId } from './routeIds'
 import { ROUTE_PATH } from './routePaths'
@@ -11,6 +12,10 @@ export const MEDIA_LIBRARY_SETTINGS_TABS = [
 ] as const
 
 export type MediaLibrarySettingsTab = (typeof MEDIA_LIBRARY_SETTINGS_TABS)[number]
+
+export function visibleLibrarySettingsTabs(type?: ProductionType): readonly MediaLibrarySettingsTab[] {
+  return type === 'personal' ? MEDIA_LIBRARY_SETTINGS_TABS.filter((tab) => tab !== 'scraping') : MEDIA_LIBRARY_SETTINGS_TABS
+}
 
 export const MEDIA_LIBRARY_SETTINGS_TAB_LABELS: Record<MediaLibrarySettingsTab, string> = {
   sources: '来源与扫描',

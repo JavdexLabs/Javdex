@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { DEFAULT_SETTINGS } from '@shared/settingsTypes'
+import { DEFAULT_SETTINGS, DEFAULT_VIDEO_BADGES, normalizeVideoBadges } from '@shared/settingsTypes'
 import {
   getSettings,
   getEffectiveLlmApiKey,
@@ -12,6 +12,7 @@ import {
   getPublicLlmProviderConfigs,
   getSettingsRecoveryNotice,
   migrateRetiredVideoScraperSettings,
+  readDesktopPalette,
   resetSettingsCacheForTests,
   updateSettings
 } from './settingsStore'
@@ -59,6 +60,47 @@ function createTestCipher(options?: { failEncryption?: boolean }): LlmSecretCiph
   }
 }
 
+describe('desktop appearance', () => {
+  it('preserves all four legacy themes and remembers a separate glass tone across launches', () => {
+    for (const theme of ['graphite', 'warm', 'slate', 'light']) {
+      writeSettings({ theme })
+      assert.equal(readDesktopPalette(), theme)
+      assert.equal(getSettings().appearanceMode, 'classic')
+      assert.equal(getSettings().glassTone, 'day')
+      updateSettings({ appearanceMode: 'glass' })
+      assert.equal(readDesktopPalette(), 'glass-day')
+      updateSettings({ glassTone: 'night' })
+      resetSettingsCacheForTests()
+      assert.equal(readDesktopPalette(), 'glass-night')
+      assert.equal(getSettings().theme, theme)
+      updateSettings({ appearanceMode: 'classic' })
+      resetSettingsCacheForTests()
+      assert.equal(readDesktopPalette(), theme)
+      assert.equal(getSettings().glassTone, 'night')
+    }
+  })
+
+  it('normalizes unknown appearance fields independently', () => {
+    writeSettings({ theme: 'warm', appearanceMode: 'invalid', glassTone: 'invalid' })
+    assert.equal(readDesktopPalette(), 'warm')
+    assert.equal(getSettings().appearanceMode, 'classic')
+    assert.equal(getSettings().glassTone, 'day')
+    writeSettings({ theme: 'glass-night', appearanceMode: 'glass', glassTone: 'invalid' })
+    assert.equal(readDesktopPalette(), 'glass-day')
+    assert.equal(getSettings().theme, 'graphite')
+  })
+
+  it('reads the locked-window palette without migrating or repairing settings', () => {
+    const file = path.join(tempRoot!, 'settings.json')
+    assert.equal(readDesktopPalette(), 'graphite')
+    assert.equal(fs.existsSync(file), false)
+    fs.writeFileSync(file, '{broken')
+    assert.equal(readDesktopPalette(), 'graphite')
+    assert.equal(fs.readFileSync(file, 'utf8'), '{broken')
+    assert.equal(getSettingsRecoveryNotice(), null)
+  })
+})
+
 describe('settingsStore avatar composition defaults', () => {
   it('uses the relaxed face-centered composition for settings without legacy values', () => {
     writeSettings({})
@@ -85,14 +127,27 @@ describe('settingsStore avatar composition defaults', () => {
 })
 
 describe('settingsStore video card preferences', () => {
-  it('keeps resource type badges disabled for new and existing users by default', () => {
+  it('defaults version counts and resource types to hidden when preferences are missing', () => {
     writeSettings({})
+    assert.equal(getSettings().showVideoVersionCount, false)
     assert.equal(getSettings().showVideoResourceTypeBadges, false)
   })
 
   it('preserves an explicit resource type badge preference', () => {
     writeSettings({ showVideoResourceTypeBadges: true })
     assert.equal(getSettings().showVideoResourceTypeBadges, true)
+  })
+
+  it('upgrades badge settings independently and persists each change without resetting the others', () => {
+    writeSettings({ showVideoResourceTypeBadges: true, showVideoQualityBadge: 'no', showVideoVrBadge: false })
+    const expected = { ...DEFAULT_VIDEO_BADGES, showVideoResourceTypeBadges: true, showVideoVrBadge: false }
+    assert.deepEqual(normalizeVideoBadges(getSettings()), expected)
+    for (const key of Object.keys(expected) as (keyof typeof expected)[]) {
+      expected[key] = !expected[key]
+      updateSettings({ [key]: expected[key] })
+      resetSettingsCacheForTests()
+      assert.deepEqual(normalizeVideoBadges(getSettings()), expected)
+    }
   })
 
   it('defaults video cards to portrait and preserves an explicit landscape preference', () => {

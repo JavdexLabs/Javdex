@@ -128,6 +128,10 @@ const base = {
   },
   mac: {
     icon: 'build/icon.icns',
+    extraResources: [
+      { from: 'resources/trayTemplate.png', to: 'trayTemplate.png' },
+      { from: 'resources/trayTemplate@2x.png', to: 'trayTemplate@2x.png' }
+    ],
     // Retain both Darwin slices for universal builds as well as single-arch apps.
     files: ['!node_modules/@img/sharp-wasm32/**/*', '!node_modules/better-sqlite3/prebuilds/!(darwin-*).node'],
     identity: '-',

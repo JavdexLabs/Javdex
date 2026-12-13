@@ -1,14 +1,16 @@
+import MediaLibraryProductionField, { PersonalLibraryOptions } from './MediaLibraryProductionField'
 import TextInput from './TextInput'
 import RemoteRootPicker from '../pages/RemoteRootPicker'
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { FolderPlus, X } from 'lucide-react'
 import {
   MEDIA_LIBRARY_COLORS,
-  MEDIA_LIBRARY_DEFAULT_SORTS,
+  mediaLibraryDefaultSorts,
   MEDIA_LIBRARY_ICONS,
   type MediaLibraryDetail
 } from '@shared/mediaLibraryTypes'
 import { api } from '../api'
+import { useDesktopSession } from '../desktop/DesktopSessionContext'
 import { useScraperPluginCatalog } from '../hooks/useScraperPluginCatalog'
 import {
   buildCreateMediaLibraryInput,
@@ -66,6 +68,8 @@ export default function MediaLibraryCreateModal({
   remoteMode?: boolean
 }): JSX.Element {
   const toast = useToast()
+  const { capabilities, catalogReadsEnabled } = useDesktopSession()
+  const canCreate = capabilities.editCatalog.allowed && catalogReadsEnabled
   const { scrapers, defaultScraper } = useScraperPluginCatalog('video')
   const [draft, setDraft] = useState<CreateMediaLibraryDraft>(createMediaLibraryDraft)
   const [step, setStep] = useState<CreateStep>(0)
@@ -186,18 +190,13 @@ export default function MediaLibraryCreateModal({
   }
 
   const createLibrary = async (): Promise<void> => {
-    if (busy) return
+    if (busy || !canCreate) return
     setBusy(true)
     try {
-      const input = remoteMode
-        ? {
-            name: draft.name.trim(),
-            icon: draft.icon,
-            color: draft.color,
-            config: buildCreateMediaLibraryInput(draft).config,
-            remoteRoots: draft.roots.map((path) => remoteRoots[path])
-          }
-        : buildCreateMediaLibraryInput(draft)
+      const input = buildCreateMediaLibraryInput(
+        draft,
+        remoteMode ? draft.roots.map((path) => remoteRoots[path]) : undefined
+      )
       const library = await api.mediaLibraries.create(input)
       onCreated(library, draft.scanAfterCreate && library.activeRootCount > 0)
     } catch (error) {
@@ -234,7 +233,7 @@ export default function MediaLibraryCreateModal({
             : '依次设置识别信息、来源与独立配置；根目录和首次扫描均可跳过。'
         }
         size="lg"
-        className={styles.modal}
+        layout="form"
         bodyClassName={styles.modalBody}
         busy={busy}
         onCancel={onCancel}
@@ -248,7 +247,9 @@ export default function MediaLibraryCreateModal({
                 上一步
               </Button>
             ) : null}
-            <Button type="submit" form={CREATE_FORM_ID} variant="primary" disabled={busy}>
+            <Button type="submit" form={CREATE_FORM_ID} variant="primary" busy={busy}
+              disabled={busy || (step === steps.length - 1 && !canCreate)}
+              title={step === steps.length - 1 && !canCreate ? '资料库恢复写入后即可创建' : undefined}>
               {step === steps.length - 1 ? '创建媒体库' : '下一步'}
             </Button>
           </>
@@ -301,11 +302,11 @@ export default function MediaLibraryCreateModal({
               </h4>
               <p className={styles.stepHint}>
                 {step === 0
-                  ? '设置侧栏中可辨识的名称、图标和颜色。'
+                  ? '选择影片的识别方式，并设置侧栏中的名称、图标和颜色。'
                   : step === 1
                     ? '选择此库独占管理的目录；也可以先创建空库。'
                     : step === 2
-                      ? '这些扫描、刮削、列表与首页选项只作用于当前媒体库。'
+                      ? '这些选项只作用于当前媒体库。'
                       : '确认摘要，并决定创建完成后是否立即扫描。'}
               </p>
             </header>
@@ -323,7 +324,7 @@ export default function MediaLibraryCreateModal({
             ) : null}
 
             {step === 0 ? (
-              <AppFormSection title="名称与识别">
+              <div className={styles.identityFields}>
                 <AppFormField label="媒体库名称">
                   <TextInput
                     ref={nameRef}
@@ -337,44 +338,47 @@ export default function MediaLibraryCreateModal({
                     onChange={(event) => patchDraft({ name: event.target.value })}
                   />
                 </AppFormField>
-                <AppFormChoiceGroup label="媒体库图标" disabled={busy}>
-                  <div className={styles.choiceGrid}>
-                    {MEDIA_LIBRARY_ICONS.map((icon) => (
-                      <button
-                        key={icon}
-                        type="button"
-                        className={styles.iconChoice}
-                        aria-label={ICON_LABELS[icon]}
-                        aria-pressed={draft.icon === icon}
-                        disabled={busy}
-                        onClick={() => patchDraft({ icon })}
-                      >
-                        <NavIcon name={icon} />
-                        <span>{ICON_LABELS[icon]}</span>
-                      </button>
-                    ))}
-                  </div>
+                <MediaLibraryProductionField showOptions={false} draft={draft} disabled={busy} onChange={patch => {
+                  const config = !patch.productionType || draft.productionType === patch.productionType ? draft.config
+                    : { ...draft.config, minImportDurationMinutes: patch.productionType === 'personal' ? 0 : 30,
+                      defaultSortBy: patch.productionType === 'personal' && draft.config.defaultSortBy === 'code'
+                        ? 'add_time' as const : draft.config.defaultSortBy }
+                  patchDraft({ ...patch, config })
+                }} />
+                <AppFormChoiceGroup label="媒体库图标" disabled={busy} optionCount={MEDIA_LIBRARY_ICONS.length}>
+                  {MEDIA_LIBRARY_ICONS.map((icon) => (
+                    <button
+                      key={icon}
+                      type="button"
+                      className={styles.iconChoice}
+                      aria-label={ICON_LABELS[icon]}
+                      aria-pressed={draft.icon === icon}
+                      disabled={busy}
+                      onClick={() => patchDraft({ icon })}
+                    >
+                      <NavIcon name={icon} />
+                      <span>{ICON_LABELS[icon]}</span>
+                    </button>
+                  ))}
                 </AppFormChoiceGroup>
-                <AppFormChoiceGroup label="标识颜色" disabled={busy}>
-                  <div className={styles.choiceGrid}>
-                    {MEDIA_LIBRARY_COLORS.map((color) => (
-                      <button
-                        key={color}
-                        type="button"
-                        className={styles.colorChoice}
-                        data-color={color}
-                        aria-label={`强调色：${COLOR_LABELS[color]}`}
-                        aria-pressed={draft.color === color}
-                        disabled={busy}
-                        onClick={() => patchDraft({ color })}
-                      >
-                        <span className={styles.colorDot} aria-hidden />
-                        {COLOR_LABELS[color]}
-                      </button>
-                    ))}
-                  </div>
+                <AppFormChoiceGroup label="标识颜色" disabled={busy} optionCount={MEDIA_LIBRARY_COLORS.length}>
+                  {MEDIA_LIBRARY_COLORS.map((color) => (
+                    <button
+                      key={color}
+                      type="button"
+                      className={styles.colorChoice}
+                      data-color={color}
+                      aria-label={`强调色：${COLOR_LABELS[color]}`}
+                      aria-pressed={draft.color === color}
+                      disabled={busy}
+                      onClick={() => patchDraft({ color })}
+                    >
+                      <span className={styles.colorDot} aria-hidden />
+                      {COLOR_LABELS[color]}
+                    </button>
+                  ))}
                 </AppFormChoiceGroup>
-              </AppFormSection>
+              </div>
             ) : null}
 
             {step === 1 ? (
@@ -382,7 +386,7 @@ export default function MediaLibraryCreateModal({
                 title="来源目录（可选）"
                 hint="所选目录会以启用状态加入；同一路径不能属于多个启用媒体库。"
                 actions={
-                  <Button size="sm" disabled={busy} onClick={() => void pickRoots()}>
+                  <Button size="sm" disabled={busy || (remoteMode && !catalogReadsEnabled)} onClick={() => void pickRoots()}>
                     <FolderPlus {...UI_ICON_SM} aria-hidden />
                     选择目录
                   </Button>
@@ -419,7 +423,7 @@ export default function MediaLibraryCreateModal({
 
             {step === 2 ? (
               <div className={styles.configSections}>
-                <AppFormSection title="扫描行为">
+                <AppFormSection title="扫描行为" className={styles.scanOptions}>
                   <div className={styles.fieldGrid}>
                     <AppFormField label="自动扫描周期" hint="5–10080 分钟">
                       <TextInput
@@ -471,7 +475,9 @@ export default function MediaLibraryCreateModal({
                     disabled={busy}
                     onChange={(value) => patchConfig('autoScanEnabled', value)}
                   />
-                  <SettingsSwitchRow
+                  {draft.productionType === 'personal' ? (
+                    <PersonalLibraryOptions draft={draft} disabled={busy} remoteMode={remoteMode} onChange={patchDraft} />
+                  ) : <><SettingsSwitchRow
                     title="同番号自动合并资源"
                     description="扫描到同番号文件时直接加入现有影片成员。"
                     checked={draft.config.autoMergeSameCodeResources}
@@ -484,7 +490,7 @@ export default function MediaLibraryCreateModal({
                     checked={draft.config.removeResourceLessMemberships}
                     disabled={busy}
                     onChange={(value) => patchConfig('removeResourceLessMemberships', value)}
-                  />
+                  /></>}
                 </AppFormSection>
 
                 <AppFormSection
@@ -493,16 +499,18 @@ export default function MediaLibraryCreateModal({
                 >
                   <SettingsSwitchRow
                     title="自动导入本地 NFO"
-                    description="扫描时读取影片旁的 NFO。仅用于尚未刮削成功的影片；已刮削成功的影片会自动跳过。"
+                    description={draft.productionType === 'personal'
+                      ? '扫描时读取同目录中的影片资料。'
+                      : '扫描时读取影片旁的 NFO。已刮削成功的影片会自动跳过。'}
                     checked={draft.config.autoImportLocalNfo}
                     disabled={busy}
                     onChange={(value) => patchConfig('autoImportLocalNfo', value)}
                   />
                 </AppFormSection>
 
-                <AppFormSection title="刮削与列表默认值" hint="创建后仍可在媒体库设置中调整。">
+                <AppFormSection title={draft.productionType === 'personal' ? '列表默认值' : '刮削与列表默认值'} hint="创建后仍可在媒体库设置中调整。">
                   <div className={styles.fieldGrid}>
-                    <AppFormField label="默认影片刮削器">
+                    {draft.productionType !== 'personal' && <><AppFormField label="默认影片刮削器">
                       <SelectControl
                         value={draft.config.defaultVideoScraper ?? ''}
                         disabled={busy}
@@ -520,7 +528,7 @@ export default function MediaLibraryCreateModal({
                           </option>
                         ))}
                       </SelectControl>
-                    </AppFormField>
+                    </AppFormField></>}
                     <AppFormField label="默认排序">
                       <SelectControl
                         value={draft.config.defaultSortBy}
@@ -532,7 +540,7 @@ export default function MediaLibraryCreateModal({
                           )
                         }
                       >
-                        {MEDIA_LIBRARY_DEFAULT_SORTS.map((sort) => (
+                        {mediaLibraryDefaultSorts(draft.productionType).map((sort) => (
                           <option key={sort} value={sort}>
                             {
                               {
@@ -579,7 +587,7 @@ export default function MediaLibraryCreateModal({
                 <dl className={styles.summaryGrid}>
                   <div className={styles.summaryItem}>
                     <dt className={styles.summaryLabel}>媒体库</dt>
-                    <dd className={styles.summaryValue}>{draft.name.trim()}</dd>
+                    <dd className={styles.summaryValue}>{draft.name.trim()} · {draft.productionType === 'personal' ? '个人拍摄' : '厂商制作'}</dd>
                   </div>
                   <div className={styles.summaryItem}>
                     <dt className={styles.summaryLabel}>来源目录</dt>
@@ -595,6 +603,12 @@ export default function MediaLibraryCreateModal({
                         : '关闭'}
                     </dd>
                   </div>
+                  {draft.productionType === 'personal' && (
+                    <div className={styles.summaryItem}>
+                      <dt className={styles.summaryLabel}>自动补齐封面</dt>
+                      <dd className={styles.summaryValue}>{draft.autoPersonalCover ? '开启' : '关闭'}</dd>
+                    </div>
+                  )}
                   <div className={styles.summaryItem}>
                     <dt className={styles.summaryLabel}>首页发现</dt>
                     <dd className={styles.summaryValue}>
@@ -624,7 +638,7 @@ export default function MediaLibraryCreateModal({
       {remotePickerOpen && (
         <RemoteRootPicker
           busy={busy}
-          available
+          available={catalogReadsEnabled}
           title="选择服务端来源目录"
           confirmText="选择此目录"
           onCancel={() => setRemotePickerOpen(false)}

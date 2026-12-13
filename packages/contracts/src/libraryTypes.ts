@@ -5,7 +5,12 @@ export type FacetType = 'maker' | 'publisher' | 'series' | 'director'
 export interface LibraryOverviewStats {
   videos: {
     total: number
+    /** Included in total, excluded from scrape coverage. */
+    personal: number
+    /** Global batch targets across all scrape statuses. */
+    eligible: number
     scraped: number
+    /** Global batch targets with scrape status 0. */
     unscraped: number
     failed: number
   }
@@ -110,6 +115,7 @@ export type LibraryScanNfoDisposition =
   | 'skipped'
   | 'warning'
   | 'pending-candidate'
+  /** Read-only compatibility with previously published scan audits. */
   | 'identity-conflict'
 
 export interface LibraryScanNfoWarning {
@@ -175,6 +181,7 @@ export type LibraryScanFileAuditEntry =
     })
 
 export interface LibraryScanResourceAuditEntry {
+  personal?: true
   resourceId: number
   videoId: number
   videoCode: string
@@ -313,36 +320,6 @@ export interface PendingScanGroupResolutionResult {
   createdVideoIds: number[]
 }
 
-export interface PendingResourceIdentity {
-  id: number
-  libraryId: number
-  rootId: number
-  sourceKind: 'local' | 'strm'
-  targetKind: import('./videoTypes').ExternalVideoResourceKind | null
-  /** Masked STRM target display; complete target snapshots remain main-process only. */
-  targetDisplay: string | null
-  displayName: string
-  filenameCode: string
-  nfoCode: string
-  revision: number
-  createdAt: string
-  updatedAt: string
-}
-
-export type PendingResourceIdentityChoice = 'filename' | 'nfo' | 'discard'
-
-export interface PendingResourceIdentityResolution {
-  expectedRevision: number
-  choice: PendingResourceIdentityChoice
-}
-
-export interface PendingResourceIdentityResolutionResult {
-  status: 'assigned' | 'pending' | 'discarded'
-  videoId?: number
-  pendingGroupId?: number
-  warnings: string[]
-}
-
 export interface ScanProgress {
   scanned: number
   imported: number
@@ -425,10 +402,9 @@ export interface PlayResult {
   error?: string
 }
 
-/** At most100 IDs across all three arrays, for one displayed audit page. */
+/** At most 100 IDs across both arrays, for one displayed audit page. */
 export interface PendingAuditIds {
   groupIds: number[]
-  identityIds: number[]
   scrapeIds: number[]
 }
 
@@ -437,12 +413,14 @@ export type PendingScanQueueItem = {
   libraryId: number
   revision: number
   label: string
-} & ({kind:'group';resourceCount:number} | {kind:'identity';displayName:string})
+  kind: 'group'
+  resourceCount: number
+}
 export interface PendingScanQueueQuery {
   libraryId?: number
   limit?: number
   offset?: number
-  anchor?: {kind:'group'|'identity';id:number}
+  anchor?: {kind:'group';id:number}
 }
 export interface PendingScanQueuePage {
   items: PendingScanQueueItem[]

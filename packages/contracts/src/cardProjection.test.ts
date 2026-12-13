@@ -7,7 +7,7 @@ import {
 
 const video = {
   id: 71, code: 'AB-001\u0000原始', title: '标题', cover_path: '/original/封面.jpg',
-  scraped_status: 1, resource_kinds: ['local'], has_pending_scrape: true,
+  release_date: '2025-03', scraped_status: 1, resource_kinds: ['local'], has_pending_scrape: true,
   preferredLibraryId: 9, membershipAddedAt: '2026-01-01',
   libraries: [{ libraryId: 9, name: '原始库名', icon: 'library', color: 'slate' }]
 } satisfies ScopedVideoCard

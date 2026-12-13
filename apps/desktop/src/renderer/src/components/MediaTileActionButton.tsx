@@ -6,6 +6,14 @@ import styles from './MediaTileActionButton.module.css'
 
 type MediaTileAction = 'delete' | 'remove'
 
+export function prepareMediaTileAction(event: MouseEvent<HTMLButtonElement>): void {
+  event.stopPropagation()
+  event.preventDefault()
+  // Pointer-triggered modals should not restore focus to a hidden overlay action.
+  // Keyboard and assistive-technology clicks have detail === 0 and retain focus.
+  if (event.detail !== 0) event.currentTarget.blur()
+}
+
 export default function MediaTileActionButton({
   action = 'delete',
   icon,
@@ -24,11 +32,7 @@ export default function MediaTileActionButton({
   onClick: () => void
 }): JSX.Element {
   const handleClick = (event: MouseEvent<HTMLButtonElement>): void => {
-    event.stopPropagation()
-    event.preventDefault()
-    // Pointer-triggered modals should not restore focus to a hidden overlay action.
-    // Keyboard and assistive-technology clicks have detail === 0 and retain focus.
-    if (event.detail !== 0) event.currentTarget.blur()
+    prepareMediaTileAction(event)
     onClick()
   }
 

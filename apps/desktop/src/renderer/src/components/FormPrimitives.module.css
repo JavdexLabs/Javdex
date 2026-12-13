@@ -37,6 +37,42 @@
   gap: var(--form-label-gap);
 }
 
+.choiceGroup[data-option-count] > .choiceContent {
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+}
+
+.choiceGroup[data-option-count='6'] {
+  container: form-choices / inline-size;
+}
+
+.choiceGroup[data-option-count='6'] > .choiceContent {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@container form-choices (min-width: 612px) {
+  .choiceGroup[data-option-count='6'] > .choiceContent {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+@container form-choices (max-width: 309px) {
+  .choiceGroup[data-option-count='6'] > .choiceContent {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@scope (:root[data-theme^='glass-']) {
+  .choiceGroup[data-option-count='6'] {
+    --choice-check: '✓' / '';
+  }
+}
+
+.choiceContent > button[aria-pressed='true']::after {
+  content: var(--choice-check, none);
+  margin-inline-start: auto;
+  color: var(--text-accent);
+}
+
 .formSection {
   display: grid;
   gap: var(--form-field-gap);
@@ -80,26 +116,23 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  gap: 6px;
-  background: color-mix(in srgb, var(--surface-control) 22%, transparent);
+  gap: 8px;
 }
 
-.editSection[data-variant='media'] {
-  padding-block: 10px;
+.editSection + .editSection {
+  padding-top: var(--form-field-gap);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .editForm {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--form-field-gap);
   min-width: 0;
 }
 
 .editForm[data-variant='relaxed'] {
-  gap: 12px;
+  gap: var(--form-section-gap);
 }
 
 .editFields {
@@ -128,8 +161,8 @@
 
 .editSectionTitle {
   margin: 0;
-  color: var(--text-muted);
-  font-size: 11px;
+  color: var(--text-primary);
+  font-size: 12px;
   font-weight: 600;
 }
 

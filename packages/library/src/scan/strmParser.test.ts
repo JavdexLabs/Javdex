@@ -38,33 +38,13 @@ describe('STRM parser', () => {
     })
   })
 
-  it('normalizes supported HTTP, Magnet, and ED2K targets through the resource contract', () => {
-    assert.equal(
-      parseStrmContent('/library/web.strm', bytes('https://example.com/watch?id=1')).kind,
-      'web'
-    )
-    assert.deepEqual(
-      parseStrmContent(
-        '/library/magnet.strm',
-        bytes('magnet:?xt=urn:btih:ABCDEF0123456789&dn=Display')
-      ),
-      {
-        kind: 'magnet',
-        locator: 'magnet:?xt=urn:btih:ABCDEF0123456789&dn=Display',
-        targetKey: 'magnet:btih:abcdef0123456789'
-      }
-    )
-    assert.deepEqual(
-      parseStrmContent(
-        '/library/ed2k.strm',
-        bytes('ed2k://|file|Example.mp4|1024|ABCDEF0123456789ABCDEF0123456789|/')
-      ),
-      {
-        kind: 'ed2k',
-        locator: 'ed2k://|file|Example.mp4|1024|ABCDEF0123456789ABCDEF0123456789|/',
-        targetKey: 'ed2k:abcdef0123456789abcdef0123456789'
-      }
-    )
+  it('classifies an HTTP target without a video extension as a web link', () => {
+    const locator = 'http://example.com/watch?id=1'
+    assert.deepEqual(parseStrmContent('/library/web.strm', bytes(locator)), {
+      kind: 'web',
+      locator,
+      targetKey: `http:${locator}`
+    })
   })
 
   it('rejects empty, multiple-target, invalid UTF-8, and unsupported-protocol content', () => {
@@ -75,6 +55,8 @@ describe('STRM parser', () => {
     )
     assertParseError(Uint8Array.from([0xc3, 0x28]), 'invalid_utf8')
     for (const target of [
+      'magnet:?xt=urn:btih:ABCDEF0123456789&dn=Display',
+      'ed2k://|file|Example.mp4|1024|ABCDEF0123456789ABCDEF0123456789|/',
       '/local/video.mp4',
       'file:///local/video.mp4',
       'smb://server/share/video.mp4',

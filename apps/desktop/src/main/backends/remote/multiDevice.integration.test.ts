@@ -41,6 +41,23 @@ test('three real HTTP clients edit with conflict detection; revoking one preserv
       clients.push(backend)
       assert.equal((await backend.reconnect()).state, 'available')
     }
+    const disabled = await clients[0].libraries.create({
+      name: 'Disabled', productionType: 'personal', autoPersonalCover: false
+    }, { operationId: randomUUID(), expectedVersions: {} })
+    assert.equal(disabled.autoPersonalCover, false)
+    assert.equal(disabled.personalCoverDevice, undefined)
+    const library = await clients[0].libraries.create({
+      name: 'Personal', productionType: 'personal'
+    }, { operationId: randomUUID(), expectedVersions: {} })
+    assert.deepEqual(library.personalCoverDevice, { name: 'Device 1', current: true, pending: 0 })
+    assert.deepEqual((await clients[1].libraries.get({ libraryId: library.id }))?.personalCoverDevice,
+      { name: 'Device 1', current: false, pending: 0 })
+    const assigned = await clients[1].libraries.update({
+      libraryId: library.id, expectedRevision: library.revision, patch: { autoPersonalCover: true }
+    }, { operationId: randomUUID(), expectedVersions: {} })
+    assert.deepEqual(assigned.personalCoverDevice, { name: 'Device 2', current: true, pending: 0 })
+    assert.equal(assigned.revision, library.revision + 1)
+    assert.equal((await clients[0].libraries.get({ libraryId: library.id }))?.personalCoverDevice?.current, false)
     const version = readVideoAggregateVersion(videoId)!
     const context = () => ({ operationId: randomUUID(), expectedVersions: { V: version } })
     assert.equal(await clients[0].videos.edit({ videoId, fields: { title: 'First edit' } }, context()), true)

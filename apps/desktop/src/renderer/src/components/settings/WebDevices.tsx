@@ -76,7 +76,9 @@ export default function WebDevices({
   status,
   onChange,
   coordination,
+  hidePairing = false,
 }: {
+  hidePairing?: boolean;
   status: WebAccessStatus;
   onChange: (value: WebAccessStatus) => void;
   coordination?: { lock: MutableRefObject<boolean>; revision: MutableRefObject<number>;
@@ -192,7 +194,7 @@ export default function WebDevices({
   }, [pairing, status.running, busy, candidate]);
   return (
     <>
-      <SettingsCard
+      {!hidePairing && <SettingsCard
         as="section"
         aria-label="设备配对"
         headerClassName={styles.cardHeader}
@@ -224,7 +226,7 @@ export default function WebDevices({
                 <Button variant="primary" className={styles.decisionButton} aria-busy={decision === "allow"} disabled={busy || candidate.expires <= now} onClick={() => void run(async () => { setDecision("allow"); onChange(await api.webAccess.pairDecide(candidate.code, true)); setDecisionFeedback("已允许登录"); setCandidate(null); setCode('') })}>{decision === "allow" ? <LoaderCircle {...UI_ICON_SM} className={styles.spinner} aria-hidden="true" /> : <Check {...UI_ICON_SM} aria-hidden="true" />}允许登录</Button>
                 <Button variant="danger" className={styles.decisionButton} aria-busy={decision === "deny"} disabled={busy} onClick={() => void run(async () => { setDecision("deny"); onChange(await api.webAccess.pairDecide(candidate.code, false)); setDecisionFeedback("已拒绝"); setCandidate(null) })}>{decision === "deny" ? <LoaderCircle {...UI_ICON_SM} className={styles.spinner} aria-hidden="true" /> : <X {...UI_ICON_SM} aria-hidden="true" />}拒绝</Button>
               </div>
-            </> : pairing && status.running ? <>
+            </> : pairing && status.running ? <div className={styles.pairEntry}>
               <label className={styles.field}>新设备显示的配对码
                 <TextInput density="workspace" className={styles.codeInput} value={code} disabled={busy || !pairing || !status.running} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" maxLength={6}
                   onPaste={e => {
@@ -242,8 +244,8 @@ export default function WebDevices({
                   }}
                   onChange={e => { setCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setCandidate(null) }} />
               </label>
-              <Button disabled={busy || !pairing || !status.running || code.length !== 6} onClick={() => void run(async () => { setCandidate({ ...(await api.webAccess.pairInspect(code)), code }) })}>核对设备</Button>
-            </> : <ol className={styles.pairSteps} aria-label="配对步骤">
+              <Button size="sm" disabled={busy || !pairing || !status.running || code.length !== 6} onClick={() => void run(async () => { setCandidate({ ...(await api.webAccess.pairInspect(code)), code }) })}>核对设备</Button>
+            </div> : <ol className={styles.pairSteps} aria-label="配对步骤">
               <li className={styles.pairStep}><span className={styles.pairStepNumber}>1</span>开启配对</li>
               <li className={styles.pairStep}><span className={styles.pairStepNumber}>2</span>输入新设备网页显示的六位码</li>
               <li className={styles.pairStep}><span className={styles.pairStepNumber}>3</span>核对设备并允许登录</li>
@@ -253,7 +255,7 @@ export default function WebDevices({
             {error && !confirm ? error : decisionFeedback ? decisionFeedback : candidate && candidate.expires <= now ? '配对码已过期，请重新获取' : candidate ? '仅允许你正在操作的设备，配对后获得只读访问权限。' : status.pairingActivity.length ? status.pairingActivity.map(item => `${item.name} · ${item.state === 'connected' ? '已连接' : '已批准，等待连接'}`).join('；') : pairing ? '请在新设备打开网页并获取配对码。' : status.running ? '配对开放 5 分钟，核对设备后才允许登录。' : `开启并保存${WEB_ACCESS_LABEL}后，可配对新设备。`}
           </div>
         </div>
-      </SettingsCard>
+      </SettingsCard>}
       <SettingsCard
         as="section"
         aria-label="授权设备"
@@ -296,7 +298,13 @@ export default function WebDevices({
           danger={confirm.kind !== "rename"}
           busy={busy}
           closeDisabled={busy}
-          confirmText={confirm.kind === "rename" ? "保存" : "确认"}
+          layout={confirm.kind === "rename" ? "single-field" : "content"}
+          confirmText={{
+            rename: "保存名称",
+            reset: "重置授权",
+            all: "退出所有设备",
+            revoke: "撤销授权",
+          }[confirm.kind]}
           confirmDisabled={confirm.kind === "rename" && !newName.trim()}
           onCancel={() => {
             if (!lock.current) setConfirm(null);

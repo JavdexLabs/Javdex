@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from 'react'
+import { useEffect, useState, type ChangeEvent } from 'react'
 import type { MediaLibrarySummary } from '@shared/mediaLibraryTypes'
 import type { VideoLifecycleImpact, VideoLifecycleResult } from '@shared/videoLifecycleTypes'
 import type { VideoResourceDetail } from '@shared/videoTypes'
@@ -7,6 +7,7 @@ import Button from './Button'
 import { AppFormField } from './FormPrimitives'
 import Modal from './Modal'
 import SelectControl from './SelectControl'
+import { resourceMoveTargets } from './videoResourcePresentation'
 import styles from './VideoResourceMoveModal.module.css'
 
 interface VideoResourceMoveModalProps {
@@ -32,7 +33,8 @@ export default function VideoResourceMoveModal({
   onCancel,
   onMoved
 }: VideoResourceMoveModalProps): JSX.Element {
-  const [libraries, setLibraries] = useState<MediaLibrarySummary[]>([])
+  const [source, setSource] = useState<MediaLibrarySummary>()
+  const [targets, setTargets] = useState<MediaLibrarySummary[]>([])
   const [targetLibraryId, setTargetLibraryId] = useState<number | null>(null)
   const [impact, setImpact] = useState<VideoLifecycleImpact | null>(null)
   const [operationId, setOperationId] = useState<string | null>(null)
@@ -48,10 +50,9 @@ export default function VideoResourceMoveModal({
       .list()
       .then((items) => {
         if (cancelled) return
-        const active = items.filter(
-          (library) => library.id !== sourceLibraryId && library.status === 'active'
-        )
-        setLibraries(items)
+        const active = resourceMoveTargets(items, sourceLibraryId)
+        setSource(items.find(library => library.id === sourceLibraryId))
+        setTargets(active)
         setTargetLibraryId(active[0]?.id ?? null)
       })
       .catch((loadError) => {
@@ -65,14 +66,6 @@ export default function VideoResourceMoveModal({
     }
   }, [sourceLibraryId])
 
-  const targets = useMemo(
-    () =>
-      libraries.filter(
-        (library) => library.id !== sourceLibraryId && library.status === 'active'
-      ),
-    [libraries, sourceLibraryId]
-  )
-  const source = libraries.find((library) => library.id === sourceLibraryId)
   const target = targets.find((library) => library.id === targetLibraryId)
   const targetAlreadyHasMembership = Boolean(
     impact?.libraries.some((library) => library.libraryId === targetLibraryId)
@@ -126,7 +119,7 @@ export default function VideoResourceMoveModal({
     <Modal
       title="移动资源到其它媒体库"
       size="md"
-      layout="form"
+      layout="picker"
       confirmText={impact ? '确认移动' : '读取影响'}
       confirmDisabled={loadingLibraries || targetLibraryId == null}
       busy={busy}
@@ -202,7 +195,7 @@ export default function VideoResourceMoveModal({
           </>
         ) : (
           <p className={styles.note}>
-            先读取影响，再使用预览返回的 revision 提交；预览后影片资源或任一相关媒体库发生变化时，提交会失败。
+            请先查看移动影响，再确认移动。如果影片资源或相关媒体库发生变化，请重新读取影响。
           </p>
         )}
 

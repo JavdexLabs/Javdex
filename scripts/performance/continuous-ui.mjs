@@ -47,7 +47,14 @@ try {
   }
   assert.equal(await page.evaluate(()=>window.__result.window.getItem(0)),undefined)
   await page.evaluate(()=>window.__scroll(0));await page.getByRole('button',{name:'条目 1',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'条目 1',exact:true}).getAttribute('aria-pressed'),'true')
-  await page.evaluate(()=>{window.__fail=6600;window.__scroll(6620)});await page.getByRole('button',{name:'重试',exact:true}).click();await page.waitForFunction(()=>window.__result.window.getItem(6620)?.id===6621)
+  await page.evaluate(()=>{window.__fail=6600;window.__scroll(6620)})
+  const retry = page.getByRole('alert').getByRole('button',{name:'重试',exact:true})
+  await retry.waitFor()
+  await page.waitForFunction(() => {
+   const bar = document.querySelector('[role="alert"]')
+   return bar && getComputedStyle(bar, '::before').content !== 'none'
+  })
+  await retry.click();await page.waitForFunction(()=>window.__result.window.getItem(6620)?.id===6621)
   await page.evaluate(()=>window.__scroll(0));await page.getByRole('button',{name:'条目 1',exact:true}).focus();await page.keyboard.press('ArrowRight');await page.waitForFunction(()=>document.activeElement?.textContent==='条目 2')
   await page.evaluate(()=>{window.__hold=60;window.__filter('keyboard')});await page.getByRole('button',{name:'条目 1',exact:true}).waitFor()
   await page.evaluate(()=>window.__scroll(55));await page.getByRole('button',{name:'条目 60',exact:true}).focus();assert.equal(await page.evaluate(()=>window.__result.window.getItem(60)),undefined);await page.keyboard.press('ArrowRight');assert.notEqual(await page.evaluate(()=>document.activeElement?.textContent),'条目 61');await page.evaluate(()=>window.__resume());await page.waitForFunction(()=>document.activeElement?.textContent==='条目 61')
@@ -62,20 +69,21 @@ try {
  }
  for(const viewport of [{width:1000,height:640},{width:1440,height:900}]){
   const page=await browser.newPage({viewport});await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/?visual=picker`)
-  await page.locator('.playlist-pick-row').first().waitFor()
+  await page.getByRole('button',{name:'选择目标清单',exact:true}).click()
+  await page.getByRole('option',{name:/旅行影像/}).first().waitFor()
   const picker=await page.evaluate(()=>{
-   const grid=document.querySelector('[aria-label="目标清单"]'), view=grid.parentElement
-   const rows=[...document.querySelectorAll('.playlist-pick-row')].map(el=>({top:el.getBoundingClientRect().top,bottom:el.getBoundingClientRect().bottom,height:el.getBoundingClientRect().height}))
+   const grid=document.querySelector('[aria-label="目标清单候选"]'), view=grid.parentElement
+   const rows=[...grid.querySelectorAll('[role="option"]')].map(el=>({top:el.getBoundingClientRect().top,bottom:el.getBoundingClientRect().bottom,height:el.getBoundingClientRect().height}))
    return {rows,gap:rows[1].top-rows[0].bottom,overflow:view.scrollWidth>view.clientWidth}
   })
-  assert.ok(picker.rows.every(row=>Math.abs(row.height-86)<1));assert.ok(Math.abs(picker.gap-8)<1);assert.equal(picker.overflow,false)
-  await page.getByRole('button',{name:/旅行影像/}).first().click();await page.screenshot({path:path.join(repo,`out/continuous-picker-${viewport.width}.png`)})
+  assert.ok(picker.rows.every(row=>Math.abs(row.height-56)<1));assert.ok(Math.abs(picker.gap)<1);assert.equal(picker.overflow,false)
+  await page.getByRole('option',{name:/旅行影像/}).first().click();await page.screenshot({path:path.join(repo,`out/continuous-picker-${viewport.width}.png`)})
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/?visual=playlist`)
-  await page.locator('.playlist-pick-row').first().waitFor()
+  await page.locator('[data-playlist-picker-row]').first().waitFor()
   const boxes=await page.evaluate(()=>{
-   const grid=document.querySelector('[aria-label="清单候选"]'), view=grid.parentElement, panel=document.querySelector('.playlist-pick-panel');
-   const rows=[...document.querySelectorAll('.playlist-pick-row')].map(el=>({top:el.getBoundingClientRect().top,bottom:el.getBoundingClientRect().bottom,height:el.getBoundingClientRect().height}));
+   const grid=document.querySelector('[aria-label="清单候选"]'), view=grid.parentElement, panel=view.parentElement;
+   const rows=[...grid.querySelectorAll('[data-playlist-picker-row]')].map(el=>({top:el.getBoundingClientRect().top,bottom:el.getBoundingClientRect().bottom,height:el.getBoundingClientRect().height}));
    return {rows,gap:rows[1].top-rows[0].bottom,bottom:panel.getBoundingClientRect().bottom-view.getBoundingClientRect().bottom,overflow:view.scrollWidth>view.clientWidth}
   })
   assert.ok(boxes.rows.every(row=>Math.abs(row.height-86)<1));assert.ok(Math.abs(boxes.gap-8)<1);assert.ok(Math.abs(boxes.bottom)<2);assert.equal(boxes.overflow,false)

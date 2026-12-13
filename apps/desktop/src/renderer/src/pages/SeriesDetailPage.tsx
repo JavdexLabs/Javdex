@@ -1,10 +1,8 @@
-import PageHeader from '../components/PageHeader'
 import ListPage from '../components/ListPage'
-import DetailPane, { DetailPaneOverlay } from '../components/DetailPane'
-import ResultCount from '../components/ResultCount'
+import DetailPane, { DetailPaneOverlay, DetailTitleInfo } from '../components/DetailPane'
 import ContinuousPosterGrid from '../components/ContinuousPosterGrid'
 import { useCallback, useMemo, useState } from 'react'
-import { GitMerge, ImagePlus, Layers3, Pencil, SearchX, Trash2 } from 'lucide-react'
+import { Layers3, Pencil, SearchX } from 'lucide-react'
 import {
   Outlet,
   useLocation,
@@ -22,12 +20,10 @@ import type {
 import type { VideoQuery } from '@shared/videoTypes'
 import { api, assetUrl } from '../api'
 import { expectedClassificationVersion } from '@shared/protocol/versions'
-import BackButton from '../components/BackButton'
 import ClassificationImageModal from '../components/ClassificationImageModal'
 import ClassificationDeleteModal from '../components/ClassificationDeleteModal'
 import EmptyState from '../components/EmptyState'
 import ListSurface from '../components/ListSurface'
-import ListToolbar from '../components/ListToolbar'
 import SeriesEditModal from '../components/SeriesEditModal'
 import SeriesMergeModal from '../components/SeriesMergeModal'
 import SortSwitch from '../components/SortSwitch'
@@ -49,6 +45,7 @@ import { useScrollContainerMemory } from '../hooks/useScrollContainerMemory'
 import { useListSurfaceRefetch } from '../hooks/useListSurfaceRefetch'
 import Button from '../components/Button'
 import ClassificationProfile from '../components/ClassificationProfile'
+import DetailActionBar from '../components/DetailActionBar'
 import ClassificationDetailSurface, { ClassificationVideoHeading } from '../components/ClassificationDetailSurface'
 
 const STATUS = {
@@ -162,88 +159,30 @@ export default function SeriesDetailPage(): JSX.Element {
       ? `${series.startYear ?? '未知'} - ${series.endYear ?? '至今'}`
       : null
   return (
-    <DetailPane stacked={stacked}>
-      <ListPage>
-        <PageHeader >
-          <ListToolbar
-            leading={
-              <BackButton
-                variant="inline"
-                onClick={() =>
-                  navigateToFacetList(navigate, location, 'series', {
-                    [LIST_PARAM.releaseDir]: null
-                  })
-                }
-              />
-            }
-            title={series.mainName}
-            controls={
-              <>
-                <SortSwitch
-                  label="影片发布时间"
-                  options={[{ value: 'release_date', label: '发布时间' }]}
-                  value="release_date"
-                  dir={releaseDir}
-                  compact
-                  onChange={(_, direction) =>
-                    setParams(
-                      (previous) =>
-                        patchSearchParams(previous, {
-                          [LIST_PARAM.releaseDir]: seriesReleaseDirParam(direction)
-                        }),
-                      { replace: true }
-                    )
-                  }
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-
-                  size="sm"
-                  onClick={() => setMergingSeries(true)}
-                >
-                  <GitMerge {...UI_ICON_SM} aria-hidden />
-                  合并系列
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-
-                  size="sm"
-                  onClick={() => setEditingImage(true)}
-                >
-                  <ImagePlus {...UI_ICON_SM} aria-hidden />
-                  管理主图
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-
-                  size="sm"
-                  onClick={() => setEditing(true)}
-                >
-                  <Pencil {...UI_ICON_SM} aria-hidden />
-                  编辑资料
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-
-                  size="sm"
-                  onClick={() => setDeletingSeries(true)}
-                >
-                  <Trash2 {...UI_ICON_SM} aria-hidden />
-                  删除系列
-                </Button>
-              </>
-            }
-            resultCount={
-              <ResultCount width="media">
-                共 {total} 部
-              </ResultCount>
+    <DetailPane
+      stacked={stacked}
+      titleAccessory={
+        <DetailTitleInfo name={series.mainName} total={videoPage.known ? total : null}>
+          <SortSwitch
+            label="影片发布时间"
+            options={[{ value: 'release_date', label: '发布时间' }]}
+            value="release_date"
+            dir={releaseDir}
+            compact
+            onChange={(_, direction) =>
+              setParams(
+                (previous) =>
+                  patchSearchParams(previous, {
+                    [LIST_PARAM.releaseDir]: seriesReleaseDirParam(direction)
+                  }),
+                { replace: true }
+              )
             }
           />
-        </PageHeader>
+        </DetailTitleInfo>
+      }
+    >
+      <ListPage>
         <ClassificationDetailSurface
           scrollRef={scroll.ref}
           showScrollToTop={scroll.showScrollToTop}
@@ -255,10 +194,24 @@ export default function SeriesDetailPage(): JSX.Element {
             kicker="系列"
             name={series.mainName}
             imageUrl={image}
+            fallbackImage={!series.imagePath && Boolean(series.fallbackCoverPath)}
             placeholder={<Layers3 {...UI_ICON_SM} aria-hidden />}
+            actions={
+              <DetailActionBar
+                ariaLabel="系列操作"
+                variant="inline"
+                primary={{ label: '编辑资料', variant: 'default', icon: <Pencil {...UI_ICON_SM} aria-hidden />, onClick: () => setEditing(true) }}
+                menuItems={[
+                  { key: 'image', label: '管理主图', onClick: () => setEditingImage(true) },
+                  { key: 'merge', label: '合并系列', onClick: () => setMergingSeries(true) },
+                  { key: 'danger-separator', type: 'separator' },
+                  { key: 'delete', label: '删除系列', danger: true, onClick: () => setDeletingSeries(true) }
+                ]}
+              />
+            }
             meta={<>
-                <span>{STATUS[series.status]}</span>
-                <span>所属：{series.ownerOrganization?.mainName ?? '未归属'}</span>
+                {series.status !== 'unknown' && <span>{STATUS[series.status]}</span>}
+                {series.ownerOrganization && <span>所属：{series.ownerOrganization.mainName}</span>}
                 {lifetime && <span>生命周期：{lifetime}</span>}
                 {series.releaseYearStart && (
                   <span>

@@ -33,22 +33,21 @@ function titleFor(session: DesktopSession): string {
 
 function descriptionFor(session: DesktopSession): string {
   if (session.state === 'authInvalid') return '远程请求已暂停。请前往连接设置恢复授权，完成后核对资料并手动重新提交未完成的操作。'
-  if (session.message) return session.message
+  if (session.message && session.message !== titleFor(session)) return session.message
   if (session.state === 'starting') return '正在读取此电脑的连接状态。'
   if (session.state === 'modePrepRequired') {
     return '请先回到本地模式完成工作记录复制，不要在远程模式打开原资料库。'
   }
   if (session.state === 'claimRequired') return '在服务端生成一次性令牌，然后在连接设置中领取写入凭据。'
   if (session.state === 'versionMismatch') return '资料库访问已暂停，请先将服务端与此客户端同步至同一版本后继续使用。'
+  if (session.state === 'disconnected' && session.mode === 'remote') return '请确认服务器已启动、网络可达，再重新连接。'
   return '可以打开设置修改连接方式，或切回本地模式后重启。'
 }
 
 export default function DesktopSessionOverlay(): JSX.Element | null {
-  const { session, reconnect } = useDesktopSession()
+  const { session } = useDesktopSession()
   const location = useLocation()
   const navigate = useNavigate()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const onSettings = location.pathname.startsWith('/settings')
   const blocking = !sessionAllowsCatalogReads(session) && session.state !== 'starting'
 
@@ -71,29 +70,37 @@ export default function DesktopSessionOverlay(): JSX.Element | null {
     </div></ScrollViewport>
   </div>
 
+  return <div className={styles.overlay} role="alert"><CatalogConnectionState fill /></div>
+}
+
+export function CatalogConnectionState({ fill = false }: { fill?: boolean }): JSX.Element {
+  const { session, reconnect } = useDesktopSession()
+  const navigate = useNavigate()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  if (session.state === 'starting') return <EmptyState loading title={titleFor(session)} />
   return (
-    <div className={styles.overlay} role="alert">
-      <EmptyState variant="fill" title={titleFor(session)} description={descriptionFor(session)}>
-        <div className={styles.actions}>
-          <Button onClick={() => navigate(settingsPath('storage', 'mode'))}>打开连接设置</Button>
-          {session.state === 'disconnected' ? (
-            <Button
-              variant="ghost"
-              disabled={busy}
-              onClick={() => {
-                setBusy(true)
-                setError(null)
-                void reconnect()
-                  .catch((reason) => setError((reason as Error).message))
-                  .finally(() => setBusy(false))
-              }}
-            >
-              重新连接
-            </Button>
-          ) : null}
-        </div>
-        {error ? <p className={styles.error}>{error}</p> : null}
-      </EmptyState>
-    </div>
+    <EmptyState variant={fill ? 'fill' : 'page'} title={titleFor(session)} description={descriptionFor(session)}>
+      <div className={styles.actions}>
+        <Button onClick={() => navigate(settingsPath('storage', 'mode'))}>打开连接设置</Button>
+        {session.state === 'disconnected' ? (
+          <Button
+            variant="ghost"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true)
+              setError(null)
+              void reconnect()
+                .catch((reason) => setError((reason as Error).message))
+                .finally(() => setBusy(false))
+            }}
+          >
+            重新连接
+          </Button>
+        ) : null}
+      </div>
+      {error ? <p className={styles.error}>{error}</p> : null}
+    </EmptyState>
   )
 }

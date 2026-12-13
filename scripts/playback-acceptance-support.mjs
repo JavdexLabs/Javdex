@@ -26,10 +26,10 @@ function macAcceptanceBundle(originalPlist) {
   return path.join(root, 'out/playback-acceptance', `Javdex Playback Acceptance-${version}.app`)
 }
 
-export function seedAcceptanceCatalog(directory, media) {
+export function seedAcceptanceCatalog(directory, media, { personal = false } = {}) {
   assert.ok(path.basename(directory).startsWith('javdex-playback-acceptance-'))
   const seeded = spawnSync(electron, ['--require', './scripts/register-test-paths.cjs', '--import', 'tsx',
-    'scripts/playback-acceptance-seed.ts', ...media], {
+    'scripts/playback-acceptance-seed.ts', ...(personal ? ['--personal'] : []), ...media], {
     cwd: root, stdio: 'inherit', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JAVDEX_TEST_USER_DATA: directory }
   })
   if (seeded.error) throw seeded.error

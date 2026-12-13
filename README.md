@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  以番号为核心 · 本地优先 · Windows / macOS / Linux · 可选 NAS 部署
+  厂商制作与个人拍摄 · 本地优先 · Windows / macOS / Linux · 可选 NAS 部署
 </p>
 
 <p align="center">
@@ -36,10 +36,11 @@
   <img src="docs/images/library.webp" alt="媒体库：竖版封面浏览、搜索、筛选与排序" width="1200">
 </p>
 
-<p align="center"><sub>截图来自当前版本，影片、人物与图片均为虚构演示资料。</sub></p>
+<p align="center"><sub>影片、人物与图片均为虚构演示资料。</sub></p>
 
 ## 为什么选择 Javdex
 
+- **个人拍摄媒体库**支持按文件导入家庭录像和旅行视频，自动补封面或手动选帧。影片详情可以整理播放版本与分盘，在内置播放器和 Web 中切换分盘或连续播放。
 - **扫描即建库**：选好目录，自动识别文件名中的番号，跳过样片和预告，也支持直接以文件名作为番号导入；本地视频、STRM、直链、网页、Magnet、ED2K 都能挂到同一部影片下。
 - **一键补齐与翻译资料**：通过刮削插件获取标题、封面、样张、演员与标签，支持按字段组合来源、刮削后自动翻译与后台批量翻译（可对照编辑或直接应用）；不确定的结果进入“任务中心 → 待确认”，不会静默覆盖。
 - **内置原生播放**：基于 libmpv，支持音轨、外挂与内嵌字幕、倍速、续播和底部迷你播放器；也可随时改用外部播放器。
@@ -87,7 +88,7 @@
 两种资料库可通过“备份与恢复”互相导入。各模式的能力边界见 [选择运行模式](https://javdexlabs.github.io/Javdex/getting-started/choose-mode/)。
 
 > [!IMPORTANT]
-> 跨版本升级前请先退出程序并完整备份数据与图片目录。新版首次启动可能会单向升级数据库，升级后的数据不能再交给旧版打开；Docker 服务端从 0.9.3 及更早版本升级至 0.9.4 需更换镜像（从 0.8.0 升级还需新增 `/program` 卷）。请先阅读 [升级与兼容性](https://javdexlabs.github.io/Javdex/operations/upgrade-and-compatibility/)。
+> 跨版本升级前请先退出程序并完整备份数据与图片目录。0.10.0 会将 0.9.4 的资料库从 schema 22 升至 23。回退需要恢复升级前备份。Docker 服务端从 0.9.3 及更早版本升级至 0.10.0 需更换镜像（从 0.8.0 升级还需新增 `/program` 卷）。请先阅读 [升级与兼容性](https://javdexlabs.github.io/Javdex/operations/upgrade-and-compatibility/)。
 
 ## 文档
 

@@ -1,5 +1,5 @@
-// Normal accepted window close, not fault injection. macOS keeps the process
-// alive after its last window closes, so inspect the native owner before quit.
+// Expanded and fullscreen players consume Close. Docked playback still runs
+// through the normal accepted window close and native owner cleanup.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -9,6 +9,7 @@ import { prepareMediaFixtures } from './playback-media-fixtures.mjs'
 assert.ok(['darwin', 'win32'].includes(process.platform), 'this acceptance runner covers macOS and Windows only')
 const fixture = prepareMediaFixtures()
 const directory = createAcceptanceDirectory('close-')
+fs.writeFileSync(path.join(directory, 'this-computer.json'), JSON.stringify({ mode: 'local', playbackVolume: 0 }))
 const [target] = seedAcceptanceCatalog(directory, [fixture.media[0]])
 const report = { status: 'running', platform: `${process.platform}/${process.arch}`, checks: [],
   pending: ['abnormal process termination and clean installed runtime acceptance'] }
@@ -19,10 +20,50 @@ try {
   const page = await application.firstWindow()
   await page.waitForFunction(() => window.api?.playback && document.querySelector('nav'))
   assert.equal((await page.evaluate(() => window.api.thisComputer.get())).closeToTray, false)
-  await page.evaluate(() => window.api.thisComputer.update({ playerPreference: 'builtin' }))
-  const result = await page.evaluate(target => window.api.player.openResource(target.libraryId, target.resourceId, target.videoId), target)
-  assert.equal(result.ok, true, result.error)
-  const playing = await waitForState(page, state => state?.phase === 'playing' && state.position > 0.5, 'play before normal close')
+  await page.evaluate(() => window.api.thisComputer.update({ playerPreference: 'builtin', resumePlayback: false }))
+  const main = await application.browserWindow(page)
+  const originalUrl = page.url()
+  const open = async () => {
+    const result = await page.evaluate(target => window.api.player.openResource(target.libraryId, target.resourceId, target.videoId), target)
+    assert.equal(result.ok, true, result.error)
+    await page.getByRole('dialog', { name: '内置播放器' }).waitFor()
+    return waitForState(page, state => state?.phase === 'playing' && state.position > 0.5, 'play before close')
+  }
+  for (const presentation of ['expanded', 'fullscreen']) {
+    const fullscreen = presentation === 'fullscreen'
+    if (fullscreen) await page.evaluate(() => window.api.settings.update({ closeToTray: true }))
+    const state = await open()
+    if (fullscreen) {
+      await page.evaluate(id => window.api.playback.control(id, { kind: 'presentation', value: 'fullscreen' }), state.sessionId)
+      await waitForValue(() => main.evaluate(win => win.isFullScreen()), Boolean, 'enter native fullscreen')
+      await page.evaluate(id => window.api.playback.control(id, { kind: 'pause', paused: true }), state.sessionId)
+      await waitForState(page, s => s?.paused && s.presentation === 'fullscreen', 'pause in fullscreen')
+    }
+    // macOS may deliver close asynchronously while transitioning out of fullscreen.
+    const prevented = await main.evaluate(win => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('missing native close event')), 5000)
+      win.once('close', event => {
+        clearTimeout(timer)
+        resolve(event.defaultPrevented)
+      })
+      win.close()
+    }))
+    assert.equal(prevented, true)
+    await waitForState(page, s => s === null, 'window close stops playback')
+    await page.locator('[aria-label="内置播放器"]').waitFor({ state: 'detached' })
+    await waitForValue(() => main.evaluate(win => win.isVisible() && !win.isFullScreen()), Boolean, 'original window remains visible')
+    assert.equal(page.url(), originalUrl)
+    await waitForValue(() => nativeEvidence(application), host => !host.alive, 'stopped player releases the native host')
+    report.checks.push(`${presentation} close stops playback and preserves the main window and page`)
+  }
+  await main.evaluate(win => win.close())
+  await waitForValue(() => main.evaluate(win => !win.isVisible()), Boolean, 'second close hides the window to tray')
+  await page.evaluate(() => window.api.settings.update({ closeToTray: false }))
+  await waitForValue(() => main.evaluate(win => win.isVisible()), Boolean, 'disabling tray restores the window')
+  report.checks.push('second close uses the configured tray policy')
+  const playing = await open()
+  await page.evaluate(id => window.api.playback.control(id, { kind: 'presentation', value: 'docked' }), playing.sessionId)
+  await page.getByRole('region', { name: '内置播放器' }).waitFor()
   report.playbackMode = playing.info.playbackMode
   if (process.argv.includes('--javdex-cpu')) assert.equal(report.playbackMode, 'cpu')
   report.before = await nativeEvidence(application)
@@ -59,7 +100,7 @@ try {
     assert.equal(report.closeTrace.atClose.nativeAlive, true)
     assert.ok(report.closeTrace.events.some(event => event.kind === 'original-closed'))
     assert.deepEqual(report.closeTrace.atQuit, { remainingWindows: 0, nativeAlive: false })
-    report.checks.push('accepted close destroys Windows parent during active playback', 'native core released before normal process exit')
+    report.checks.push('accepted close destroys Windows parent during docked playback', 'native core released before normal process exit')
   } else {
   report.atClose = await application.evaluate(({ app, BrowserWindow }) => {
     const bridge = { inspect: () => {
@@ -87,7 +128,7 @@ try {
   assert.equal((await nativeEvidence(application)).alive, false)
   await waitForValue(() => application.evaluate(({ app }) => app.getAppMetrics().map(metric => metric.pid)),
     pids => !pids.includes(report.before.pid), 'closed window releases its isolated playback process', 3000)
-  report.checks.push('accepted close actually destroys main window during active playback', 'last-window close releases native playback before process quit')
+  report.checks.push('accepted close destroys main window during docked playback', 'last-window close releases native playback before process quit')
   report.closeTrace = await application.evaluate(() => globalThis.playbackCloseTrace)
   }
   report.status = 'partial-pass'

@@ -3,7 +3,9 @@
   height: 100%;
 }
 
-.root .action {
+.root > .action[data-ui='icon-button'] {
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
   top: 6px;
   right: 6px;
 }
@@ -37,7 +39,8 @@
   box-sizing: border-box;
   padding: 14px 10px 12px;
   gap: 0;
-  background: var(--surface-panel);
+  background: var(--surface-sheet, var(--surface-panel));
+  box-shadow: var(--shadow-tile, none);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   overflow: hidden;

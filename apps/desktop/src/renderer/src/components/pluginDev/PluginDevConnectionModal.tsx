@@ -25,20 +25,14 @@ export default function PluginDevConnectionModal({
   return (
     <Modal
       title="Agent 连接配置"
-
-      size="sm"
-      className={styles.modal}
-      confirmText="关闭"
-      cancelText="关闭"
-      onConfirm={onClose}
+      hideActions
       onCancel={onClose}
     >
       <div className={styles.form}>
         <div className={styles.defaultModel}>
           <div className={styles.defaultCopy}>
-            <span>{workloadLabel}</span>
-            <strong>{providerLabel}</strong>
-            <small>{modelLabel}</small>
+            <strong>{modelLabel}</strong>
+            <small>{providerLabel} · {workloadLabel}</small>
           </div>
           <Button type="button" size="sm" onClick={onOpenModelSettings}>
             模型设置

@@ -1,0 +1,64 @@
+.flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--classification-merge-control-gap);
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: var(--form-field-gap);
+  min-width: 0;
+  padding: 10px var(--classification-merge-pad);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-control);
+  color: var(--text-muted);
+}
+
+.card[data-empty='true'] {
+  border-style: dashed;
+  background: var(--surface-panel);
+}
+
+.card[data-retained] {
+  border-color: var(--border-accent);
+  background: var(--surface-selected);
+  color: var(--text-accent);
+}
+
+.copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.copy strong,
+.copy small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.copy strong {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.copy small {
+  color: var(--text-secondary);
+  font-size: var(--classification-merge-text-sm);
+}
+
+.badge {
+  font-size: var(--classification-merge-text-xs);
+  font-weight: 600;
+}
+
+.arrow {
+  align-self: center;
+  color: var(--text-muted);
+}

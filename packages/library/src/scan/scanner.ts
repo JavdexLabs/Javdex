@@ -1,6 +1,8 @@
 import { createScanNfoWorkset, createMemoryScanNfoWorkset, ScanNfoWorksetError, type ScanNfoWorkset } from '@library/scan/scanNfoWorkset'
 import { createScanCodeCounts, createMemoryScanCodeCounts, ScanCodeCountsError, type ScanCodeCounts } from '@library/scan/scanCodeCounts'
 import { createScanFileSpool, createMemoryScanFileInventory } from '@library/scan/scanFileInventory'
+import { inspectScannedResourcePath, personalFileDiscovery } from './personalFiles'
+import { inferPlaybackVersions, isPersonalLibrary } from '@library/db/playbackVersions'
 import fs from 'node:fs'
 import path from 'node:path'
 import { isVideoFile, parseCode } from '@library/scan/codeParser'
@@ -74,11 +76,6 @@ import {
   authorizeMediaLibraryRootFile
 } from '@library/scan/mediaLibraryRootFileGuard'
 import {
-  getPendingResourceIdentityByPath,
-  pendingResourceIdentityExists,
-  upsertPendingResourceIdentity
-} from '@library/db/pendingResourceIdentityRepo'
-import {
   getConfiguredLocalNfoScanService,
   type LocalNfoScanService,
   type LocalNfoScanApplyResult
@@ -92,33 +89,6 @@ import { indexNfoSidecars } from '@library/nfo/nfoSidecarLocator'
 import { getMediaLibraryConfig } from '@library/db/mediaLibraryRepo'
 
 export type ScanProgressFn = (progress: ScanProgress) => void
-
-/** Rescanning refreshes file evidence without choosing either pending identity. */
-function preparePendingIdentityRefresh(
-  libraryId: number,
-  root: Readonly<MediaLibraryRoot>,
-  filePath: string,
-  target?: ParsedStrmTarget
-): (() => void) | null {
-  const pending = getPendingResourceIdentityByPath(libraryId, filePath)
-  if (!pending) return null
-  authorizeMediaLibraryRootFile(libraryId, root.id, filePath, root)
-  const fingerprint = statFileFingerprint(filePath)
-  if (!fingerprint) throw new Error('待确认资源无法读取，保留原身份待办。')
-  return () => {
-    if (pending.sizeBytes !== fingerprint.file_size ||
-      pending.fileMtimeMs !== fingerprint.file_mtime_ms ||
-      (target && (pending.targetKind !== target.kind || pending.targetLocator !== target.locator ||
-        pending.targetKey !== target.targetKey))) {
-      upsertPendingResourceIdentity({
-        ...pending,
-        sizeBytes: fingerprint.file_size,
-        fileMtimeMs: fingerprint.file_mtime_ms,
-        ...(target ? { targetKind: target.kind, targetLocator: target.locator, targetKey: target.targetKey } : {})
-      })
-    }
-  }
-}
 
 type ScanFileAuditWithoutRoot = LibraryScanFileAuditEntry extends infer Entry
   ? Entry extends LibraryScanFileAuditEntry
@@ -164,6 +134,7 @@ export interface ScanOptions {
   useFilenameAsCode?: boolean
   /** Override the built-in local NFO source (tests). */
   localNfoService?: LocalNfoScanService
+  onPersonalCreated?: (videoId: number) => void
   /** Receives exactly one final audit outcome for every processed file. */
   onFileResult?: (entry: LibraryScanFileAuditEntry) => void
   /** Incremental storage instead of the legacy in-memory final callback collection. */
@@ -193,16 +164,6 @@ function safeNfoWarnings(warnings: readonly string[]): NonNullable<LibraryScanNf
     seen.add(message)
     return [{ code: 'nfo-warning', message }]
   }).slice(0, 20)
-}
-
-function inspectScannedResourcePath(filePath: string): 'present' | 'missing' | 'unknown' {
-  try {
-    fs.statSync(filePath)
-    return 'present'
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    return code === 'ENOENT' || code === 'ENOTDIR' ? 'missing' : 'unknown'
-  }
 }
 
 function yieldToEventLoop(): Promise<void> {
@@ -543,9 +504,10 @@ async function scanPreparedFolders(
 ): Promise<ScanExecutionResult> {
   const libraryId = request.libraryId
   const auditSink = options.auditSink
+  const personal = await personalFileDiscovery(libraryId, options.signal)
   const autoImportLocalNfo = options.autoImportLocalNfo ?? false
   const filenameCodeFor = (filePath: string): string | null =>
-    scanFilenameCode(filePath, options.useFilenameAsCode)
+    personal ? null : scanFilenameCode(filePath, options.useFilenameAsCode)
   const unavailableRootIds = new Set(options.unavailableRootIds ?? [])
   const readDirectory =
     options.readDirectory ??
@@ -580,7 +542,7 @@ async function scanPreparedFolders(
     const readIndexedDirectory = async (directory: string): Promise<fs.Dirent[]> => {
       const entries = await readDirectory(directory)
       if (autoImportLocalNfo) {
-        nfoWorkset!.setSidecars(directory, indexNfoSidecars(entries.map((entry) => entry.name)))
+        nfoWorkset!.setSidecars(directory, indexNfoSidecars(entries.map((entry) => entry.name), Boolean(personal)))
         if (request.filePaths) {
           nfoWorkset!.setDirectoryIdentity(directory, summarizeDirectoryVideoCodes((function* () {
             for (const entry of entries) {
@@ -645,8 +607,7 @@ async function scanPreparedFolders(
       if (
         getLocalVideoResourceByLocator(libraryId, filePath) ||
         getStrmVideoResourceBySourcePath(libraryId, filePath) ||
-        getPendingScanResourceCode(libraryId, filePath) ||
-        pendingResourceIdentityExists(libraryId, filePath)
+        getPendingScanResourceCode(libraryId, filePath)
       ) {
         continue
       }
@@ -668,10 +629,13 @@ async function scanPreparedFolders(
           warnings: [sanitizeLibraryScanError(error)]
         }
       }
-      if (inspection.status !== 'missing') {
+      const stem = path.parse(filePath).name.toLowerCase()
+      const artwork = personal && [stem + '-poster',stem + '-fanart', 'poster','cover','folder','fanart','backdrop','background']
+        .some(name => anchor.directorySidecars?.has('art:' + name))
+      if (artwork || inspection.status !== 'missing') {
         let nfoCode: string | null = null
         try {
-          nfoCode = inspection.code ? normalizeVideoCode(inspection.code) : null
+          nfoCode = !personal && inspection.code ? normalizeVideoCode(inspection.code) : null
         } catch {
           inspection = {
             status: 'warning',
@@ -679,15 +643,19 @@ async function scanPreparedFolders(
             warnings: [...inspection.warnings, 'NFO 番号无效，已忽略']
           }
         }
-        const identityConflict = Boolean(
-          filenameCode && nfoCode && normalizeVideoCode(filenameCode) !== nfoCode
-        )
+        if (filenameCode && nfoCode && normalizeVideoCode(filenameCode) !== nfoCode) {
+          // Keep the filename in duplicate detection, but never enqueue this sidecar for metadata import.
+          inspection = {
+            status: 'warning',
+            code: null,
+            warnings: ['NFO 番号不一致，已忽略', ...inspection.warnings]
+          }
+          nfoCode = null
+        }
         nfoWorkset!.setPreflight(filePath, {
+          ...(artwork && inspection.status === 'missing' ? { artworkOnly: true } : {}),
           anchor,
-          filenameCode,
-          nfoCode,
-          effectiveCode: identityConflict ? null : (nfoCode ?? filenameCode),
-          identityConflict,
+          effectiveCode: nfoCode ?? filenameCode,
           inspection
         })
       }
@@ -709,8 +677,7 @@ async function scanPreparedFolders(
       if (
         getLocalVideoResourceByLocator(libraryId, file) ||
         getStrmVideoResourceBySourcePath(libraryId, file) ||
-        getPendingScanResourceCode(libraryId, file) ||
-        pendingResourceIdentityExists(libraryId, file)
+        getPendingScanResourceCode(libraryId, file)
       ) {
         continue
       }
@@ -737,7 +704,6 @@ async function scanPreparedFolders(
           getLocalVideoResourceByLocator(libraryId, file) ||
           getStrmVideoResourceBySourcePath(libraryId, file) ||
           getPendingScanResourceCode(libraryId, file) ||
-          pendingResourceIdentityExists(libraryId, file) ||
           listVideosByCode(code).length > 0
         ) {
           continue
@@ -753,13 +719,14 @@ async function scanPreparedFolders(
     await yieldToEventLoop()
     if (options.signal?.aborted) { result.cancelled = true; return result }
   }
+  const changedVideos = new Set<number>()
   const primarySelectionVideoIds = new Set<number>()
   const auditEntriesByFile = !auditSink && options.onFileResult ? new Map<string, LibraryScanFileAuditEntry>() : undefined
   let auditWriteFailed = false
   const queueNfoInsideCommit = options.resultMode === 'summary'
   const queueNfoCandidate = (videoId: number, code: string, filePath: string): void => {
     const preflight = nfoWorkset?.getPreflight(filePath)
-    if (!preflight || preflight.identityConflict || preflight.inspection.status !== 'found') return
+    if (!preflight || (preflight.inspection.status !== 'found' && !preflight.artworkOnly)) return
     strmRelocations.mutateWithoutResourceChanges(() => nfoWorkset!.enqueue(videoId, code, filePath))
   }
   const videoIdentity = (videoId: number): { videoId: number; videoCode: string } => ({
@@ -781,14 +748,11 @@ async function scanPreparedFolders(
     // Only synchronous business + audit segments belong here, never probes/progress/yields.
     const commitFileAudit = <T>(write: () => T): T => auditSink ? getDb().transaction(write)() : write()
     const recordFile = (entry: ScanFileAuditWithoutRoot): void => {
+      if (!personal && entry.outcome === 'added') changedVideos.add(entry.videoId)
       if (!auditSink && !auditEntriesByFile) return
       const fullEntry = { ...entry, rootId } as LibraryScanFileAuditEntry
       const preflight = nfoWorkset?.getPreflight(file)
-      if (
-        preflight &&
-        !preflight.identityConflict &&
-        preflight.inspection.warnings.length > 0
-      ) {
+      if (preflight?.inspection.warnings.length) {
         fullEntry.nfo = {
           disposition: 'warning',
           warnings: safeNfoWarnings(preflight.inspection.warnings)
@@ -804,6 +768,19 @@ async function scanPreparedFolders(
     if (options.signal?.aborted) {
       result.cancelled = true
       break
+    }
+    const addPersonal = (sourceKind: 'local' | 'strm', duration: number | null) => {
+      authorizeFileWrite()
+      const added = getDb().transaction(() => {
+        const title = nfoWorkset?.getPreflight(file)?.inspection.title?.trim() || null
+        const next = personal!(file, rootId, duration, title)
+        recordFile({ filePath: file, sourceKind, outcome: 'added', videoCode: '', ...next })
+        if (queueNfoInsideCommit) queueNfoCandidate(next.videoId, '', file)
+        return next
+      })()
+      result.imported++
+      if (added.createdVideo) options.onPersonalCreated?.(added.videoId)
+      if (!queueNfoInsideCommit) queueNfoCandidate(added.videoId, '', file)
     }
     result.scannedFiles += 1
 
@@ -869,62 +846,10 @@ async function scanPreparedFolders(
         }
 
         const code = codeForNewFile(file)
-        const refreshIdentity = preparePendingIdentityRefresh(libraryId, root, file, target)
-        if (refreshIdentity) {
-          strmRelocations.mutateWithoutResourceChanges(() => commitFileAudit(() => {
-            refreshIdentity()
-            recordFile({
-              filePath: file,
-              sourceKind: 'strm',
-              outcome: 'pending',
-              normalizedCode: null,
-              groupId: null,
-              addedToQueue: false,
-              nfo: { disposition: 'identity-conflict' }
-            })
-          }))
-          onProgress?.({ scanned: result.scannedFiles, imported: result.imported, currentFile: file })
-          await maybeYield(result.scannedFiles, yieldEvery)
-          continue
-        }
-        const nfoPreflight = nfoWorkset?.getPreflight(file)
-        if (nfoPreflight?.identityConflict && nfoPreflight.filenameCode && nfoPreflight.nfoCode) {
-          const { filenameCode, nfoCode } = nfoPreflight
-          authorizeFileWrite()
-          const fingerprint = statFileFingerprint(file)
-          strmRelocations.mutateWithoutResourceChanges(() => commitFileAudit(() => {
-            const pendingIdentity = upsertPendingResourceIdentity({
-              libraryId,
-              rootId,
-              filePath: file,
-              sourceKind: 'strm',
-              targetKind: target.kind,
-              targetLocator: target.locator,
-              targetKey: target.targetKey,
-              filenameCode,
-              nfoCode,
-              sizeBytes: fingerprint?.file_size ?? null,
-              fileMtimeMs: fingerprint?.file_mtime_ms ?? null
-            })
-            recordFile({
-              filePath: file,
-              sourceKind: 'strm',
-              outcome: 'pending',
-              normalizedCode: null,
-              groupId: null,
-              addedToQueue: true,
-              nfo: {
-                disposition: 'identity-conflict',
-                pendingIdentityId: pendingIdentity.id,
-                ...(nfoPreflight.inspection.warnings.length > 0
-                  ? { warnings: safeNfoWarnings(nfoPreflight.inspection.warnings) }
-                  : {})
-              }
-            })
-          }))
-          result.pendingResources += 1
-          onProgress?.({ scanned: result.scannedFiles, imported: result.imported, currentFile: file })
-          await maybeYield(result.scannedFiles, yieldEvery)
+        if (personal) {
+          addPersonal('strm',null)
+          onProgress?.({ scanned: result.scannedFiles, imported: result.imported, currentFile:file })
+          await maybeYield(result.scannedFiles,yieldEvery)
           continue
         }
         const pendingCode = getPendingScanResourceCode(libraryId, file)
@@ -1170,25 +1095,6 @@ async function scanPreparedFolders(
         continue
       }
 
-      const refreshIdentity = preparePendingIdentityRefresh(libraryId, root, file)
-      if (refreshIdentity) {
-        strmRelocations.mutateWithoutResourceChanges(() => commitFileAudit(() => {
-          refreshIdentity()
-          recordFile({
-            filePath: file,
-            sourceKind: 'local',
-            outcome: 'pending',
-            normalizedCode: null,
-            groupId: null,
-            addedToQueue: false,
-            nfo: { disposition: 'identity-conflict' }
-          })
-        }))
-        onProgress?.({ scanned: result.scannedFiles, imported: result.imported, currentFile: file })
-        await maybeYield(result.scannedFiles, yieldEvery)
-        continue
-      }
-
       const pendingCode = getPendingScanResourceCode(libraryId, file)
       if (pendingCode) {
         const fileDurationSeconds = await readDurationSeconds(file)
@@ -1240,44 +1146,12 @@ async function scanPreparedFolders(
         }
       }
 
-      const nfoPreflight = nfoWorkset?.getPreflight(file)
-      if (nfoPreflight?.identityConflict && nfoPreflight.filenameCode && nfoPreflight.nfoCode) {
-        const { filenameCode, nfoCode } = nfoPreflight
-        authorizeFileWrite()
-        const fingerprint = statFileFingerprint(file)
-        strmRelocations.mutateWithoutResourceChanges(() => commitFileAudit(() => {
-          const pendingIdentity = upsertPendingResourceIdentity({
-            libraryId,
-            rootId,
-            filePath: file,
-            sourceKind: 'local',
-            filenameCode,
-            nfoCode,
-            sizeBytes: fingerprint?.file_size ?? null,
-            fileMtimeMs: fingerprint?.file_mtime_ms ?? null
-          })
-          recordFile({
-            filePath: file,
-            sourceKind: 'local',
-            outcome: 'pending',
-            normalizedCode: null,
-            groupId: null,
-            addedToQueue: true,
-            nfo: {
-              disposition: 'identity-conflict',
-              pendingIdentityId: pendingIdentity.id,
-              ...(nfoPreflight.inspection.warnings.length > 0
-                ? { warnings: safeNfoWarnings(nfoPreflight.inspection.warnings) }
-                : {})
-            }
-          })
-        }))
-        result.pendingResources += 1
-        onProgress?.({ scanned: result.scannedFiles, imported: result.imported, currentFile: file })
-        await maybeYield(result.scannedFiles, yieldEvery)
+      if (personal) {
+        addPersonal('local',await resolveImportDurationSeconds(file,readDurationSeconds,probedDuration))
+        onProgress?.({ scanned: result.scannedFiles, imported: result.imported, currentFile:file })
+        await maybeYield(result.scannedFiles,yieldEvery)
         continue
       }
-
       const code = codeForNewFile(file)
       if (!code) {
         recordFile({ filePath: file, sourceKind: 'local', outcome: 'unrecognized' })
@@ -1573,6 +1447,11 @@ async function scanPreparedFolders(
     await maybeYield(++selectedPrimaries, yieldEvery)
   }
 
+  for (const videoId of changedVideos) {
+    getDb().transaction(() => inferPlaybackVersions(getDb(),libraryId,videoId))()
+    await maybeYield(++selectedPrimaries, yieldEvery)
+  }
+
   let deliveredAudits = 0
   for (const entry of auditEntriesByFile?.values() ?? []) {
     options.onFileResult?.(entry)
@@ -1735,6 +1614,7 @@ export async function prepareManualImport(
   input: ManualImportRequest,
   options: ManualImportOptions = {}
 ): Promise<PreparedManualImport> {
+  if (isPersonalLibrary(getDb(), input.libraryId)) throw new Error('请在个人拍摄库的来源与扫描中选择待确认文件')
   const { libraryId, rootId, filePath, target } = input
   if (!fs.existsSync(filePath)) throw new Error('原文件不存在或已被移动')
   const expectedRoot = assertManagedImportPath(libraryId, rootId, filePath, options.expectedRoot)
@@ -1783,6 +1663,7 @@ export async function prepareManualImport(
 
 function assertPreparedManualFile(prepared: PreparedManualImport): void {
   const { input, expectedRoot, fingerprint } = prepared
+  if (isPersonalLibrary(getDb(), input.libraryId)) throw new Error('个人拍摄库不接受番号导入')
   assertManagedImportPath(input.libraryId, input.rootId, input.filePath, expectedRoot)
   const current = statFileFingerprint(input.filePath)
   if (

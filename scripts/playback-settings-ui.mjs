@@ -1,5 +1,16 @@
 import assert from 'node:assert/strict'
 
+export async function dockPlayback(page) {
+  const player = page.getByRole('dialog', { name: '内置播放器', exact: true })
+  await player.getByRole('button', { name: '返回', exact: true }).click()
+}
+
+export async function stopPlayback(page) {
+  await dockPlayback(page)
+  const dock = page.getByRole('region', { name: '内置播放器', exact: true })
+  await dock.getByRole('button', { name: '停止播放', exact: true }).click()
+}
+
 export async function revealFullscreenControls(page) {
   const state = await page.evaluate(() => window.api.playback.snapshot())
   if (state?.presentation !== 'fullscreen') return

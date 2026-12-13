@@ -1,3 +1,9 @@
+import { PLAYBACK_FILTERS, type PlaybackFilter } from '@shared/videoTypes'
+
+export const playbackFilterLabels: Record<PlaybackFilter,string> = {
+  censored:'原始有码',uncensored:'原始无码',original:'有原版',decensored:'有破解无码版',
+  vr:'有 VR 版',flat:'有平面版',multiple:'多个版本', multipart:'分盘影片',missing:'有缺失文件'
+}
 import type { ActressAvatarFilter, ActressGenderFilter, ActressListStatusFilter, ActressListSortBy } from '@shared/actressTypes'
 import type { ScrapedStatus, SortDir } from '@shared/commonTypes'
 import type { VideoPendingScrapeFilter, VideoQuery, VideoResourceFilter } from '@shared/videoTypes'
@@ -17,6 +23,7 @@ export const LIST_PARAM = {
   gender: 'gender',
   resources: 'resources',
   pending: 'pending',
+  playback: 'playback',
   releaseDir: 'releaseDir',
   facetOffset: 'facetOffset',
   relatedVideoOffset: 'relatedVideoOffset',
@@ -182,6 +189,7 @@ export function canonicalizeLibrarySearchParams(params: URLSearchParams): URLSea
   const canonicalResources = videoResourceFiltersParam(
     parseVideoResourceFilters(params.get(LIST_PARAM.resources))
   )
+  if (!PLAYBACK_FILTERS.some(v => v === params.get(LIST_PARAM.playback))) next.delete(LIST_PARAM.playback)
   if (canonicalResources) next.set(LIST_PARAM.resources, canonicalResources)
   else next.delete(LIST_PARAM.resources)
   const pending = parseVideoPendingScrape(params.get(LIST_PARAM.pending))
@@ -227,6 +235,7 @@ export function libraryVideoQueryFromSearchParams(
   const resourceKinds = parseVideoResourceFilters(params.get(LIST_PARAM.resources))
 
   return {
+    playback: PLAYBACK_FILTERS.find(v => v === params.get(LIST_PARAM.playback)),
     search: q || undefined,
     scrapedStatus: parseScrapedStatus(params.get(LIST_PARAM.status)),
     pendingScrape: parseVideoPendingScrape(params.get(LIST_PARAM.pending)),
@@ -253,6 +262,7 @@ export function libraryQueryHash(
   return hashListQuery({
     q: q.search ?? '',
     status: q.scrapedStatus ?? 'all',
+    playback: q.playback,
     pending: q.pendingScrape ?? 'all',
     year: q.year === 'all' ? 'all' : q.year,
     sort: q.sortBy ?? '',

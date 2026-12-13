@@ -60,24 +60,24 @@ export default function PlaylistVideoPicker({ videoIds, single, subtitle, onCanc
   }
   const disabled = busyId !== null
   return <Modal title={single ? '加入播放清单' : '批量加入播放清单'} subtitle={subtitle} size="md"
-    bodyOverflow="hidden" bodyClassName={styles.body}
-    onCancel={onCancel} closeDisabled={disabled} actions={<Button onClick={onCancel} disabled={disabled}>关闭</Button>}>
+    bodyOverflow="hidden" layout="picker" hideActions
+    onCancel={onCancel} closeDisabled={disabled}>
     <div className={styles.panel}>
       <div className={styles.toolbar}>
         <TextInput className={styles.search} value={query} maxLength={500} disabled={disabled} autoFocus
           aria-label="搜索或输入新清单名称" placeholder="搜索或输入新清单名称"
           onChange={event=>{setQuery(event.target.value);setOffset(0)}}
           onKeyDown={event=>{if(event.key==='Enter' && canCreate){event.preventDefault();void change('create')}}}/>
-        <Button variant="primary" size="sm" className={styles.createButton} disabled={!canCreate || disabled} title={page.data?.hasExactName ? '已有同名清单，请直接加入' : undefined} onClick={()=>void change('create')}>
-          {busyId==='create' ? '创建中…' : '创建并加入'}
+        <Button variant="primary" size="sm" className={styles.createButton} busy={busyId === 'create'} disabled={!canCreate || disabled} title={page.data?.hasExactName ? '已有同名清单，请直接加入' : undefined} onClick={()=>void change('create')}>
+          创建并加入
         </Button>
       </div>
       {page.loading ? <EmptyState variant="modal" loading/> : page.error && !page.total ? <EmptyState variant="modal" title="清单读取失败" description={page.error}><Button onClick={()=>void page.reload()}>重试</Button></EmptyState>
         : !page.total ? <EmptyState variant="modal" title={search ? '没有匹配的清单' : '暂无播放清单'}/>
           : <ContinuousGrid contained fill window={page.window} scope={`playlist-pick:${search}`} label="清单候选" itemHeight={86} gap={8} itemKey={item=>item.id} renderItem={item=>(
             <PlaylistPickerRow key={item.id} item={item} action={
-              <Button size="sm" disabled={disabled} className={single && item.contains_video ? styles.removeButton : ''} onClick={()=>void change(item.id,single && item.contains_video,item)}>
-                {busyId===item.id ? '处理中…' : single && item.contains_video ? '移出' : '加入'}
+              <Button size="sm" busy={busyId === item.id} disabled={disabled} className={single && item.contains_video ? styles.removeButton : ''} onClick={()=>void change(item.id,single && item.contains_video,item)}>
+                {single && item.contains_video ? '移出' : '加入'}
               </Button>
             } />
           )} />}

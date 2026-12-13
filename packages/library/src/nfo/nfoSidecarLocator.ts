@@ -35,10 +35,14 @@ export interface LocateNfoSidecarInput {
   fileStore: NfoFileStore
 }
 
-export function indexNfoSidecars(names: Iterable<string>): ReadonlyMap<string, string> {
+export function indexNfoSidecars(names: Iterable<string>, includeArtwork = false): ReadonlyMap<string, string> {
   const files = new Map<string, string>()
   for (const name of names) {
-    if (path.extname(name).toLowerCase() === '.nfo') files.set(name, name)
+    const ext = path.extname(name).toLowerCase()
+    if (ext === '.nfo') files.set(name, name)
+    if (includeArtwork && ['.jpeg','.jpg','.webp','.png'].includes(ext)) {
+      files.set('art:' + path.parse(name).name.toLowerCase(), name)
+    }
   }
   for (const name of [...files.keys()]) {
     if (!files.has(name.toLowerCase())) files.set(name.toLowerCase(), name)

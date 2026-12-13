@@ -44,6 +44,7 @@ export interface VideoLinkResourceFields {
 }
 
 export interface VideoLinkResourceImportInput {
+  title?: string
   libraryId: number
   code: string
   target: VideoResourceImportTarget
@@ -130,7 +131,11 @@ export type StoredVideoDetail = Omit<VideoDetail, 'resources'> & {
 /** Maximum number of videos accepted by one `video:list` IPC request. */
 export const VIDEO_LIST_PAGE_LIMIT_MAX = 200
 
+export const PLAYBACK_FILTERS = ['censored','uncensored','original','decensored','vr','flat','multiple','multipart','missing'] as const
+export type PlaybackFilter = typeof PLAYBACK_FILTERS[number]
+
 export interface VideoQuery {
+  playback?: PlaybackFilter
   search?: string
   exactCode?: string
   scrapedStatus?: ScrapedStatus | 'all'
@@ -190,7 +195,10 @@ export interface VideoEditInput {
   tags?: string[]
   actressesFemale?: string[]
   actressesMale?: string[]
+  /** Desktop-only opaque reference, consumed before mapping to a catalog operation. */
+  coverFrameId?: string
   coverSourcePath?: string
+  removeCover?: boolean
   links?: RelatedLinkInput[]
 }
 

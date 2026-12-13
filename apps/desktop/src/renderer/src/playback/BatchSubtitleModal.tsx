@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Captions, Check, CircleAlert, FileVideo, ListChecks, ListVideo } from 'lucide-react'
+import { Captions, Check, CircleAlert, Files, FileVideo, ListChecks, ListVideo } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
-import type { BatchSubtitleItem, BatchSubtitlePreview, BatchSubtitleResult, SubtitleOutput } from '@shared/desktop/subtitleTasks'
+import type { BatchSubtitleItem, BatchSubtitlePreview, BatchSubtitleResult, ExistingSubtitlePolicy, SubtitleOutput } from '@shared/desktop/subtitleTasks'
 import { api } from '../api'
 import Modal from '../components/Modal'
 import Button from '../components/Button'
@@ -16,7 +16,7 @@ import styles from './BatchSubtitleModal.module.css'
 interface Row extends BatchSubtitlePreview {
   audioIndex: number | null
   resumeId?: string
-  replaceRevision?: string
+  existingPolicy: ExistingSubtitlePolicy
 }
 type Group = 'choice' | 'ready' | 'existing' | 'skip'
 type Filter = 'all' | Group
@@ -32,7 +32,7 @@ function decision(row: Row, output: SubtitleOutput): { group: Group; reason: str
     if (row.jobs.some(job => job.output === output && ['queued', 'running', 'saving'].includes(job.status))) {
       return { group: 'skip', reason: '相同输出已有任务在队列中' }
     }
-    if (row.replaceRevision !== file.revision) return { group: 'existing', reason: file.name }
+    if (row.existingPolicy === 'skip') return { group: 'existing', reason: file.name }
   }
   if (row.audioIndex === null) return { group: 'choice', reason: '请选择日语音轨' }
   if (file) return { group: 'ready', reason: '生成后替换 ' + file.name }
@@ -63,13 +63,15 @@ function Status({ kind }: { kind: keyof typeof statusLabels }): JSX.Element {
   </span>
 }
 
-const prepareRow = (preview: BatchSubtitlePreview): Row => ({ ...preview, audioIndex: preview.suggestedAudio })
+const prepareRow = (preview: BatchSubtitlePreview, existingPolicy: ExistingSubtitlePolicy): Row =>
+  ({ ...preview, audioIndex: preview.suggestedAudio, existingPolicy })
 
 export default function BatchSubtitleModal({ libraryId, videoIds, onClose }: {
   libraryId: number; videoIds: number[]; onClose(): void
 }): JSX.Element {
   const navigate = useNavigate()
   const [output, setOutput] = useState<SubtitleOutput>('bilingual')
+  const [policy, setPolicy] = useState<ExistingSubtitlePolicy>('skip')
   const [rows, setRows] = useState<Row[]>([])
   const [context, setContext] = useState('')
   const [error, setError] = useState('')
@@ -89,10 +91,11 @@ export default function BatchSubtitleModal({ libraryId, videoIds, onClose }: {
     let cancelled = false
     async function check(): Promise<void> {
       const token = await api.playback.batchSubtitleContext()
+      setPolicy('skip')
       const prepared: Row[] = []
       for (const id of videoIds) {
         if (cancelled) return
-        prepared.push(prepareRow(await api.playback.batchSubtitlePreview(token, libraryId, id, null)))
+        prepared.push(prepareRow(await api.playback.batchSubtitlePreview(token, libraryId, id, null), 'skip'))
         if (!cancelled) setChecked(prepared.length)
       }
       if (!cancelled) { setRows(prepared); setContext(token) }
@@ -113,7 +116,7 @@ export default function BatchSubtitleModal({ libraryId, videoIds, onClose }: {
     setEditing(true)
     try {
       const preview = await api.playback.batchSubtitlePreview(context, libraryId, id, resourceId)
-      if (live.current) update(id, { ...prepareRow(preview), error: preview.error, resumeId: undefined, replaceRevision: undefined })
+      if (live.current) update(id, { ...prepareRow(preview, policy), error: preview.error, resumeId: undefined })
     } catch (cause) {
       if (live.current) setError(cause instanceof Error ? cause.message : String(cause))
     } finally { if (live.current) setEditing(false) }
@@ -123,20 +126,23 @@ export default function BatchSubtitleModal({ libraryId, videoIds, onClose }: {
     for (const key of rowFilters(row, output)) groups[key].push(row)
   }
   const readyRows = groups.ready, visibleRows = groups[filter]
-  const existing = groups.existing.filter(row => row.existingFiles[output]?.revision && decision(row, output).group !== 'skip')
   const replacements = readyRows.filter(row => row.existingFiles[output]).length
-  const allReplacing = existing.length > 0 && existing.every(row => row.replaceRevision === row.existingFiles[output]?.revision)
+  const exceptions = groups.existing.filter(row => row.existingPolicy !== policy).length
   const pending = groups.choice.length
+  function changePolicy(value: ExistingSubtitlePolicy): void {
+    setPolicy(value)
+    setRows(previous => previous.map(row => ({ ...row, existingPolicy: value })))
+  }
   function changeOutput(value: SubtitleOutput): void {
     if (value === output) return
     setOutput(value); setFilter('all'); setLimit(pageSize)
-    setRows(previous => previous.map(row => ({ ...row, replaceRevision: undefined, resumeId: undefined })))
+    setRows(previous => previous.map(row => ({ ...row, existingPolicy: policy, resumeId: undefined })))
   }
   async function submit(): Promise<void> {
     const items: BatchSubtitleItem[] = readyRows.map(row => ({
       videoId: row.videoId, resourceId: row.resourceId!, audioIndex: row.audioIndex!, signature: row.signature,
       resumeId: decision(row, output).resume,
-      replaceRevision: row.replaceRevision === row.existingFiles[output]?.revision ? row.replaceRevision : undefined
+      existingPolicy: row.existingPolicy
     }))
     const outcomes: BatchSubtitleResult[] = []
     setSubmitted(0)
@@ -196,33 +202,39 @@ export default function BatchSubtitleModal({ libraryId, videoIds, onClose }: {
         </ul>
         {limit < rows.length && <Button size="sm" variant="ghost" onClick={() => setLimit(n => n + pageSize)}>显示更多影片</Button>}
       </> : <>
-        <div className={styles.output}>
-          <div className={styles.outputTitle}><Captions size={20} />
-            <div className={styles.outputCopy}><strong>字幕内容</strong><span className={styles.destination}>保存到各影片所在目录</span></div>
+        <div className={styles.settings}>
+          <div className={styles.output}>
+            <div className={styles.outputTitle}><Captions size={18} />
+              <div className={styles.outputCopy}><strong>字幕内容</strong><span className={styles.destination}>保存到各影片所在目录</span></div>
+            </div>
+            <SegmentedControl className={styles.selector} aria-label="字幕内容" variant="stretch">
+              <SegmentedOption selected={output === 'bilingual'} disabled={locked} onClick={() => changeOutput('bilingual')}>日中双语</SegmentedOption>
+              <SegmentedOption selected={output === 'japanese'} disabled={locked} onClick={() => changeOutput('japanese')}>仅日语</SegmentedOption>
+            </SegmentedControl>
           </div>
-          <SegmentedControl aria-label="字幕内容" variant="subtle">
-            <SegmentedOption selected={output === 'bilingual'} disabled={locked} onClick={() => changeOutput('bilingual')}>日中双语</SegmentedOption>
-            <SegmentedOption selected={output === 'japanese'} disabled={locked} onClick={() => changeOutput('japanese')}>仅日语</SegmentedOption>
-          </SegmentedControl>
+          <div className={styles.output}>
+            <div className={styles.outputTitle}><Files size={18} />
+              <div className={styles.outputCopy}>
+                <strong>已有字幕{exceptions > 0 && <span className={styles.exceptions}>已单独调整 {exceptions} 部</span>}</strong>
+                <span className={styles.destination}>{policy === 'skip' ? '保留同名 AI 字幕，跳过对应影片' : '生成成功后自动覆盖同名 AI 字幕，不再询问'}</span>
+              </div>
+            </div>
+            <SegmentedControl className={styles.selector} aria-label="已有字幕" variant="stretch">
+              <SegmentedOption selected={policy === 'skip'} disabled={locked} onClick={() => changePolicy('skip')}>跳过</SegmentedOption>
+              <SegmentedOption selected={policy === 'overwrite'} disabled={locked} onClick={() => changePolicy('overwrite')}>覆盖</SegmentedOption>
+            </SegmentedControl>
+          </div>
         </div>
         <div className={styles.filters} role="group" aria-label="筛选影片" ref={filterBar}>
           {(Object.keys(filters) as Filter[]).map(key => <button className={styles.filter} key={key} type="button" aria-pressed={filter === key}
             onClick={() => { setFilter(key); setLimit(pageSize) }}>{filters[key]} <span>{groups[key].length}</span></button>)}
         </div>
-        {existing.length > 1 && (filter === 'existing' || filter === 'all') && <div className={styles.bulk}>
-          <span>{existing.length} 份已有字幕可覆盖</span>
-          <Button size="sm" variant="ghost" disabled={locked} onClick={() => {
-            const ids = new Set(existing.map(row => row.videoId))
-            setRows(previous => previous.map(row => ids.has(row.videoId)
-              ? { ...row, replaceRevision: allReplacing ? undefined : row.existingFiles[output]?.revision ?? undefined, resumeId: undefined } : row))
-          }}>{allReplacing ? '取消全部覆盖' : '选择全部覆盖'}</Button>
-        </div>}
         <ul className={styles.list} aria-label="影片处理清单">
           {visibleRows.slice(0, limit).map(row => {
             const state = decision(row, output), file = row.existingFiles[output]
             const available = row.resources.filter(resource => !resource.error)
             const name = row.resources.find(resource => resource.id === row.resourceId)?.name ?? row.resources[0]?.name
-            const replace = !!file?.revision && row.replaceRevision === file.revision
+            const replace = !!file?.revision && row.existingPolicy === 'overwrite' && state.group !== 'skip'
             const kind = state.group === 'ready' ? replace ? 'replace' : state.resume ? 'resume' : 'ready' : state.group
             return <li key={row.videoId} className={styles.row} aria-label={row.code}>
               <div className={styles.identity}>
@@ -239,7 +251,7 @@ export default function BatchSubtitleModal({ libraryId, videoIds, onClose }: {
                 </SelectControl>}
                 {file?.revision && state.group !== 'skip' && <label className={styles.check}>
                   <Checkbox aria-label={'覆盖并重新生成 ' + file.name} checked={replace} disabled={locked}
-                    onChange={e => update(row.videoId, { replaceRevision: e.target.checked ? file.revision ?? undefined : undefined, resumeId: undefined })} />
+                    onChange={e => update(row.videoId, { existingPolicy: e.target.checked ? 'overwrite' : 'skip', resumeId: undefined })} />
                   覆盖并重新生成</label>}
                 {row.audio.length > 1 && (!file || replace) && <SelectControl aria-label={row.code + ' 音轨'}
                   value={row.audioIndex ?? ''} disabled={locked} onChange={e => update(row.videoId, { audioIndex: Number(e.target.value), resumeId: undefined })}>

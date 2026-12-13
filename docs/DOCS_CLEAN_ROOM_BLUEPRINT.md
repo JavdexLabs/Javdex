@@ -19,7 +19,7 @@
    - 支持创建多个独立媒体库（`media_libraries`），各自绑定多个本地根目录（`media_library_roots`，写入 `.javdex-root` 标记）并配置独立的扫描策略。
    - 扫描器支持 **12 种本地视频格式**与 **`.strm` 流指针文件**（解析出 `local`/`direct`/`web`/`magnet`/`ed2k` 五类资源），内置纯 JS 二进制文件头时长探测（ISO BMFF / EBML / RIFF / ASF / AMF0）过滤短视频，通过 **11 级番号正则匹配管线**与父目录回退提取番号，并将每个文件的处理结果写入由触发器保护的单调状态机审计表（`library_scan_audit_manifests`：`collecting` -> `sealed` -> `published`）。
 3. **集中式“待办中心”冲突消解机制（Pending Center）**：
-   - 拒绝静默覆盖或盲目入库，将所有不确定性收敛至 `/pending` 的四大队列：**同番号多资源归属确认**（`pending_scan_groups`）、**文件名与本地 NFO 番号冲突**（`pending_resource_identities`）、**影片刮削多候选/身份冲突**（`pending_video_scrapes`）以及**演员全局唯一名称/别名所有权冲突**（`pending_actress_scrapes` / `pending_actress_name_claims`）。
+   - 拒绝静默覆盖或盲目入库，将所有不确定性收敛至 `/pending` 的三类队列：**同番号多资源归属确认**（`pending_scan_groups`）、**影片刮削多候选/身份冲突**（`pending_video_scrapes`）以及**演员全局唯一名称/别名所有权冲突**（`pending_actress_scrapes` / `pending_actress_name_claims`）。
 4. **双层沙箱刮削引擎与字段级组合刮削（Scraper Sandbox & Composite Scrapers）**：
    - 采用 `worker_threads` + `vm.createContext` 双层隔离运行插件，配合独立子进程 Chromium 辅助浏览器（`--javdex-scraper-helper`，支持 Cloudflare/登录态保持与 `requiresPreLogin` 会话预登录）。
    - 支持将影片 15 个字段、演员 14 个字段分别指派给不同插件（`compositeScrapers`），按插件分组单次执行后投影合并。
@@ -213,7 +213,7 @@ flowchart TB
 2. **媒体库与影片目录域（12 张表）**：`media_libraries`、`media_library_configs`、`media_library_roots`、`videos`（含 `(publisher_organization_id, upper(trim(code)), release_date)` 唯一业务身份索引）、`library_video_memberships`、`video_lifecycle_operations`、`video_resources`（单主资源唯一索引 `idx_video_resources_single_primary`）、`pending_local_file_deletions`（两阶段 `.javdex-trash` 删除账本）、`video_sources`、`video_external_stats`、`video_assets`、`tags` + `video_tag`。
 3. **演员与全局名称所有权域（8 张表）**：`actresses`、`video_actress`、`actress_names`、`actress_name_ownership`（`normalized_name` 全局主键）、`pending_actress_name_claims`、`pending_actress_scrapes` + `pending_actress_scrape_conflicts` + `pending_actress_scrape_resources`、`actress_tags` + `actress_tag`、`actress_gallery_assets`。
 4. **播放列表与外链域（5 张表）**：`playlists`（含内置 `'我喜欢'`/`favorites` 与 `'稍后观看'`/`watch_later`）、`playlist_video`、`video_links`、`actress_links`、`playlist_links`。
-5. **待办中心与扫描审计域（10 张表）**：`pending_scan_groups` + `pending_scan_resources`、`pending_resource_identities`、`pending_video_scrapes` + `pending_video_scrape_sources` + `pending_video_scrape_candidates` + `pending_video_scrape_resources`、`library_scan_runs`、`media_library_scan_state`、`library_unrecognized_files`、`library_root_cleanup_jobs`、`library_scan_audit_manifests` + `library_scan_audit_entries`（触发器保护单调状态机）。
+5. **待办中心与扫描审计域（12 张表）**：`pending_scan_groups` + `pending_scan_resources`、`pending_video_scrapes` + `pending_video_scrape_sources` + `pending_video_scrape_candidates` + `pending_video_scrape_resources`、`library_scan_runs`、`media_library_scan_state`、`library_unrecognized_files`、`library_root_cleanup_jobs`、`library_scan_audit_manifests` + `library_scan_audit_entries`（触发器保护单调状态机）。
 6. **远程协议、多设备授权与上传维护域（11 张表）**：`catalog_identity`、`catalog_writer_credentials`（Schema 21 多可信设备表）、`catalog_one_time_tokens`、`catalog_writer_claims`、`catalog_operation_receipts`、`catalog_image_uploads`、`catalog_image_file_jobs`、`catalog_tasks`、`catalog_maintenance_plans`、`catalog_settings`、`catalog_root_markers`。
 7. **Agent 平台与外部清单导入临时域（10 张 `desktop-work.db` 表 + 8 张 `TEMP` 表）**：`agent_runs`、`agent_resource_cleanup`、`agent_operations`、`agent_product_journal`、`agent_execution_history`、`agent_tool_ledger`、`agent_approvals`、`agent_artifacts`、`agent_metadata_drafts`、`agent_metadata_draft_resources`；以及 `playlist_import_*` 内存会话临时表。
 
@@ -387,7 +387,7 @@ website/
 │           │
 │           ├── guides/                           # 【第二组：核心工作流指南 (How-To Guides)】
 │           │   ├── library-and-scanning.mdx      # 5. 媒体库管理与文件扫描 (目录规范、番号提取规则、STRM与外部链接)
-│           │   ├── pending-and-curation.mdx      # 6. 待办中心与冲突处理 (同番号合并、NFO番号冲突、刮削多候选、演员同名)
+│           │   ├── pending-and-curation.mdx      # 6. 待办中心与冲突处理 (同番号合并、刮削多候选、演员同名)
 │           │   ├── metadata-scraping.mdx         # 7. 元数据刮削与组合来源 (内置源配置、MetaTube接入、预登录与代理)
 │           │   ├── nfo-migration-and-export.mdx  # 8. NFO 导入迁移与多端导出 (MDCx/JavSP迁入、5大预设导出、横版封面裁切)
 │           │   ├── actresses-and-facets.mdx      # 9. 演员、分类与智能头像裁切 (演员别名所有权、MediaPipe人脸裁切、片商/系列)
@@ -480,13 +480,12 @@ website/
 
 ### 6. 待办中心与冲突处理 (`guides/pending-and-curation.mdx`)
 - **路由路径**：`/Javdex/guides/pending-and-curation/`
-- **绑定源码**：`PendingCenterPage.tsx`、`PendingScanPane.tsx`、`PendingResourceIdentityPane.tsx`、`PendingScrapePane.tsx`、`PendingActressConflictPane.tsx`
+- **绑定源码**：`PendingCenterPage.tsx`、`PendingScanPane.tsx`、`PendingScrapePane.tsx`、`PendingActressConflictPane.tsx`
 - **章节大纲**：
   - H2：为什么需要“待办中心”？（Mermaid `G-04`）
   - H2：队列一：同番号多资源归属确认 (`pending_scan_groups`)
-  - H2：队列二：文件名与本地 NFO 番号冲突 (`pending_resource_identities`)
-  - H2：队列三：影片刮削多候选与业务身份冲突 (`pending_video_scrapes`)
-  - H2：队列四：演员名称与别名所有权冲突 (`pending_actress_scrapes`)
+  - H2：队列二：影片刮削多候选与业务身份冲突 (`pending_video_scrapes`)
+  - H2：队列三：演员名称与别名所有权冲突 (`pending_actress_scrapes`)
 
 ### 7. 元数据刮削与组合来源 (`guides/metadata-scraping.mdx`)
 - **路由路径**：`/Javdex/guides/metadata-scraping/`

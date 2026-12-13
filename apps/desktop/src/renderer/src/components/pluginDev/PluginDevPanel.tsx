@@ -19,6 +19,8 @@ import type {
 import { api } from '../../api'
 import { settingsPath } from '../../settings/settingsRoutes'
 import IconButton from '../IconButton'
+import Button from '../Button'
+import { SegmentedControl, SegmentedOption } from '../SegmentedControl'
 import ConfirmModal from '../ConfirmModal'
 import { useToast } from '../Toast'
 import { UI_ICON_MD } from '../iconDefaults'
@@ -986,66 +988,42 @@ export default function PluginDevPanel({
           ? 'fail'
           : agentStatus === 'cancelled'
             ? 'cancelled'
-            : undefined
+            : llmReady ? undefined : 'waiting'
 
   return (
-    <WorkbenchShell className={`${styles.shell}${presentation === 'settings' ? ` ${styles.shellSettings}` : ''}`}>
-      <nav className={styles.breadcrumb} aria-label="当前位置">
-        <button
-          type="button"
-          className={styles.backLink}
-          onClick={() => leaveGuard.requestLeave(() => navigate(settingsPath('overview')))}
-        >
-          设置
-        </button>
-        <span>/</span>
-        <button
-          type="button"
-          className={styles.backLink}
-          onClick={() =>
-            leaveGuard.requestLeave(() =>
-              navigate(settingsPath('plugins', 'video'))
-            )
-          }
-        >
-          刮削插件
-        </button>
-        <span>/</span>
-        <strong>开发助手</strong>
-      </nav>
-
+    <WorkbenchShell
+      role="region"
+      aria-label="插件开发助手"
+      className={`${styles.shell}${presentation === 'settings' ? ` ${styles.shellSettings}` : ''}`}
+    >
       <WorkbenchToolbar className={styles.toolbar}>
         <div className={styles.toolbarStart}>
-          <div
-            className={`${styles.kindToggle} ${styles.toolbarKindToggle}`}
-            role="group"
-            aria-label="插件类型"
-          >
-            <button
-              type="button"
-              className={`${styles.kindButton}${kind === 'video' ? ` ${styles.kindButtonActive}` : ''}`}
+          <SegmentedControl variant="toolbar" className={styles.kindToggle} aria-label="插件类型">
+            <SegmentedOption
+              selected={kind === 'video'}
               disabled={busy !== null}
               onClick={() => changeKind('video')}
             >
               影片
-            </button>
-            <button
-              type="button"
-              className={`${styles.kindButton}${kind === 'actress' ? ` ${styles.kindButtonActive}` : ''}`}
+            </SegmentedOption>
+            <SegmentedOption
+              selected={kind === 'actress'}
               disabled={busy !== null}
               onClick={() => changeKind('actress')}
             >
               演员
-            </button>
-          </div>
+            </SegmentedOption>
+          </SegmentedControl>
           <WorkbenchStatusPill className={styles.statusPill} data-status={statusTone}>
-            {agentStatusLabel(agentStatus, agentStep, currentArtifactReady)}
+            {agentStatus || llmReady
+              ? agentStatusLabel(agentStatus, agentStep, currentArtifactReady)
+              : '需配置模型'}
           </WorkbenchStatusPill>
         </div>
         <div className={styles.toolbarActions}>
-          <PluginSourceBadge source="user">
-            {activeLlmModelLabel || '未配置模型'}
-          </PluginSourceBadge>
+          {llmReady && activeLlmModelLabel && (
+            <PluginSourceBadge source="user">{activeLlmModelLabel}</PluginSourceBadge>
+          )}
           <span className={styles.codeActionSlot}>
             {code.trim().length > 0 ? (
               <IconButton
@@ -1059,13 +1037,9 @@ export default function PluginDevPanel({
               <span className={styles.toolbarIconPlaceholder} aria-hidden="true" />
             )}
           </span>
-          <IconButton
-            className={styles.toolbarIconButton}
-            icon={<Settings {...UI_ICON_MD} />}
-            label="连接设置"
-            disabled={busy !== null}
-            onClick={openConnectionModal}
-          />
+          <Button size="sm" variant={llmReady ? 'ghost' : 'default'} disabled={busy !== null} onClick={openConnectionModal}>
+            <Settings {...UI_ICON_MD} aria-hidden />连接设置
+          </Button>
         </div>
       </WorkbenchToolbar>
 
@@ -1169,7 +1143,7 @@ export default function PluginDevPanel({
       {showClearHistoryModal && (
         <ConfirmModal
           title="清除会话并回到新建插件？"
-          confirmText={busy === 'clear-history' ? '清除中…' : '清除会话'}
+          confirmText="清除会话"
           danger
           busy={busy === 'clear-history'}
           onConfirm={() => void clearAgentHistory()}

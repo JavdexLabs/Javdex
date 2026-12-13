@@ -4,6 +4,12 @@ import { catalogRemoteResult } from './catalogRemoteResults'
 import { createUnconfiguredRemoteBackend } from './unconfiguredRemoteBackend'
 import { CATALOG_METHODS } from '../../application/catalogMethods'
 
+test('compact remote cards preserve release dates and accept older responses without them', () => {
+  const card = { id: 1, code: 'A-1', title: null, cover_path: null, scraped_status: 1 }
+  const cards = [card, { ...card, id: 2, release_date: '2025-03' }, { ...card, id: 3, release_date: null }]
+  assert.deepEqual(catalogRemoteResult('videos.cardsByIds', cards), cards)
+})
+
 test('source lookup validates nested entries before matching and keeps nullable source fields', () => {
   const page = { items: [{ videoId: 1, code: 'A-1', sources: [{ source: 'site', externalCode: null, url: null }] }], total: 1, limit: 50, offset: 0 }
   assert.deepEqual(catalogRemoteResult('videos.sources', JSON.parse(JSON.stringify(page))), page)

@@ -1,3 +1,4 @@
+import { notifyPersonalImports } from './personalFiles'
 import fs from 'node:fs'
 import { createScanCleanupPages, SCAN_CLEANUP_PAGE_SIZE, type CleanupCandidates } from '@library/scan/scanCleanupPages'
 import { createProgressPublisher } from '@library/scan/progressPublisher'
@@ -52,7 +53,6 @@ import { reconcilePendingScanResources } from '@library/db/pendingScanRepo'
 import { createScanAuditWriter } from '@library/db/scanAuditWriter'
 import { iterateScanAuditUnrecognizedPaths } from '@library/db/scanAuditUnrecognizedPaths'
 import { readPendingScanAuditEntries } from '@library/db/pendingScanAuditRepo'
-import { reconcilePendingResourceIdentities } from '@library/db/pendingResourceIdentityRepo'
 import { maintenanceTaskGate, type MaintenanceTaskGate } from '@library/scan/maintenanceTaskGate'
 import {
   authorizeMediaLibraryRoot,
@@ -130,7 +130,6 @@ export interface ScanCoordinatorDependencies {
   setPrimaryResource: (libraryId: number, videoId: number, resourceId: number) => void
   inspectPath: (filePath: string) => LocalPathState
   reconcilePendingScanResources: typeof reconcilePendingScanResources
-  reconcilePendingResourceIdentities: typeof reconcilePendingResourceIdentities
   recoverPendingPathCleanups: (libraryId: number) => RecoverLegacyLibraryPathCleanupResult
   listPendingPathCleanups: (libraryId: number) => PendingLibraryPathCleanup[]
   applyPendingPathCleanups: typeof applyPendingLibraryPathCleanups
@@ -295,6 +294,7 @@ export class ScanCoordinator {
     this.activeRun = { runId, controller }
     this.activeProgress = { phase: 'started', libraryId: request.libraryId, runId, trigger }
     const useEntries = this.dependencies.auditStorage !== 'json'
+    const personalIds: number[] = []
     let result = this.emptyResult(request.libraryId, runId, useEntries)
     const offlineRoots: Readonly<MediaLibraryRoot>[] = []
     let eventFailure: string | null = null
@@ -428,6 +428,7 @@ export class ScanCoordinator {
           autoMergeSameCodeResources: snapshot.config.autoMergeSameCodeResources,
           useFilenameAsCode: snapshot.config.useFilenameAsCode,
           autoImportLocalNfo: snapshot.config.autoImportLocalNfo,
+          onPersonalCreated: (id) => personalIds.push(id),
           ...(writer ? { resultMode: 'summary', auditSink: {
             recordFile: (entry) => persist(() => writer!.writeBatch('files', [entry])),
             readFileNfo: (filePath) => persist(() => writer!.readFileNfo(filePath)),
@@ -569,10 +570,6 @@ export class ScanCoordinator {
             authorize()
             this.dependencies.reconcilePendingScanResources(request.libraryId, [...safeRootIds], inspect, ids)
           }, noop, () => beforeCleanupPage('pendingScan'))
-          await pages.each('pendingIdentity', controller.signal, transaction, ids => {
-            authorize()
-            this.dependencies.reconcilePendingResourceIdentities(request.libraryId, [...safeRootIds], inspect, ids)
-          }, noop, () => beforeCleanupPage('pendingIdentity'))
           await pages.each('resources', controller.signal, transaction, ids => {
             authorize()
             const refs: LocalVideoResourceRef[] = []
@@ -584,7 +581,7 @@ export class ScanCoordinator {
               })
             }
             return cleanupResources(record =>
-              this.removeMissingAccessibleResources(request.libraryId, safeRootsById, record, false, refs)
+              this.removeMissingAccessibleResources(request.libraryId, safeRootsById, record, false, refs, snapshot?.productionType === 'personal')
             )
           }, countResourceCleanup, () => beforeCleanupPage('resources'))
           if (!controller.signal.aborted && isFullScan && pendingPathCleanups.length) {
@@ -592,7 +589,7 @@ export class ScanCoordinator {
             await pages.each('resources', controller.signal, transaction,
               ids => cleanupResources(record => deferred.resources(ids, record)), countResourceCleanup,
               () => beforeCleanupPage('resources'))
-            for (const kind of ['pendingScan', 'pendingIdentity', 'unrecognized'] as const) {
+            for (const kind of ['pendingScan', 'unrecognized'] as const) {
               await pages.each(kind, controller.signal, transaction, ids => deferred.pending(kind, ids), noop,
                 () => beforeCleanupPage(kind))
             }
@@ -649,11 +646,6 @@ export class ScanCoordinator {
           [...safeRootIds],
           inspectAuthorizedPendingPath
         )
-        this.dependencies.reconcilePendingResourceIdentities(
-          request.libraryId,
-          [...safeRootIds],
-          inspectAuthorizedPendingPath
-        )
         const deferredRemoved: LibraryScanResourceAuditEntry[] = []
         const deferredPromoted: LibraryScanResourceAuditEntry[] = []
         const removedMemberships: RemovedResourceLessMembership[] = []
@@ -662,7 +654,7 @@ export class ScanCoordinator {
           if (!writer) removedMemberships.push(video)
         }
         const resourceCleanup = cleanupResources(record => {
-          const missingResources = this.removeMissingAccessibleResources(request.libraryId, safeRootsById, record, !writer)
+          const missingResources = this.removeMissingAccessibleResources(request.libraryId, safeRootsById, record, !writer, undefined, snapshot?.productionType === 'personal')
           const deferredCleanup = isFullScan && pendingPathCleanups.length > 0
             ? this.dependencies.applyPendingPathCleanups(pendingPathCleanups, event => {
                 record(event)
@@ -749,6 +741,8 @@ export class ScanCoordinator {
     } finally {
       progressPublisher.close()
       if (this.activeRun?.controller === controller) this.activeRun = null
+      // Each file commits independently. Cancelling or failing later does not undo those imports.
+      notifyPersonalImports(request.libraryId, personalIds)
       lease.release()
       if (beganRun) {
         this.emit(
@@ -1005,7 +999,8 @@ export class ScanCoordinator {
     accessibleRoots: ReadonlyMap<number, Readonly<MediaLibraryRoot>>,
     recordAudit: (event: LibraryPathCleanupAuditEvent) => void,
     collectEntries = true,
-    candidates?: Iterable<LocalVideoResourceRef>
+    candidates?: Iterable<LocalVideoResourceRef>,
+    personal = false
   ): {
     removed: number
     promoted: number
@@ -1023,7 +1018,13 @@ export class ScanCoordinator {
       if (!root) continue
       if (resource.kind !== 'local' && !resource.strm_source_path) continue
       const pathState = this.dependencies.inspectPath(ref.locator)
-      if (pathState === 'present') continue
+      if (pathState === 'present') {
+        if (resource.is_missing) {
+          this.dependencies.authorizeRootFile(libraryId,root.id,ref.locator,root)
+          getDb().prepare('UPDATE video_resources SET is_missing=0 WHERE id=? AND library_id=?').run(resource.id,libraryId)
+        }
+        continue
+      }
       if (pathState === 'unknown') {
         throw new Error(`无法确认本地资源是否存在：${ref.locator}`)
       }
@@ -1034,6 +1035,15 @@ export class ScanCoordinator {
         ref.locator,
         root
       )
+      // Preserve the entry point of a multipart version while later discs remain.
+      // Promoting another version here silently changes the user's default.
+      const keepFirstDisc = resource.part_number === 1 && resource.version_key &&
+        this.dependencies.listResources(libraryId, ref.video_id)
+          .some(item => item.version_key === resource.version_key && (item.part_number ?? 1) > 1)
+      if (personal || keepFirstDisc) {
+        getDb().prepare('UPDATE video_resources SET is_missing=1 WHERE id=? AND library_id=? AND is_missing=0').run(resource.id,libraryId)
+        continue
+      }
       const remaining = resource.is_primary
         ? this.dependencies.listResources(libraryId, ref.video_id)
           .filter((item) => item.id !== resource.id)
@@ -1120,8 +1130,6 @@ export function createScanCoordinator(
     inspectPath: dependencies.inspectPath ?? inspectLocalPath,
     reconcilePendingScanResources:
       dependencies.reconcilePendingScanResources ?? reconcilePendingScanResources,
-    reconcilePendingResourceIdentities:
-      dependencies.reconcilePendingResourceIdentities ?? reconcilePendingResourceIdentities,
     recoverPendingPathCleanups:
       dependencies.recoverPendingPathCleanups ?? recoverLegacyLibraryPathCleanups,
     listPendingPathCleanups:

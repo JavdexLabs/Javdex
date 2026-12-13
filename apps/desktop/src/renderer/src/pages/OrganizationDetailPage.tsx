@@ -1,10 +1,8 @@
-import PageHeader from '../components/PageHeader'
 import ListPage from '../components/ListPage'
-import DetailPane, { DetailPaneOverlay } from '../components/DetailPane'
-import ResultCount from '../components/ResultCount'
+import DetailPane, { DetailPaneOverlay, DetailTitleInfo } from '../components/DetailPane'
 import ContinuousPosterGrid from '../components/ContinuousPosterGrid'
 import { useCallback, useMemo, useState } from 'react'
-import { BadgeMinus, GitMerge, ImagePlus, Inbox, Pencil, SearchX, Trash2 } from 'lucide-react'
+import { Inbox, Pencil, SearchX } from 'lucide-react'
 import {
   Outlet,
   useLocation,
@@ -24,11 +22,9 @@ import type { VideoQuery } from '@shared/videoTypes'
 import { api, assetUrl } from '../api'
 import { expectedClassificationVersion } from '@shared/protocol/versions'
 import { FACET_LABEL } from '../facet'
-import BackButton from '../components/BackButton'
 import ClassificationImageModal from '../components/ClassificationImageModal'
 import EmptyState from '../components/EmptyState'
 import ListSurface from '../components/ListSurface'
-import ListToolbar from '../components/ListToolbar'
 import OrganizationEditModal from '../components/OrganizationEditModal'
 import OrganizationDeleteModal from '../components/OrganizationDeleteModal'
 import OrganizationMergeModal from '../components/OrganizationMergeModal'
@@ -46,6 +42,7 @@ import { organizationKeys, seriesKeys, videoKeys } from '../query/queryKeys'
 import { useScrollContainerMemory } from '../hooks/useScrollContainerMemory'
 import Button from '../components/Button'
 import ClassificationProfile from '../components/ClassificationProfile'
+import DetailActionBar from '../components/DetailActionBar'
 import ClassificationDetailSurface, { ClassificationVideoHeading } from '../components/ClassificationDetailSurface'
 
 const STATUS_LABEL = {
@@ -218,68 +215,13 @@ export default function OrganizationDetailPage(): JSX.Element {
       : null
 
   return (
-    <DetailPane stacked={videoStackOpen}>
+    <DetailPane
+      stacked={videoStackOpen}
+      titleAccessory={
+        <DetailTitleInfo name={organization.mainName} total={videoPage.known ? total : null} />
+      }
+    >
       <ListPage>
-        <PageHeader >
-          <ListToolbar
-            leading={<BackButton variant="inline" onClick={() => navigateToFacetList(navigate, location, role)} />}
-            title={organization.mainName}
-            controls={
-              <>
-                <Button
-                  type="button"
-                  variant="ghost"
-
-                  size="sm"
-                  onClick={() => setEditingImage(true)}
-                >
-                  <ImagePlus {...UI_ICON_SM} aria-hidden />
-                  管理主图
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-
-                  size="sm"
-                  onClick={() => setMergingOrganization(true)}
-                >
-                  <GitMerge {...UI_ICON_SM} aria-hidden />
-                  合并机构
-                </Button>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(true)}>
-                  <Pencil {...UI_ICON_SM} aria-hidden />
-                  编辑资料
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-
-                  size="sm"
-                  onClick={() => setDeleteAction('role')}
-                >
-                  <BadgeMinus {...UI_ICON_SM} aria-hidden />
-                  移除{FACET_LABEL[role]}角色
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-
-                  size="sm"
-                  onClick={() => setDeleteAction('organization')}
-                >
-                  <Trash2 {...UI_ICON_SM} aria-hidden />
-                  完整删除机构
-                </Button>
-              </>
-            }
-            resultCount={
-              <ResultCount width="media" aria-live="polite">
-                共 {total} 部
-              </ResultCount>
-            }
-          />
-        </PageHeader>
-
         <ClassificationDetailSurface
           scrollRef={scrollRef}
           showScrollToTop={showScrollToTop}
@@ -288,12 +230,27 @@ export default function OrganizationDetailPage(): JSX.Element {
           <ClassificationProfile
             kind="organization"
             label="机构资料"
-            kicker={`${label}机构`}
+            kicker={label}
             name={organization.mainName}
             imageUrl={image}
+            fallbackImage={!organization.imagePath && Boolean(organization.fallbackCoverPath)}
             placeholder={<Inbox {...UI_ICON_SM} aria-hidden />}
+            actions={
+              <DetailActionBar
+                ariaLabel="机构操作"
+                variant="inline"
+                primary={{ label: '编辑资料', variant: 'default', icon: <Pencil {...UI_ICON_SM} aria-hidden />, onClick: () => setEditing(true) }}
+                menuItems={[
+                  { key: 'image', label: '管理主图', onClick: () => setEditingImage(true) },
+                  { key: 'merge', label: '合并机构', onClick: () => setMergingOrganization(true) },
+                  { key: 'danger-separator', type: 'separator' },
+                  { key: 'remove-role', label: `移除${FACET_LABEL[role]}角色`, danger: true, onClick: () => setDeleteAction('role') },
+                  { key: 'delete', label: '完整删除机构', danger: true, onClick: () => setDeleteAction('organization') }
+                ]}
+              />
+            }
             meta={<>
-                <span>{STATUS_LABEL[organization.status]}</span>
+                {organization.status !== 'unknown' && <span>{STATUS_LABEL[organization.status]}</span>}
                 {organization.countryRegion ? <span>{organization.countryRegion}</span> : null}
                 {years ? <span>{years}</span> : null}
                 {organization.releaseYearStart ? (

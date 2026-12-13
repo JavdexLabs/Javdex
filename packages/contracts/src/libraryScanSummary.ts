@@ -19,7 +19,7 @@ const STRM_FAILURE_MESSAGES: Record<StrmScanFailureCode, string> = {
   invalid_utf8: 'STRM 文件不是有效的 UTF-8 文本',
   missing_target: 'STRM 文件没有有效目标',
   multiple_targets: 'STRM 文件包含多个目标',
-  unsupported_target: 'STRM 目标协议不受支持',
+  unsupported_target: 'STRM 仅支持 HTTP(S) 链接',
   read_failed: '无法读取 STRM 文件'
 }
 const STRM_FAILURE_CODES = new Set<StrmScanFailureCode>(

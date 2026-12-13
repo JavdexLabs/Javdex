@@ -89,9 +89,12 @@ describe('native cloud protocols', () => {
       assert.equal(request.url, `${baseUrl}/v1/messages`)
       assert.equal(new Headers(request.init?.headers).get('x-api-key'), 'test-key')
     }
-    respond = () => Response.json({ data: [{ id: 'MiniMax-M2.7', display_name: 'MiniMax M2.7' }] })
+    respond = () => Response.json({ data: [{ id: 'MiniMax-M2.7', display_name: 'MiniMax M2.7' },
+      { id: 'other', display_name: 'Other', max_tokens: 65_536 }] })
     const models = await listResolvedLlmProviderModels(input)
     assert.equal(models[0].id, 'MiniMax-M2.7')
+    assert.equal(models[0].verifiedOutputTokens, undefined)
+    assert.equal(models[1].verifiedOutputTokens, 65_536)
     assert.equal(requests.at(-1)?.url, `${baseUrl}/v1/models`)
     respond = () => Response.json({ error: { message: 'Invalid key' } }, { status: 401 })
     await assert.rejects(listResolvedLlmProviderModels(input), /Invalid key/)
@@ -156,13 +159,14 @@ describe('native cloud protocols', () => {
   it('discovers all Gemini pages, strips resource prefixes and distinguishes embeddings', async () => {
     respond = url => Response.json(url.includes('pageToken=next') ? {
       models: [{ name: 'models/embed-test', displayName: 'Embed', supportedGenerationMethods: ['embedContent'] },
-        { name: 'models/chat-test', supportedGenerationMethods: ['generateContent'] }]
+        { name: 'models/chat-test', supportedGenerationMethods: ['generateContent'], outputTokenLimit: 65_536 }]
     } : { models: [
       { name: 'models/chat-test', supportedGenerationMethods: ['generateContent'] },
       { name: 'models/image-only', supportedGenerationMethods: ['predict'] }
     ], nextPageToken: 'next' })
     const models = await listResolvedLlmProviderModels(config('google-generative-ai'))
     assert.deepEqual(models.map(item => [item.id, item.kind]), [['chat-test', 'chat'], ['embed-test', 'embedding']])
+    assert.equal(models[0].verifiedOutputTokens, 65_536)
     assert.equal(requests.length, 2)
     assert.equal(new Headers(requests[1].init?.headers).get('x-goog-api-key'), 'test-key')
     respond = () => Response.json({ nextPageToken: 'same' })
@@ -232,8 +236,16 @@ describe('native cloud protocols', () => {
   }
 
   it('uses /models for Responses discovery without sending a generation request', async () => {
-    respond = () => Response.json({ data: [{ id: 'test-model' }] })
-    assert.equal((await listResolvedLlmProviderModels(config('openai-responses')))[0].id, 'test-model')
+    respond = () => Response.json({ data: [
+      { id: 'test-model', context_length: 1_000_000 },
+      { id: 'gateway', top_provider: { max_completion_tokens: 32_768 } },
+      { id: 'direct', max_output_tokens: 65_536 },
+      { id: 'invalid', max_completion_tokens: '65536' }
+    ] })
+    const models = await listResolvedLlmProviderModels(config('openai-responses'))
+    assert.deepEqual(Object.fromEntries(models.map(model => [model.id, model.verifiedOutputTokens])), {
+      'test-model': undefined, gateway: 32_768, direct: 65_536, invalid: undefined
+    })
     assert.equal(requests[0].url, 'https://example.test/v1/models')
     assert.equal(requests[0].init?.method, 'GET')
   })

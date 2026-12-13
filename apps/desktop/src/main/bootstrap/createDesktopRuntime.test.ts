@@ -21,7 +21,6 @@ import { createWriterCredentialStore, type WriterSecretCipher } from '../desktop
 
 function createDesktopRuntime(...args: Parameters<typeof createRuntime>) {
   return createRuntime(args[0], args[1], {
-    detectDefaultPlayer: async () => ({ status: 'unavailable', message: 'No system association in this test' }),
     ...args[2], verifyCertificate: async () => {}
   })
 }
@@ -103,13 +102,11 @@ function listenHandshake(appVersion: string, writerEpoch = 1): Promise<string> {
 }
 
 describe('createDesktopRuntime', () => {
-  it('initializes the external program from the system association while retaining built-in playback', async () => {
-    const runtime = await createDesktopRuntime(tempDir(), '0.9.0-beta.4', {
-      detectDefaultPlayer: async () => ({ status: 'found', path: 'C:\\Video Player\\player.exe', extension: '.mp4' })
-    })
+  it('leaves the external program unconfigured on first startup', async () => {
+    const runtime = await createDesktopRuntime(tempDir(), '0.9.0-beta.4')
     try {
       const settings = await runtime.settings.read()
-      assert.equal(settings.playerPath, 'C:\\Video Player\\player.exe')
+      assert.equal(settings.playerPath, null)
       assert.equal(settings.playerPreference, 'builtin')
       assert.equal(settings.resumePlayback, true)
     } finally { await runtime.dispose() }

@@ -73,6 +73,33 @@ it('preserves geometry on page failure and clamps after shrink; late filter data
   assert.equal(result.total,10);assert.equal(result.window.getItem(0)?.id,1)
 })
 
+it('retains a confirmed zero on refresh failure and starts a different filter without a count', async () => {
+  const empty = { items: [] as { id: number }[], total: 0 }
+  let fail = false
+  let result!: ReturnType<typeof useWindowedCatalog<{ id: number }, typeof empty>>
+  function Harness({ filter }: { filter: string }) {
+    result = useWindowedCatalog(['count', filter], 60, async () => {
+      if (fail) throw new Error('offline')
+      return empty
+    })
+    return null
+  }
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const render = (filter: string) => <QueryClientProvider client={client}><Harness filter={filter} /></QueryClientProvider>
+  await act(async () => { renderer = TestRenderer.create(render('first')) })
+  await settle(() => result.knownTotal === 0)
+  fail = true
+  act(() => result.retry())
+  await settle(() => result.window.error)
+  assert.equal(result.knownTotal, 0)
+  await act(async () => renderer!.update(render('second')))
+  await settle(() => result.window.error)
+  assert.equal(result.knownTotal, undefined)
+  fail = false
+  act(() => result.retry())
+  await settle(() => !result.window.error && result.knownTotal === 0)
+})
+
 it('reads half-open selection ranges as identities, rejects changed snapshots, and stops canceled reads',async()=>{
   type Row={id:number;description:string}
   type Page={items:Row[];total:number;readRevision:string}

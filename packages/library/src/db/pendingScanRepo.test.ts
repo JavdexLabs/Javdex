@@ -243,6 +243,26 @@ describe('pendingScanRepo media-library scope', () => {
     assert.equal(resourceRows.filter((row) => row.is_primary === 1).length, 1)
   })
 
+  it('starts a confirmed multipart version at CD1 even if CD2 is longer', () => {
+    setupDb()
+    const library = createTestLibrary('Discs')
+    const { groupId } = upsertPendingScanResources(library.id, 'ABC-123', [
+      localInput(library, 'ABC-123-CD2.mp4', { durationSeconds: 3600 }),
+      localInput(library, 'ABC-123-CD1.mp4')
+    ])
+    const current = getPendingScanGroup(library.id, groupId)!
+    const result = resolvePendingScanGroup(library.id, groupId, {
+      expectedRevision: current.revision,
+      assignments: current.resources.map(resource => ({
+        resourceId: resource.id,
+        target: { kind: 'new' as const, groupKey: 'both' }
+      }))
+    })
+    const rows = getDb().prepare(`SELECT part_number, is_primary FROM video_resources
+      WHERE video_id=? ORDER BY part_number`).all(result.createdVideoIds[0])
+    assert.deepEqual(rows, [{ part_number: 1, is_primary: 1 }, { part_number: 2, is_primary: 0 }])
+  })
+
   it('can assign the same global video in two libraries without crossing resources', () => {
     setupDb()
     const first = createTestLibrary('First')
@@ -335,8 +355,7 @@ describe('pendingScanRepo media-library scope', () => {
     setupDb()
     const library = createTestLibrary('Strm')
     const sourcePath = path.join(library.rootPath, 'STRM-001.strm')
-    const infoHash = '1234567890abcdef1234567890abcdef12345678'
-    fs.writeFileSync(sourcePath, `magnet:?xt=urn:btih:${infoHash}&dn=Old`)
+    fs.writeFileSync(sourcePath, 'https://example.test/old.mp4?token=hidden')
     const originalTarget = readStrmFile(sourcePath)
     const upsert = upsertPendingScanResources(library.id, 'STRM-001', [
       {
@@ -352,7 +371,8 @@ describe('pendingScanRepo media-library scope', () => {
       }
     ])
     const initial = getPendingScanGroup(library.id, upsert.groupId)!
-    fs.writeFileSync(sourcePath, `magnet:?xt=urn:btih:${infoHash}&dn=New`)
+    const newLocator = 'https://example.test/new.mp4?token=hidden'
+    fs.writeFileSync(sourcePath, newLocator)
     const assignments = [
       {
         resourceId: initial.resources[0].id,
@@ -373,8 +393,8 @@ describe('pendingScanRepo media-library scope', () => {
     )
     const refreshed = getPendingScanGroup(library.id, initial.id)!
     assert.equal(refreshed.revision, initial.revision + 1)
-    assert.equal(refreshed.resources[0].targetDisplay, 'Magnet · New')
-    assert.doesNotMatch(JSON.stringify(refreshed), /btih|1234567890abcdef/i)
+    assert.equal(refreshed.resources[0].targetDisplay, 'example.test / new.mp4')
+    assert.doesNotMatch(JSON.stringify(refreshed), /token=hidden/)
 
     const resolved = resolvePendingScanGroup(library.id, refreshed.id, {
       expectedRevision: refreshed.revision,
@@ -393,7 +413,7 @@ describe('pendingScanRepo media-library scope', () => {
     }
     assert.equal(stored.library_id, library.id)
     assert.equal(stored.root_id, library.rootId)
-    assert.equal(stored.locator, `magnet:?xt=urn:btih:${infoHash}&dn=New`)
+    assert.equal(stored.locator, newLocator)
     assert.equal(stored.strm_source_path, sourcePath)
   })
 

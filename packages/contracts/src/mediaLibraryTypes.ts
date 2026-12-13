@@ -1,6 +1,7 @@
 import type { VideoQuery } from './videoTypes'
 
 export const DEFAULT_MEDIA_LIBRARY_ID = 1 as const
+export const DEFAULT_AUTO_PERSONAL_COVER = true
 
 export const MEDIA_LIBRARY_ICONS = [
   'library',
@@ -49,7 +50,33 @@ export const MEDIA_LIBRARY_DEFAULT_SORTS = [
   'code'
 ] as const satisfies readonly MediaLibraryDefaultSortBy[]
 
+export type ProductionType = 'studio' | 'personal'
+
+export function mediaLibraryDefaultSorts(type?: ProductionType) {
+  return MEDIA_LIBRARY_DEFAULT_SORTS.filter(sort => type !== 'personal' || sort !== 'code')
+}
+
+export interface PersonalCoverCommand {
+  libraryId: number
+  action: 'preview' | 'start' | 'cancel' | 'status'
+  token?: string
+}
+
+export interface PersonalCoverProgress {
+  running: boolean
+  total: number
+  saved: number
+  skipped: number
+  failed: number
+  cancelled: boolean
+  message?: string
+  token?: string
+}
+
 export interface MediaLibrary {
+  productionType: ProductionType
+  autoPersonalCover?: boolean
+  personalCoverDevice?: { name: string; current: boolean; pending: number }
   id: number
   name: string
   icon: MediaLibraryIcon
@@ -156,6 +183,26 @@ export interface MediaLibraryDeletePreview {
   activeCleanupJobCount: number
 }
 
+export interface MediaLibraryRootRemountPreview {
+  libraryId: number
+  rootId: number
+  libraryRevision: number
+  impactRevision: string
+  path: string
+  previousDeviceId: string
+  currentDeviceId: string
+  resourceCount: number
+  pendingScanResourceCount: number
+  unrecognizedFileCount: number
+}
+
+export interface ConfirmMediaLibraryRootRemountInput {
+  libraryId: number
+  rootId: number
+  expectedRevision: number
+  expectedImpactRevision: string
+}
+
 export interface MediaLibraryRootMigrationPreview {
   sourceLibraryId: number
   sourceLibraryName: string
@@ -214,6 +261,8 @@ export interface MediaLibraryAutomaticScanState {
 }
 
 export interface CreateMediaLibraryInput {
+  productionType?: ProductionType
+  autoPersonalCover?: boolean
   /** Remote creation uses authorized mount selections, never desktop paths. */
   remoteRoots?: { mountSelectionId: string; relativePath?: string }[]
   name: string
@@ -225,6 +274,8 @@ export interface CreateMediaLibraryInput {
 }
 
 export interface MediaLibraryPatch {
+  productionType?: ProductionType
+  autoPersonalCover?: boolean
   name?: string
   icon?: MediaLibraryIcon
   color?: MediaLibraryColor
@@ -263,6 +314,7 @@ export type CatalogScope =
 
 /** A self-consistent, detached snapshot captured when a scan run begins. */
 export interface MediaLibraryScanSnapshot {
+  readonly productionType: ProductionType
   readonly libraryId: number
   readonly libraryRevision: number
   readonly configRevision: number

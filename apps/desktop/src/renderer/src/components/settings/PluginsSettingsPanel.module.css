@@ -11,9 +11,10 @@
   align-items: end;
   gap: 8px;
   padding: 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  border: 1px solid var(--border-chrome, var(--border-subtle));
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-chrome, var(--surface-sheet, var(--surface-panel)));
+  box-shadow: var(--shadow-chrome, none);
 }
 
 .toolbarSearch,
@@ -35,6 +36,32 @@
   width: 100%;
 }
 
+@scope (:root[data-theme^='glass-']) {
+  .toolbar {
+    --workspace-button-min-height: var(--control-h-md);
+    --select-control-min-height: var(--control-h-md);
+    --toolbar-search-max-width: none;
+
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    grid-auto-columns: max-content;
+    align-items: center;
+    padding: var(--chrome-padding);
+    column-gap: var(--form-field-gap);
+  }
+
+  .toolbarSort {
+    flex-direction: row;
+    align-items: center;
+    white-space: nowrap;
+  }
+
+  .toolbarSort button > span {
+    color: inherit;
+    font: inherit;
+  }
+}
+
 .cardGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
@@ -48,29 +75,13 @@
   gap: var(--settings-gap, 12px);
   padding: var(--settings-gap, 12px);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-elevated);
+  border-radius: var(--radius-control, var(--radius-md));
+  background: var(--surface-sheet, var(--surface-elevated));
 }
 
 .emptyState {
-  align-items: flex-start;
-  min-height: 96px;
-  padding: 14px 12px;
-  line-height: var(--settings-lh, 1.45);
-  text-align: left;
-}
-
-.emptyStateDescription {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.emptyStateActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  min-height: 64px;
+  padding: 12px;
 }
 
 .compositeEntry strong {

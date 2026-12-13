@@ -4,7 +4,7 @@ import path from 'node:path'
 import { captureAcceptanceFrame, closeAcceptance, recordAcceptanceCleanup, createAcceptanceDirectory, launchAcceptance, nativeEvidence, seedAcceptanceCatalog, waitForState, waitForValue, waitForNativeFrame } from './playback-acceptance-support.mjs'
 import { prepareMediaFixtures } from './playback-media-fixtures.mjs'
 import { checkBitmapSubtitlePixels, checkComplexSubtitlePixels, fullscreenSubtitleComposition } from './playback-subtitle-checks.mjs'
-import { openPlaybackSettings, closePlaybackSettings, selectPlaybackSetting, playbackSettingLabels, hideFullscreenControls } from './playback-settings-ui.mjs'
+import { dockPlayback, stopPlayback, openPlaybackSettings, closePlaybackSettings, selectPlaybackSetting, playbackSettingLabels, hideFullscreenControls } from './playback-settings-ui.mjs'
 import { prepareNonRecordingPlayback } from './playback-acceptance-settings.mjs'
 
 assert.ok(['darwin', 'win32', 'linux'].includes(process.platform), 'unsupported desktop acceptance host')
@@ -44,7 +44,7 @@ try {
   }
   const select = (label, option) => selectPlaybackSetting(page, label, option)
   const stop = async () => {
-    await page.getByRole('button', { name: '停止播放', exact: true }).click()
+    await stopPlayback(page)
     await waitForState(page, state => state === null, 'stop and release')
     assert.equal((await nativeEvidence(application)).alive, false)
   }
@@ -137,7 +137,7 @@ try {
   const hevcFrame = await frame('hevc-main10')
   assert.ok(hevcFrame.visiblePixels > hevcFrame.width * hevcFrame.height * 0.2)
   report.checks.push({ name: 'HEVC Main10 SDR', state: hevc, frame: hevcFrame, HDR: 'not tested' })
-  await page.getByRole('button', { name: '收起到底栏', exact: true }).click()
+  await dockPlayback(page)
   const dock = await waitForState(page, state => state.presentation === 'docked', 'HEVC dock')
   const dockFrame = await frame('hevc-docked-before')
   await waitForState(page, state => state.position > dock.position + 0.6, 'HEVC live mini-video clock')
@@ -205,7 +205,7 @@ try {
     await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 640))
     await page.waitForTimeout(400)
     const resized = await measure('resized')
-    await page.getByRole('button', { name: '收起到底栏', exact: true }).click()
+    await dockPlayback(page)
     await waitForState(page, state => state.presentation === 'docked' && state.paused, 'aspect dock keeps pause')
     await page.waitForTimeout(300)
     const docked = await measure('docked')

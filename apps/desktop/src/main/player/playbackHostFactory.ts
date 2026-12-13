@@ -19,6 +19,7 @@ export interface PlaybackHostBridge {
   create(bounds: { x: number; y: number; width: number; height: number; scale?: number }): void
   setBounds(bounds: { x: number; y: number; width: number; height: number; scale?: number }): void
   setVisible(visible: boolean): void
+  captureCover?(): Promise<Buffer>
   command(args: string[], generatedSubtitle?: boolean): void
   generatedSubtitles?(operation: 'update' | 'visible' | 'clear', document: string, visible: boolean, revision: number): void
   render(): void
@@ -26,7 +27,7 @@ export interface PlaybackHostBridge {
   inspect(): NativePlaybackState
   destroy(): void
 }
-function runtimePath(name?: string, backend = linuxPlaybackBackend()): string {
+export function runtimePath(name?: string, backend = linuxPlaybackBackend()): string {
   const linuxSoftware = process.platform === 'linux' && backend === 'software'
   const filename = name ?? (process.platform === 'linux'
     ? backend === 'software' ? 'playback-software-helper' : 'playback-dmabuf-helper' : 'playback.node')

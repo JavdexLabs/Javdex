@@ -12,6 +12,13 @@
   padding: var(--focus-ring-space);
 }
 
+/* Keep transient notices above the player transport, including the cover action. */
+@scope (body:has([data-playback-session]:not([data-presentation='docked']))) {
+  .stack {
+    bottom: calc(var(--control-h-md) * 3);
+  }
+}
+
 .stack[hidden] {
   display: none;
 }
@@ -52,7 +59,8 @@
   border: 1px solid var(--border-subtle);
   border-left: 3px solid var(--accent);
   border-radius: var(--radius-md);
-  background: var(--surface-elevated);
+  background: var(--surface-popover, var(--surface-elevated));
+  backdrop-filter: var(--material-filter, none);
   box-shadow: var(--shadow-elevated);
   font-size: 13px;
   animation: slide-in 0.2s ease;

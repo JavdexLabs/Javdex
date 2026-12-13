@@ -22,7 +22,6 @@ import type {
   VideoMergeResult,
   VideoResource,
   VideoResourceImportResult,
-  VideoResourceKind,
   VideoResourceRemovalResult,
   VideoResourceSplitResult
 } from '@shared/videoTypes'
@@ -37,8 +36,6 @@ import type {
   LibraryScanAudit,
   LibraryScanLatestSnapshot,
   ManualImportResult,
-  PendingResourceIdentity,
-  PendingResourceIdentityResolutionResult,
   PendingScanGroup,
   PendingScanGroupResolutionResult,
   PendingScanQueuePage,
@@ -142,7 +139,6 @@ import type { WebDevice } from '@shared/webTypes'
 export interface CatalogOperationResults {
   'pendingAudit.presence': {
     groupIds: number[]
-    identityIds: number[]
     scrapeIds: number[]
   }
   'home.load': HomeSnapshot
@@ -155,24 +151,7 @@ export interface CatalogOperationResults {
     fields: (VideoScrapeField | ActressScrapeField)[]
   }
   'videos.sources': CatalogVideoSourcePage
-  'videos.getResource': {
-    locatorRevision: string
-    id: number
-    library_id: number
-    video_id: number
-    root_id: number | null
-    kind: VideoResourceKind
-    locator: string
-    resource_key: string
-    source_identity: string | null
-    strm_source_path: string | null
-    size_bytes: number | null
-    duration_seconds: number | null
-    file_mtime_ms: number | null
-    display_name: string | null
-    is_primary: number
-    add_time: string
-  } | null
+  'videos.getResource': (VideoResource & { locatorRevision: string; fileRevision?: string | null }) | null
   'tags.list': TagListItem[]
   'tags.listManual': TagListItem[]
   'tags.labels': TagLabel[]
@@ -201,6 +180,9 @@ export interface CatalogOperationResults {
   'videos.importResource': VideoResourceImportResult
   'videos.updateResource': VideoResource
   'videos.updateLocalResourceLabel': VideoResource
+  'videos.organize': boolean
+  'libraries.coverTargets': import('@shared/manage/inputs').PersonalCoverTarget[]
+  'libraries.fillCover': import('@shared/manage/inputs').PersonalCoverOutcome
   'videos.setPrimaryResource': boolean
   'videos.removeResource': VideoResourceRemovalResult
   'videos.previewRemoveFromLibrary': VideoLifecycleImpact
@@ -365,8 +347,6 @@ export interface CatalogOperationResults {
   'pendingScan.list': PendingScanGroup[]
   'pendingScan.queuePage': PendingScanQueuePage
   'pendingScan.queueCount': number
-  'pendingResourceIdentity.get': PendingResourceIdentity | null
-  'pendingResourceIdentity.list': PendingResourceIdentity[]
   'files.renamePreview': {
     resourceId?: number | undefined
     planDigest: string
@@ -375,18 +355,6 @@ export interface CatalogOperationResults {
   'files.rename': RenameImportResult
   'files.importManual': ManualImportResult
   'pendingScan.resolve': PendingScanGroupResolutionResult
-  'pendingResourceIdentity.resolve': PendingResourceIdentityResolutionResult | {
-    warnings: string[]
-    status: 'assigned'
-    videoId: number
-  } | {
-    warnings: string[]
-    status: 'pending'
-    pendingGroupId: number
-  } | {
-    warnings: string[]
-    status: 'discarded'
-  }
   'nfo.getOptions': NfoExportOptions
   'nfo.updatePreferences': NfoExportPreferences
   'nfo.plan': {
@@ -469,6 +437,13 @@ export interface CatalogOperationResults {
   'uploads.create': UploadCreateResult
   'uploads.inspect': UploadInspectResult
   'play.grant': PlayGrant
+  'subtitles.inspect': import('@shared/protocol/subtitles').SubtitleSidecars
+  'subtitles.read': { content: string }
+  'subtitles.publish': { name: string }
+  'subtitles.listFiles': import('@shared/protocol/subtitles').ListManagedSubtitles
+  'subtitles.readFile': { body: string }
+  'subtitles.attachFile': { name: string }
+  'subtitles.deleteFile': { name: string }
   'backup.control': import('@shared/protocol/backup').BackupResponse
 }
 export interface CatalogBrowserStatus {

@@ -37,7 +37,6 @@
   align-items: center;
   gap: var(--form-label-gap);
   padding: var(--form-label-gap);
-  background: var(--surface-panel);
   color: var(--text-primary);
 }
 

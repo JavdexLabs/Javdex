@@ -1,10 +1,5 @@
-.modal {
-  height: min(760px, calc(100vh - var(--modal-viewport-inset)));
-}
-
 .modalBody {
-  margin-inline-start: calc(-1 * var(--scrollbar-safe-pad));
-  padding-inline-start: var(--scrollbar-safe-pad);
+  --settings-switch-highlight-inset: var(--focus-ring-space);
 }
 
 .body {
@@ -160,12 +155,6 @@
 .control {
   width: 100%;
   min-width: 0;
-}
-
-.choiceGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
-  gap: 8px;
 }
 
 .iconChoice,
@@ -356,4 +345,14 @@
   .summaryGrid {
     grid-template-columns: 1fr;
   }
+}
+
+.identityFields {
+  display: grid;
+  min-width: 0;
+  gap: var(--form-field-gap);
+}
+
+.scanOptions {
+  --settings-switch-row-pad-x: 0px;
 }

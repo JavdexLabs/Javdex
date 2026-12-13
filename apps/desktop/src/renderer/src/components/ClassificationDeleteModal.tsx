@@ -35,7 +35,7 @@ export default function ClassificationDeleteModal<
   onCancel,
   onDeleted
 }: Props<TImpact, TResult>): JSX.Element {
-  const { impact, error, running: deleting, execute } = usePreviewCommand({
+  const { impact, error, running: deleting, retry, execute } = usePreviewCommand({
     loadImpact,
     command: remove,
     onCompleted: onDeleted,
@@ -46,15 +46,16 @@ export default function ClassificationDeleteModal<
   return (
     <Modal
       title={`删除${entityLabel}`}
+      layout="impact"
       danger
       busy={deleting}
       closeDisabled={deleting}
-      confirmText={deleting ? '删除中…' : `删除${entityLabel}`}
+      confirmText={`删除${entityLabel}`}
       confirmDisabled={!impact}
       onCancel={onCancel}
-      onConfirm={() => void execute()}
+      onConfirm={execute}
     >
-      <ClassificationDeleteNotice pending={!impact} error={error}>
+      <ClassificationDeleteNotice pending={!impact} error={error} onRetry={deleting ? undefined : () => void retry()}>
         {impact ? (
           <>
             <p>

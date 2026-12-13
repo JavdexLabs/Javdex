@@ -175,13 +175,6 @@ function rootRemovalImpactRevision(scope: LibraryRootScope): string {
       .all(parameters),
     database
       .prepare(
-        `SELECT * FROM pending_resource_identities
-          WHERE library_id = @libraryId AND root_id = @rootId
-          ORDER BY id`
-      )
-      .all(parameters),
-    database
-      .prepare(
         `SELECT pending_group.*
            FROM pending_scan_groups pending_group
           WHERE pending_group.library_id = @libraryId
@@ -583,8 +576,6 @@ export function previewLibraryPathRemoval(scope: LibraryRootScope): LibraryPathR
     .prepare(
       `SELECT
          (SELECT COUNT(*) FROM pending_scan_resources
-           WHERE library_id = @libraryId AND root_id = @rootId) +
-         (SELECT COUNT(*) FROM pending_resource_identities
            WHERE library_id = @libraryId AND root_id = @rootId)
            AS pending_scan_resource_count,
          (SELECT COUNT(*) FROM library_unrecognized_files
@@ -763,9 +754,6 @@ function applyPendingLibraryPathCleanupsInTransaction(
       .prepare('DELETE FROM pending_scan_resources WHERE library_id = ? AND root_id = ?')
       .run(job.library_id, job.root_id)
     database
-      .prepare('DELETE FROM pending_resource_identities WHERE library_id = ? AND root_id = ?')
-      .run(job.library_id, job.root_id)
-    database
       .prepare('DELETE FROM library_unrecognized_files WHERE library_id = ? AND root_id = ?')
       .run(job.library_id, job.root_id)
     database
@@ -809,6 +797,7 @@ function applyPendingLibraryPathCleanupsInTransaction(
       video: { code: string; title: string | null }): void => {
       const returned: unknown = beforeCommit({ section, entry: {
         resourceId: resource.id, videoId: resource.video_id, videoCode: video.code, videoTitle: video.title,
+        ...(!video.code ? {personal: true as const} : {}),
         resourceKind: resource.kind,
         sourcePath: resource.kind === 'local' ? resource.locator : resource.strm_source_path,
         displayName: resource.display_name,
@@ -904,6 +893,7 @@ export function createPendingLibraryPathCleanupPages(cleanups: readonly PendingL
         }
         const event = (section: LibraryPathCleanupAuditEvent['section'], resource: VideoResource): LibraryPathCleanupAuditEvent => ({
           section, entry: { resourceId: resource.id, videoId, videoCode: video.code, videoTitle: video.title,
+        ...(!video.code ? {personal: true as const} : {}),
             resourceKind: resource.kind, sourcePath: resource.kind === 'local' ? resource.locator : resource.strm_source_path,
             displayName: resource.display_name, reason: section === 'removedResources' ? 'removed_library_path' : 'promoted_after_removal' }
         })
@@ -913,10 +903,10 @@ export function createPendingLibraryPathCleanupPages(cleanups: readonly PendingL
       }
       return { removed, promoted }
     },
-    pending(kind: 'pendingScan' | 'pendingIdentity' | 'unrecognized', ids: readonly number[]) {
+    pending(kind: 'pendingScan' | 'unrecognized', ids: readonly number[]) {
       verify(); validateIds(ids)
       const table = kind === 'pendingScan' ? 'pending_scan_resources'
-        : kind === 'pendingIdentity' ? 'pending_resource_identities' : 'library_unrecognized_files'
+        : 'library_unrecognized_files'
       const key = kind === 'unrecognized' ? 'rowid' : 'id'
       const rows = db.prepare(`SELECT ${key} AS id,library_id,root_id FROM ${table}
         WHERE ${key} IN (SELECT value FROM json_each(?)) ORDER BY ${key}`).all(JSON.stringify(ids)) as { id: number; library_id: number; root_id: number }[]
@@ -939,7 +929,7 @@ export function createPendingLibraryPathCleanupPages(cleanups: readonly PendingL
       verify()
       const now = new Date().toISOString()
       for (const job of jobs) {
-        for (const table of ['video_resources', 'pending_scan_resources', 'pending_resource_identities', 'library_unrecognized_files']) {
+        for (const table of ['video_resources', 'pending_scan_resources', 'library_unrecognized_files']) {
           const managed = table === 'video_resources' ? "AND (kind='local' OR strm_source_path IS NOT NULL)" : ''
           if (db.prepare(`SELECT 1 FROM ${table} WHERE library_id=? AND root_id=? ${managed} LIMIT 1`).get(job.library_id, job.root_id)) {
             throw new Error('根目录仍有待清理记录，保留待执行任务')

@@ -18,7 +18,7 @@ try {
   await server.listen()
   browser = await chromium.launch({ channel: 'chrome', headless: true })
   for (const viewport of [{ width: 1440, height: 900 }, { width: 1000, height: 640 }]) {
-    for (const theme of ['graphite', 'light']) {
+    for (const theme of ['graphite', 'light', 'glass-day', 'glass-night']) {
       const page = await browser.newPage({ viewport, reducedMotion: 'reduce' })
       const errors = []
       page.on('pageerror', error => errors.push(error.message))

@@ -20,9 +20,9 @@ try {
   browser = await chromium.launch({ ...(process.env.JAVDEX_BROWSER_EXECUTABLE
     ? { executablePath: process.env.JAVDEX_BROWSER_EXECUTABLE } : { channel: process.env.JAVDEX_BROWSER_CHANNEL || 'chrome' }), headless: true })
   // Pointer selection stays quiet; Tab still exposes the real keyboard target.
-  for (const [file, className, focusProperty] of [
+  for (const [file, className, focusProperty, button] of [
     ['pages/PendingScrapePane.module.css', 'candidate', 'outlineStyle'],
-    ['pages/PendingScrapePane.module.css', 'directorOption', 'outlineStyle'],
+    ['components/ClassificationChoices.module.css', 'row', 'outlineStyle', true],
     ['components/PendingDecisionParts.module.css', 'choice', 'outlineStyle'],
     ['components/VideoResourceFilterFieldset.module.css', 'option', 'outlineStyle'],
     ['components/ScrapeFieldsModal.module.css', 'scrapeModalPill', 'boxShadow'],
@@ -30,17 +30,19 @@ try {
   ]) {
     const focusPage = await browser.newPage()
     try {
+      const option = text => button
+        ? `<button role="radio" class="${className}">${text}</button>`
+        : `<label class="${className}"><input type="checkbox">${text}</label>`
       await focusPage.setContent(`<style>:root{--focus-outline:2px solid red;--focus-ring:0 0 0 2px red}</style>
-        <label class="${className}"><input type="checkbox">first</label>
-        <label class="${className}"><input type="checkbox">second</label>`)
+        ${option('first')}${option('second')}`)
       await focusPage.addStyleTag({ path: path.join(repo, 'apps/desktop/src/renderer/src', file) })
       const first = focusPage.locator(`.${className}`).first()
       const second = focusPage.locator(`.${className}`).last()
       await first.click()
-      assert.equal(await first.locator('input').evaluate(element => element.matches(':focus-visible')), false)
+      assert.equal(await (button ? first : first.locator('input')).evaluate(element => element.matches(':focus-visible')), false)
       assert.equal(await first.evaluate((element, property) => getComputedStyle(element)[property], focusProperty), 'none')
       await focusPage.keyboard.press('Tab')
-      assert.equal(await second.locator('input').evaluate(element => element.matches(':focus-visible')), true)
+      assert.equal(await (button ? second : second.locator('input')).evaluate(element => element.matches(':focus-visible')), true)
       assert.notEqual(await second.evaluate((element, property) => getComputedStyle(element)[property], focusProperty), 'none')
     } finally {
       await focusPage.close()
@@ -271,11 +273,23 @@ try {
   const beforePair = await pairCard.boundingBox()
   assert.equal(await page.getByPlaceholder('123456').count(), 0)
   await page.getByRole('button', { name: '开启配对', exact: true }).click()
-  const code = page.getByPlaceholder('123456')
+  const code = pairCard.getByRole('textbox', { name: '新设备显示的配对码' })
   await code.waitFor()
   assert.equal(await code.evaluate(element => document.activeElement === element), true, 'pairing focuses the newly available field')
   const afterPair = await pairCard.boundingBox()
   assert.equal(afterPair.height, beforePair.height, 'pairing instructions and input share a stable card height')
+  const inspect = pairCard.getByRole('button', { name: '核对设备' })
+  const codeBox = await code.boundingBox()
+  const inspectBox = await inspect.boundingBox()
+  assert.equal(codeBox.y, inspectBox.y, 'pairing input and inspection button share a top edge')
+  assert.equal(codeBox.height, inspectBox.height, 'pairing input and inspection button share a height')
+  assert.equal(await inspect.isDisabled(), true)
+  await code.fill('123456')
+  await inspect.click()
+  await pairCard.getByRole('button', { name: '允许登录' }).waitFor()
+  assert.equal((await pairCard.boundingBox()).height, beforePair.height, 'device review preserves the pairing card height')
+  assert.equal(await pairCard.evaluate(element => document.activeElement?.hasAttribute('data-pair-identity') && element.contains(document.activeElement)), true,
+    'device review focuses the identity before the decision')
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/connection.html`)
   const connectionCard = page.getByRole('region', { name: '资料库配置', exact: true })
   await connectionCard.getByRole('button', { name: '取消配对', exact: true }).waitFor()
@@ -283,6 +297,8 @@ try {
     await page.setViewportSize(viewport)
     for (const theme of ['light', 'graphite']) {
       await page.evaluate(value => window.setConnectionTheme(value), theme)
+      assert.equal(await page.getByRole('group', { name: '默认播放方式' }).count(), 0)
+      await page.getByRole('tab', { name: '播放器', exact: true }).click()
       const playerPreference = await page.getByRole('group', { name: '默认播放方式', exact: true }).boundingBox()
       const renderModes = page.getByRole('group', { name: '内置播放模式', exact: true })
       const group = await renderModes.boundingBox()
@@ -290,6 +306,20 @@ try {
       assert.equal(group.x, playerPreference.x, 'both player selectors share the same leading edge')
       assert.equal(group.height, playerPreference.height, 'both player selectors use the same control height')
       assert.ok(Math.abs(group.x + group.width - lastOption.x - lastOption.width) <= 2, 'the group border ends at the final option')
+      const resume = page.getByRole('switch', { name: '保存续播进度' })
+      await resume.click()
+      const player = page.getByRole('region', { name: '播放器', exact: true })
+      const save = player.getByRole('button', { name: '保存', exact: true })
+      await player.getByText('待保存', { exact: true }).last().waitFor()
+      await player.getByText('本机续播记录').scrollIntoViewIfNeeded()
+      const saveBox = await save.boundingBox()
+      const scrollBox = await page.locator('[data-settings-scroll-region]').boundingBox()
+      assert.ok(saveBox.y >= scrollBox.y && saveBox.y + saveBox.height <= scrollBox.y + scrollBox.height,
+        'the save action remains visible when editing the last player row')
+      await player.getByRole('button', { name: '取消更改' }).click()
+      assert.equal(await resume.isChecked(), true)
+      await page.getByRole('tab', { name: '资料库连接', exact: true }).click()
+      await connectionCard.getByRole('button', { name: '取消配对', exact: true }).waitFor()
       const probe = connectionCard.getByRole('button', { name: '测试连接', exact: true })
       const before = await connectionCard.boundingBox()
       await probe.click()

@@ -14,7 +14,7 @@ export function useCatalogVideoPage(scope: CatalogScope, query: VideoQuery, hash
     async offset => toScopedVideoCardPage(await api.videos.list(scope, { ...query, limit: 60, offset })), enabled, offset)
   useEffect(() => { align(result.known, result.total) }, [align, result.known, result.total])
   useEffect(() => { if (result.error) onError(result.error) }, [result.error, onError])
-  return { videos: result.items, total: result.total ?? 0, loading: result.loading,
+  return { videos: result.items, total: result.total ?? 0, known: result.known, loading: result.loading,
     offset, move, fetching: result.loading, error: result.error, retry: result.reload,
     refetchSilent: result.reload, window: result.window }
 }

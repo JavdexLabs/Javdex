@@ -15,8 +15,18 @@ describe('scrape browser helper banner', () => {
     assert.match(challengeHtml, /请在页面中完成验证后点击右侧的验证通过按钮/)
   })
 
-  it('renders an empty document for the hidden toolbar', () => {
-    assert.match(buildHelperToolbarHtml('none'), /^<!doctype html><body><\/body>$/)
+  it('uses the desktop palette only on the helper toolbar', () => {
+    assert.match(buildHelperToolbarHtml('challenge', '', 'glass-day'), /<html lang="zh-CN" data-glass="light">/)
+    assert.match(buildHelperToolbarHtml('preLogin', '', 'glass-night'), /<html lang="zh-CN" data-glass="dark">/)
+    assert.match(buildHelperToolbarHtml('preLogin', '', 'warm'), /<html lang="zh-CN">/)
+  })
+
+  it('keeps only a draggable title when no action is required', () => {
+    const html = buildHelperToolbarHtml('none', '', 'glass-night')
+    assert.match(html, /元数据刮削 · 浏览器/)
+    assert.match(html, /app-region: drag/)
+    assert.match(html, /env\(titlebar-area-width/)
+    assert.doesNotMatch(html, /<nav|javdex-helper-action:/)
   })
 
   it('continues after login confirmation while the homepage navigation is still pending', async () => {

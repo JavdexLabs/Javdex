@@ -61,7 +61,7 @@ import type {
 } from '../../../../packages/contracts/src/nfoExportIpcContract'
 import type { GlobalSearchInput, HomeDiscoveryInput } from '../../../../packages/contracts/src/catalogTypes'
 import type { CatalogScope, CreateMediaLibraryInput } from '../../../../packages/contracts/src/mediaLibraryTypes'
-import type { MigrateMediaLibraryRootInput } from '../../../../packages/contracts/src/mediaLibraryTypes'
+import type { ConfirmMediaLibraryRootRemountInput, MigrateMediaLibraryRootInput } from '../../../../packages/contracts/src/mediaLibraryTypes'
 import type { ExpectedVersions } from '../../../../packages/contracts/src/protocol/versions'
 import type {
   LastVideoResourceRemovalMode,
@@ -102,7 +102,6 @@ import type {
 import type { PendingVideoScrapeConfirmInput, PendingVideoScrapePageQuery } from '../../../../packages/contracts/src/videoScrapeTypes'
 import type {
   LibraryScanEvent,
-  PendingResourceIdentityResolution,
   PendingScanGroupResolution
 } from '../../../../packages/contracts/src/libraryTypes'
 import type { BatchProgress } from '../../../../packages/contracts/src/batchScrapeTypes'
@@ -247,6 +246,9 @@ const api = {
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_MOUNT_BROWSE, input),
     create: (input: CreateMediaLibraryInput) =>
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_CREATE, input),
+    onPersonalCoversChanged: (cb: (libraryId: number) => void) => onAppEvent(IPC.PERSONAL_COVERS_CHANGED, cb),
+    personalCovers: (input: import('@shared/mediaLibraryTypes').PersonalCoverCommand) =>
+      invokeMediaLibrary(IPC.MEDIA_LIBRARY_PERSONAL_COVERS, input),
     update: (input: UpdateMediaLibraryInput) =>
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_UPDATE, input),
     updateConfig: (input: UpdateMediaLibraryConfigInput) =>
@@ -261,6 +263,10 @@ const api = {
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_ROOT_REMOVE_PREVIEW, input),
     cancelRootRemoval: (input: CancelMediaLibraryRootRemovalInput) =>
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_ROOT_REMOVE_CANCEL, input),
+    previewRootRemount: (input: { libraryId: number; rootId: number }) =>
+      invokeMediaLibrary(IPC.MEDIA_LIBRARY_ROOT_REMOUNT_PREVIEW, input),
+    confirmRootRemount: (input: ConfirmMediaLibraryRootRemountInput) =>
+      invokeMediaLibrary(IPC.MEDIA_LIBRARY_ROOT_REMOUNT_CONFIRM, input),
     previewRootMigration: (input: MediaLibraryRootMigrationPreviewInput) =>
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_ROOT_MIGRATE_PREVIEW, input),
     migrateRoot: (input: MigrateMediaLibraryRootInput) =>
@@ -327,8 +333,7 @@ const api = {
     update: (patch: ThisComputerSettingsPatch) => invokeApp(IPC.THIS_COMPUTER_UPDATE, patch),
     probe: (baseUrl: string) => invokeApp(IPC.THIS_COMPUTER_PROBE, baseUrl),
     restart: () => invokeApp(IPC.THIS_COMPUTER_RESTART),
-    pickPlayer: (currentPath: string | null) => invokeApp(IPC.THIS_COMPUTER_PICK_PLAYER, currentPath),
-    detectPlayer: () => invokeApp(IPC.THIS_COMPUTER_DETECT_PLAYER)
+    pickPlayer: (currentPath: string | null) => invokeApp(IPC.THIS_COMPUTER_PICK_PLAYER, currentPath)
   },
   settings: {
     get: () => invokeApp(IPC.SETTINGS_GET),
@@ -403,26 +408,12 @@ const api = {
     pagePendingQueue: (query: PendingScanQueueQuery) => invokeApp(IPC.PENDING_SCAN_QUEUE_PAGE, query),
     countPendingQueue: (libraryId?: number) => invokeApp(IPC.PENDING_SCAN_QUEUE_COUNT, libraryId),
     getPendingGroup: (libraryId: number, groupId: number) => invokeApp(IPC.PENDING_SCAN_GET, libraryId, groupId),
-    getPendingIdentity: (libraryId: number, identityId: number) => invokeApp(IPC.PENDING_RESOURCE_IDENTITY_GET, libraryId, identityId),
     listPending: (libraryId: number) => invokeApp(IPC.PENDING_SCAN_LIST, libraryId),
     resolvePending: (
       libraryId: number,
       groupId: number,
       resolution: PendingScanGroupResolution
     ) => invokeApp(IPC.PENDING_SCAN_RESOLVE, libraryId, groupId, resolution),
-    listPendingResourceIdentities: (libraryId: number) =>
-      invokeApp(IPC.PENDING_RESOURCE_IDENTITY_LIST, libraryId),
-    resolvePendingResourceIdentity: (
-      libraryId: number,
-      identityId: number,
-      resolution: PendingResourceIdentityResolution
-    ) =>
-      invokeApp(
-        IPC.PENDING_RESOURCE_IDENTITY_RESOLVE,
-        libraryId,
-        identityId,
-        resolution
-      ),
     onProgress: (cb: (event: LibraryScanProgressEvent) => void) =>
       onAppEvent(IPC.SCAN_PROGRESS, cb),
     onStateChanged: (cb: (event: LibraryScanEvent) => void) =>
@@ -479,6 +470,8 @@ const api = {
         resourceId,
         label
       ),
+    organize: (plan: import('@shared/playbackVersions').PlaybackPlan, expectedVersions: ExpectedVersions) =>
+      invokeVideo(IPC.VIDEO_ORGANIZE, plan, expectedVersions),
     setPrimaryResource: (libraryId: number, videoId: number, resourceId: number) =>
       invokeVideo(IPC.VIDEO_RESOURCE_SET_PRIMARY, libraryId, videoId, resourceId),
     removeResource: (
@@ -879,11 +872,14 @@ const api = {
     open: (target: import('@shared/desktop/playback').PlaybackTarget) => invokeApp(IPC.PLAYBACK_OPEN, target),
     snapshot: async () => (await invokeApp(IPC.PLAYBACK_SNAPSHOT)).snapshot,
     observation: () => invokeApp(IPC.PLAYBACK_SNAPSHOT),
+    probeResolution: (command: import('@shared/desktop/playback').ResolutionProbeCommand) =>
+      invokeApp(IPC.PLAYBACK_PROBE_RESOLUTION, command),
+    coverFrame: (command: import('@shared/desktop/playback').CoverFrameCommand) => invokeApp(IPC.PLAYBACK_COVER_FRAME, command),
     control: (sessionId: string, command: import('@shared/desktop/playback').PlaybackControl) => invokeApp(IPC.PLAYBACK_CONTROL, sessionId, command),
     viewport: (viewport: import('@shared/desktop/playback').PlaybackViewport) => invokeApp(IPC.PLAYBACK_VIEWPORT, viewport),
     subtitle: (sessionId: string) => invokeApp(IPC.PLAYBACK_SUBTITLE, sessionId),
     aiSubtitleSnapshot: () => invokeApp(IPC.PLAYBACK_AI_SUBTITLE_SNAPSHOT),
-    subtitleTasks: () => invokeApp(IPC.SUBTITLE_TASKS_SNAPSHOT),
+    subtitleTasks: (target?: import('@shared/desktop/playback').PlaybackTarget) => invokeApp(IPC.SUBTITLE_TASKS_SNAPSHOT, target),
     batchSubtitleContext: () => invokeApp(IPC.SUBTITLE_BATCH_CONTEXT),
     batchSubtitlePreview: (context: string, libraryId: number, videoId: number, resourceId: number | null) =>
       invokeApp(IPC.SUBTITLE_BATCH_PREVIEW, context, libraryId, videoId, resourceId),
@@ -893,6 +889,8 @@ const api = {
     subtitleTaskCommand: (command: import('@shared/desktop/subtitleTasks').SubtitleTaskCommand) => invokeApp(IPC.SUBTITLE_TASKS_COMMAND, command),
     subtitleFiles: (target: import('@shared/desktop/playback').PlaybackTarget) => invokeApp(IPC.SUBTITLE_FILES_LIST, target),
     associateSubtitleFiles: (target: import('@shared/desktop/playback').PlaybackTarget) => invokeApp(IPC.SUBTITLE_FILES_ADD, target),
+    deleteSubtitleFile: (target: import('@shared/desktop/playback').PlaybackTarget, revision: string) =>
+      invokeApp(IPC.SUBTITLE_FILES_DELETE, target, revision),
     refreshSubtitles: (sessionId: string) => invokeApp(IPC.PLAYBACK_SUBTITLE_REFRESH, sessionId),
     aiSubtitleCommand: (sessionId: string, command: import('@shared/desktop/aiSubtitles').AiSubtitleCommand) => invokeApp(IPC.PLAYBACK_AI_SUBTITLE_COMMAND, sessionId, command),
     onAiSubtitleChanged: (cb: (state: import('@shared/desktop/aiSubtitles').AiSubtitleSnapshot) => void) => onAppEvent(IPC.PLAYBACK_AI_SUBTITLE_CHANGED, cb),

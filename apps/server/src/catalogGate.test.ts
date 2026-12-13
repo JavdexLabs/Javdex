@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, it } from 'node:test'
 import { WebError } from '@http/http'
 import type { WebCatalogReader } from '@http/catalog'
-import { gateCatalogUntilBound } from './catalogGate'
+import { constrainMediaToMounts, gateCatalogUntilBound } from './catalogGate'
 
 function stub(): WebCatalogReader {
   return {
@@ -46,5 +49,31 @@ describe('catalog bind gate', () => {
     })
     bound = true
     assert.equal((await catalog.collections()).libraries[0]?.name, 'secret-lib')
+  })
+
+  it('keeps STRM file checks behind the bind gate and configured mounts before redirecting', t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-strm-mount-'))
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const mount = path.join(root, 'mount')
+    fs.mkdirSync(mount)
+    let file = path.join(root, 'outside.strm')
+    const redirect = 'https://media.invalid/stream'
+    fs.writeFileSync(file, redirect)
+    const inner: WebCatalogReader = {
+      ...stub(),
+      media(_video, _resource, _download, options) {
+        assert.equal(options?.strm, true)
+        return { file, stat: fs.statSync(file), mime: 'application/octet-stream', redirect }
+      }
+    }
+    let bound = false
+    const catalog = gateCatalogUntilBound(constrainMediaToMounts(inner, [mount]), () => bound)
+    const read = () => catalog.media(1, 2, true, { strm: true })
+    assert.throws(read, { status: 503 })
+    bound = true
+    assert.throws(read, { status: 404 })
+    file = path.join(mount, 'inside.strm')
+    fs.writeFileSync(file, redirect)
+    assert.equal(read().redirect, redirect)
   })
 })

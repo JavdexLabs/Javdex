@@ -72,7 +72,7 @@ try {
   assert.ok(bilingual.whiteBounds?.pixels > 50 || bilingual.whitePixels > 50, 'bilingual subtitle pixels required')
   await page.getByRole('button', { name: '播放设置', exact: true }).click()
   await page.getByRole('tab', { name: '字幕', exact: true }).click()
-  await page.getByRole('button', { name: '停止 AI 字幕', exact: true }).waitFor()
+  await page.getByRole('switch', { name: 'AI 日中字幕', checked: true, exact: true }).waitFor()
   await page.screenshot({ path: path.join(output, 'ai-subtitle-settings.png') })
   await page.getByRole('button', { name: '关闭播放设置', exact: true }).click()
   await control({ kind: 'pause', paused: false })

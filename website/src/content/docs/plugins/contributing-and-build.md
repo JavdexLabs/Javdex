@@ -19,7 +19,7 @@ Javdex/
 │   └── web/                # 局域网只读 Web 浏览端 (桌面端与独立服务端共用静态产物)
 ├── packages/
 │   ├── contracts/          # 跨端共享纯类型、协议 Schema 与纯函数 (browser / manage / desktop / protocol)
-│   ├── library/            # 核心资料库引擎：SQLite Schema v22、扫描器、番号解析、NFO 编解码、备份恢复
+│   ├── library/            # 核心资料库引擎：SQLite Schema v23、扫描器、番号解析、NFO 编解码、备份恢复
 │   ├── http/               # 局域网 HTTP/HTTPS 与只读 Jellyfin API 服务、自签名证书固定客户端与更新包协议
 │   └── ui/                 # 桌面端与 Web 端共用的基础 UI 组件 (Checkbox 等)
 ├── website/                # Astro Starlight 官方文档站与下载中心独立工作区 (@javdex/website)

@@ -59,7 +59,7 @@
 }
 
 .summaryText {
-  color: var(--text-1);
+  color: var(--text-secondary);
   line-height: 1.65;
   white-space: pre-wrap;
   user-select: text;
@@ -73,22 +73,17 @@
   min-width: 0;
 }
 
-.titleBlock {
-  min-width: 0;
-  width: 100%;
-}
-
 .titleBadges {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
   min-width: 0;
 }
 
 .code {
-  color: var(--accent-hover);
+  color: var(--text-accent);
   font-weight: 700;
 }
 
@@ -110,7 +105,7 @@
 .cover {
   position: relative;
   flex-shrink: 0;
-  width: 420px;
+  width: min(420px, 50cqi);
   aspect-ratio: 800 / 538;
   align-self: start;
   overflow: hidden;
@@ -208,6 +203,22 @@
   }
 }
 
+.inputError {
+  color: var(--text-danger);
+  font-size: 12px;
+}
+
+.mergeForm {
+  display: grid;
+  gap: var(--form-field-gap);
+}
+
+.mergeForm > label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+
 .operationHint {
   margin-bottom: 10px;
   color: var(--text-muted);
@@ -225,4 +236,45 @@
 
 .fullControl {
   width: 100%;
+}
+
+/* The source row immediately follows the toolbar. Scroll them together. */
+.info > .actionsWithSource {
+  top: auto;
+}
+
+.playbackSource {
+  display: flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: var(--form-label-gap);
+  min-width: 0;
+  max-width: 100%;
+  margin-block-start: -4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  user-select: text;
+}
+
+.sourceIcon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--text-muted) 10%, transparent);
+}
+
+.sourceKind {
+  flex: none;
+  padding-inline-start: var(--form-label-gap);
+  border-inline-start: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.15;
 }

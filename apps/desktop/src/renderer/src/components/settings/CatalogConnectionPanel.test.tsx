@@ -5,7 +5,7 @@ import TestRenderer, { act } from 'react-test-renderer'
 import { createMemoryRouter, Route, RouterProvider, Routes } from 'react-router-dom'
 import type { DesktopSession } from '@shared/desktop/session'
 import { EMPTY_DESKTOP_SESSION } from '@shared/desktop/session'
-import type { DefaultPlayerDetectionResult, RemoteConnectionProbeResult, ThisComputerSettings, ThisComputerSettingsPatch } from '@shared/desktop/settings'
+import type { RemoteConnectionProbeResult, ThisComputerSettings, ThisComputerSettingsPatch } from '@shared/desktop/settings'
 import { DesktopSessionContext } from '../../desktop/DesktopSessionContext'
 import LeaveGuard from '../../settings/SettingsLeaveGuard'
 import { OverlayHistoryProvider } from '../../interaction/OverlayHistoryContext'
@@ -51,7 +51,6 @@ it('keeps mode choices visible and replaces pairing inputs with persisted connec
     probe: async () => new Promise<RemoteConnectionProbeResult>(resolve => {
       finishProbe = () => resolve({ status: 'reachable', message: 'old manual probe result', serverVersion: 'test', serverId: 'old-server', catalogId: 'old-catalog' })
     }), restart: async () => {}, pickPlayer: async () => null,
-    detectPlayer: async () => ({ status: 'unavailable', message: 'unused in this fixture' }),
     update: async (patch: ThisComputerSettingsPatch) => {
     if (failManualSave) throw new Error('manual settings save failed')
     settings = { ...settings, ...patch }; return { settings, restartRequired: true }
@@ -212,7 +211,7 @@ it('keeps manual authorization with its server and shows import guidance only af
     get: async () => settings,
     probe: async () => ({ status: 'reachable', message: '服务可达，版本匹配', serverVersion: 'test', serverId: target.serverId, catalogId: target.catalogId }),
     update: async patch => { settings = { ...settings, ...patch }; return { settings, restartRequired: true } },
-    restart: async () => {}, pickPlayer: async () => null, detectPlayer: async () => ({ status: 'unavailable', message: 'unused' })
+    restart: async () => {}, pickPlayer: async () => null
   }
   const empty: ServerUpdateSnapshot = { protocolVersion: 1, paired: false, serverId: null, catalogId: null, currentVersion: null, targetVersion: null, platform: null, job: null, connection: null }
   api.serverUpdate = { control: async command => {
@@ -277,57 +276,111 @@ it('keeps manual authorization with its server and shows import guidance only af
   }
 })
 
-it('detects a player into the draft only and retains the chosen path on failed detection', async () => {
+it('shows only the manual path in remote mode and preserves the local source preference', async () => {
   const previousWindow = globalThis.window
-  let result: DefaultPlayerDetectionResult = { status: 'found', path: 'D:\\播放器\\Player.exe', extension: '.mp4' }
-  let writes = 0
+  const { api } = await import('../../api')
+  const previousComputer = api.thisComputer
+  const program = 'D:\\播放器\\Player.exe'
+  let selection: string | null = program
   const patches: ThisComputerSettingsPatch[] = []
-  const settings = { mode: 'remote', remoteBaseUrl: 'http://localhost:8096', playerPath: null, playerPreference: 'external' } as ThisComputerSettings
+  const settings = {
+    mode: 'remote', remoteBaseUrl: 'http://localhost:8096', playerPath: null, playerPreference: 'external', useSystemPlayer: true
+  } as ThisComputerSettings
   Object.defineProperty(globalThis, 'window', { configurable: true, value: {
     addEventListener() {}, removeEventListener() {}, api: { thisComputer: {
       get: async () => settings,
-      detectPlayer: async () => result,
-      update: async (patch: ThisComputerSettingsPatch) => { writes++; patches.push(patch); return { settings: { ...settings, ...patch }, restartRequired: false } }
+      pickPlayer: async () => selection,
+      update: async (patch: ThisComputerSettingsPatch) => { patches.push(patch); return { settings: { ...settings, ...patch }, restartRequired: false } }
     } }
   } })
   let tree: TestRenderer.ReactTestRenderer | undefined
   let router: ReturnType<typeof createMemoryRouter> | undefined
   try {
-    const { default: Panel } = await import('./CatalogConnectionPanel')
-    const { api } = await import('../../api')
+    const { default: Panel } = await import('./PlayerSettingsPanel')
     api.thisComputer = window.api.thisComputer
     router = createMemoryRouter([{ path: '*', element: <DesktopSessionContext.Provider value={{
       session: { state: 'available', mode: 'remote', generation: 1, catalogId: 'c', serverId: 's', frozen: false, writerEpoch: 1 } as DesktopSession,
       capabilities: {} as never, catalogReadsEnabled: true, reconnect: async () => {}, claimWriter: async () => { throw new Error('unused') }
     }}><SettingsLeaveGuard><Panel /></SettingsLeaveGuard></DesktopSessionContext.Provider> }])
     await act(async () => { tree = TestRenderer.create(<RouterProvider router={router!} />) })
-    assert.match(textOf(tree!.root), /请先选择或输入程序路径/)
-    assert.doesNotMatch(textOf(tree!.root), /播放设置（可选）/)
-    await act(async () => { tree!.root.findByProps({ placeholder: 'https://192.168.1.10:8096' }).props.onChange({ target: { value: 'http://new-server:8096' } }) })
-    const detect = () => tree!.root.findAllByType('button').find(node => node.props['aria-label'] === '使用系统默认播放器')!
-    await act(async () => { detect().props.onClick() })
-    assert.equal(writes, 0)
-    assert.match(textOf(tree!.root), /已选择系统的 .mp4 默认播放器/)
-    assert.equal(tree!.root.findByProps({ placeholder: '选择程序或输入绝对路径' }).props.value, 'D:\\播放器\\Player.exe')
-    result = { status: 'unavailable', message: '未找到默认程序，请选择程序。' }
-    await act(async () => { detect().props.onClick() })
-    act(() => tree!.root.findAllByType('button').find(node => node.props.title === '保存失败')!.props.onClick())
-    assert.match(textOf(tree!.root), /未找到默认程序/)
-    assert.equal(tree!.root.findByProps({ placeholder: '选择程序或输入绝对路径' }).props.value, 'D:\\播放器\\Player.exe')
-    act(() => tree!.root.findAllByType('button').find(node => node.props['aria-pressed'] !== undefined && textOf(node) === '内置播放器')!.props.onClick())
-    const { default: SettingsSwitchRow } = await import('../SettingsSwitchRow')
-    const recordingSwitch = () => tree!.root.findAllByType(SettingsSwitchRow).find(node => node.props.title === '保存续播进度')!
-    assert.equal(recordingSwitch().props.checked, true, 'missing preference defaults to enabled resume')
-    assert.equal(writes, 0, 'player preference is a draft until saved')
+    assert.match(textOf(tree!.root), /远程原片需要能打开网络取流链接的播放器/)
+    assert.doesNotMatch(textOf(tree!.root), /使用系统默认/)
+    assert.doesNotMatch(textOf(tree!.root), /资料库配置/)
+    const choose = () => tree!.root.findAllByType('button').find(node => textOf(node) === '选择程序')!
+    const pathInput = () => tree!.root.findByProps({ placeholder: '选择程序或输入绝对路径' })
+    assert.equal(pathInput().props['aria-required'], true)
+    await act(async () => { choose().props.onClick() })
+    assert.equal(pathInput().props.value, program)
+    selection = null
+    await act(async () => { choose().props.onClick() })
+    assert.equal(pathInput().props.value, program, 'cancelling the picker retains the manual draft')
+    assert.equal(patches.length, 0)
     await act(async () => { tree!.root.findAllByType('button').find(node => textOf(node) === '保存')!.props.onClick() })
-    assert.equal(writes, 1)
-    assert.deepEqual(patches, [{ playerPath: 'D:\\播放器\\Player.exe', playerPreference: 'builtin', playbackRenderMode: 'auto', resumePlayback: true }])
-    assert.equal(tree!.root.findByProps({ placeholder: 'https://192.168.1.10:8096' }).props.value, 'http://new-server:8096')
-    assert.match(textOf(tree!.root), /待保存/)
-    assert.doesNotMatch(textOf(tree!.root), /保存后生效/)
+    assert.deepEqual(patches, [{ playerPath: program, useSystemPlayer: true, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: true }])
+    assert.doesNotMatch(textOf(tree!.root), /待保存/)
   } finally {
     act(() => tree?.unmount())
     router?.dispose()
+    api.thisComputer = previousComputer
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: previousWindow })
+  }
+})
+
+it('switches local player sources and retains an existing manual path after save and reload', async () => {
+  const previousWindow = globalThis.window
+  const { api } = await import('../../api')
+  const previousComputer = api.thisComputer
+  const { default: Panel } = await import('./PlayerSettingsPanel')
+  const program = 'D:\\PotPlayer\\PotPlayerMini64.exe'
+  let settings = { mode: 'local', remoteBaseUrl: null, playerPath: program, playerPreference: 'external' } as ThisComputerSettings
+  const patches: ThisComputerSettingsPatch[] = []
+  api.thisComputer = {
+    get: async () => settings,
+    probe: async () => { throw new Error('unused') },
+    pickPlayer: async () => null,
+    restart: async () => {},
+    update: async patch => {
+      patches.push(patch)
+      settings = { ...settings, ...patch }
+      return { settings, restartRequired: false }
+    }
+  }
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    addEventListener() {}, removeEventListener() {}, api: { thisComputer: api.thisComputer }
+  } })
+  const router = createMemoryRouter([{ path: '*', element: <DesktopSessionContext.Provider value={{
+    session: { ...EMPTY_DESKTOP_SESSION, state: 'available', mode: 'local' },
+    capabilities: {} as never, catalogReadsEnabled: true, reconnect: async () => {},
+    claimWriter: async () => { throw new Error('unused') }
+  }}><SettingsLeaveGuard><Panel /></SettingsLeaveGuard></DesktopSessionContext.Provider> }])
+  let tree: TestRenderer.ReactTestRenderer | undefined
+  try {
+    await act(async () => { tree = TestRenderer.create(<RouterProvider router={router} />) })
+    const button = (label: string) => tree!.root.findAllByType('button').find(node => textOf(node) === label)!
+    const pathInput = () => tree!.root.findAllByType('input').find(node => node.props['aria-label'] === '外部播放器程序路径')
+    assert.equal(button('手动指定').props['aria-pressed'], true, 'a legacy saved path selects manual mode')
+    assert.equal(pathInput()?.props.value, program)
+    act(() => button('使用系统默认').props.onClick())
+    assert.equal(patches.length, 0)
+    assert.equal(pathInput(), undefined)
+    assert.match(textOf(tree!.root), /本机视频按文件关联打开，STRM 链接由系统默认应用打开/)
+    await act(async () => { button('保存').props.onClick() })
+    assert.deepEqual(patches, [{
+      playerPath: program, useSystemPlayer: true, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: true
+    }])
+    act(() => tree!.unmount())
+    await act(async () => { tree = TestRenderer.create(<RouterProvider router={router} />) })
+    assert.equal(button('使用系统默认').props['aria-pressed'], true)
+    assert.equal(pathInput(), undefined)
+    act(() => button('手动指定').props.onClick())
+    assert.equal(pathInput()?.props.value, program)
+    await act(async () => { button('保存').props.onClick() })
+    assert.equal(patches[1].useSystemPlayer, false)
+    assert.equal(patches[1].playerPath, program)
+  } finally {
+    act(() => tree?.unmount())
+    router.dispose()
+    api.thisComputer = previousComputer
     Object.defineProperty(globalThis, 'window', { configurable: true, value: previousWindow })
   }
 })
@@ -390,11 +443,15 @@ it('shows built-in playback as the default and saves an external selection only 
     proxyUrl: '', proxyUrlEnabled: false, llmProxyUrl: '', llmProxyUrlEnabled: false
   }
   let resolveSettings: (settings: ThisComputerSettings) => void = () => {}
+  let readAttempts = 0
   const loading = new Promise<ThisComputerSettings>(resolve => { resolveSettings = resolve })
   const patches: ThisComputerSettingsPatch[] = []
   Object.defineProperty(globalThis, 'window', { configurable: true, value: {
     addEventListener() {}, removeEventListener() {}, api: { thisComputer: {
-      get: async () => loading,
+      get: async () => {
+        if (++readAttempts === 1) throw new Error('read failed')
+        return loading
+      },
       update: async (patch: ThisComputerSettingsPatch) => {
         patches.push(patch)
         settings = { ...settings, ...patch }
@@ -405,7 +462,7 @@ it('shows built-in playback as the default and saves an external selection only 
   let tree: TestRenderer.ReactTestRenderer | undefined
   let router: ReturnType<typeof createMemoryRouter> | undefined
   try {
-    const { default: Panel } = await import('./CatalogConnectionPanel')
+    const { default: Panel } = await import('./PlayerSettingsPanel')
     const { api } = await import('../../api')
     const { default: SettingsFormActions } = await import('./SettingsFormActions')
     const { SettingsCard } = await import('./SettingsPrimitives')
@@ -417,15 +474,19 @@ it('shows built-in playback as the default and saves an external selection only 
       reconnect: async () => {}, claimWriter: async () => { throw new Error('unused') }
     }}><SettingsLeaveGuard><Panel /></SettingsLeaveGuard></DesktopSessionContext.Provider> }])
     await act(async () => { tree = TestRenderer.create(<RouterProvider router={router!} />) })
+    assert.match(textOf(tree!.root), /无法读取此电脑的播放器设置/)
+    assert.doesNotMatch(textOf(tree!.root), /保存失败/)
+    const retry = tree!.root.findAllByType('button').find(node => textOf(node) === '重新读取')!
+    await act(async () => { retry.props.onClick() })
+    assert.equal(readAttempts, 2)
     const preference = (label = '内置播放器') => tree!.root.findAllByType('button').find(node => node.props['aria-pressed'] !== undefined && textOf(node) === label)!
     assert.equal(preference().props['aria-pressed'], true)
     assert.equal(preference().props.disabled, true, 'loading settings cannot overwrite a saved preference')
-    assert.equal(tree!.root.findAllByType(SettingsFormActions).length, 2)
-    for (const title of ['资料库配置', '播放器']) {
-      const card = tree!.root.findAllByType(SettingsCard).find(node => node.props.title === title)!
-      assert.equal(card.props.actions.type, SettingsFormActions)
-      assert.equal(card.props.actions.props.placement, 'header')
-    }
+    assert.equal(tree!.root.findAllByType(SettingsFormActions).length, 1)
+    const card = tree!.root.findByType(SettingsCard)
+    assert.equal(card.props.title, '播放器')
+    assert.equal(card.props.actions.type, SettingsFormActions)
+    assert.equal(card.props.actions.props.placement, 'header')
     const recordingSwitch = () => tree!.root.findAllByType(SettingsSwitchRow).find(node => node.props.title === '保存续播进度')!
     assert.equal(recordingSwitch().props.checked, true)
     await act(async () => { resolveSettings(settings) })
@@ -433,6 +494,7 @@ it('shows built-in playback as the default and saves an external selection only 
     assert.equal(preference().props.disabled, false)
     assert.equal(recordingSwitch().props.checked, false, 'an explicit saved choice overrides defaults')
     assert.equal(recordingSwitch().props.disabled, false)
+    assert.match(recordingSwitch().props.description, /当前播放立即停止记录，已有进度保留/)
     assert.equal(textOf(preference()), '内置播放器')
     assert.match(textOf(tree!.root), /内置播放支持本机与远程媒体库的影片文件/)
     const playerCard = tree!.root.findAllByType('section').find(node => node.props['aria-label'] === '播放器')!
@@ -450,7 +512,7 @@ it('shows built-in playback as the default and saves an external selection only 
     for (const path of ['', '   ']) {
       act(() => pathInput().props.onChange({ target: { value: path } }))
       assert.equal(saveButton().props.disabled, true)
-      const playerActions = tree!.root.findAllByType(SettingsFormActions)[1]
+      const playerActions = tree!.root.findByType(SettingsFormActions)
       assert.equal(playerActions.findAllByType('button').find(node => node.props['aria-label'] === '取消更改')!.props.disabled, false)
       // The leave guard uses the same save handler even when the header is disabled.
       await act(async () => { playerActions.props.onSave() })
@@ -459,7 +521,7 @@ it('shows built-in playback as the default and saves an external selection only 
     act(() => pathInput().props.onChange({ target: { value: ' /Applications/Player.app ' } }))
     assert.equal(saveButton().props.disabled, false)
     await act(async () => { tree!.root.findAllByType('button').find(node => textOf(node) === '保存')!.props.onClick() })
-    assert.deepEqual(patches, [{ playerPath: '/Applications/Player.app', playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: false }])
+    assert.deepEqual(patches, [{ playerPath: '/Applications/Player.app', useSystemPlayer: false, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: false }])
     assert.equal(preference('外部播放器').props['aria-pressed'], true)
     assert.equal(preference().props['aria-pressed'], false)
     assert.equal(settings.playerPath, '/Applications/Player.app')
@@ -597,7 +659,7 @@ it('saves remote-to-local mode without leaving a dirty draft or losing the serve
     assert.equal(router.state.location.pathname, '/next')
     await act(async () => { await router!.navigate('/settings') })
     assert.equal(modeChoice('local').props['aria-checked'], true)
-    assert.ok(renderer!.root.findAllByType('div').some(node => node.props.role === 'group' && node.props['aria-label'] === '默认播放方式'), 'local mode also exposes player preferences')
+    assert.doesNotMatch(textOf(renderer!.root), /默认播放方式/, 'player preferences have a separate settings tab')
     assert.match(textOf(renderer!.root), /当前使用：远程资料库.*重启后使用：本地资料库/)
     act(() => modeChoice('remote').props.onClick())
     assert.equal(renderer!.root.findByProps({ placeholder: 'https://192.168.1.10:8096' }).props.value, serverUrl)

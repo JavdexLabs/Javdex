@@ -31,7 +31,8 @@ export function readHandshake(
       publicInternetDefault: false,
       writerBound: bound,
       browserEnabled: options.browserEnabled,
-      managementEnabled: true
+      managementEnabled: true,
+      videoSubtitleFiles: true
     }
   }
 }

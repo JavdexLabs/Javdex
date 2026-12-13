@@ -22,9 +22,6 @@ import type {
   LibraryScanProgressEvent,
   ManualImportResult,
   PendingLibraryPathCleanup,
-  PendingResourceIdentity,
-  PendingResourceIdentityResolution,
-  PendingResourceIdentityResolutionResult,
   PendingAuditIds,
   PendingScanQueueQuery,
   PendingScanQueuePage,
@@ -182,7 +179,6 @@ export interface AppIpcContract {
   [IPC.THIS_COMPUTER_PROBE]: { args: [baseUrl: string]; result: RemoteConnectionProbeResult }
   [IPC.THIS_COMPUTER_RESTART]: { args: []; result: void }
   [IPC.THIS_COMPUTER_PICK_PLAYER]: { args: [currentPath: string | null]; result: string | null }
-  [IPC.THIS_COMPUTER_DETECT_PLAYER]: { args: []; result: import('./desktop/settings').DefaultPlayerDetectionResult }
   [IPC.WRITER_CLAIM]: {
     args: [input: DesktopWriterClaimRequest]
     result: DesktopWriterClaimResult
@@ -272,7 +268,6 @@ export interface AppIpcContract {
   [IPC.PENDING_SCAN_QUEUE_PAGE]: { args: [query: PendingScanQueueQuery]; result: PendingScanQueuePage }
   [IPC.PENDING_SCAN_QUEUE_COUNT]: { args: [libraryId?: number]; result: number }
   [IPC.PENDING_SCAN_GET]: { args: [libraryId: number, groupId: number]; result: PendingScanGroup | null }
-  [IPC.PENDING_RESOURCE_IDENTITY_GET]: { args: [libraryId: number, identityId: number]; result: PendingResourceIdentity | null }
   [IPC.PENDING_SCAN_LIST]: {
     args: [libraryId: number]
     result: PendingScanGroup[]
@@ -280,14 +275,6 @@ export interface AppIpcContract {
   [IPC.PENDING_SCAN_RESOLVE]: {
     args: [libraryId: number, groupId: number, resolution: PendingScanGroupResolution]
     result: PendingScanGroupResolutionResult
-  }
-  [IPC.PENDING_RESOURCE_IDENTITY_LIST]: {
-    args: [libraryId: number]
-    result: PendingResourceIdentity[]
-  }
-  [IPC.PENDING_RESOURCE_IDENTITY_RESOLVE]: {
-    args: [libraryId: number, identityId: number, resolution: PendingResourceIdentityResolution]
-    result: PendingResourceIdentityResolutionResult
   }
 
   [IPC.PLAYLIST_LIST_PAGE]: { args: [query: PlaylistListQuery]; result: PlaylistListPage }
@@ -467,11 +454,16 @@ export interface AppIpcContract {
   [IPC.RECENT_PLAYBACK_CLEAR]: { args: []; result: void }
   [IPC.PLAYBACK_OPEN]: { args: [target: import('./desktop/playback').PlaybackTarget]; result: PlayResult }
   [IPC.PLAYBACK_SNAPSHOT]: { args: []; result: import('./desktop/playback').PlaybackObservation }
+  [IPC.PLAYBACK_PROBE_RESOLUTION]: {
+    args: [command: import('./desktop/playback').ResolutionProbeCommand]
+    result: import('./desktop/playback').VideoResolution | null
+  }
+  [IPC.PLAYBACK_COVER_FRAME]: { args: [command: import('./desktop/playback').CoverFrameCommand]; result: import('./desktop/playback').CoverFrame | null }
   [IPC.PLAYBACK_CONTROL]: { args: [sessionId: string, command: import('./desktop/playback').PlaybackControl]; result: void }
   [IPC.PLAYBACK_VIEWPORT]: { args: [viewport: import('./desktop/playback').PlaybackViewport]; result: void }
   [IPC.PLAYBACK_SUBTITLE]: { args: [sessionId: string]; result: void }
   [IPC.PLAYBACK_AI_SUBTITLE_SNAPSHOT]: { args: []; result: import('./desktop/aiSubtitles').AiSubtitleSnapshot }
-  [IPC.SUBTITLE_TASKS_SNAPSHOT]: { args: []; result: import('./desktop/subtitleTasks').SubtitleTasksSnapshot }
+  [IPC.SUBTITLE_TASKS_SNAPSHOT]: { args: [target?: import('./desktop/playback').PlaybackTarget]; result: import('./desktop/subtitleTasks').SubtitleTasksSnapshot }
   [IPC.SUBTITLE_BATCH_CONTEXT]: { args: []; result: string }
   [IPC.SUBTITLE_BATCH_PREVIEW]: { args: [context: string, libraryId: number, videoId: number, resourceId: number | null]; result: import('./desktop/subtitleTasks').BatchSubtitlePreview }
   [IPC.SUBTITLE_BATCH_SUBMIT]: { args: [context: string, libraryId: number, output: import('./desktop/subtitleTasks').SubtitleOutput, items: import('./desktop/subtitleTasks').BatchSubtitleItem[]]; result: import('./desktop/subtitleTasks').BatchSubtitleResult[] }
@@ -479,6 +471,7 @@ export interface AppIpcContract {
   [IPC.SUBTITLE_TASKS_COMMAND]: { args: [command: import('./desktop/subtitleTasks').SubtitleTaskCommand]; result: import('./desktop/subtitleTasks').SubtitleTasksSnapshot }
   [IPC.SUBTITLE_FILES_LIST]: { args: [target: import('./desktop/playback').PlaybackTarget]; result: import('./desktop/subtitleTasks').SubtitleFilesSnapshot }
   [IPC.SUBTITLE_FILES_ADD]: { args: [target: import('./desktop/playback').PlaybackTarget]; result: import('./desktop/subtitleTasks').SubtitleFilesSnapshot | null }
+  [IPC.SUBTITLE_FILES_DELETE]: { args: [target: import('./desktop/playback').PlaybackTarget, revision: string]; result: import('./desktop/subtitleTasks').SubtitleFilesSnapshot }
   [IPC.PLAYBACK_SUBTITLE_REFRESH]: { args: [sessionId: string]; result: string | null }
   [IPC.PLAYBACK_AI_SUBTITLE_COMMAND]: { args: [sessionId: string, command: import('./desktop/aiSubtitles').AiSubtitleCommand]; result: import('./desktop/aiSubtitles').AiSubtitleSnapshot }
   [IPC.PLAYBACK_CLEAR_PROGRESS]: { args: [input: import('./desktop/playback').PlaybackClearProgress]; result: void }
@@ -517,6 +510,7 @@ export interface AppIpcEventContract {
   [IPC.LOCAL_MODELS_CHANGED]: import('./desktop/localModels').LocalModelSnapshot
   [IPC.APP_UPDATE_STATE_CHANGED]: UpdateCheckState
   [IPC.SCAN_PROGRESS]: LibraryScanProgressEvent
+  [IPC.PERSONAL_COVERS_CHANGED]: number
   [IPC.SCAN_STATE_CHANGED]: LibraryScanEvent
   [IPC.PLUGIN_DEV_AGENT_EVENT]: PluginDevAgentEvent
   [IPC.ASSET_CRYPTO_PROGRESS]: AssetCryptoProgress

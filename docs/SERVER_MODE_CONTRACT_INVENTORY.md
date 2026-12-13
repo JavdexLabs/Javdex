@@ -53,6 +53,8 @@
 
 管理、客户端播放、令牌领取、运行环境及更新接口均由网关固定为 HTTPS。管理器清理外部转发头，按真实 socket 协议注入带内部令牌的协议元数据。业务层验证后再次限制 HTTP 路由，不能借 Cookie、设备凭据或伪造头扩权。内部业务监听为回环端口。Web 两种协议共用会话及不带 `Secure` 的 Cookie，保留 `HttpOnly`、`SameSite=Strict`、有效期与撤销语义。桌面配置的公共地址继续使用 HTTPS。
 
+桌面字幕队列的检查、读取和保存沿用 HTTPS `/manage/v1/` 入口。服务端校验资源归属、媒体根及文件修订。普通视频和 STRM 的字幕管理可在片源同目录列出、读取、关联和删除 SRT／ASS，上传时保存副本。单个文件上限 4 MiB，上传操作采用独立的 JSON 传输上限以容纳编码开销。已存在同名文件且字节相同时可重试关联或发布，删除和替换必须核对用户确认的修订。桌面读取握手能力决定普通视频是否能管理字幕文件，旧业务包沿用已有成品操作。Jellyfin 继续通过环境 2 的只读接口提供字幕。
+
 | 层 | 位置 | 调用方 |
 |---|---|---|
 | 桌面 API | 现有 `*IpcContract.ts` + `desktop/session|capabilities|settings` | renderer / preload |
@@ -64,6 +66,15 @@
 页面只提供业务目标、原版本和用户选择。writer token、HTTP 头、任意服务地址不进入 renderer。本地适配器直接调 library，不创建 localhost HTTP，也不模拟 writer token。
 
 服务端来源目录选择使用 `libraries.browseMount` 只读操作，仅列出部署配置 `mediaMounts` 的挂载及其中的普通子目录。`libraries.addRoot` 接收挂载名与相对路径，服务端再次解析、拒绝越界和符号链接目录后写入根标记；客户端路径不作为服务端主机路径使用。
+
+## 媒体库类型、播放版本与补图（0.10.0）
+
+- 个人拍摄库由服务端扫描时直接导入符合条件的新文件。缺失记录保留原绑定。桌面本地扫描与远程扫描使用同一套规则。
+- `playback:probeResolution` 仅供桌面按需探测单个资源。远程库文件复用会话级原文件播放授权。STRM 和 HTTP(S) 外部链接使用现有 `videos.getResource` 取得的地址，由桌面 libmpv 直接读取，无需服务器转发或解码。探测只更新草稿，仍通过 `videos.organize` 保存。
+- `videos.organize` 按影片版本 V 和编辑开始时的播放快照校验。提交内容必须完整覆盖当前库内这部影片的资源，主资源指向默认版首盘。个人拍摄影片通过 `videos.importResource` 手动新建时必须提供标题和播放资源。
+- 个人拍摄影片选帧时，桌面主进程可通过 `videos.getResource` 的 `includeFileRevision` 请求受管文件的版本摘要。保存前再次比对摘要，文件被替换、STRM 目标变化或无法核验时拒绝保存旧帧。普通直链只校验资源和地址。
+- 新建个人拍摄库或将空库切换为个人拍摄时，省略 `autoPersonalCover` 会默认开启自动补图并绑定当前可信设备。显式传入 `false` 可关闭。其他编辑保留原设置和执行设备。
+- `libraries.coverTargets` 不指定库时只读取分配给当前可信设备的待补影片，指定库时供手动补图使用。`libraries.fillCover` 使用影片版本 V，支持准备、跳过和提交上传结果。桌面通过授权流取帧，服务器复核来源、封面和自动任务归属。手动清空封面沿用 `videos.edit` 的 `cover.kind = 'clear'`。详见[首版操作与验收](MEDIA_LIBRARY_FIRST_RELEASE.md)。
 
 ## 共享用例与结果校验
 

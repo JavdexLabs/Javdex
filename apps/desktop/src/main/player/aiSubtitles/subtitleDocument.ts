@@ -11,6 +11,13 @@ export const SUBTITLE_CONTEXT_SECONDS = 3
 function cleanText(value: string): string {
   return value.replace(/\[[A-Z_]+\]/g, '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 1800)
 }
+export function subtitleCue(text: string, from: number, to: number, start: number, end: number): SubtitleCue | null {
+  const midpoint = (from + to) / 2
+  const japanese = cleanText(text)
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || midpoint < start || midpoint >= end || !japanese) return null
+  return { start: Math.max(0, from), end: to, japanese }
+}
+
 /** ASR times are relative to extracted audio; all persisted cues use source-media time. */
 export function parseWhisperCues(value: unknown, extractStart: number, start: number, end: number): SubtitleCue[] {
   if (!value || typeof value !== 'object') throw new Error('日语识别结果格式无效')
@@ -21,10 +28,8 @@ export function parseWhisperCues(value: unknown, extractStart: number, start: nu
     const offsets = segment.offsets as { from?: unknown; to?: unknown } | undefined
     if (typeof offsets?.from !== 'number' || typeof offsets.to !== 'number' || typeof segment.text !== 'string') return []
     const from = extractStart + offsets.from / 1000, to = extractStart + offsets.to / 1000
-    const midpoint = (from + to) / 2
-    const japanese = cleanText(segment.text)
-    if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || midpoint < start || midpoint >= end || !japanese) return []
-    return [{ start: Math.max(0, from), end: to, japanese }]
+    const cue = subtitleCue(segment.text, from, to, start, end)
+    return cue ? [cue] : []
   })
 }
 const timestamp = (seconds: number): string => {

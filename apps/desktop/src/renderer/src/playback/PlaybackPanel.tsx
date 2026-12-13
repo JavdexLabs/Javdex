@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { ChevronDown, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Volume2, VolumeX, X, SlidersHorizontal, PanelTop } from 'lucide-react'
+import {
+  AudioLines, Camera, ChevronLeft, ExternalLink, FileVideo, Gauge, Layers, Maximize, Minimize,
+  PanelTop, Pause, Play, RotateCcw, RotateCw, SlidersHorizontal, Volume2, VolumeX, X
+} from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
-import type { PlaybackControl } from '@shared/desktop/playback'
+import { CurrentFrameCover } from '../components/VideoCoverPicker'
+import { useTheme } from '../components/ThemeProvider'
+import PlaybackDiscMenu from './PlaybackDiscMenu'
+import { canPickCover, canPlayBuiltinResource, playbackDiscs, type PlaybackControl } from '@shared/desktop/playback'
+import { discSeekOffset } from '@shared/playbackDiscs'
 import { api } from '../api'
 import Button from '../components/Button'
 import IconButton from '../components/IconButton'
 import SelectControl from '../components/SelectControl'
+import { ControlSurfaceContext } from '../components/ControlSurfaceContext'
 import { playbackTime } from './playbackTime'
 import { useToast } from '../components/Toast'
 import { InteractionLayerOwner, useInteractionLayer } from '../interaction/useInteractionLayer'
@@ -15,22 +23,17 @@ import type { OverlayTraversalResult } from '../interaction/overlayHistory'
 import { createPlaybackHistory, type PlaybackViewState } from './playbackHistory'
 import { usePlaybackPointerGestures } from './usePlaybackPointerGestures'
 import { playbackTrackLabel } from './playbackTrackLabel'
+import { UI_ICON_MD } from '../components/iconDefaults'
+import PlaybackSettingsSection from './PlaybackSettingsSection'
+import PlaybackInfo from './PlaybackInfo'
+import settingsStyles from './PlaybackSettings.module.css'
 import styles from './PlaybackPanel.module.css'
 import AiSubtitleSettings from './AiSubtitleSettings'
+import SubtitleTrackSettings from './SubtitleTrackSettings'
 import AiSubtitleToggle from './AiSubtitleToggle'
 import { useAiSubtitles } from './useAiSubtitles'
 import { settingsPath } from '../settings/settingsRoutes'
 import { mediaLibraryVideoDetailPath } from '../listView/mediaLibraryRoutes'
-
-function recoveryLabel(reason: string): string {
-  if (reason === 'DISPLAY_SELF_TEST_FAILED') return 'GPU 画面通道检查未通过'
-  if (reason === 'DISPLAY_SELF_TEST_TIMEOUT' || reason === 'RECEIVER_NOT_READY') return '等待 GPU 画面超时'
-  if (reason === 'TEXTURE_IMPORT_FAILED' || reason === 'FRAME_CHANNEL_FAILED') return '共享画面传输失败'
-  if (reason === 'GPU_PROCESS_EXITED') return 'GPU 进程退出'
-  if (reason === 'HELPER_INITIALIZATION_TIMEOUT') return 'GPU 播放运行库初始化超时'
-  if (reason === 'HELPER_HEARTBEAT_TIMEOUT' || reason === 'FRAME_RELEASE_TIMEOUT') return 'GPU 播放通道未响应'
-  return '当前 GPU 播放路径不可用'
-}
 
 let viewportSequence = 0
 
@@ -38,7 +41,7 @@ export default function PlaybackPanel(): JSX.Element | null {
   const navigate = useNavigate()
   const [view, setView] = useState<PlaybackViewState>({ snapshot: null, activation: null })
   const state = view.snapshot
-  const aiSubtitles = useAiSubtitles(state?.sessionId ?? null)
+  const aiSubtitles = useAiSubtitles(state?.sessionId ?? null, state?.previousDiscSessionId)
   const [seekDraft, setSeekDraft] = useState<number | null>(null)
   const seekDraftRef = useRef<number | null>(null)
   const pendingSeekRef = useRef<{ sessionId: string; seconds: number } | null>(null)
@@ -57,7 +60,14 @@ export default function PlaybackPanel(): JSX.Element | null {
   const pendingVolume = useRef<{ sessionId: string; value: number } | null>(null)
   const [recoverySession, setRecoverySession] = useState<string | null>(null)
   const recoveryRef = useRef<string | null>(null)
-  const [sources, setSources] = useState<{ sessionId: string; items: Array<{ id: number; label: string }>; error: string | null } | null>(null)
+  const [captureSession, setCaptureSession] = useState<string | null>(null)
+  const { privacyMode } = useTheme()
+  const hideCover = privacyMode.privacyModeEnabled && privacyMode.privacyModeScopes.includes('mediaEditors')
+  useEffect(() => {
+    if (hideCover || state?.presentation === 'docked' || state?.sessionId !== captureSession) setCaptureSession(null)
+  }, [captureSession, hideCover, state?.presentation, state?.sessionId])
+  const [sources, setSources] = useState<{ coverResource?: number; discs?: ReturnType<typeof playbackDiscs>; sessionId: string; items: Array<{ id: number; label: string }>; error: string | null } | null>(null)
+  const [sourceRefresh, setSourceRefresh] = useState(0)
   const [videoTitle, setVideoTitle] = useState<{ sessionId: string; label: string } | null>(null)
   const [chromeActivity, setChromeActivity] = useState(0)
   const revealChrome = useCallback(() => { setChromeVisible(true); setChromeActivity(value => value + 1) }, [])
@@ -78,7 +88,12 @@ export default function PlaybackPanel(): JSX.Element | null {
     void api.playback.control(id, command).catch(error => toast.show((error as Error).message, 'error'))
   }
   const viewingHistory = useRef<ReturnType<typeof createPlaybackHistory>>()
-  if (!viewingHistory.current) viewingHistory.current = createPlaybackHistory(history, (id, command) => send.current(id, command), setOptions)
+  if (!viewingHistory.current) {
+    viewingHistory.current = createPlaybackHistory(history, (id, command) => send.current(id, command), (open) => {
+      setOptions(open)
+      if (open) setSourceRefresh((revision) => revision + 1)
+    })
+  }
   const presentationHistory = viewingHistory.current
   const control = useCallback((command: PlaybackControl): void => {
     const id = stateRef.current?.sessionId
@@ -92,11 +107,11 @@ export default function PlaybackPanel(): JSX.Element | null {
       pendingVolume.current = null; setVolumeDraft(null); toast.show((error as Error).message, 'error')
     })
   }, [toast])
-  const transport = (command: Extract<PlaybackControl, { kind: 'pause' | 'restart' | 'resume' | 'stop' | 'presentation' }>): void => {
+  const transport = (command: Extract<PlaybackControl, { kind: 'pause' | 'restart' | 'resume' | 'stop' | 'presentation' | 'disc' | 'autoAdvance' }>): void => {
     cancelVideoClick()
     control(command)
   }
-  const openSubtitleModels = async (sessionId: string): Promise<void> => {
+  const openSubtitleModels = async (sessionId: string, tab: 'usage' | 'local' = 'usage'): Promise<void> => {
     // Docking unmounts the subtitle controls before IPC can acknowledge it.
     // Keep navigation in the stable panel and reject acknowledgements for old sessions.
     cancelVideoClick()
@@ -107,7 +122,7 @@ export default function PlaybackPanel(): JSX.Element | null {
     const result = await new Promise<OverlayTraversalResult>(resolve => { history.afterTraversal(resolve) })
     if (result === 'failed') { toast.show('观看窗口收起失败，请重试跳转', 'error'); return }
     if (result !== 'completed') return
-    if (stateRef.current?.sessionId === sessionId) navigate({ pathname: settingsPath('models', 'usage'), hash: '#ai-subtitles' })
+    if (stateRef.current?.sessionId === sessionId) navigate({ pathname: settingsPath('models', tab), hash: tab === 'usage' ? '#ai-subtitles' : '' })
   }
   const layer = useInteractionLayer({
     enabled: Boolean(state && state.presentation !== 'docked'), rootRef: root, modal: true, restoring: view.activation?.restoring ?? true,
@@ -204,23 +219,33 @@ export default function PlaybackPanel(): JSX.Element | null {
   const sessionId = state?.sessionId
   const libraryId = state?.target.libraryId
   const videoId = state?.target.videoId
+  const resourceId = state?.target.resourceId
+  const source = state?.source
   const presentation = state?.presentation
   useEffect(() => {
-    if ((!options && presentation !== 'docked') || !sessionId || libraryId == null || videoId == null) return
+    if (!sessionId || libraryId == null || videoId == null || resourceId == null) {
+      setSources(null)
+      return
+    }
     let disposed = false
-    setSources(null)
     void api.videos.get({ kind: 'library', libraryId }, videoId).then(detail => {
       if (disposed) return
       if (!detail || detail.activeLibraryId !== libraryId) throw new Error('Video no longer belongs to this library')
-      setVideoTitle({ sessionId, label: [detail.code?.trim(), detail.title?.trim()].filter(Boolean).join(' ') })
-      const items = detail.resources.filter(resource => resource.kind === 'local' && resource.library_id === libraryId && resource.video_id === videoId)
-        .map(resource => ({ id: resource.id, label: resource.display_name?.trim() || resource.display_locator.split(/[\\/]/).pop() || '当前文件' }))
-      setSources({ sessionId, items, error: null })
+      const code = detail.code?.trim()
+      const title = detail.title?.trim()
+      setVideoTitle({ sessionId, label: [code, title !== code ? title : null].filter(Boolean).join(' ') })
+      const items = detail.resources.filter(resource => resource.library_id === libraryId && resource.video_id === videoId
+        && canPlayBuiltinResource(resource))
+        .map(resource => ({ id: resource.id, label: resource.display_name?.trim()
+          || (resource.kind === 'local' ? resource.display_locator.split(/[\\/]/).pop() : resource.display_locator) || '当前资源' }))
+      const coverResource = detail.personal && !detail.has_pending_scrape
+        ? detail.resources.find(row => row.id === resourceId && canPickCover(row))?.id : undefined
+      setSources({ sessionId, items, error: null, coverResource, discs: playbackDiscs(detail.resources, { libraryId, videoId, resourceId }) })
     }).catch(() => {
       if (!disposed) setSources({ sessionId, items: [], error: '无法读取播放来源，请关闭再打开播放选项重试。' })
     })
     return () => { disposed = true }
-  }, [options, sessionId, libraryId, videoId, presentation])
+  }, [sessionId, libraryId, videoId, resourceId, source, sourceRefresh])
   const sharedTextureSurface = state?.phase === 'error' ? undefined : state?.sharedTextureSurface
   useLayoutEffect(() => {
     if (!sharedTextureSurface) return
@@ -294,7 +319,7 @@ export default function PlaybackPanel(): JSX.Element | null {
   const docked = state.presentation === 'docked'
   const fullscreen = state.presentation === 'fullscreen'
   const headerShown = !rendererFullscreen || chromeVisible || hoveredChrome === 'header' || options
-  const chromeShown = !rendererFullscreen || chromeVisible || hoveredChrome === 'controls' || options || adjusting || controlsFocused || childLayerActive
+  const chromeShown = state.resumePosition != null || Boolean(state.discNotice) || !rendererFullscreen || chromeVisible || hoveredChrome === 'controls' || options || adjusting || controlsFocused || childLayerActive
   const disabled = state.phase === 'opening' || state.phase === 'error'
   const waitingResume = state.resumePosition != null
   const seekDisabled = disabled || waitingResume || !state.seekable
@@ -311,10 +336,16 @@ export default function PlaybackPanel(): JSX.Element | null {
       toast.show((error as Error).message, 'error')
     })
   }
-  const subtitle = state.tracks.find(track => track.type === 'sub' && track.selected)
-  const sizeSupported = Boolean(subtitle?.codec && ['subrip', 'srt', 'webvtt', 'text', 'mov_text'].includes(subtitle.codec))
+  const sourceLabel = { local: '本机文件', remote: '远程原文件', strm: 'STRM 视频流', direct: '视频直链' }[state.source]
+  const availableSources = sources?.sessionId === state.sessionId ? sources : null
+  const currentSource = availableSources?.items.find(item => item.id === state.target.resourceId)
+  const canSwitchSource = availableSources?.items.some(item => item.id !== state.target.resourceId) ?? false
+  const audioTracks = state.tracks.filter(track => track.type === 'audio')
+  const selectedAudio = audioTracks.find(track => track.selected)
   const trackSelect = (type: 'audio' | 'sub'): JSX.Element => <SelectControl aria-label={type === 'audio' ? '音轨' : '字幕'}
-    disabled={disabled}
+    title={type === 'audio' && selectedAudio ? playbackTrackLabel(selectedAudio) : undefined}
+    displayLabel={type === 'audio' && !audioTracks.length ? '暂无音轨' : undefined}
+    disabled={disabled || (type === 'audio' && !audioTracks.length)}
     value={state.tracks.find(track => track.type === type && track.selected)?.id ?? 'no'}
     onChange={event => control({ kind: 'track', type, id: event.target.value === 'no' ? null : Number(event.target.value) })}>
     <option value="no">{type === 'audio' ? '关闭音轨' : '关闭字幕'}</option>
@@ -327,9 +358,9 @@ export default function PlaybackPanel(): JSX.Element | null {
   </SelectControl>
   const volume = volumeDraft ?? state.volume
   const position = seekDraft ?? state.position ?? 0
-  const dockedTitle = (videoTitle?.sessionId === state.sessionId && videoTitle.label) || state.title
+  const playbackTitle = (videoTitle?.sessionId === state.sessionId && videoTitle.label) || state.title
   const rangeFill = (value: number, max: number): CSSProperties => ({ '--playback-fill': `${Math.max(0, Math.min(100, value / Math.max(1, max) * 100))}%` } as CSSProperties)
-  const status = state.error ?? state.progressError ?? (waitingResume ? '等待续播选择' : { opening: '打开中…', buffering: '缓冲中…', paused: '', ended: '播放结束', playing: '', error: '播放错误' }[state.phase])
+  const status = state.error ?? state.discNotice ?? state.progressError ?? (state.switchingDisc ? '正在切换分盘…' : waitingResume ? '等待续播选择' : { opening: '打开中…', buffering: '缓冲中…', paused: '', ended: '播放结束', playing: '', error: '播放错误' }[state.phase])
   const recover = async (external: boolean, resourceId?: number): Promise<void> => {
     const current = stateRef.current
     if (!current || recoveryRef.current === current.sessionId) return
@@ -352,8 +383,14 @@ export default function PlaybackPanel(): JSX.Element | null {
       setRecoverySession(value => value === current.sessionId ? null : value)
     }
   }
-  return <InteractionLayerOwner.Provider value={layer.owner}>
-    <div ref={root} className={styles.root} data-presentation={state.presentation} data-playback-session={state.sessionId}
+  // Keep the control in place while the new disc's detail is being fetched.
+  const discs = sources && (sources.sessionId === state.sessionId || sources.sessionId === state.previousDiscSessionId)
+    ? sources.discs : undefined
+  const canCapture = !docked && !hideCover && sources?.sessionId === state.sessionId &&
+    sources.coverResource === state.target.resourceId
+  const controlSurface = docked ? undefined : 'playback'
+  return <InteractionLayerOwner.Provider value={layer.owner}><ControlSurfaceContext.Provider value={controlSurface}>
+    <div ref={root} className={styles.root} data-presentation={state.presentation} data-playback-session={state.sessionId} data-control-surface={controlSurface}
       data-controls-visible={chromeShown} data-header-visible={headerShown} data-renderer-fullscreen={rendererFullscreen || undefined}
       role={docked ? 'region' : 'dialog'} aria-modal={docked ? undefined : true} aria-label="内置播放器" tabIndex={-1}
       onPointerMove={rendererFullscreen ? event => locatePointer(event.clientY) : undefined}
@@ -371,9 +408,9 @@ export default function PlaybackPanel(): JSX.Element | null {
       }}>
       {!docked && <header ref={header} className={styles.header} hidden={!headerShown && !rendererFullscreen}
         data-chrome-visible={headerShown} aria-hidden={rendererFullscreen && !headerShown || undefined} data-playback-overlay-surface={rendererFullscreen || undefined}>
-        <div className={styles.heading}><span className={styles.title}>{state.title}</span><span className={styles.caption}>{state.source === 'remote' ? '远程原文件' : '本机文件'}</span></div>
-        <IconButton icon={<ChevronDown size={18} />} label="收起到底栏" disabled={state.phase === 'error'} onClick={() => transport({ kind: 'presentation', value: 'docked' })} />
-        <IconButton icon={<X size={18} />} label="停止播放" onClick={() => transport({ kind: 'stop' })} />
+        <IconButton className={styles.back} size="control" icon={<ChevronLeft size={18} />} label="返回"
+          title={state.phase === 'error' ? '返回并关闭播放器' : '返回并收起到底栏'} onClick={presentationHistory.returnToPage} />
+        <div className={styles.heading}><span className={styles.title} title={playbackTitle}>{playbackTitle}</span><span className={styles.caption}>{sourceLabel}</span></div>
       </header>}
       <div className={styles.middle}>
         {state.phase === 'error' ? <div className={styles.failure}>
@@ -418,71 +455,56 @@ export default function PlaybackPanel(): JSX.Element | null {
               }}>{({ playback: '播放', subtitle: '字幕', info: '信息' })[tab]}</button>)}
           </div>
           <div className={styles.optionBody} role="tabpanel" id={`${settingsId}-playback`} aria-labelledby={`${settingsId}-playback-tab`} hidden={optionTab !== 'playback'}>
-          <label>播放来源<SelectControl aria-label="播放来源" value={state.target.resourceId}
-            disabled={disabled || recoverySession === state.sessionId || sources?.sessionId !== state.sessionId || !sources.items.some(item => item.id !== state.target.resourceId)}
-            onChange={event => void recover(false, Number(event.target.value))}>
-            {sources?.sessionId === state.sessionId && sources.items.some(item => item.id === state.target.resourceId)
-              ? sources.items.map(item => <option key={item.id} value={item.id}>{item.label}</option>)
-              : <><option value={state.target.resourceId}>当前来源</option>{sources?.sessionId === state.sessionId && sources.items.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</>}
-          </SelectControl></label>
-          <p className={styles.note} role={sources?.error ? 'alert' : undefined}>{sources?.sessionId !== state.sessionId ? '正在读取播放来源…'
-            : sources.error ?? '仅选择当前影片在此媒体库内的文件；切换会重新打开，不修改主资源。'}</p>
-          <Button size="sm" disabled={recoverySession === state.sessionId} onClick={() => void recover(true)}>使用外部播放器打开</Button>
-          <label>音轨{trackSelect('audio')}</label>
-          <p className={styles.note}>声道数来自文件标记，不代表设备实际输出。</p>
-          <label data-playback-seek-shortcuts>倍速{speedSelect()}</label>
-          {state.chapters.length > 0 && <label>章节<SelectControl aria-label="章节" value="none" disabled={seekDisabled} onChange={event => control({ kind: 'seek', seconds: Number(event.target.value) })}>
-            <option value="none">跳到章节…</option>{state.chapters.map((chapter, index) => <option key={index} value={chapter.time}>{chapter.title}</option>)}
-          </SelectControl></label>}
+            <PlaybackSettingsSection icon={Layers} title="播放来源" trailing={
+              availableSources && !availableSources.error && <span>{availableSources.items.length} 个</span>
+            }>
+              {currentSource && !canSwitchSource
+                ? <div className={settingsStyles.source} title={currentSource.label}>
+                  <FileVideo {...UI_ICON_MD} /><span>{currentSource.label}</span>
+                </div>
+                : <SelectControl aria-label="播放来源" value={state.target.resourceId} title={currentSource?.label}
+                  aria-describedby={canSwitchSource ? `${settingsId}-source-hint` : undefined}
+                  disabled={disabled || recoverySession === state.sessionId || !canSwitchSource}
+                  onChange={event => void recover(false, Number(event.target.value))}>
+                  {!currentSource && <option value={state.target.resourceId}>当前来源</option>}
+                  {availableSources?.items.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+                </SelectControl>}
+              {!availableSources ? <p role="status">正在读取播放来源…</p>
+                : availableSources.error ? <p className={settingsStyles.error} role="alert">{availableSources.error}</p>
+                : canSwitchSource && <p id={`${settingsId}-source-hint`} title="仅列出本媒体库内当前影片的可播放资源">切换会重开影片，默认版本不变。</p>}
+              <div className={settingsStyles.actions}>
+                <Button size="sm" disabled={recoverySession === state.sessionId} onClick={() => void recover(true)}>
+                  <ExternalLink {...UI_ICON_MD} />使用外部播放器打开
+                </Button>
+              </div>
+            </PlaybackSettingsSection>
+            <PlaybackSettingsSection icon={AudioLines} title="音轨" trailing={<span>{audioTracks.length} 条</span>}>
+              {trackSelect('audio')}
+              {selectedAudio?.channelCountHint != null && <p>文件声道数可能与实际输出不同。</p>}
+            </PlaybackSettingsSection>
+            <PlaybackSettingsSection icon={Gauge} title="播放控制">
+              <label className={settingsStyles.row} data-playback-seek-shortcuts>倍速{speedSelect()}</label>
+              {state.chapters.length > 0 && <label className={settingsStyles.row}>章节
+                <SelectControl aria-label="章节" value="none" disabled={seekDisabled}
+                  onChange={event => control({ kind: 'seek', seconds: Number(event.target.value) })}>
+                  <option value="none">跳到章节…</option>
+                  {state.chapters.map((chapter, index) => <option key={index} value={chapter.time}>{chapter.title}</option>)}
+                </SelectControl>
+              </label>}
+            </PlaybackSettingsSection>
           </div>
           <div className={styles.optionBody} role="tabpanel" id={`${settingsId}-subtitle`} aria-labelledby={`${settingsId}-subtitle-tab`} hidden={optionTab !== 'subtitle'}>
-          <AiSubtitleSettings playback={state} onOpenModels={openSubtitleModels} controller={aiSubtitles} />
-          <label>字幕{trackSelect('sub')}</label>
-          {state.subtitleNotice && <p className={styles.note} role="status">{state.subtitleNotice}</p>}
-          {state.source === 'local' && <Button size="sm" onClick={() => void api.playback.refreshSubtitles(state.sessionId)
-            .then(notice => { if (notice) toast.show(notice, 'error') }).catch(error => toast.show((error as Error).message, 'error'))}>刷新同目录字幕</Button>}
-          <Button size="sm" onClick={() => void api.playback.subtitle(state.sessionId).catch(error => toast.show((error as Error).message, 'error'))}>选择本机外挂字幕</Button>
-          <label>字幕字号<SelectControl aria-label="字幕字号" value={state.subtitleSize ?? ''}
-            disabled={disabled || !sizeSupported || state.subtitleSize == null}
-            onChange={event => control({ kind: 'subtitle-size', value: Number(event.target.value) })}>
-            {state.subtitleSize == null && <option value="">未知</option>}
-            {[...new Set([30, 40, 55, 70, 85, ...(state.subtitleSize == null ? [] : [state.subtitleSize])])].sort((a, b) => a - b)
-              .map(value => <option key={value} value={value}>{value}</option>)}
-          </SelectControl></label>
-          <p className={styles.note}>字号仅调整纯文本字幕；ASS 自带样式及图像字幕保持原样。</p>
-          <div className={styles.adjustment} role="group" aria-label="字幕延迟">
-            <span>延迟 {state.subtitleDelay == null ? '未知' : `${state.subtitleDelay.toFixed(1)} 秒`}</span>
-            <Button size="sm" disabled={disabled || !subtitle || state.subtitleDelay == null || state.subtitleDelay <= -60}
-              onClick={() => control({ kind: 'subtitle-delay', seconds: Math.max(-60, state.subtitleDelay! - 0.5) })}>提前 0.5 秒</Button>
-            <Button size="sm" disabled={disabled || !subtitle || state.subtitleDelay == null || state.subtitleDelay >= 60}
-              onClick={() => control({ kind: 'subtitle-delay', seconds: Math.min(60, state.subtitleDelay! + 0.5) })}>延后 0.5 秒</Button>
-            <Button size="sm" disabled={disabled || !subtitle || state.subtitleDelay === 0 || state.subtitleDelay == null}
-              onClick={() => control({ kind: 'subtitle-delay', seconds: 0 })}>重置延迟</Button>
-          </div>
+            <AiSubtitleSettings playback={state} onOpenModels={openSubtitleModels} controller={aiSubtitles} />
+            <SubtitleTrackSettings playback={state} selector={trackSelect('sub')} control={control} disabled={disabled}
+              onOpenLocalModels={() => void openSubtitleModels(state.sessionId, 'local')
+                .catch(() => toast.show('无法打开模型设置，请先收起播放器后打开设置', 'error'))} />
           </div>
           <div className={styles.optionBody} role="tabpanel" id={`${settingsId}-info`} aria-labelledby={`${settingsId}-info-tab`} hidden={optionTab !== 'info'}>
-          <dl className={styles.info}><dt>来源</dt><dd>{state.source === 'remote' ? '远程原文件' : '本机文件'}</dd>
-            <dt>视频</dt><dd>{state.info.videoCodec ?? '未知'} · {state.info.width ?? '?'}×{state.info.height ?? '?'}</dd>
-            {state.info.playbackMode ? <><dt>播放模式</dt><dd>{state.info.playbackMode === 'cpu' ? 'CPU 兼容' : 'GPU'}{state.info.playbackFallback ? '（自动回退）' : ''}</dd></> : null}<dt>实际硬解</dt><dd>{state.info.hardwareDecoder && state.info.hardwareDecoder !== 'no' ? state.info.hardwareDecoder : '软件解码'}{state.info.playbackDiagnostics?.decoderFallback ? '（已从硬解切换）' : ''}</dd><dt>音频</dt><dd>{state.info.audioCodec ?? '无'} / {state.info.audioOutput ?? '无输出'}</dd>
-            {state.info.playbackDiagnostics?.displayProbe !== 'not-applicable' && state.info.playbackDiagnostics ? <><dt>画面通道</dt><dd>{state.info.playbackDiagnostics.displayProbe === 'passed' ? '导入与显示检查通过' : '正在检查'}</dd></> : null}
-            {state.info.playbackDiagnostics?.fallbackReason ? <><dt>回退原因</dt><dd>{recoveryLabel(state.info.playbackDiagnostics.fallbackReason)}</dd></> : null}
-          </dl>
-          <section className={styles.shortcuts} aria-label="画面快捷键">
-            <h3>画面快捷键</h3>
-            <dl>
-              <div><dt className={styles.shortcutAction}>播放 / 暂停</dt><dd className={styles.shortcutKeys}><kbd className={styles.shortcutKey}>Space</kbd></dd></div>
-              <div><dt className={styles.shortcutAction}>跳转 5 秒</dt><dd className={styles.shortcutKeys}><kbd className={styles.shortcutKey}>←</kbd><span>/</span><kbd className={styles.shortcutKey}>→</kbd></dd></div>
-              <div><dt className={styles.shortcutAction}>跳转 30 秒</dt><dd className={styles.shortcutKeys}><kbd className={styles.shortcutKey}>Shift</kbd><span>+</span><kbd className={styles.shortcutKey}>←</kbd><span>/</span><kbd className={styles.shortcutKey}>→</kbd></dd></div>
-              <div><dt className={styles.shortcutAction}>音量 ±5%</dt><dd className={styles.shortcutKeys}><kbd className={styles.shortcutKey}>↑</kbd><span>/</span><kbd className={styles.shortcutKey}>↓</kbd></dd></div>
-              <div><dt className={styles.shortcutAction}>静音</dt><dd className={styles.shortcutKeys}><kbd className={styles.shortcutKey}>M</kbd></dd></div>
-              <div><dt className={styles.shortcutAction}>全屏</dt><dd className={styles.shortcutKeys}><kbd className={styles.shortcutKey}>F</kbd></dd></div>
-              <div><dt className={styles.shortcutAction}>返回</dt><dd className={styles.shortcutKeys}><kbd className={styles.shortcutKey}>Esc</kbd></dd></div>
-            </dl>
-          </section>
+            <PlaybackInfo info={state.info} sourceLabel={sourceLabel} />
           </div>
         </aside>}
       </div>
-      {waitingResume && !fullscreen && <div className={styles.resume} role="group" aria-label="选择续播方式">
+      {waitingResume && <div className={styles.resume} data-playback-overlay-surface={fullscreen || undefined} role="group" aria-label="选择续播方式">
         <span>上次播放到 {playbackTime(state.resumePosition)}</span>
         <Button size="sm" variant="primary" disabled={disabled || !state.seekable || state.duration != null && state.duration - state.resumePosition! <= 30}
           onClick={() => transport({ kind: 'resume', choice: 'continue' })}>继续 {playbackTime(state.resumePosition)}</Button>
@@ -502,7 +524,15 @@ export default function PlaybackPanel(): JSX.Element | null {
               keyboardChrome.current = true; setControlsFocused(true); revealChrome()
               const pending = pendingSeekRef.current
               const from = seekDraftRef.current ?? (pending?.sessionId === state.sessionId ? pending.seconds : null) ?? state.position ?? 0
-              const seconds = Math.max(0, Math.min(state.duration, from + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 30 : 5)))
+              const delta = (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 30 : 5)
+              if (state.autoAdvance && seekDraftRef.current == null && discSeekOffset(from, state.duration, delta) != null) {
+                // Let the session resolve the adjacent disc before the slider clamps the target.
+                pendingSeekRef.current = null
+                setSeekDraft(null)
+                control({ kind: 'seek', relative: true, seconds: delta })
+                return
+              }
+              const seconds = Math.max(0, Math.min(state.duration, from + delta))
               seekDraftRef.current = seconds; setSeekDraft(seconds); commitSeek()
             }}
             onPointerDown={event => { setAdjusting(true); event.currentTarget.setPointerCapture(event.pointerId) }}
@@ -515,7 +545,7 @@ export default function PlaybackPanel(): JSX.Element | null {
         <div className={styles.transport} aria-label="播放控制">
           {docked && <Link className={`${styles.title} ${styles.titleLink}`} draggable={false}
             to={mediaLibraryVideoDetailPath(state.target.libraryId, state.target.videoId)}
-            title={dockedTitle} aria-label={`查看影片详情：${dockedTitle}`}>{dockedTitle}</Link>}
+            title={playbackTitle} aria-label={`查看影片详情：${playbackTitle}`}>{playbackTitle}</Link>}
           <IconButton size="control" tone="accent" icon={state.phase === 'ended' ? <RotateCcw size={18} /> : state.paused ? <Play size={18} /> : <Pause size={18} />}
             label={state.phase === 'ended' ? '从头重播' : state.paused ? '播放' : '暂停'} disabled={disabled || waitingResume}
             onClick={() => transport(state.phase === 'ended' ? { kind: 'restart' } : { kind: 'pause', paused: !state.paused })} />
@@ -531,16 +561,28 @@ export default function PlaybackPanel(): JSX.Element | null {
               onChange={event => changeVolume(state.sessionId, Number(event.target.value))} aria-valuetext={`${volume}%`} />
             <span className={styles.volumeValue}>{volume}%</span>
           </div>
-          {!docked && <><span className={styles.spacer} /><AiSubtitleToggle key={`${state.sessionId}-${state.presentation}`} playback={state} controller={aiSubtitles} onOpenModels={openSubtitleModels}
-            focusPlayback={() => video.current?.focus({ preventScroll: true })} /><span className={styles.separator} /><div className={styles.quickControls} data-playback-seek-shortcuts>{speedSelect(true)}</div>
+          {!docked && <><span className={styles.spacer}><span className={styles.status} role="status">{status}</span></span>
+            <AiSubtitleToggle key={`${state.sessionId}-${state.presentation}`} playback={state} controller={aiSubtitles} onOpenModels={openSubtitleModels}
+              focusPlayback={() => video.current?.focus({ preventScroll: true })} /><span className={styles.separator} />
+            <div className={styles.quickControls} data-playback-seek-shortcuts>
+              {discs && discs.length > 1 &&
+                <PlaybackDiscMenu key={state.sessionId} discs={discs} playback={state} control={transport} />}
+              {speedSelect(true)}
+            </div>
+            {canCapture && <IconButton size="control" icon={<Camera size={18} />} label="将当前画面设为封面"
+              disabled={disabled || waitingResume || state.seeking || !['playing', 'paused'].includes(state.phase)}
+              onClick={() => setCaptureSession(state.sessionId)} />}
             <span className={styles.separator} /><IconButton ref={settingsToggle} size="control" icon={<SlidersHorizontal size={18} />} label="播放设置" aria-expanded={options} aria-controls={settingsId} aria-pressed={options} onClick={() => presentationHistory.setOptions(!options)} /></>}
           <IconButton size="control" icon={docked ? <PanelTop size={18} /> : fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
             label={docked ? '恢复展开' : fullscreen ? '退出全屏' : '全屏'} disabled={waitingResume && !docked}
             onClick={() => transport({ kind: 'presentation', value: docked || fullscreen ? 'expanded' : 'fullscreen' })} />
           {docked && <IconButton size="control" icon={<X size={18} />} label="停止播放" onClick={() => transport({ kind: 'stop' })} />}
-          <span className={styles.status} role="status">{status}</span>
+          {docked && <span className={styles.status} role="status">{status}</span>}
         </div>
       </div>}
     </div>
+  </ControlSurfaceContext.Provider>
+  {canCapture && captureSession === state.sessionId &&
+    <CurrentFrameCover sessionId={state.sessionId} videoId={state.target.videoId} onClose={() => setCaptureSession(null)} />}
   </InteractionLayerOwner.Provider>
 }

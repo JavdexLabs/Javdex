@@ -10,18 +10,37 @@
 }
 
 .card {
-  padding: 12px 14px;
-  border: 1px solid var(--actress-meta-card-border, color-mix(in srgb, var(--text-primary) 11%, var(--border-subtle)));
-  border-radius: var(--radius-md);
-  background: var(--actress-meta-card-background, linear-gradient(
-    155deg,
-    color-mix(in srgb, var(--text-primary) 8%, transparent) 0%,
-    color-mix(in srgb, var(--surface-panel) 15%, transparent) 46%,
-    color-mix(in srgb, var(--surface-base) 9%, transparent) 100%
-  ));
-  box-shadow: var(--actress-meta-card-shadow,
-    inset 0 1px 0 color-mix(in srgb, var(--text-primary) 10%, transparent),
-    0 10px 28px color-mix(in srgb, var(--surface-base) 24%, transparent));
+  min-width: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--actress-meta-card-border, var(--border-subtle));
+}
+
+.disclosure {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  min-height: var(--control-h-sm);
+  gap: 4px;
+  padding: 0 4px;
+  margin-inline-start: -4px;
+  color: var(--text-accent);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.disclosure:hover {
+  background: var(--surface-control-hover);
+}
+
+.disclosure[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.disclosure:focus-visible {
+  outline: var(--focus-outline);
 }
 
 .sectionTitle {

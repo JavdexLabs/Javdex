@@ -9,6 +9,7 @@ import { api, resolveMediaSrc } from '../api'
 import EmptyState from '../components/EmptyState'
 import Button from '../components/Button'
 import SelectControl from '../components/SelectControl'
+import { useTheme } from '../components/ThemeProvider'
 import { UI_ICON_SM } from '../components/iconDefaults'
 import {
   WorkbenchMain,
@@ -32,7 +33,6 @@ import { actressKeys, mediaLibraryKeys } from '../query/queryKeys'
 import { useListSurfaceRefetch } from '../hooks/useListSurfaceRefetch'
 import PendingActressConflictPane from './PendingActressConflictPane'
 import PendingScanPane from './PendingScanPane'
-import PendingResourceIdentityPane from './PendingResourceIdentityPane'
 import PendingScrapePane from './PendingScrapePane'
 import styles from './PendingCenterPage.module.css'
 import {
@@ -51,6 +51,7 @@ const DOMAIN_ICON: Record<PendingDomain, JSX.Element> = {
 const FILTER_ORDER: PendingTypeFilter[] = ['all', 'scan', 'scrape', 'actress']
 
 export default function PendingCenterPage({ embedded = false }: { embedded?: boolean }): JSX.Element {
+  const glass = useTheme().appearance.appearanceMode === 'glass'
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const videoDetailOpen = Boolean(useMatch({ path: ROUTE_MATCH.pendingVideoStack, end: false }))
@@ -83,11 +84,11 @@ export default function PendingCenterPage({ embedded = false }: { embedded?: boo
 
   const scanEnabled = (type === 'all' || type === 'scan') && !detailOpen
   const scanAnchorId = urlItem?.domain === 'scan'
-    ? Number(urlItem.id.replace(/^identity-/, '')) : NaN
+    ? Number(urlItem.id) : NaN
   const scanPageQuery: PendingScanQueueQuery = {
     limit: 50, offset: scanOffset, libraryId: selectedLibraryId ?? undefined,
     anchor: Number.isSafeInteger(scanAnchorId) && scanAnchorId > 0
-      ? { kind: urlItem!.id.startsWith('identity-') ? 'identity' : 'group', id: scanAnchorId }
+      ? { kind: 'group', id: scanAnchorId }
       : undefined
   }
   const scanQuery = useQuery({
@@ -272,7 +273,7 @@ export default function PendingCenterPage({ embedded = false }: { embedded?: boo
   }
 
   const selectedScan = selected?.domain === 'scan'
-    ? scanItems.find((entry) => (entry.kind === 'group' ? String(entry.id) : `identity-${entry.id}`) === selected.id) ?? null
+    ? scanItems.find((entry) => String(entry.id) === selected.id) ?? null
     : null
   const selectedScrape =
     selected?.domain === 'scrape'
@@ -284,7 +285,7 @@ export default function PendingCenterPage({ embedded = false }: { embedded?: boo
       <header className={styles.topbar}>
         <div className={styles.titleRow}>
           {embedded ? <span className={styles.count}>资料与资源归属</span> : <h1 className={styles.title}>待确认</h1>}
-          <span className={styles.count}>{loading ? '读取中…' : `${total} 项待处理`}</span>
+          <span className={styles.count}>{loading ? '读取中…' : scanError || actressError || scrapeError ? '数量读取失败' : `${total} 项待处理`}</span>
         </div>
         <div className={styles.filterRow}>
           <WorkbenchTabs
@@ -318,6 +319,7 @@ export default function PendingCenterPage({ embedded = false }: { embedded?: boo
             <div className={styles.libraryFilter}>
               <SelectControl
                 aria-label="按媒体库筛选扫描待确认项"
+                variant={glass ? 'inline' : 'default'}
                 value={selectedLibraryId ?? ''}
                 onChange={(event) => {
                   const nextLibraryId = event.target.value ? Number(event.target.value) : undefined
@@ -503,16 +505,12 @@ function PendingScanDetail({ item, libraryName, enabled, onResolved }: {
 }): JSX.Element {
   const query = useQuery({
     queryKey: ['pending-scan-groups', 'detail', item.kind, item.libraryId, item.id, item.revision],
-    queryFn: async () => item.kind === 'group'
-      ? { kind: 'group' as const, value: await api.scan.getPendingGroup(item.libraryId, item.id) }
-      : { kind: 'identity' as const, value: await api.scan.getPendingIdentity(item.libraryId, item.id) },
+    queryFn: () => api.scan.getPendingGroup(item.libraryId, item.id),
     enabled, gcTime: 0
   })
   if (query.isError) return <EmptyState variant="fill" title="扫描详情读取失败"><Button onClick={() => { void query.refetch() }}>重试</Button></EmptyState>
-  if (!query.data?.value) return <EmptyState variant="fill" loading={query.isLoading} title={query.isLoading ? '正在读取扫描详情…' : '此待确认项已不存在'}>
+  if (!query.data) return <EmptyState variant="fill" loading={query.isLoading} title={query.isLoading ? '正在读取扫描详情…' : '此待确认项已不存在'}>
     {!query.isLoading ? <Button onClick={onResolved}>刷新队列</Button> : null}
   </EmptyState>
-  return query.data.kind === 'group'
-    ? <PendingScanPane group={query.data.value} libraryName={libraryName} onResolved={onResolved} />
-    : <PendingResourceIdentityPane identity={query.data.value} libraryName={libraryName} onResolved={onResolved} />
+  return <PendingScanPane group={query.data} libraryName={libraryName} onResolved={onResolved} />
 }

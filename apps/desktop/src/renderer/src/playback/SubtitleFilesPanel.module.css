@@ -87,8 +87,14 @@
   user-select: text;
 }
 
+.fileActions {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-h-sm);
+  gap: 6px;
+}
+
 .availability {
-  margin-top: 2px;
   color: var(--text-secondary);
   font-size: 12px;
   white-space: nowrap;

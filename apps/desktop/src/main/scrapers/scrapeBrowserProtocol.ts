@@ -1,5 +1,6 @@
 import { deserialize, serialize } from 'node:v8'
 import type { Socket } from 'node:net'
+import type { DesktopPalette } from '@shared/desktop/appearance'
 
 export const SCRAPE_BROWSER_HELPER_FLAG = '--javdex-scraper-helper'
 export const SCRAPE_BROWSER_PROTOCOL_VERSION = 1
@@ -36,6 +37,7 @@ export interface ScrapeBrowserRequestFrame {
   type: 'request'
   id: string
   command: ScrapeBrowserHelperCommand
+  palette?: DesktopPalette
   payload: Record<string, unknown>
 }
 

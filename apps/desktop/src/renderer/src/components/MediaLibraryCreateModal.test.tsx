@@ -125,8 +125,10 @@ describe('MediaLibraryCreateModal', () => {
     )
     assert.equal(button('下一步').props.type, 'submit')
     assert.equal(button('下一步').props.form, 'media-library-create-step-form')
-    assert.equal(renderer.root.findAllByType('legend')[0]?.children.join(''), '媒体库图标')
-    assert.equal(renderer.root.findAllByType('legend')[1]?.children.join(''), '标识颜色')
+    assert.deepEqual(
+      renderer.root.findAllByType('legend').map((legend) => legend.children.join('')),
+      ['影片类型', '媒体库图标', '标识颜色']
+    )
 
     act(() => renderer?.root.findByProps({ 'aria-label': '影片' }).props.onClick())
     assert.equal(renderer.root.findByProps({ 'aria-label': '影片' }).props['aria-pressed'], true)

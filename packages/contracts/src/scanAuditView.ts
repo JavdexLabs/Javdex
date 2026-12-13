@@ -33,6 +33,7 @@ export function fileDetail(entry: LibraryScanFileAuditEntry): string {
           strm_target_synced: 'STRM 目标已同步'
         }[entry.updateKind]
       case 'pending':
+        if (entry.nfo?.disposition === 'identity-conflict') return '旧版扫描未入库，下次扫描将重新识别'
         return `${entry.normalizedCode || '番号未知'} · ${
           entry.sourceKind === 'strm' ? 'STRM' : '本地文件'
         } · ${entry.addedToQueue ? '已加入待确认队列' : '仍在待确认队列'}`
@@ -84,20 +85,8 @@ export function isAttentionFile(entry: LibraryScanFileAuditEntry): boolean {
   )
 }
 
-export function hasNfoPendingTarget(
-  entry: LibraryScanFileAuditEntry
-): boolean {
-  if (entry.nfo?.disposition === 'identity-conflict') {
-    return (
-      entry.nfo.pendingIdentityId != null
-    )
-  }
-  if (entry.nfo?.disposition === 'pending-candidate') {
-    return (
-      entry.nfo.pendingScrapeId != null
-    )
-  }
-  return false
+export function hasNfoPendingTarget(entry: LibraryScanFileAuditEntry): boolean {
+  return entry.nfo?.disposition === 'pending-candidate' && entry.nfo.pendingScrapeId != null
 }
 
 export function resourceView(entry: LibraryScanResourceAuditEntry, index: number): ViewItem {
@@ -155,18 +144,12 @@ export function buildScanAuditViewItems({
         item.status = isPending ? '待处理' : '已处理'
         item.requiresAttention = isPending
       }
-      if (
-        entry.nfo?.disposition === 'identity-conflict' ||
-        entry.nfo?.disposition === 'pending-candidate'
-      ) {
+      if (entry.nfo?.disposition === 'pending-candidate') {
         const pending = hasNfoPendingTarget(entry)
         item.status = pending ? '待处理' : '已处理'
         item.requiresAttention = pending
         if (pending) {
-          item.pendingTarget =
-            entry.nfo.disposition === 'identity-conflict'
-              ? pendingItemKey('scan', `identity-${entry.nfo.pendingIdentityId}`)
-              : pendingItemKey('scrape', entry.nfo.pendingScrapeId!)
+          item.pendingTarget = pendingItemKey('scrape', entry.nfo.pendingScrapeId!)
         }
       }
       return item
@@ -242,23 +225,16 @@ export function buildScanAuditViewItems({
   }
   return allFiles.map((entry, index) => {
     const item = fileView(entry, index)
-    if (
-      entry.nfo?.disposition === 'identity-conflict' ||
-      entry.nfo?.disposition === 'pending-candidate'
-    ) {
+    if (entry.nfo?.disposition === 'pending-candidate') {
       const pending = hasNfoPendingTarget(entry)
       item.status = pending ? '待处理' : '已处理'
       item.requiresAttention = pending
       if (pending) {
-        item.pendingTarget =
-          entry.nfo.disposition === 'identity-conflict'
-            ? pendingItemKey('scan', `identity-${entry.nfo.pendingIdentityId}`)
-            : pendingItemKey('scrape', entry.nfo.pendingScrapeId!)
+        item.pendingTarget = pendingItemKey('scrape', entry.nfo.pendingScrapeId!)
       }
       if (!pending) item.groupId = undefined
-    } else if (entry.outcome === 'pending') {
-      const pending =
-        entry.groupId != null
+    } else if (entry.outcome === 'pending' && entry.nfo?.disposition !== 'identity-conflict') {
+      const pending = entry.groupId != null
       item.status = pending ? '待处理' : '已处理'
       item.requiresAttention = pending
       if (pending) item.pendingTarget = pendingItemKey('scan', entry.groupId!)

@@ -3,6 +3,7 @@ import { recoverBackupOperations } from '@library/catalog/catalogBackup'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { watchRemoteCoverImports } from '@library/catalog/remotePersonalCovers'
 import { closeDatabase, initDatabaseAtPath } from '@library/db/database'
 import { recoverInterruptedLibraryScanRuns } from '@library/db/libraryScanRepo'
 import { recoverCatalogImages } from '@library/catalog/catalogImageRecovery'
@@ -145,6 +146,7 @@ export async function startJavdexServer(
   let ready = false
   let stopping = false
   let activationTimer: ReturnType<typeof setInterval> | undefined
+  let stopCoverImports: (() => void) | undefined
   let playbackCleanupTimer: ReturnType<typeof setInterval> | undefined
   const fail = async (error: unknown): Promise<never> => {
     clearInterval(playbackCleanupTimer)
@@ -162,6 +164,7 @@ export async function startJavdexServer(
     } catch {
       // Keep the original startup error.
     }
+    stopCoverImports?.()
     closeDatabase()
     lock.release()
     throw error
@@ -170,6 +173,7 @@ export async function startJavdexServer(
     configureServerLibraryHost(config)
     ensureMediaAssetDirsAt(config.imagesDir)
     const database = initDatabaseAtPath(path.join(config.dataDir, 'library.db'))
+    stopCoverImports = watchRemoteCoverImports(database)
     const sessions = new WebSessions(Date.now, path.join(config.dataDir, 'web-devices.json'))
     let players: WebSessions | undefined
     try {
@@ -303,6 +307,7 @@ export async function startJavdexServer(
           setManageBrowserSurface(null)
           setBackupRestoredHandler(undefined)
           await worker?.dispose()
+          stopCoverImports?.()
           closeDatabase()
           lock.release()
         }

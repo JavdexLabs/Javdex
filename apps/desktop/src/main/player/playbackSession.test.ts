@@ -7,7 +7,8 @@ import type { PlaybackSource } from './playbackSource'
 import { playbackControlSchema, playbackViewportSchema } from './playbackSchemas'
 
 const target: PlaybackTarget = { libraryId: 1, videoId: 2, resourceId: 3 }
-function fixture(volume?: { read(): Promise<number>; remember(value: number): void }, progress?: Parameters<typeof createPlaybackSession>[0]['progress'], prepareNative?: () => Promise<void>) {
+function fixture(volume?: { read(): Promise<number>; remember(value: number): void }, progress?: Parameters<typeof createPlaybackSession>[0]['progress'], prepareNative?: () => Promise<void>,
+  discs?: Parameters<typeof createPlaybackSession>[0]['discs']) {
   const events: Array<PlaybackSnapshot | null> = []
   const loads: string[] = []
   const loadOptions: Array<{ paused: boolean } | undefined> = []
@@ -32,7 +33,7 @@ function fixture(volume?: { read(): Promise<number>; remember(value: number): vo
   let resolve = async (input: PlaybackTarget): Promise<PlaybackSource> => ({ target: input, title: 'Synthetic', mode: 'remote',
     locator: 'https://server.invalid/play?token=private', identityKey: 'catalog', revision: 'revision', resumeKey: 'resume-key' })
   let validate = async (_source: PlaybackSource): Promise<void> => {}
-  const session = createPlaybackSession({ native, prepareNative,
+  const session = createPlaybackSession({ native, prepareNative, discs,
     resolve: input => { resolves++; return resolve(input) }, validate: source => validate(source),
     release: source => { released.push(source) }, ending: () => { endings++ },
     changed: state => events.push(state), presentation: value => { presentations.push(value) }, started: async () => { starts++ }, awake: value => { awake.push(value) },
@@ -53,6 +54,7 @@ test('cancelling graphics readiness cannot resolve a media grant or create a lat
   f.session.stop(); ready()
   assert.equal(await opening, false)
   assert.equal(f.resolves(), 0); assert.equal(f.loads.length, 0); assert.equal(f.session.snapshot(), null)
+  assert.equal(f.focuses(), 0); assert.deepEqual(f.presentations, []); assert.deepEqual(f.events, [])
 })
 
 test('the latest open wins while graphics readiness is pending', async () => {
@@ -64,6 +66,20 @@ test('the latest open wins while graphics readiness is pending', async () => {
   assert.equal(await first, false); assert.equal(await second, true)
   assert.equal(f.resolves(), 1); assert.equal(f.loads.length, 1)
   assert.deepEqual(f.session.snapshot()!.target, newer)
+})
+
+for (const mode of ['strm', 'direct'] as const) test(`${mode} loads the complete URL in the native owner without exposing it in playback state`, async () => {
+  const f = fixture()
+  const locator = 'https://video.invalid/play?token=private'
+  f.resolve(async input => ({ target: input, title: 'Stream', mode, locator,
+    identityKey: 'catalog', revision: 'revision', resumeKey: 'resume-key' }))
+  assert.equal(await f.session.open(target), true)
+  assert.deepEqual(f.loads, [locator])
+  assert.equal(f.session.snapshot()?.source, mode)
+  f.raw({ error: `Cannot read ${locator}`, errorKind: 'format' })
+  f.session.tick()
+  assert.match(f.session.snapshot()!.error!, mode === 'strm' ? /无法读取 STRM 视频流/ : /无法读取视频直链/)
+  assert.doesNotMatch(JSON.stringify(f.events), /video\.invalid|token=private/)
 })
 test('track projection retains bounded container channel hints and never external filenames', async () => {
   const f = fixture()
@@ -526,3 +542,213 @@ function progressFixture(point: { position: number; duration: number | null } | 
   }
   return { ...f, saves, clears, start, preparations: () => preparations }
 }
+
+const twoDiscs = [
+  { id: 3, partNumber: 1, durationSeconds: 120, playable: true },
+  { id: 4, partNumber: 2, durationSeconds: 180, playable: true }
+]
+async function discFixture(discs: Parameters<typeof createPlaybackSession>[0]['discs'] = async () => twoDiscs) {
+  const f = fixture(undefined, {
+    prepare: async source => ({ enabled: true, point: source.target.resourceId === 4 ? { position: 45, duration: 180 } : null }),
+    save() {}, clear() {}
+  }, undefined, discs)
+  f.resolve(async input => ({
+    target: input, title: 'Disc', mode: 'remote', locator: 'test-' + input.resourceId, identityKey: 'catalog',
+    revision: 'revision', resumeKey: 'key-' + input.resourceId, disc: { version: 'v', number: input.resourceId - 2 }
+  }))
+  await f.session.open(target)
+  f.session.tick()
+  const id = f.session.snapshot()!.sessionId
+  const end = (): void => {
+    f.raw({ 'eof-reached': true, pause: true, 'time-pos': 120 })
+    f.session.tick()
+    f.session.tick()
+  }
+  return { ...f, end, id }
+}
+
+test('relative seeks carry over the boundary in either direction without a resume prompt or a change of pause intent', async () => {
+  for (const pause of [true, false]) {
+    const f = await discFixture()
+    f.raw({ 'time-pos': 118, pause })
+    f.session.tick()
+    f.session.control(f.id, { kind: 'seek', relative: true, seconds: 5 })
+    await new Promise(resolve => setImmediate(resolve))
+    const second = f.session.snapshot()!
+    assert.equal(second.target.resourceId, 4)
+    assert.equal(second.resumePosition, null)
+    assert.equal(f.loadOptions.at(-1)?.paused, true)
+    const start = f.commands.length
+    f.raw({ loadedFiles: 0, seekable: false, 'time-pos': 0 })
+    f.session.tick()
+    assert.equal(f.commands.length, start)
+    f.raw({ loadedFiles: 1, seekable: true, duration: 180 })
+    f.session.tick()
+    const resume = pause ? [] : [{ kind: 'pause', paused: false }]
+    assert.deepEqual(f.commands.slice(start), [{ kind: 'seek', seconds: 3 }, ...resume])
+    f.raw({ 'time-pos': 3, pause })
+    f.session.tick()
+    assert.equal(f.session.snapshot()?.seeking, false)
+    f.session.control(second.sessionId, { kind: 'seek', relative: true, seconds: -5 })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(f.session.snapshot()?.target.resourceId, 3)
+    const back = f.commands.length
+    // The actual duration takes precedence over the catalog's rounded value.
+    f.raw({ 'time-pos': 0, duration: 123.5 })
+    f.session.tick()
+    f.session.tick()
+    assert.deepEqual(f.commands.slice(back), [{ kind: 'seek', seconds: 121.5 }, ...resume])
+  }
+})
+
+test('a pending seek counts toward the next jump, but disabled autoplay and absolute seeks stay on the current disc', async () => {
+  const f = await discFixture()
+  const jump = (seconds: number): void => f.session.control(f.id, { kind: 'seek', relative: true, seconds })
+  jump(-5)
+  assert.deepEqual(f.commands.at(-1), { kind: 'seek', seconds: 0 })
+  f.session.control(f.id, { kind: 'autoAdvance', enabled: false })
+  f.session.control(f.id, { kind: 'seek', seconds: 118 })
+  jump(5)
+  assert.deepEqual(f.commands.at(-1), { kind: 'seek', seconds: 120 })
+  f.session.control(f.id, { kind: 'autoAdvance', enabled: true })
+  f.session.control(f.id, { kind: 'seek', seconds: 120 })
+  assert.equal(f.session.snapshot()?.switchingDisc, undefined)
+  f.session.control(f.id, { kind: 'seek', seconds: 90 })
+  jump(30)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(f.session.snapshot()?.target.resourceId, 4)
+  assert.equal(f.session.snapshot()?.resumePosition, null)
+  f.raw({ 'time-pos': 0, duration: 180 })
+  f.session.tick()
+  assert.deepEqual(f.commands.at(-1), { kind: 'pause', paused: false })
+})
+
+test('repeated fast-forward shares the in-flight lookup and an opposite seek can still cancel it', async () => {
+  for (const cancel of [true, false]) {
+    let calls = 0
+    const f = await discFixture(async () => { calls++; return twoDiscs })
+    f.raw({ 'time-pos': 118 })
+    f.session.tick()
+    const step = (seconds: number): void => f.session.control(f.id, { kind: 'seek', seconds, relative: true })
+    step(5); step(5); step(5)
+    if (cancel) step(-5)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(calls, 1)
+    assert.equal(f.session.snapshot()?.target.resourceId, cancel ? 3 : 4)
+    if (cancel) assert.deepEqual(f.commands.at(-1), { kind: 'seek', seconds: 113 })
+  }
+})
+
+test('cross-disc seeks never skip missing, unavailable or duplicate parts, or reopen after stop', async () => {
+  for (const discs of [[twoDiscs[0], { ...twoDiscs[1], partNumber: 3 }],
+    [twoDiscs[0], { ...twoDiscs[1], playable: false }], [...twoDiscs, { ...twoDiscs[1], id: 5 }]]) {
+    const f = await discFixture(async () => discs)
+    f.raw({ 'time-pos': 116 })
+    f.session.tick()
+    f.session.control(f.id, { kind: 'seek', relative: true, seconds: 5 })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(f.resolves(), 1)
+    assert.match(f.session.snapshot()?.discNotice ?? '', /CD2/)
+  }
+  const f = await discFixture()
+  f.raw({ 'time-pos': 118 })
+  f.session.tick()
+  f.session.control(f.id, { kind: 'seek', relative: true, seconds: 5 })
+  f.session.stop()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(f.session.snapshot(), null)
+  assert.equal(f.resolves(), 1)
+})
+
+test('natural EOF advances once from zero, preserves viewing controls, and ends at the last disc', async () => {
+  const f = await discFixture()
+  f.session.control(f.id, { kind: 'presentation', value: 'fullscreen' })
+  f.raw({ speed: 1.5, mute: true, volume: 23 })
+  f.end()
+  await new Promise(resolve => setImmediate(resolve))
+  const next = f.session.snapshot()!
+  assert.equal(next.previousDiscSessionId, f.id)
+  assert.equal(next.target.resourceId, 4)
+  assert.equal(next.presentation, 'fullscreen')
+  assert.equal(next.resumePosition, null)
+  assert.equal(next.paused, false)
+  assert.deepEqual(f.commands.slice(-4), [
+    { kind: 'volume', value: 23 }, { kind: 'mute', muted: true }, { kind: 'speed', value: 1.5 }, { kind: 'pause', paused: false }
+  ])
+  f.raw({ 'eof-reached': false, pause: false })
+  f.session.tick()
+  f.end()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(f.session.snapshot()?.phase, 'ended')
+  assert.equal(f.session.snapshot()?.discNotice, null)
+  assert.deepEqual(f.loads, ['test-3', 'test-4'])
+})
+
+test('manual switching respects the target resume point and does not re-enable autoplay', async () => {
+  const f = await discFixture()
+  f.session.control(f.id, { kind: 'autoAdvance', enabled: false })
+  f.end()
+  assert.equal(f.session.snapshot()?.switchingDisc, undefined)
+  f.session.control(f.id, { kind: 'disc', resourceId: 4 })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(f.session.snapshot()?.resumePosition, 45)
+  assert.equal(f.session.snapshot()?.autoAdvance, false)
+  assert.equal(f.loadOptions.at(-1)?.paused, true)
+  assert.throws(() => f.session.control(f.id, { kind: 'disc', resourceId: 3 }))
+  assert.equal(playbackControlSchema.safeParse({ kind: 'disc', resourceId: 4, locator: 'untrusted' }).success, false)
+})
+
+test('gaps, unavailable discs and foreign resource IDs leave the current decoder intact', async () => {
+  for (const next of [{ ...twoDiscs[1], partNumber: 3 }, { ...twoDiscs[1], playable: false }]) {
+    const f = await discFixture(async () => [twoDiscs[0], next])
+    const destroys = f.destroys()
+    f.end()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.match(f.session.snapshot()?.discNotice ?? '', /CD2/)
+    f.session.control(f.id, { kind: 'disc', resourceId: 99 })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(f.resolves(), 1)
+    assert.equal(f.destroys(), destroys)
+  }
+})
+
+test('stopping, replaying or disabling autoplay cancels an in-flight advance', async () => {
+  for (const command of [{ kind: 'stop' }, { kind: 'restart' }, { kind: 'autoAdvance', enabled: false }] as const) {
+    let finish!: (value: typeof twoDiscs) => void
+    const f = await discFixture(() => new Promise(resolve => { finish = resolve }))
+    f.end()
+    f.session.control(f.id, command)
+    finish(twoDiscs)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(f.resolves(), 1)
+    assert.equal(f.session.snapshot()?.sessionId, command.kind === 'stop' ? undefined : f.id)
+  }
+})
+
+test('invalidating the target version during resolution releases the new grant without switching', async () => {
+  const f = await discFixture()
+  f.resolve(async input => ({
+    target: input, title: 'Changed', mode: 'remote', locator: 'other', identityKey: 'catalog',
+    revision: 'revision', resumeKey: 'key', disc: { version: 'other', number: 2 }
+  }))
+  f.end()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(f.session.snapshot()?.sessionId, f.id)
+  assert.ok(f.session.snapshot()?.discNotice)
+  assert.deepEqual(f.released.map(source => source.target.resourceId), [4])
+})
+
+test('seek, native errors and stale end flags on open cannot start another disc', async () => {
+  const f = await discFixture()
+  f.session.control(f.id, { kind: 'seek', seconds: 120 })
+  f.end()
+  assert.equal(f.session.snapshot()?.switchingDisc, undefined)
+  await f.session.open({ ...target, resourceId: 4 })
+  f.session.tick()
+  assert.equal(f.session.snapshot()?.switchingDisc, undefined)
+  const failed = await discFixture()
+  failed.raw({ error: 'network error' })
+  failed.end()
+  assert.equal(failed.session.snapshot()?.phase, 'error')
+  assert.equal(failed.resolves(), 1)
+})

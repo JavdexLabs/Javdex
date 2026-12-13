@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { chromium } from 'playwright-core'
+import { standaloneVersion } from './web-resource-fixture.mjs'
 
 const root = path.resolve('out/web')
 const server = http.createServer((request, response) => {
@@ -23,8 +24,8 @@ try {
   const page = await browser.newPage()
   const film = { id: 1, title: 'Resource selection fixture', code: 'TEST-1', cover: null,
     rating: 0, images: [], actresses: [], tags: [] }
-  const primaryA = { id: 11, name: 'Library A primary', libraryId: 1, libraryName: 'A', isPrimary: true, kind: 'local', playable: true }
-  const primaryB = { id: 22, name: 'Library B primary', libraryId: 2, libraryName: 'B', isPrimary: true, kind: 'local', playable: true }
+  const primaryA = { id: 11, ...standaloneVersion(11), name: 'Library A primary', libraryId: 1, libraryName: 'A', isPrimary: true, kind: 'local', playable: true }
+  const primaryB = { id: 22, ...standaloneVersion(22), name: 'Library B primary', libraryId: 2, libraryName: 'B', isPrimary: true, kind: 'local', playable: true }
   let resources = [primaryA, primaryB]
   await page.route('**/api/**', route => {
     const pathname = new URL(route.request().url()).pathname
@@ -48,6 +49,11 @@ try {
   resources = [{ ...primaryA, playable: false }, primaryB]
   await check('library=1', null) // Never fall through to another library.
   await check('', null) // Nor skip the first primary in an aggregate view.
+  resources = [{ ...primaryA, partNumber: 2 }, primaryB]
+  await check('', null)
+  await check('library=1', null)
+  await check('play=11', 11)
+  await check('library=2', 22)
   resources = [{ ...primaryA, playable: false }, { ...primaryB, libraryId: 1, isPrimary: false }]
   await check('library=1', null) // A playable backup requires explicit selection.
   await page.getByRole('button', { name: `播放 ${primaryB.name}`, exact: true }).click()

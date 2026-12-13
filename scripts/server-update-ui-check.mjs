@@ -122,7 +122,7 @@ try {
             assert.deepEqual(await card.locator('dl[aria-label="运行环境版本"] dd').allTextContents(),
               [`运行环境版本 ${SERVER_ENVIRONMENT_VERSION - 1}`, `运行环境版本 ${SERVER_ENVIRONMENT_VERSION}`])
             await button('查看镜像升级指引').click()
-            const guide = page.getByRole('dialog', { name: '服务端Docker镜像升级指引', exact: true })
+            const guide = page.getByRole('dialog', { name: '服务端 Docker 镜像升级指引', exact: true })
             await guide.waitFor()
             assert.match(await guide.innerText(), /备份重要资料/)
             assert.match(await guide.innerText(), /\/data.*\/program.*图片卷/)

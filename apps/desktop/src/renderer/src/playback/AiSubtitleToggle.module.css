@@ -15,7 +15,7 @@
   height: var(--control-h-sm);
   padding-block: var(--focus-ring-space);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-nav, var(--radius-md));
   background: var(--surface-control);
   transition: border-color var(--motion-med);
 }
@@ -112,7 +112,8 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   outline: none;
-  background: var(--surface-panel);
+  background: var(--surface-popover, var(--surface-panel));
+  backdrop-filter: var(--material-filter, none);
   box-shadow: var(--shadow-elevated);
   color: var(--text-primary);
 }

@@ -1,3 +1,4 @@
+import PersonalCoverPanel from '../components/PersonalCoverPanel'
 import {
   useEffect,
   useMemo,
@@ -5,13 +6,13 @@ import {
   useState,
   type KeyboardEventHandler
 } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
-import type { LibraryScanMetricKey } from '@shared/libraryTypes'
 import {
   type MediaLibraryConfigValues,
   type MediaLibraryDeletePreview,
   type MediaLibraryRoot,
+  type MediaLibraryRootRemountPreview,
   type MediaLibrarySummary
 } from '@shared/mediaLibraryTypes'
 import { api } from '../api'
@@ -21,6 +22,7 @@ import SettingsFormActions from '../components/settings/SettingsFormActions'
 import Button from '../components/Button'
 import RemoteRootPicker from './RemoteRootPicker'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
+import { CatalogConnectionState } from '../desktop/DesktopSessionOverlay'
 import EmptyState from '../components/EmptyState'
 import { NavIcon } from '../components/NavIcons'
 import SelectControl from '../components/SelectControl'
@@ -33,6 +35,7 @@ import { ROUTE_PATH } from '../listView/routePaths'
 import {
   MEDIA_LIBRARY_SETTINGS_TABS,
   MEDIA_LIBRARY_SETTINGS_TAB_LABELS,
+  visibleLibrarySettingsTabs,
   mediaLibrarySettingsPath,
   type MediaLibrarySettingsTab
 } from '../listView/mediaLibraryRoutes'
@@ -54,6 +57,7 @@ import {
   type MediaLibraryConfigKey,
   type MediaLibraryIdentityDraft
 } from '../mediaLibrarySettingsState'
+import sticky from '../components/StickySurface.module.css'
 import styles from './MediaLibrarySettingsPage.module.css'
 import {
   DisplaySettingsTab,
@@ -64,6 +68,7 @@ import {
 } from './MediaLibrarySettingsTabs'
 import {
   MediaLibrarySettingsDialogs,
+  RootRemountDialog,
   type MediaLibrarySettingsBusyAction,
   type RootMigrationState,
   type RootRemovalState
@@ -95,7 +100,7 @@ export function MediaLibrarySettingsContent({
   onTabKeyDown: KeyboardEventHandler<HTMLDivElement>
 }): JSX.Element {
   const navigate = useNavigate()
-  const { session } = useDesktopSession()
+  const { session, catalogReadsEnabled } = useDesktopSession()
   const [remoteRootOpen, setRemoteRootOpen] = useState(false)
   const toast = useToast()
   const queryClient = useQueryClient()
@@ -106,24 +111,49 @@ export function MediaLibrarySettingsContent({
   )
   const libraryQuery = useQuery({
     queryKey,
-    queryFn: () => api.mediaLibraries.get(libraryId)
+    queryFn: () => api.mediaLibraries.get(libraryId),
+    enabled: catalogReadsEnabled
   })
   const activeLibrariesQuery = useQuery({
     queryKey: ['media-libraries', 'list', 'active'],
-    queryFn: () => api.mediaLibraries.list()
+    queryFn: () => api.mediaLibraries.list(),
+    enabled: catalogReadsEnabled
   })
   const scan = useMediaLibraryScanController(libraryId, {
-    loadLatest: tab === 'sources'
+    loadLatest: catalogReadsEnabled && tab === 'sources'
   })
   const library = libraryQuery.data ?? null
-  const identityForm = useSettingsDraft<MediaLibraryIdentityDraft | null>(library ? identityDraftFromLibrary(library) : null)
-  const configForm = useSettingsDraft<MediaLibraryConfigValues | null>(library ? configDraftFromLibrary(library.config) : null)
+  // Keep potentially slow network probes out of the invalidations awaited by settings writes.
+  const mountRoots = catalogReadsEnabled && session.mode === 'local' && tab === 'sources' &&
+    library?.status === 'active'
+    ? library.roots.filter(root => (root.state === 'active' || root.state === 'disabled') && root.deviceId && root.inode)
+    : []
+  const mountQueries = useQueries({
+    queries: mountRoots.map(root => ({
+      queryKey: ['library-root-mount', libraryId, root.id, library?.revision],
+      queryFn: () => api.mediaLibraries.previewRootRemount({ libraryId, rootId: root.id }),
+      refetchOnWindowFocus: 'always' as const,
+      gcTime: 0,
+      retry: false
+    }))
+  })
+  const remounts = new Map<number, MediaLibraryRootRemountPreview>()
+  for (const { data } of mountQueries) {
+    if (data && data.libraryRevision === library?.revision) remounts.set(data.rootId, data)
+  }
+  const identityForm = useSettingsDraft<MediaLibraryIdentityDraft | null>(
+    library ? identityDraftFromLibrary(library) : null, library != null
+  )
+  const configForm = useSettingsDraft<MediaLibraryConfigValues | null>(
+    library ? configDraftFromLibrary(library.config) : null, library != null
+  )
   const { draft: identityDraft, setDraft: setIdentityDraft } = identityForm
   const { draft: configDraft, setDraft: setConfigDraft } = configForm
   const immediateConfigMutationPendingRef = useRef(false)
   const [busy, setBusy] = useState<MediaLibrarySettingsBusyAction>(null)
   const mutationBusyRef = useRef(false)
   const [rootRemoval, setRootRemoval] = useState<RootRemovalState | null>(null)
+  const [rootRemount, setRootRemount] = useState<MediaLibraryRootRemountPreview | null>(null)
   const [rootMigration, setRootMigration] = useState<RootMigrationState | null>(
     null
   )
@@ -134,12 +164,6 @@ export function MediaLibrarySettingsContent({
   const [deleteConfirmation, setDeleteConfirmation] = useState('')
   const [deletePreview, setDeletePreview] =
     useState<MediaLibraryDeletePreview | null>(null)
-  const [selectedScanMetric, setSelectedScanMetric] =
-    useState<LibraryScanMetricKey | null>(null)
-
-  useEffect(() => {
-    setSelectedScanMetric(null)
-  }, [libraryId])
 
   const refreshSurfaces = async (): Promise<void> => {
     await Promise.all([
@@ -149,6 +173,16 @@ export function MediaLibrarySettingsContent({
     ])
     await libraryQuery.refetch()
   }
+
+  const refetchLibrary = libraryQuery.refetch
+  const previousScan = useRef(scan.running)
+  useEffect(() => {
+    if (previousScan.current && !scan.running) {
+      if (library?.productionType === 'personal') void refetchLibrary()
+      void queryClient.invalidateQueries({ queryKey: ['library-root-mount', libraryId] })
+    }
+    previousScan.current = scan.running
+  }, [scan.running, library?.productionType, refetchLibrary, queryClient, libraryId])
 
   const runMutation = async (
     action: Exclude<MediaLibrarySettingsBusyAction, null>,
@@ -189,13 +223,15 @@ export function MediaLibrarySettingsContent({
         toast.show('常规设置没有变化', 'info')
         return true
       }
-      return await runMutation('identity', '媒体库常规设置已保存', () =>
-        api.mediaLibraries.update({
+      return await runMutation('identity', '媒体库常规设置已保存', async () => {
+        const updated = await api.mediaLibraries.update({
           libraryId,
           expectedRevision: library.revision,
           patch
         })
-      )
+        queryClient.setQueryData(queryKey, updated)
+        identityForm.accept(identityDraftFromLibrary(updated), identityDraft)
+      })
     } catch (error) {
       toast.show(messageFromError(error), 'error')
       return false
@@ -282,7 +318,7 @@ export function MediaLibrarySettingsContent({
   const toggleRoot = async (root: MediaLibraryRoot): Promise<void> => {
     if (!library || (root.state !== 'active' && root.state !== 'disabled'))
       return
-    await runMutation(
+    const succeeded = await runMutation(
       'root-state',
       root.state === 'active' ? '来源目录已停用' : '来源目录已启用',
       () =>
@@ -293,6 +329,26 @@ export function MediaLibrarySettingsContent({
           patch: { state: root.state === 'active' ? 'disabled' : 'active' }
         })
     )
+    if (!succeeded) void queryClient.invalidateQueries({ queryKey: ['library-root-mount', libraryId, root.id] })
+  }
+
+  const confirmRootRemount = async (): Promise<void> => {
+    if (!rootRemount || busy || scan.running) return
+    const succeeded = await runMutation(
+      'remount-root',
+      '挂载已确认，来源目录已启用',
+      () => api.mediaLibraries.confirmRootRemount({
+        libraryId,
+        rootId: rootRemount.rootId,
+        expectedRevision: rootRemount.libraryRevision,
+        expectedImpactRevision: rootRemount.impactRevision
+      })
+    )
+    setRootRemount(null)
+    if (!succeeded) {
+      void refetchLibrary()
+      void queryClient.invalidateQueries({ queryKey: ['library-root-mount', libraryId, rootRemount.rootId] })
+    }
   }
 
   const requestRootRemoval = async (root: MediaLibraryRoot): Promise<void> => {
@@ -364,7 +420,7 @@ export function MediaLibrarySettingsContent({
     candidates: readonly MediaLibrarySummary[] | undefined
   ): MediaLibrarySummary[] =>
     (candidates ?? []).filter(
-      (candidate) => candidate.id !== libraryId && candidate.status === 'active'
+      (candidate) => candidate.productionType !== 'personal' && candidate.id !== libraryId && candidate.status === 'active'
     )
 
   const requestRootMigration = async (
@@ -515,6 +571,7 @@ export function MediaLibrarySettingsContent({
     }
   }
 
+  if (!catalogReadsEnabled) return <CatalogConnectionState />
   const loadState = mediaLibrarySettingsLoadState({
     isLoading: libraryQuery.isLoading,
     isError: libraryQuery.isError,
@@ -643,10 +700,10 @@ export function MediaLibrarySettingsContent({
           </div>
         </header>
 
-        <div className={styles.libraryTabs}>
+        <div className={`${styles.libraryTabs} ${sticky.surface}`}>
         <SettingsTabBar
           group="library"
-          tabs={MEDIA_LIBRARY_SETTINGS_TABS.map((id) => ({
+          tabs={visibleLibrarySettingsTabs(library.productionType).map((id) => ({
             id,
             label: MEDIA_LIBRARY_SETTINGS_TAB_LABELS[id]
           }))}
@@ -667,25 +724,30 @@ export function MediaLibrarySettingsContent({
         >
           {tab === 'general' ? (
             <OverviewSettingsTab
+              remoteMode={session.mode === 'remote'}
+              productionType={library.productionType}
               identityDraft={identityDraft}
               setIdentityDraft={setIdentityDraft}
               formDisabled={formDisabled}
               saveIdentity={async () => { await saveIdentity() }}
             />
           ) : null}
+          {tab === 'sources' && library.productionType === 'personal' && library.status === 'active' && (
+            <PersonalCoverPanel remote={session.mode === 'remote'} key={`covers-${library.id}`} libraryId={library.id} disabled={formDisabled || scan.running} />
+          )}
           {tab === 'sources' ? (
             <SourcesAndScanSettingsTab
               libraryId={libraryId}
               library={library}
               scan={scan}
               latestScanSummary={latestScanSummary}
-              selectedScanMetric={selectedScanMetric}
-              setSelectedScanMetric={setSelectedScanMetric}
               configDraft={configDraft}
               updateConfigImmediately={updateConfigImmediately}
               formDisabled={formDisabled}
               navigate={navigate}
               addRoots={addRoots}
+              remounts={remounts}
+              requestRootRemount={setRootRemount}
               requestRootMigration={requestRootMigration}
               toggleRoot={toggleRoot}
               requestRootRemoval={requestRootRemoval}
@@ -693,7 +755,8 @@ export function MediaLibrarySettingsContent({
               remoteMode={session.mode === 'remote'}
             />
           ) : null}
-          {tab === 'scraping' ? (
+          {tab === 'scraping' && library.productionType === 'personal' && <p>个人拍摄库只读取本地资料。</p>}
+          {tab === 'scraping' && library.productionType !== 'personal' ? (
             <ScrapingSettingsTab
               configDraft={configDraft}
               updateConfigDraft={updateConfigDraft}
@@ -705,6 +768,7 @@ export function MediaLibrarySettingsContent({
           ) : null}
           {tab === 'display' ? (
             <DisplaySettingsTab
+              productionType={library.productionType}
               configDraft={configDraft}
               updateConfigDraft={updateConfigDraft}
               formDisabled={formDisabled}
@@ -722,9 +786,11 @@ export function MediaLibrarySettingsContent({
             />
           ) : null}
           {!['sources', 'danger'].includes(tab) ? (
-            <SettingsFormActions dirty={identityForm.dirty || configForm.dirty} saving={busy === 'config' || busy === 'identity'} disabled={formDisabled} conflict={identityForm.conflict || configForm.conflict}
-              onSave={() => void (async () => { if (identityForm.dirty && !await saveIdentity()) return; if (configForm.dirty) await saveConfig(Object.keys(configDraft) as MediaLibraryConfigKey[], '媒体库规则已保存') })()}
-              onCancel={() => { identityForm.reset(); configForm.reset() }} />
+            <div className={`${styles.formActions} ${sticky.surface}`}>
+              <SettingsFormActions dirty={identityForm.dirty || configForm.dirty} saving={busy === 'config' || busy === 'identity'} disabled={formDisabled} conflict={identityForm.conflict || configForm.conflict}
+                onSave={() => void (async () => { if (identityForm.dirty && !await saveIdentity()) return; if (configForm.dirty) await saveConfig(Object.keys(configDraft) as MediaLibraryConfigKey[], '媒体库规则已保存') })()}
+                onCancel={() => { identityForm.reset(); configForm.reset() }} />
+            </div>
           ) : null}
         </section>
       </div>
@@ -741,6 +807,15 @@ export function MediaLibrarySettingsContent({
           })()} />
       ) : null}
 
+      {rootRemount && (
+        <RootRemountDialog
+          preview={rootRemount}
+          busy={busy === 'remount-root'}
+          disabled={scan.running}
+          onCancel={() => setRootRemount(null)}
+          onConfirm={() => void confirmRootRemount()}
+        />
+      )}
       <MediaLibrarySettingsDialogs
         rootRemoval={rootRemoval}
         setRootRemoval={setRootRemoval}

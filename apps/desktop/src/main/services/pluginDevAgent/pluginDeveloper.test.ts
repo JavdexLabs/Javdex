@@ -151,7 +151,7 @@ interface TestActiveRun {
 interface TestablePluginDeveloper {
   active: Map<string, TestActiveRun>
   emitDomainEvent(active: TestActiveRun, event: PluginDevAgentEvent): void
-  restoreSession(runId: string, state: Record<string, unknown>): PluginDevSession
+  restoreSession(runId: string, state: Record<string, unknown>, frozenContextWindow: number): PluginDevSession
   materializeWorkspace(session: PluginDevSession, input: PluginDevAgentStartInput): void
   runtimeNotify(active: TestActiveRun, event: RuntimeObservation): void
   runtimeProject(
@@ -570,6 +570,7 @@ describe('PluginDeveloper approval and lifecycle stability', { concurrency: fals
     const runId = 'plugin-terminal-workspace-resume'
     const debugInput: PluginDevAgentStartInput = {
       ...input,
+      maxContextTokens: undefined,
       mode: 'debug',
       package: structuredClone(packageValue)
     }
@@ -634,6 +635,7 @@ describe('PluginDeveloper approval and lifecycle stability', { concurrency: fals
     )
     try {
       const active = await testable(developer).activatePersistedRun(runId)
+      assert.equal(active.session.limits.maxContextTokens, record.configSnapshot.model.descriptor.contextWindow)
       assert.ok(active.session.workspaceDirectory, 'lazy activation must bind the durable workspace')
 
       const editedCode = 'async function scrape() { return { title: "Edited" }; }\n'
@@ -1846,7 +1848,7 @@ it('preserves incremental logs across stale-runtime cancellation, cold snapshot,
     const exported = buildPluginDevAgentWorkLogFromSnapshot(snapshot)
     assert.deepEqual(exported.entries, expected)
     assert.equal(exported.timeline.length, 1001)
-    const restored = testable(developer).restoreSession(session.id, cancelled.productState)
+    const restored = testable(developer).restoreSession(session.id, cancelled.productState, cancelled.configSnapshot.model.descriptor.contextWindow)
     assert.deepEqual(restored.workLog, expected)
     testable(developer).emitDomainEvent(activeRun(restored), { type: 'step_start', sessionId: restored.id, step: 1001 })
     assert.equal((agentRunStore.getRun(restored.id)!.productState.workLog as { count: number }).count, 1002)

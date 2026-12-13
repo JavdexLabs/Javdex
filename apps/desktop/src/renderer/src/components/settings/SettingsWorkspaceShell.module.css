@@ -17,11 +17,13 @@
   --settings-lh-tight: 1.35;
   --settings-card-pad-y: 16px;
   --settings-card-pad-x: 18px;
+  --segmented-height: calc(var(--control-h-sm) - 2px);
   --settings-gap: 12px;
   --settings-gap-sm: 8px;
 
   width: 100%;
   max-width: var(--settings-content-max);
+  margin-inline: auto;
   padding: var(--card-area-pad-top) var(--detail-pad-x) var(--card-area-pad-bottom);
   font-size: var(--settings-fs-secondary);
   line-height: var(--settings-lh);
@@ -41,68 +43,17 @@
 }
 
 .overviewPage {
+  /* The floating sidebar already consumes part of the start gutter. */
+  --sidebar-inset: max(0px, var(--sidebar-space, 0px) - var(--sidebar-width, 0px));
+
   display: flex;
+  max-width: calc(var(--settings-content-max) - var(--sidebar-inset));
+  padding-inline-start: calc(var(--detail-pad-x) - var(--sidebar-inset));
   flex: 1;
   flex-direction: column;
   gap: 12px;
   min-height: 0;
   padding-bottom: 0;
-}
-
-.groupTabs {
-  display: flex;
-  flex-shrink: 0;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 6px;
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  min-height: calc(var(--control-h-sm) + 12px);
-  padding: 6px;
-  overflow: auto hidden;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
-  color: var(--text-secondary);
-  font-size: var(--settings-fs-secondary, 12px);
-}
-
-.groupTab {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  min-height: var(--control-h-sm);
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--settings-fs-secondary, 12px);
-  font-weight: var(--settings-fw-title, 700);
-  line-height: 1;
-  text-decoration: none;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background var(--motion-fast),
-    border-color var(--motion-fast),
-    color var(--motion-fast);
-}
-
-.groupTab:hover,
-.groupTab:focus-visible {
-  border-color: var(--border-strong);
-  background: var(--surface-control-hover);
-  color: var(--text-primary);
-}
-
-.groupTab[data-active='true'] {
-  border-color: var(--border-accent);
-  background: var(--surface-selected);
-  color: var(--text-primary);
 }
 
 .scrollRegion {
@@ -111,6 +62,21 @@
   overflow: hidden auto;
   padding-bottom: var(--card-area-pad-bottom);
   scrollbar-gutter: stable;
+  scroll-padding-block: 8px;
+}
+
+.scrollRegion:has([data-save-pending]) {
+  scroll-padding-block: 88px 56px;
+}
+
+@media (width <= 720px) {
+  .scrollRegion:has([data-save-pending]) {
+    scroll-padding-block-start: 148px;
+  }
+}
+
+.content {
+  color: var(--text-primary);
 }
 
 .content,
@@ -119,10 +85,4 @@
   flex-direction: column;
   gap: var(--settings-gap, 12px);
   min-width: 0;
-}
-
-@container settings-workspace (width <= 500px) {
-  .groupTabs {
-    scrollbar-gutter: stable;
-  }
 }

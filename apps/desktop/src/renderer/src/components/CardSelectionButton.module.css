@@ -3,8 +3,8 @@
   top: 6px;
   left: 6px;
   z-index: 3;
-  width: 26px;
-  height: 26px;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
   padding: 0;
   border: 2px solid color-mix(in srgb, var(--text-on-media) 82%, var(--border-strong));
   border-radius: 50%;
@@ -26,7 +26,11 @@
 .root:focus-visible {
   background: var(--surface-media-selection-hover);
   border-color: var(--text-on-media);
-  outline: none;
+}
+
+.root:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: 2px;
 }
 
 .root[aria-pressed='true'] {

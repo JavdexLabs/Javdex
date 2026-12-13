@@ -1,5 +1,6 @@
 .icon {
   display: block;
+  stroke-width: var(--nav-icon-weight, 2);
   width: 18px;
   height: 18px;
 }

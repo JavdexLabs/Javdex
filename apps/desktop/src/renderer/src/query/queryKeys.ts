@@ -22,10 +22,12 @@ export const mediaLibraryKeys = {
   detail: (libraryId: number) => ['media-libraries', 'detail', libraryId] as const
 }
 
+const scanTaskResults = ['task-center', 'scan-result'] as const
 export const scanKeys = {
   active: ['task-center', 'active-scans'] as const,
   latest: (libraryId: number) => ['media-library-scan-header', libraryId] as const,
-  taskResult: (libraryId: number) => ['task-center', 'scan-result', libraryId] as const
+  taskResults: scanTaskResults,
+  taskResult: (libraryId: number) => [...scanTaskResults, libraryId] as const
 }
 
 export const homeKeys = {

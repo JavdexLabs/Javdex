@@ -113,6 +113,7 @@ function explainPlan(database: Database.Database, statement: string): string[] {
 
 function librarySummary(id: number, name: string): MediaLibrarySummary {
   return {
+    productionType: 'studio',
     id,
     name,
     icon: id === 1 ? 'library' : 'folder',

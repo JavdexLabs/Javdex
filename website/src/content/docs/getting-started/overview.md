@@ -24,7 +24,7 @@ Javdex 在底层架构上将**番号**确立为第一公民（First-Class Entity
    - 演员（`actresses`）、片商与发行商（`organizations`）、导演（`directors`）、系列（`series`）均为独立建档实体。
    - 采用 **全局名称所有权机制（Global Name Ownership）**，彻底避免因不同插件返回的别名差异（如艺名、罗马音、中译名）而在库内产生重复混乱的演员记录。
 4. **集中式任务中心与待确认机制（Task Center）**：
-   - 坚守“不确定时不静默覆写、不武断入库”的原则。无论扫描发现同名冲突、文件名与 NFO 番号不符，还是刮削遇到多个候选，均挂起至「任务中心 → 待确认」（`/pending`）等待人工拍板；扫描、批量刮削、批量元数据翻译与本机 AI 字幕任务也在任务中心（`/tasks`）统一跟踪与控制。
+   - 同番号资源归属不明、刮削遇到多个候选或演员名称冲突时，可在「任务中心 → 待确认」（`/pending`）处理。扫描、批量刮削、批量元数据翻译与本机 AI 字幕任务也在任务中心（`/tasks`）统一跟踪与控制。
 
 ---
 
@@ -40,9 +40,9 @@ flowchart TB
     ScrapeSources["元数据服务与站点<br/>(JavDB / JavLibrary / MetaTube / Xslist / Gfriends)"]
   end
 
-  subgraph Core["2. 核心资料库引擎 (packages/library · Schema v22)"]
+  subgraph Core["2. 核心资料库引擎 (packages/library · Schema v23)"]
     Scanner["智能扫描器<br/>(11级正则提取 / 按文件名导入 + 二进制头时长探测)"]
-    PendingCenter["任务中心 · 待确认 (/pending)<br/>(资源归属 · 番号冲突 · 刮削多选 · 演员冲突)"]
+    PendingCenter["任务中心 · 待确认 (/pending)<br/>(资源归属 · 刮削多选 · 演员冲突)"]
     SQLite[("SQLite 主数据库 (library.db · WAL)<br/>+ 官方图片库 (media_assets/ 可选加密)")]
     NfoExport["NFO 导出引擎<br/>(5 套预设 Profile + 横版封面 2:3 裁切)"]
   end
@@ -54,7 +54,7 @@ flowchart TB
 
   subgraph Presentation["4. 终端体验与端侧智能"]
     DesktopUI["桌面端渲染进程 + libmpv 原生播放<br/>(展开 / 边看边整理底栏小窗 / 全屏)"]
-    LocalAI["端侧 AI 运行时<br/>(Kotoba Whisper + HY-MT2/Qwen3 实时/批量字幕与元数据翻译)<br/>(MediaPipe 478点人脸头像自动构图)"]
+    LocalAI["端侧 AI 运行时<br/>(Haas 或 Kotoba Whisper 语音识别，Hy-MT3 7B 或 1.8B 翻译)<br/>(MediaPipe 478点人脸头像自动构图)"]
     AgentPlatform["任务工作台 (desktop-work.db)<br/>(批量元数据译稿 · 网页详情采集 · 外部清单导入 · 插件开发)"]
     WebUI["局域网只读 Web 端 &amp; Jellyfin API<br/>(手机/平板/电视浏览器 · Infuse / 网易爆米花等播放器)"]
   end
@@ -92,7 +92,7 @@ Javdex 倡导并严格践行 **本地优先（Local-First）** 架构。理解�
 - **普通扫描与本地播放**：完全离线运行，不产生任何外网网络流量。
 - **元数据刮削与网络代理**：仅在执行刮削时，由客户端访问指定的第三方公网站点（如 JavDB、JavLibrary 等）或你自建的私有 MetaTube 服务端。在「设置 → 网络 → 代理」中默认跟随系统代理，也可按功能（刮削与配套图片、在线 AI、更新检查、模型与运行库下载）单独指定代理或直连。
 - **本地 AI 字幕、本地翻译与人脸检测**：
-  - Kotoba Whisper 语音识别、HY-MT2 / Qwen3 本地大模型翻译（含实时/后台批量 AI 字幕及批量标题简介翻译）与 MediaPipe 人脸检测**完全在本机 CPU / GPU 上离线推理**，绝不将视频、音频或文本上传至任何第三方云端。
+  - Haas 或 Kotoba Whisper 语音识别、Hy-MT3 7B 或 1.8B 本地大模型翻译（含实时/后台批量 AI 字幕及批量标题简介翻译）与 MediaPipe 人脸检测**完全在本机 CPU / GPU 上离线推理**，绝不将视频、音频或文本上传至任何第三方云端。
   - 模型权重只需首次从 Hugging Face 或国内镜像下载一次，后续完全断网可用。
 - **云端大模型与 Agent 功能**：
   - 仅当你主动配置了云端大模型服务商（如 OpenAI、Google Gemini、DeepSeek 等）并执行“网页 Agent 采集”、“外部清单导入”或“云端元数据批量翻译”时，系统才会按需将当前任务所需的上下文发送至你指定的 API 服务。

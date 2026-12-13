@@ -28,7 +28,7 @@ it('keeps each palette choice semantic and forwards its keyboard and selection e
   assert.equal(radio.props.role, 'radio')
   assert.equal(radio.props['aria-checked'], true)
   assert.equal(radio.props.tabIndex, 0)
-  assert.equal(radio.props['data-theme'], 'warm')
+  assert.equal(radio.findByProps({ 'data-theme': 'warm' }).props['aria-hidden'], true)
   assert.doesNotMatch(radio.props.className, /theme-option|active/)
   act(() => radio.props.onClick())
   act(() => radio.props.onKeyDown({ key: 'ArrowRight' }))

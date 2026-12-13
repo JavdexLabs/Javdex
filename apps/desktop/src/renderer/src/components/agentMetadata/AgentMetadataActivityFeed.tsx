@@ -15,6 +15,7 @@ import type {
 } from '@shared/agentMetadataTypes'
 import { AGENT_REASONING_TEXT_CHAR_LIMIT } from '@shared/agentReasoning'
 import { UI_ICON_SM } from '../iconDefaults'
+import disclosureRow from '../DisclosureRow.module.css'
 import styles from './AgentMetadataActivityFeed.module.css'
 
 type ReasoningActivity = Extract<AgentMetadataActivity, { kind: 'reasoning' }>
@@ -125,7 +126,7 @@ function ReasoningItem({
           }
         }}
       >
-        <summary className={styles.reasoningSummary}>
+        <summary className={`${disclosureRow.trigger} ${styles.reasoningSummary}`}>
           <span className={styles.reasoningHeading}>
             <strong className={styles.reasoningLabel}>{streaming ? '正在思考' : `第 ${activity.turn} 轮思考`}</strong>
             <span className={styles.reasoningMeta}>{streaming ? '实时生成' : '已完成'}</span>

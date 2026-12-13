@@ -1,9 +1,12 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import type { AiRuntimeAsset, AiRuntimeTarget } from './runtimeManifest'
+import type { LocalTranslationModelId } from '@shared/desktop/localModels'
+import { HAAS_MODEL_NOTICE, HAAS_VAD_NOTICE, type AiRuntimeAsset, type AiRuntimeTarget } from './runtimeManifest'
 import { atomicWrite } from '../../utils/atomicWrite'
 import { AI_RUNTIME_LICENSES } from './runtimeLicenses'
 import { LOCAL_MODEL_NOTICES } from './modelNotices'
+
+const translatorNotices: Partial<Record<LocalTranslationModelId, string>> = LOCAL_MODEL_NOTICES
 
 export const MODEL_STORE_ENTRIES = ['models', 'runtimes', 'downloads', 'store.json'] as const
 /** Resolve existing ancestors without creating a rejected relocation target. */
@@ -33,8 +36,9 @@ export function modelAssetDirectory(root: string, asset: AiRuntimeAsset): string
   const { family, publisher, revision, precision } = asset.model
   return path.join(root, 'models', ...[family, publisher, revision, precision].map(component))
 }
-export function runtimeAssetDirectory(root: string, id: AiRuntimeAsset['id'], target: AiRuntimeTarget, backend = 'cpu'): string {
-  const runtime = id === 'whisper' ? ['whisper.cpp', 'b5130'] : ['translator', 'cuda'].includes(id) ? ['llama.cpp', 'b11435'] : ['ffmpeg', '8.1.3-r1']
+export function runtimeAssetDirectory(root: string, id: AiRuntimeAsset['id'] | 'speech-loader', target: AiRuntimeTarget, backend = 'cpu'): string {
+  const runtime = id === 'whisper' ? ['whisper.cpp', 'b5130'] : ['translator', 'cuda'].includes(id) ? ['llama.cpp', 'b11435'] : id === 'speech-cpp' ? ['speech.cpp', '0.12.0']
+    : id === 'speech-loader' ? ['speech.cpp', 'loader-whisper-b5130-r1'] : ['ffmpeg', '8.1.3-r1']
   return path.join(root, 'runtimes', ...runtime, component(`${target.platform}-${target.arch}${id === 'ffmpeg' ? '' : `-${backend}${id === 'cuda' ? '-dependencies' : ''}`}`))
 }
 export function modelDownloadDirectory(root: string, asset: AiRuntimeAsset): string {
@@ -76,8 +80,10 @@ export async function writeModelManifest(root: string, asset: AiRuntimeAsset): P
   await ensureStorageDirectory(root, directory)
   await atomicWrite(path.join(directory, 'manifest.json'), JSON.stringify({ version: 1, ...asset.model,
     filename: asset.filename, sha256: asset.sha256, bytes: asset.bytes, source: asset.url }, null, 2))
-  await atomicWrite(path.join(directory, 'LICENSE.txt'), asset.id === 'vad' ? AI_RUNTIME_LICENSES['Silero-MIT.txt'] : AI_RUNTIME_LICENSES['Apache-2.0.txt'])
-  await atomicWrite(path.join(directory, 'NOTICE.txt'), asset.translationModelId === 'hy-mt2-7b' ? LOCAL_MODEL_NOTICES['hy-mt2-7b'] : `${asset.label}\nSource: ${asset.url}\n`)
+  await atomicWrite(path.join(directory, 'LICENSE.txt'), asset.id === 'vad' || asset.id === 'haas-vad' ? AI_RUNTIME_LICENSES['Silero-MIT.txt'] : AI_RUNTIME_LICENSES['Apache-2.0.txt'])
+  const notice = asset.id === 'haas' ? HAAS_MODEL_NOTICE : asset.id === 'haas-vad' ? HAAS_VAD_NOTICE : ''
+  const translatorNotice = asset.translationModelId && translatorNotices[asset.translationModelId]
+  await atomicWrite(path.join(directory, 'NOTICE.txt'), translatorNotice ?? `${notice}${asset.label}\nSource: ${asset.url}\n`)
 }
 export async function cleanModelTemporaryFiles(root: string, allDownloads = false, now = Date.now()): Promise<void> {
   await ensureModelStore(root)

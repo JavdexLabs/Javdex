@@ -1,3 +1,4 @@
+import { localModelGroup } from '@shared/desktop/localModels'
 import { CheckCircle2, Circle } from 'lucide-react'
 import type { LocalExecutionStatus, LocalModelCommand, LocalModelSnapshot, LocalModelVariantView, LocalModelView } from '@shared/desktop/localModels'
 import Button from '../Button'
@@ -19,7 +20,7 @@ export default function LocalModelStatus({ model, variant, state, busy, execute 
   const check = variant.validation, backend = check?.execution?.backend
   const downloading = state.operation === 'download' && state.activeVariant === variant.id
   const reason = check?.message ?? check?.execution?.reason
-  const environment = state.environments?.find(item => item.group === (model.id === 'kotoba' ? 'speech' : 'text'))
+  const environment = state.environments?.find(item => item.group === (localModelGroup(model.id)))
   const gpuFallback = backend === 'cpu' && !!reason && state.acceleration?.policy.mode !== 'cpu'
     && (!!state.acceleration?.devices.length || state.acceleration?.policy.mode === 'gpu' || environment?.gpu.backend === 'metal')
   const optionalGpuMissing = state.acceleration?.policy.mode === 'auto'
@@ -58,7 +59,7 @@ export default function LocalModelStatus({ model, variant, state, busy, execute 
       {gpuFallback && !repairGpu && <span className={styles.note}>{fallbackSummary}</span>}
       {check?.state === 'waiting' && <span className={styles.note}>{check.message ?? '空闲后自动验证'}</span>}
       {variant.installed && state.supported && !runtimeReady && <Button size="sm" variant="ghost" className={styles.inlineAction} disabled={blocked}
-        onClick={() => void execute({ action: 'prepare-runtime', group: model.id === 'kotoba' ? 'speech' : 'text', target: 'cpu' })}>安装运行环境</Button>}
+        onClick={() => void execute({ action: 'prepare-runtime', group: localModelGroup(model.id), target: 'cpu' })}>安装运行环境</Button>}
       {!check && variant.ready && !variant.references.length && <span className={styles.note}>选用后自动验证</span>}
       {repairGpu && !optionalGpuMissing && state.acceleration?.supported && <Button size="sm" variant="ghost" className={styles.inlineAction}
         disabled={busy || state.operation !== null || state.models.some(item => item.inUse)}

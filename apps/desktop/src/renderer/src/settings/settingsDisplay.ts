@@ -79,5 +79,5 @@ export function webAccessOverviewStatus(input: {
     return { value: '已关闭', detail: '服务未运行', attention: true }
   }
 
-  return { value: '已关闭', detail: '未启用', attention: false }
+  return { value: '已关闭', detail: '开启后可在其他设备访问', attention: false }
 }

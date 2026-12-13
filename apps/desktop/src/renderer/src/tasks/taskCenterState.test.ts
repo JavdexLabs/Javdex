@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SubtitleTaskView } from '@shared/desktop/subtitleTasks'
 import { matchesSubtitleFilter, subtitleIsRunning, subtitleNeedsAttention, subtitleProgress } from './taskCenterState'
-import { parseTaskTab, taskCenterPath } from './taskCenterRoutes'
+import { parseScanTaskLibrary, parseTaskTab, scanAuditPendingCenterPath, scanTaskDetailPath, taskCenterPath } from './taskCenterRoutes'
 
 test('task categories preserve pending deep links and normalize unknown category values', () => {
   assert.equal(taskCenterPath('pending'), '/pending')
@@ -27,4 +27,17 @@ test('bilingual progress does not claim recognition alone completes the subtitle
   assert.equal(subtitleProgress({ ...task, output: 'japanese' }), 100)
   assert.equal(subtitleProgress({ ...task, duration: 0 }), null)
   assert.equal(subtitleProgress({ ...task, translatedSeconds: 200, recognizedSeconds: 200 }), 100)
+})
+
+test('scan details and pending links use the selected library only for scans', () => {
+  assert.equal(scanTaskDetailPath(7), '/tasks?tab=scan&library=7')
+  assert.equal(parseScanTaskLibrary('?tab=scan&library=7'), 7)
+  for (const value of ['', '0', '-1', '1.5', '1e2', '9007199254740992']) {
+    assert.equal(parseScanTaskLibrary(`?tab=scan&library=${value}`), null)
+  }
+  assert.equal(parseScanTaskLibrary('?tab=scrape&library=7'), null)
+  assert.equal(scanAuditPendingCenterPath(7, { domain: 'scan', id: '4' }),
+    '/pending?type=scan&item=scan%3A4&lib=7')
+  assert.equal(scanAuditPendingCenterPath(7, { domain: 'scrape', id: '8' }),
+    '/pending?type=scrape&item=scrape%3A8')
 })

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Ellipsis } from 'lucide-react'
-import { useEscapeKey } from '../hooks/useEscapeKey'
+import { moveMenuItemFocus } from '../lib/menuNavigation'
+import { useInteractionLayer } from '../interaction/useInteractionLayer'
 import DetailIconButton from './DetailIconButton'
 import { DetailMenuAnchor, DetailMenuItem, DetailMenuPanel, DetailMenuSeparator } from './DetailMenu'
 import { UI_ICON } from './iconDefaults'
@@ -40,6 +41,7 @@ type DetailPrimaryAction = {
   onClick: () => void
   disabled?: boolean
   busy?: boolean
+  variant?: 'primary' | 'default'
 }
 
 interface DetailActionBarProps {
@@ -64,21 +66,38 @@ export default function DetailActionBar({
 }: DetailActionBarProps): JSX.Element {
   const [moreOpen, setMoreOpen] = useState(false)
   const moreActionsRef = useRef<HTMLDivElement>(null)
+  const moreButtonRef = useRef<HTMLButtonElement>(null)
   const visibleMenuItems = menuItems.filter((item) => !item.hidden)
   const hasMenu = visibleMenuItems.length > 0
-
-  useEscapeKey(() => setMoreOpen(false), moreOpen)
+  const menuOpen = moreOpen && hasMenu
+  const layer = useInteractionLayer({
+    enabled: menuOpen,
+    rootRef: moreActionsRef,
+    anchorRef: moreButtonRef,
+    onDismiss: () => setMoreOpen(false)
+  })
 
   useEffect(() => {
-    if (!moreOpen) return
+    if (!menuOpen) return
     const onPointerDown = (e: PointerEvent): void => {
-      if (!moreActionsRef.current?.contains(e.target as Node)) {
+      if (layer.isTop() && !layer.contains(e.target as Node)) {
         setMoreOpen(false)
       }
     }
     window.addEventListener('pointerdown', onPointerDown)
     return () => window.removeEventListener('pointerdown', onPointerDown)
-  }, [moreOpen])
+  }, [layer, menuOpen])
+
+  const moveMenuFocus = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (!menuOpen || event.defaultPrevented || event.nativeEvent.isComposing) return
+    if (event.key === 'Tab' && event.shiftKey && event.target !== moreButtonRef.current) {
+      event.preventDefault()
+      moreButtonRef.current?.focus({ preventScroll: true })
+      setMoreOpen(false)
+      return
+    }
+    moveMenuItemFocus(event)
+  }
 
   return (
     <div
@@ -90,7 +109,7 @@ export default function DetailActionBar({
       {primary ? (
         <Button
           type="button"
-          variant="primary"
+          variant={primary.variant ?? 'primary'}
           className={styles.primary}
           disabled={primary.disabled || primary.busy}
           aria-busy={primary.busy || undefined}
@@ -118,15 +137,18 @@ export default function DetailActionBar({
       ) : null}
 
       {hasMenu ? (
-        <DetailMenuAnchor ref={moreActionsRef}>
+        <DetailMenuAnchor ref={moreActionsRef} onKeyDown={moveMenuFocus} onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setMoreOpen(false)
+        }}>
           <DetailIconButton
+            ref={moreButtonRef}
             icon={<Ellipsis {...UI_ICON} />}
-            label={'\u66f4\u591a'}
+            label="更多"
             aria-haspopup="menu"
-            aria-expanded={moreOpen}
+            aria-expanded={menuOpen}
             onClick={() => setMoreOpen((open) => !open)}
           />
-          {moreOpen && (
+          {menuOpen && (
             <DetailMenuPanel>
               {visibleMenuItems.map((item) => {
                 if (isMenuSeparator(item)) {
@@ -138,6 +160,7 @@ export default function DetailActionBar({
                     danger={item.danger}
                     disabled={item.disabled}
                     onClick={() => {
+                      moreButtonRef.current?.focus({ preventScroll: true })
                       setMoreOpen(false)
                       item.onClick()
                     }}

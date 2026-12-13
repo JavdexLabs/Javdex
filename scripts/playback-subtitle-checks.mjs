@@ -5,7 +5,7 @@ import sharp from 'sharp'
 import { captureAcceptanceFrame, nativeEvidence, waitForState, waitForValue, waitForNativeFrame } from './playback-acceptance-support.mjs'
 import { bitmapFixture } from './playback-pgs-fixture.mjs'
 import { bitmapBoundsMatch } from './playback-pixel-math.mjs'
-import { openPlaybackSettings, closePlaybackSettings, selectPlaybackSetting, revealFullscreenControls, hideFullscreenControls } from './playback-settings-ui.mjs'
+import { dockPlayback, openPlaybackSettings, closePlaybackSettings, selectPlaybackSetting, revealFullscreenControls, hideFullscreenControls } from './playback-settings-ui.mjs'
 
 // Integrate alpha coverage against the subtitle-off image. Counting only bright
 // interior pixels loses filtered edges when a bitmap is smaller than its source.
@@ -192,7 +192,7 @@ export async function checkBitmapSubtitlePixels(application, page, directory, pr
   await seek(2)
   const backwards = await compare('backwards-seek', first)
   await seek(12)
-  await page.getByRole('button', { name: '收起到底栏', exact: true }).click()
+  await dockPlayback(page)
   await waitForState(page, state => state.presentation === 'docked' && state.paused, 'PGS dock keeps pause')
   await page.waitForTimeout(400)
   const docked = await compare('docked', second)
@@ -263,7 +263,7 @@ export async function checkComplexSubtitlePixels(application, page, directory, p
   assert.ok(later.changedColors.yellow > expanded.changedColors.yellow * 1.2, 'karaoke fill must advance with media time')
   await control({ kind: 'seek', seconds: 4 })
   await waitForState(page, state => state.paused && !state.seeking && Math.abs(state.position - 4) < 0.15, 'restore ASS comparison time')
-  await page.getByRole('button', { name: '收起到底栏', exact: true }).click()
+  await dockPlayback(page)
   await waitForState(page, state => state.presentation === 'docked' && state.paused, 'complex ASS dock')
   await page.waitForTimeout(400)
   const docked = await compare('docked')
@@ -341,7 +341,7 @@ export async function checkLocalSubtitlePicker(application, page, directory, fil
     return frame
   }
   const expanded = await compare('expanded', 150)
-  await page.getByRole('button', { name: '收起到底栏', exact: true }).click()
+  await dockPlayback(page)
   await waitForState(page, state => state.presentation === 'docked' && state.paused, 'local SRT remote dock')
   await page.waitForTimeout(400)
   const docked = await compare('docked', 8)

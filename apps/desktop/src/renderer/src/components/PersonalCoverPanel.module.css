@@ -1,0 +1,41 @@
+.feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--form-field-gap);
+  min-height: var(--target-min);
+  padding-inline-start: calc(26px + var(--form-label-gap));
+  color: var(--text-muted);
+}
+
+.progress {
+  flex: 1 1 96px;
+  min-width: 64px;
+  max-width: 240px;
+  height: 6px;
+  appearance: none;
+  border: 0;
+}
+
+.progress::-webkit-progress-bar {
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--text-muted) 24%, transparent);
+}
+
+.progress::-webkit-progress-value {
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+}
+
+.status { color: var(--text-secondary); }
+.status[data-running='true'] { color: var(--text-accent); }
+.error { color: var(--text-danger); }
+
+.message {
+  flex-basis: 100%;
+  max-height: 6em;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

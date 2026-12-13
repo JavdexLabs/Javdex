@@ -7,6 +7,7 @@ export const IPC = {
   MEDIA_LIBRARY_GET: 'mediaLibrary:get',
   MEDIA_LIBRARY_MOUNT_BROWSE: 'mediaLibrary:browseMount',
   MEDIA_LIBRARY_CREATE: 'mediaLibrary:create',
+  MEDIA_LIBRARY_PERSONAL_COVERS: 'mediaLibrary:personalCovers',
   MEDIA_LIBRARY_UPDATE: 'mediaLibrary:update',
   MEDIA_LIBRARY_CONFIG_UPDATE: 'mediaLibrary:updateConfig',
   MEDIA_LIBRARY_ROOT_ADD: 'mediaLibrary:addRoot',
@@ -14,6 +15,8 @@ export const IPC = {
   MEDIA_LIBRARY_ROOT_REMOVE: 'mediaLibrary:removeRoot',
   MEDIA_LIBRARY_ROOT_REMOVE_PREVIEW: 'mediaLibrary:previewRootRemoval',
   MEDIA_LIBRARY_ROOT_REMOVE_CANCEL: 'mediaLibrary:cancelRootRemoval',
+  MEDIA_LIBRARY_ROOT_REMOUNT_PREVIEW: 'mediaLibrary:previewRootRemount',
+  MEDIA_LIBRARY_ROOT_REMOUNT_CONFIRM: 'mediaLibrary:confirmRootRemount',
   MEDIA_LIBRARY_ROOT_MIGRATE_PREVIEW: 'mediaLibrary:previewRootMigration',
   MEDIA_LIBRARY_ROOT_MIGRATE: 'mediaLibrary:migrateRoot',
   MEDIA_LIBRARY_ARCHIVE: 'mediaLibrary:archive',
@@ -62,7 +65,6 @@ export const IPC = {
   THIS_COMPUTER_PROBE: 'thisComputer:probe',
   THIS_COMPUTER_RESTART: 'thisComputer:restart',
   THIS_COMPUTER_PICK_PLAYER: 'thisComputer:pickPlayer',
-  THIS_COMPUTER_DETECT_PLAYER: 'thisComputer:detectPlayer',
   WRITER_CLAIM: 'writer:claim',
 
   // One-shot foreground NFO export
@@ -98,6 +100,7 @@ export const IPC = {
   SCAN_AUDIT_VIEW_PAGE: 'scan:auditViewPage',
   SCAN_AUDIT_REVEAL_FILE: 'scan:auditRevealFile',
   SCAN_PROGRESS: 'scan:progress', // main -> renderer event
+  PERSONAL_COVERS_CHANGED: 'mediaLibrary:personalCoversChanged',
   SCAN_STATE_CHANGED: 'scan:stateChanged', // main -> renderer event
   FILE_RENAME: 'file:rename',
   FILE_IMPORT_MANUAL: 'file:importManual',
@@ -105,11 +108,8 @@ export const IPC = {
   PENDING_SCAN_QUEUE_PAGE: 'pendingScanQueue:page',
   PENDING_SCAN_QUEUE_COUNT: 'pendingScanQueue:count',
   PENDING_SCAN_GET: 'pendingScan:get',
-  PENDING_RESOURCE_IDENTITY_GET: 'pendingResourceIdentity:get',
   PENDING_SCAN_LIST: 'pendingScan:list',
   PENDING_SCAN_RESOLVE: 'pendingScan:resolve',
-  PENDING_RESOURCE_IDENTITY_LIST: 'pendingResourceIdentity:list',
-  PENDING_RESOURCE_IDENTITY_RESOLVE: 'pendingResourceIdentity:resolve',
 
   // Videos
   VIDEO_LIST: 'video:list',
@@ -132,6 +132,7 @@ export const IPC = {
   VIDEO_RESOURCE_CHECK: 'video:resourceCheck',
   VIDEO_RESOURCE_UPDATE: 'video:resourceUpdate',
   VIDEO_RESOURCE_UPDATE_LOCAL_LABEL: 'video:resourceUpdateLocalLabel',
+  VIDEO_ORGANIZE: 'video:organize',
   VIDEO_RESOURCE_SET_PRIMARY: 'video:resourceSetPrimary',
   VIDEO_RESOURCE_REMOVE: 'video:resourceRemove',
   VIDEO_REMOVE_FROM_LIBRARY_PREVIEW: 'video:removeFromLibraryPreview',
@@ -340,6 +341,8 @@ export const IPC = {
   PLAYBACK_AVAILABILITY: 'playback:availability',
   PLAYBACK_OPEN: 'playback:open',
   PLAYBACK_SNAPSHOT: 'playback:snapshot',
+  PLAYBACK_PROBE_RESOLUTION: 'playback:probeResolution',
+  PLAYBACK_COVER_FRAME: 'playback:coverFrame',
   PLAYBACK_CONTROL: 'playback:control',
   PLAYBACK_VIEWPORT: 'playback:viewport',
   PLAYBACK_SUBTITLE: 'playback:subtitle',
@@ -360,6 +363,7 @@ export const IPC = {
   SUBTITLE_TASKS_COMMAND: 'subtitles:command',
   SUBTITLE_FILES_LIST: 'subtitles:files-list',
   SUBTITLE_FILES_ADD: 'subtitles:files-add',
+  SUBTITLE_FILES_DELETE: 'subtitles:files-delete',
   PLAYBACK_SUBTITLE_REFRESH: 'playback:subtitle-refresh',
   PLAYBACK_AI_SUBTITLE_COMMAND: 'playback:ai-subtitle-command',
   PLAYBACK_AI_SUBTITLE_CHANGED: 'playback:ai-subtitle-changed',

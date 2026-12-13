@@ -140,6 +140,34 @@ describe('Web read-only catalog scope', () => {
     assert.equal(detail.resources[0].playable, false)
     assert.throws(() => catalog.media(visible.videoId, visible.fileId))
   })
+  it('returns the version name separately from content, quality and VR tags', () => {
+    const { videoId, fileId } = insertTestVideoWithFile(db, { code: 'TAGS', filePath: '/video/sample.mp4' })
+    db.prepare("UPDATE videos SET original_censorship='censored' WHERE id=?").run(videoId)
+    db.prepare("UPDATE video_resources SET edition='original', quality='1080p', projection='flat' WHERE id=?").run(fileId)
+    const original = catalog.detail(videoId).resources[0]
+    assert.equal(original.versionTitle, '版本 1')
+    assert.deepEqual(original.versionTags, ['有码', '1080p'])
+    db.prepare("UPDATE video_resources SET version_label='特别版', edition='decensored', projection='vr' WHERE id=?").run(fileId)
+    const alternate = catalog.detail(videoId).resources[0]
+    assert.equal(alternate.versionTitle, '特别版')
+    assert.deepEqual(alternate.versionTags, ['破解无码', '1080p', 'VR'])
+  })
+
+  it('groups public disc ids independently of version titles without exposing private keys', () => {
+    const ids = [1, 2, 3].map(n => insertTestVideoWithFile(db, { code: 'DISC-' + n, filePath: '/video/test-' + n + '.mp4' }))
+    const update = db.prepare(`UPDATE video_resources SET video_id=?, version_key=?, version_label='同名',
+      is_primary=?, part_number=? WHERE id=?`)
+    ids.forEach(({ fileId }, i) => update.run(ids[0].videoId, i === 2 ? 'private-b' : 'private-a', Number(i === 0), i + 1, fileId))
+    const rows = () => catalog.detail(ids[0].videoId).resources
+    assert.deepEqual(rows().map(r => [r.versionGroupId, r.nextPartId]), [
+      [ids[0].fileId, ids[1].fileId], [ids[0].fileId, null], [ids[2].fileId, null]
+    ])
+    db.prepare('UPDATE video_resources SET is_missing=1 WHERE id=?').run(ids[1].fileId)
+    assert.equal(rows()[0].nextPartId, null)
+    assert.equal(rows()[1].playable, false)
+    assert.doesNotMatch(JSON.stringify(rows()), /private-[ab]/)
+  })
+
   it('describes local resources without exposing their directory', async () => {
     const { videoId, fileId } = insertTestVideoWithFile(db, {
       code: 'RESOURCE', filePath: '/private/library/sample-CD1.mp4'

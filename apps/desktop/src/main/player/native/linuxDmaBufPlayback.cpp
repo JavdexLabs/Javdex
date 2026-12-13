@@ -12,6 +12,7 @@
 #include "linuxVulkanModifiers.h"
 #define JAVDEX_STANDALONE_PLAYBACK
 #include "mpvCore.h"
+#include "coverPicker.h"
 #include "linuxDmaBuf.h"
 #include "frameTiming.h"
 #include "linuxStageTimings.h"
@@ -499,7 +500,8 @@ class Output {
 public:
     bool pending() const { return !bytes.empty(); }
     void emit(const std::string &message) {
-        if (bytes.size() + message.size() > 1024 * 1024) throw std::runtime_error("Playback state output overflow");
+        const size_t limit=message.rfind("{\"alive\":true,\"coverId\":",0)==0 ? 14*1024*1024 : 1024*1024;
+        if (bytes.size() + message.size() > limit) throw std::runtime_error("Playback state output overflow");
         bytes += message + '\n'; flush();
     }
     void flush() {
@@ -522,10 +524,16 @@ void nonblocking(int fd) {
 }
 } // namespace
 int main(int argc, char **argv) {
-    if (argc != 2 || std::string(argv[1]) != "--stdio-v1") return 2;
+    if (argc != 2) return 2;
     const auto host = getppid();
     if (host == 1 || prctl(PR_SET_PDEATHSIG, SIGTERM) != 0 || getppid() != host) return 2;
     signal(SIGPIPE, SIG_IGN);
+    if (std::string(argv[1]) == "--probe-stream") return javdex_cover::runPicker(javdex_cover::PickerMode::StreamProbe);
+    if (std::string(argv[1]) == "--pick-stream-cover") return javdex_cover::runPicker(javdex_cover::PickerMode::Stream);
+    if (std::string(argv[1]) == "--personal-stream-cover") return javdex_cover::run(true);
+    if (std::string(argv[1]) == "--pick-cover") return javdex_cover::runPicker();
+    if (std::string(argv[1]) == "--personal-cover") return javdex_cover::run();
+    if (std::string(argv[1]) != "--stdio-v1") return 2;
     Output output;
     try {
         nonblocking(STDIN_FILENO); nonblocking(STDOUT_FILENO); validateTransport(transportFd);
@@ -563,7 +571,7 @@ int main(int argc, char **argv) {
             if (channels[1].revents & POLLIN) drainAcknowledgements(transportFd, leases);
             if (channels[2].revents & POLLIN) { uint64_t value; while (read(wakeFd, &value, sizeof(value)) == sizeof(value)) {} }
             playback.drainEvents(); render(); output.flush();
-            if (now() - lastState >= 50) { output.emit(state()); lastState = now(); }
+            if (!output.pending() && now() - lastState >= 50) { output.emit(state()); lastState = now(); }
         }
         destroyPlayer(); close(wakeFd); wakeFd = -1; close(transportFd); return 0;
     } catch (const std::exception &error) {

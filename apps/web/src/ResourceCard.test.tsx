@@ -10,6 +10,7 @@ import ResourceList from './ResourceCard'
 Object.defineProperty(globalThis, 'React', { configurable: true, value: React })
 
 const defaults: WebResource = { id: 0, libraryId: 1, name: '', libraryName: null, kind: 'local',
+  versionGroupId: 1, versionTitle: '版本 1', versionTags: [], partNumber: null, nextPartId: null,
   playable: false, isPrimary: false, mime: null, reason: null, format: null,
   sizeBytes: null, durationSeconds: null, downloadUrl: null, link: null }
 const resources: WebResource[] = [

@@ -25,6 +25,8 @@ export interface LlmModelDefinition {
   builtin?: boolean
   /** A preset can require a different API from the connection's discovery protocol. */
   protocol?: LlmProviderProtocol
+  /** Output budget confirmed by the catalog or returned by model discovery. */
+  verifiedOutputTokens?: number
 }
 
 export interface BuiltInLlmProviderDefinition {
@@ -95,8 +97,16 @@ const BUILTIN_MODEL = (id: string, name: string, protocol?: LlmProviderProtocol)
   ...(protocol ? { protocol } : {})
 })
 
-/** Bump when shipped model choices change; saved choices become user-managed. */
-export const BUILT_IN_LLM_CATALOG_VERSION = 1
+export const LLM_OUTPUT_32K = 32_768
+
+// Opt in per provider and exact model ID. See docs/CLOUD_MODEL_CATALOG.md.
+const BUILTIN_MODEL_32K = (id: string, name: string, protocol?: LlmProviderProtocol): LlmModelDefinition => ({
+  ...BUILTIN_MODEL(id, name, protocol),
+  verifiedOutputTokens: LLM_OUTPUT_32K
+})
+
+/** Bump when shipped model choices or their defaults change. */
+export const BUILT_IN_LLM_CATALOG_VERSION = 2
 
 export const BUILT_IN_LLM_PROVIDERS: BuiltInLlmProviderDefinition[] = [
   {
@@ -124,8 +134,8 @@ export const BUILT_IN_LLM_PROVIDERS: BuiltInLlmProviderDefinition[] = [
     defaultBaseUrl: 'https://api.deepseek.com',
     agentCompatible: true,
     models: [
-      BUILTIN_MODEL('deepseek-flash', 'DeepSeek V4.1 Flash'),
-      BUILTIN_MODEL('deepseek-v4-pro', 'DeepSeek V4 Pro')
+      BUILTIN_MODEL_32K('deepseek-flash', 'DeepSeek V4.1 Flash'),
+      BUILTIN_MODEL_32K('deepseek-v4-pro', 'DeepSeek V4 Pro')
     ]
   },
   {
@@ -135,9 +145,9 @@ export const BUILT_IN_LLM_PROVIDERS: BuiltInLlmProviderDefinition[] = [
     defaultBaseUrl: 'https://api.openai.com/v1',
     agentCompatible: true,
     models: [
-      BUILTIN_MODEL('gpt-6-astra', 'GPT-6 Astra', 'openai-responses'),
-      BUILTIN_MODEL('gpt-6.1-sol', 'GPT-6.1 Sol', 'openai-responses'),
-      BUILTIN_MODEL('gpt-6-luna', 'GPT-6 Luna', 'openai-responses')
+      BUILTIN_MODEL_32K('gpt-6-astra', 'GPT-6 Astra', 'openai-responses'),
+      BUILTIN_MODEL_32K('gpt-6.1-sol', 'GPT-6.1 Sol', 'openai-responses'),
+      BUILTIN_MODEL_32K('gpt-6-luna', 'GPT-6 Luna', 'openai-responses')
     ]
   },
   {
@@ -147,9 +157,9 @@ export const BUILT_IN_LLM_PROVIDERS: BuiltInLlmProviderDefinition[] = [
     defaultBaseUrl: 'https://openrouter.ai/api/v1',
     agentCompatible: true,
     models: [
-      BUILTIN_MODEL('openai/gpt-6.1-sol', 'OpenAI GPT-6.1 Sol'),
-      BUILTIN_MODEL('anthropic/claude-sonnet-5.5', 'Claude Sonnet 5.5'),
-      BUILTIN_MODEL('deepseek/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash')
+      BUILTIN_MODEL_32K('openai/gpt-6.1-sol', 'OpenAI GPT-6.1 Sol'),
+      BUILTIN_MODEL_32K('anthropic/claude-sonnet-5.5', 'Claude Sonnet 5.5'),
+      BUILTIN_MODEL_32K('deepseek/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash')
     ]
   },
   {
@@ -159,7 +169,7 @@ export const BUILT_IN_LLM_PROVIDERS: BuiltInLlmProviderDefinition[] = [
     defaultBaseUrl: 'https://api.moonshot.cn/v1',
     agentCompatible: true,
     models: [
-      BUILTIN_MODEL('kimi-k3', 'Kimi K3')
+      BUILTIN_MODEL_32K('kimi-k3', 'Kimi K3')
     ]
   },
   {
@@ -169,9 +179,9 @@ export const BUILT_IN_LLM_PROVIDERS: BuiltInLlmProviderDefinition[] = [
     defaultBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
     agentCompatible: true,
     models: [
-      BUILTIN_MODEL('glm-5.3', 'GLM-5.3'),
-      BUILTIN_MODEL('glm-5.3-flash', 'GLM-5.3 Flash'),
-      BUILTIN_MODEL('glm-5.3-flashx', 'GLM-5.3 FlashX')
+      BUILTIN_MODEL_32K('glm-5.3', 'GLM-5.3'),
+      BUILTIN_MODEL_32K('glm-5.3-flash', 'GLM-5.3 Flash'),
+      BUILTIN_MODEL_32K('glm-5.3-flashx', 'GLM-5.3 FlashX')
     ]
   },
   {
@@ -181,10 +191,10 @@ export const BUILT_IN_LLM_PROVIDERS: BuiltInLlmProviderDefinition[] = [
     defaultBaseUrl: 'https://api.siliconflow.cn/v1',
     agentCompatible: true,
     models: [
-      BUILTIN_MODEL('deepseek-ai/DeepSeek-V4-Flash', 'DeepSeek V4 Flash'),
-      BUILTIN_MODEL('deepseek-ai/DeepSeek-V4-Pro', 'DeepSeek V4 Pro'),
-      BUILTIN_MODEL('Qwen/Qwen3.6-27B', 'Qwen3.6 27B'),
-      BUILTIN_MODEL('Qwen/Qwen3.6-35B-A3B', 'Qwen3.6 35B A3B'),
+      BUILTIN_MODEL_32K('deepseek-ai/DeepSeek-V4-Flash', 'DeepSeek V4 Flash'),
+      BUILTIN_MODEL_32K('deepseek-ai/DeepSeek-V4-Pro', 'DeepSeek V4 Pro'),
+      BUILTIN_MODEL_32K('Qwen/Qwen3.6-27B', 'Qwen3.6 27B'),
+      BUILTIN_MODEL_32K('Qwen/Qwen3.6-35B-A3B', 'Qwen3.6 35B A3B'),
       BUILTIN_MODEL('Pro/zai-org/GLM-5.1', 'GLM-5.1')
     ]
   },
@@ -195,7 +205,7 @@ export const BUILT_IN_LLM_PROVIDERS: BuiltInLlmProviderDefinition[] = [
     defaultBaseUrl: 'https://api.minimax.cn/anthropic',
     agentCompatible: true,
     models: [
-      BUILTIN_MODEL('MiniMax-M3', 'MiniMax M3'),
+      BUILTIN_MODEL_32K('MiniMax-M3', 'MiniMax M3'),
       BUILTIN_MODEL('MiniMax-M2.7', 'MiniMax M2.7'),
       BUILTIN_MODEL('MiniMax-M2.7-highspeed', 'MiniMax M2.7 Highspeed')
     ]
@@ -207,8 +217,8 @@ export const BUILT_IN_LLM_PROVIDERS: BuiltInLlmProviderDefinition[] = [
     defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     agentCompatible: true,
     models: [
-      BUILTIN_MODEL('gemini-3.8-flash', 'Gemini 3.8 Flash'),
-      BUILTIN_MODEL('gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite')
+      BUILTIN_MODEL_32K('gemini-3.8-flash', 'Gemini 3.8 Flash'),
+      BUILTIN_MODEL_32K('gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite')
     ]
   },
   {
@@ -218,9 +228,9 @@ export const BUILT_IN_LLM_PROVIDERS: BuiltInLlmProviderDefinition[] = [
     defaultBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     agentCompatible: true,
     models: [
-      BUILTIN_MODEL('qwen3.8-max', 'Qwen3.8 Max'),
-      BUILTIN_MODEL('qwen3.7-plus', 'Qwen3.7 Plus'),
-      BUILTIN_MODEL('qwen3.8-flash', 'Qwen3.8 Flash')
+      BUILTIN_MODEL_32K('qwen3.8-max', 'Qwen3.8 Max'),
+      BUILTIN_MODEL_32K('qwen3.7-plus', 'Qwen3.7 Plus'),
+      BUILTIN_MODEL_32K('qwen3.8-flash', 'Qwen3.8 Flash')
     ]
   },
   {
@@ -230,10 +240,10 @@ export const BUILT_IN_LLM_PROVIDERS: BuiltInLlmProviderDefinition[] = [
     defaultBaseUrl: 'https://api.anthropic.com',
     agentCompatible: true,
     models: [
-      BUILTIN_MODEL('claude-fable-5-1', 'Claude Fable 5.1'),
-      BUILTIN_MODEL('claude-opus-5-5', 'Claude Opus 5.5'),
-      BUILTIN_MODEL('claude-sonnet-5-5', 'Claude Sonnet 5.5'),
-      BUILTIN_MODEL('claude-haiku-5-5', 'Claude Haiku 5.5')
+      BUILTIN_MODEL_32K('claude-fable-5-1', 'Claude Fable 5.1'),
+      BUILTIN_MODEL_32K('claude-opus-5-5', 'Claude Opus 5.5'),
+      BUILTIN_MODEL_32K('claude-sonnet-5-5', 'Claude Sonnet 5.5'),
+      BUILTIN_MODEL_32K('claude-haiku-5-5', 'Claude Haiku 5.5')
     ]
   }
 ]

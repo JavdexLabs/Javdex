@@ -264,7 +264,8 @@ export default function VideoSampleGallery({
         <Modal
           title="删除样张"
           danger
-          confirmText={deleting ? '删除中...' : '删除'}
+          busy={deleting}
+          confirmText="删除样张"
           onConfirm={() => void deleteSample()}
           onCancel={() => {
             if (!deleting) setDeleteTarget(null)

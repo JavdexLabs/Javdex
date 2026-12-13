@@ -3,6 +3,7 @@
   "include": [
     "apps/web/src/**/*",
     "packages/contracts/src/webTypes.ts",
+    "packages/contracts/src/playbackDiscs.ts",
     "packages/contracts/src/imageVariants.ts",
     "packages/ui/src/**/*"
   ],

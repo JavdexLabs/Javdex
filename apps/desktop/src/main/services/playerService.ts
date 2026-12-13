@@ -11,10 +11,14 @@ import { getMediaLibrary } from '@library/db/mediaLibraryRepo'
 import { resourceLocatorRevision } from '@library/catalog/catalogPlay'
 import type { PlayResult } from '@shared/libraryTypes'
 import type { VideoResource } from '@shared/videoTypes'
+import { isHttpStrmResource } from '@shared/videoResourceLinks'
 import type { PlayGrant } from '@shared/protocol/play'
 import { isStructuredError } from '@shared/protocol/errors'
 import type { CatalogBackend } from '../application/catalogBackend'
-import type { PlaybackTarget } from '@shared/desktop/playback'
+import { canPlayBuiltinResource, type PlaybackTarget } from '@shared/desktop/playback'
+import type { ThisComputerSettings } from '@shared/desktop/settings'
+import { playbackStreamUrl } from '../player/strmPlayback'
+import { playbackFailure } from '../player/playbackFailure'
 
 interface PlayerServiceDependencies {
   getMediaLibrary: typeof getMediaLibrary
@@ -26,7 +30,7 @@ interface PlayerServiceDependencies {
   openExternal: (url: string) => Promise<void>
   showItemInFolder: (filePath: string) => void
   catalog?: CatalogBackend
-  readPlayerPath?: () => Promise<string | null>
+  readExternalPlayer?: () => Promise<Pick<ThisComputerSettings, 'playerPath' | 'useSystemPlayer'>>
   readPlayerPreference?: () => Promise<'builtin' | 'external'>
   openBuiltin?: (target: PlaybackTarget) => Promise<PlayResult>
   externalStarted?: (videoId: number, current: () => boolean) => Promise<void>
@@ -83,6 +87,7 @@ export function createPlayerService(
   const showItemInFolder =
     dependencies.showItemInFolder ?? ((filePath) => shell.showItemInFolder(filePath))
   const spawnPlayer = dependencies.spawnPlayer ?? spawnPlayerProgram
+  const readExternalPlayer = dependencies.readExternalPlayer ?? (async () => ({ playerPath: null, useSystemPlayer: true }))
   const catalog = dependencies.catalog
   const catalogKey = (): string => JSON.stringify([catalog?.mode, catalog?.identity, catalog?.generation])
   const captureOwner = (): (() => boolean) => {
@@ -100,37 +105,76 @@ export function createPlayerService(
     return null
   }
 
-  async function openLocalOrExternal(resource: VideoResource, current: () => boolean): Promise<PlayResult> {
-    if (resource.kind === 'local') {
-      if (!fileExists(resource.locator)) {
-        return { ok: false, fileMissing: true, error: '文件不存在' }
-      }
-      const playerPath = await dependencies.readPlayerPath?.()
-      if (!current()) return staleResult()
-      if (playerPath) return spawnPlayer(playerPath, [resource.locator])
-      const error = await openPath(resource.locator)
-      return error ? { ok: false, error } : { ok: true }
-    }
+  async function openExternalLink(locator: string): Promise<PlayResult> {
     try {
-      await openExternal(resource.locator)
+      await openExternal(locator)
       return { ok: true }
     } catch {
       return { ok: false, error: '系统无法打开该资源' }
     }
   }
 
+  async function openExternalStrm(resource: VideoResource, current: () => boolean): Promise<PlayResult> {
+    let locator: string
+    try { locator = playbackStreamUrl(resource.locator, 'strm') }
+    catch (error) { return { ok: false, error: playbackFailure(error, 'strmUrl').message } }
+    const { playerPath, useSystemPlayer = !playerPath } = await readExternalPlayer()
+    if (!current()) return staleResult()
+    if (catalog?.mode !== 'remote' && useSystemPlayer) return openExternalLink(locator)
+    if (!playerPath) {
+      return { ok: false, error: 'STRM 需要使用内置播放器，或手动指定支持网络播放的外部播放器' }
+    }
+    return spawnPlayer(playerPath, [locator])
+  }
+
+  async function openLocalOrExternal(resource: VideoResource, current: () => boolean): Promise<PlayResult> {
+    if (resource.kind === 'local') {
+      if (!fileExists(resource.locator)) {
+        return { ok: false, fileMissing: true, error: '文件不存在' }
+      }
+      const { playerPath, useSystemPlayer = !playerPath } = await readExternalPlayer()
+      if (!current()) return staleResult()
+      if (!useSystemPlayer) {
+        return playerPath ? spawnPlayer(playerPath, [resource.locator])
+          : { ok: false, error: '请在此电脑设置中指定外部播放器程序' }
+      }
+      const error = await openPath(resource.locator)
+      return error ? { ok: false, error } : { ok: true }
+    }
+    return openExternalLink(resource.locator)
+  }
+
   async function openPreferred(resource: VideoResource, libraryId: number, videoId: number, current: () => boolean, player?: 'external'): Promise<PlayResult> {
+    if (resource.is_missing) return { ok: false, error: '文件已缺失，请重新定位或选择其他资源' }
     if (!current()) return staleResult()
     if (resource.library_id !== libraryId || resource.video_id !== videoId) return { ok: false, error: '资源不属于所选影片或媒体库' }
-    if (resource.kind === 'local' && player !== 'external' && await dependencies.readPlayerPreference?.() === 'builtin') {
+    const strm = isHttpStrmResource(resource)
+    const direct = resource.kind === 'direct' && !strm
+    const preference = player ?? (canPlayBuiltinResource(resource) ? await dependencies.readPlayerPreference?.() : undefined)
+    if (!current()) return staleResult()
+    // The system URL handler is normally a browser. Only pass a video URL to a configured player.
+    let directPlayer: string | null = null
+    if (direct && preference === 'external') {
+      const { playerPath, useSystemPlayer } = await readExternalPlayer()
+      if (!current()) return staleResult()
+      if (catalog?.mode === 'remote' || !useSystemPlayer) directPlayer = playerPath
+      if (!directPlayer && player === 'external') return { ok: false, error: '请先指定支持网络播放的外部播放器' }
+    }
+    if (preference === 'builtin' || direct && !directPlayer) {
       // The native owner revalidates the target and obtains any remote grant itself.
       // An opening window is not evidence of actual playback and must not mark watch-later as played.
-      if (!current()) return staleResult()
       return dependencies.openBuiltin?.({ libraryId, videoId, resourceId: resource.id })
         ?? { ok: false, error: '内置播放不可用，请显式选择外部播放' }
     }
-    if (!current()) return staleResult()
-    const result = catalog?.mode === 'remote' ? await openRemoteResource(libraryId, videoId, resource, current) : await openLocalOrExternal(resource, current)
+    let result: PlayResult
+    if (directPlayer) {
+      let url: string
+      try { url = playbackStreamUrl(resource.locator, 'direct') }
+      catch (error) { return { ok: false, error: playbackFailure(error, 'directUrl').message } }
+      result = await spawnPlayer(directPlayer, [url])
+    } else if (strm) result = await openExternalStrm(resource, current)
+    else if (catalog?.mode === 'remote') result = await openRemoteResource(libraryId, videoId, resource, current)
+    else result = await openLocalOrExternal(resource, current)
     if (result.ok && current()) {
       try { await dependencies.externalStarted?.(videoId, current) }
       catch { console.warn('播放已开始，但未能从稍后观看移出影片') }
@@ -145,25 +189,9 @@ export function createPlayerService(
     current: () => boolean
   ): Promise<PlayResult> {
     if (resource.kind === 'web' || resource.kind === 'magnet' || resource.kind === 'ed2k') {
-      try {
-        await openExternal(resource.locator)
-        return { ok: true }
-      } catch {
-        return { ok: false, error: '系统无法打开该资源' }
-      }
+      return openExternalLink(resource.locator)
     }
-    if (resource.kind === 'direct') {
-      const playerPath = (await dependencies.readPlayerPath?.()) ?? null
-      if (!current()) return staleResult()
-      if (playerPath) return spawnPlayer(playerPath, [resource.locator])
-      try {
-        await openExternal(resource.locator)
-        return { ok: true }
-      } catch {
-        return { ok: false, error: '系统无法打开该资源' }
-      }
-    }
-    const playerPath = (await dependencies.readPlayerPath?.()) ?? null
+    const { playerPath } = await readExternalPlayer()
     if (!current()) return staleResult()
     if (!playerPath) {
       return { ok: false, error: '请在此电脑设置中指定播放器程序（例如 mpv）' }
@@ -215,14 +243,19 @@ export function createPlayerService(
             videoId
           })) as { resources?: Array<VideoResource & { locatorRevision?: string }> } | null
           const primary =
-            detail?.resources?.find((resource) => resource.is_primary === 1) ?? detail?.resources?.[0]
+            detail?.resources?.find((resource) => resource.is_primary === 1)
           if (!current()) return staleResult()
           if (!primary) return { ok: false, error: '影片没有可打开的资源' }
-          const resource = ((await catalog.queries.getResource({
+          if ((primary.part_number ?? 1) !== 1 || primary.is_missing) return { ok: false, error: '默认版本缺少首盘，请手动选择资源' }
+          const resource = await catalog.queries.getResource({
             libraryId,
             videoId,
             resourceId: primary.id
-          })) ?? primary) as VideoResource & { locatorRevision?: string }
+          })
+          if (!current()) return staleResult()
+          if (!resource || resource.id !== primary.id || !resource.is_primary || (resource.part_number ?? 1) !== 1 || resource.is_missing) {
+            return { ok: false, error: '默认版本已变化或首盘不可用，请刷新后手动选择资源' }
+          }
           return openPreferred(resource, libraryId, videoId, current)
         } catch (error) {
           return playError(error, '无法读取远程影片资源')
@@ -233,6 +266,7 @@ export function createPlayerService(
       if (!readVideo(videoId)) return { ok: false, error: '视频记录不存在' }
       const resource = readPrimaryResource(libraryId, videoId)
       if (!resource) return { ok: false, error: '影片没有可打开的资源' }
+      if ((resource.part_number ?? 1) !== 1) return { ok: false, error: '默认版本缺少首盘，请手动选择资源' }
       return openPreferred(resource, libraryId, videoId, current)
     },
     async openResource(libraryId, resourceId, videoId, player): Promise<PlayResult> {

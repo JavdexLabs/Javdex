@@ -45,6 +45,33 @@ afterEach(() => {
 })
 
 describe('DisplayModeProvider', () => {
+  it('keeps a toolbar ratio chosen during startup and restores the saved ratio if a later write fails', async (t) => {
+    const { DisplayModeProvider, useDisplayMode } = await import('./DisplayModeContext')
+    storage.set('coverDisplayMode', 'landscape')
+    let finish!: (value: object) => void
+    let fail!: (reason: Error) => void
+    const update = t.mock.method(window.api.settings, 'update', () => new Promise<object>((resolve, reject) => {
+      finish = resolve
+      fail = reject
+    }))
+    let display!: ReturnType<typeof useDisplayMode>
+    function Harness() { display = useDisplayMode(); return null }
+    await act(async () => { renderer = TestRenderer.create(<DisplayModeProvider><Harness /></DisplayModeProvider>) })
+    assert.equal(display.mode, 'landscape')
+    act(() => { void display.persistCoverMode('portrait') })
+    await act(async () => resolveSettings?.({ coverDisplayMode: 'portrait' }))
+    assert.equal(display.mode, 'portrait')
+    assert.deepEqual(update.mock.calls.map(call => call.arguments), [[{ coverDisplayMode: 'portrait' }]])
+    await act(async () => finish({ coverDisplayMode: 'portrait' }))
+    assert.equal(storage.has('coverDisplayMode'), false)
+
+    act(() => { void display.persistCoverMode('landscape') })
+    assert.equal(display.mode, 'landscape')
+    await act(async () => fail(new Error('write failed')))
+    assert.equal(display.mode, 'portrait')
+    assert.equal(display.coverSize, 'md')
+  })
+
   it('preserves the latest choice across out-of-order saves and restores the last saved size on failure', async (t) => {
     const { DisplayModeProvider, useDisplayMode } = await import('./DisplayModeContext')
     const requests: { resolve: (value: object) => void; reject: () => void }[] = []

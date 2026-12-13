@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3'
+import { upgradePlaybackVersions } from './playbackVersions'
 import { ensureDefaultExternalRating } from './externalRatings'
 import { normalizeActressName } from './actressNameNormalization'
 import { normalizeClassificationName } from '@shared/classificationNameNormalization'
@@ -17,6 +18,7 @@ import {
   CATALOG_IMAGE_UPLOAD_SCHEMA_SQL,
   CATALOG_TASK_SCHEMA_SQL,
   MEDIA_LIBRARY_CORE_SCHEMA_SQL,
+  LIBRARY_PLAYBACK_MIGRATION_SQL,
   MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL,
   MEDIA_LIBRARY_MEMBERSHIP_SCHEMA_SQL,
   MEDIA_LIBRARY_PENDING_SCAN_SCHEMA_SQL,
@@ -31,7 +33,7 @@ import {
   VIDEO_SOURCES_SCHEMA_SQL
 } from './schema'
 
-export const CURRENT_SCHEMA_VERSION = 22
+export const CURRENT_SCHEMA_VERSION = 23
 
 type Migration = {
   version: number
@@ -1557,7 +1559,18 @@ const MIGRATIONS: Migration[] = [
     }
   },
   { version: 21, migrate(database) { database.exec(CATALOG_MULTI_DEVICE_MIGRATION_SQL) } },
-  { version: 22, migrate(database) { database.exec(MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL) } }
+  { version: 22, migrate(database) { database.exec(MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL) } },
+  {
+    version: 23,
+    migrate(database) {
+      // The former NFO queue holds unassigned snapshots. A later scan rediscovers the files.
+      database.exec('DROP TABLE IF EXISTS pending_resource_identities')
+      // Earlier incremental upgrades also support partial, entity-only schemas.
+      if (!tableExists(database, 'videos') || !tableExists(database, 'video_resources')) return
+      database.exec(LIBRARY_PLAYBACK_MIGRATION_SQL)
+      upgradePlaybackVersions(database)
+    }
+  }
 ]
 
 function migrationForVersion(version: number): Migration | undefined {
@@ -1567,6 +1580,9 @@ function migrationForVersion(version: number): Migration | undefined {
 /** Initialise or upgrade the database schema. */
 export function migrateDatabase(database: Database.Database): void {
   const current = Number(database.pragma('user_version', { simple: true }) ?? 0)
+  if (current === 23 && tableExists(database, 'pending_resource_identities')) {
+    throw new Error('Database uses an unreleased schema 23 snapshot. Use its matching development build or restore a pre-upgrade backup; do not change user_version manually.')
+  }
   if (current === 21 && !columnNames(database, 'catalog_writer_credentials').has('name')) {
     throw new Error('Database uses an unreleased or incomplete schema 21 snapshot. Restore a released pre-upgrade backup; do not change user_version manually.')
   }
@@ -1610,6 +1626,7 @@ export function migrateDatabase(database: Database.Database): void {
       database.exec(SCHEMA_SQL)
       database.exec(CATALOG_MULTI_DEVICE_MIGRATION_SQL)
       database.exec(MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL)
+      database.exec(LIBRARY_PLAYBACK_MIGRATION_SQL)
       database.pragma(`user_version = ${CURRENT_SCHEMA_VERSION}`)
     })()
     return

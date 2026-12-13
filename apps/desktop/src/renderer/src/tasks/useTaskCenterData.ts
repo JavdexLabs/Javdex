@@ -22,7 +22,7 @@ export function useTaskCenterData() {
     const snapshot = await api.playback.subtitleTasks()
     if (snapshot.error) throw new Error(snapshot.error)
     return snapshot
-  }, staleTime: 1500, refetchInterval: 3000, enabled: local })
+  }, staleTime: 1500, refetchInterval: 3000 })
   const translations = useQuery({
     queryKey: [...TRANSLATION_TASKS_KEY, session.catalogId, session.serverId, session.generation, 'overview'],
     queryFn: () => api.metadataTranslation.list(),
@@ -30,11 +30,11 @@ export function useTaskCenterData() {
   })
   const pending = pendingInboxBadgeValue({ libraries: libraries.data, pendingVideoCount: video.data,
     actressConflictGroupCount: actress.data?.groupCount, isError: libraries.isError || video.isError || actress.isError })
-  const subtitleAttention = local ? (subtitles.data?.tasks ?? []).filter(subtitleNeedsAttention).length : 0
+  const subtitleAttention = (subtitles.data?.tasks ?? []).filter(subtitleNeedsAttention).length
   const translationAttention = translations.data?.attention ?? 0
-  const attention = (local && subtitles.isError) || (catalogReadsEnabled && translations.isError) ? 'error' : typeof pending !== 'number' ? pending
-    : (local && !subtitles.data) || (catalogReadsEnabled && !translations.data) ? 'loading' : pending + subtitleAttention + translationAttention
-  return { local, libraries, video, actress, subtitles, pending, attention, subtitleAttention, translations, translationAttention,
-    refresh: async () => { await Promise.allSettled([libraries.refetch(), video.refetch(), actress.refetch(), ...(local ? [subtitles.refetch()] : []),
+  const attention = subtitles.isError || (catalogReadsEnabled && translations.isError) ? 'error' : typeof pending !== 'number' ? pending
+    : !subtitles.data || (catalogReadsEnabled && !translations.data) ? 'loading' : pending + subtitleAttention + translationAttention
+  return { libraries, video, actress, subtitles, pending, attention, subtitleAttention, translations, translationAttention,
+    refresh: async () => { await Promise.allSettled([libraries.refetch(), video.refetch(), actress.refetch(), subtitles.refetch(),
       ...(catalogReadsEnabled ? [translations.refetch()] : [])]) } }
 }

@@ -7,6 +7,7 @@ import crypto from 'node:crypto'
 import { test } from 'node:test'
 import { createThisComputerSettingsStore, thisComputerSettingsPath } from '../apps/desktop/src/main/desktop/thisComputerSettingsStore.ts'
 import { prepareNonRecordingPlayback } from './playback-acceptance-settings.mjs'
+import { dockPlayback } from './playback-settings-ui.mjs'
 import { assertOrdinaryAcceptanceExit, closeAcceptanceAndSave } from './playback-acceptance-cleanup.mjs'
 import { captureAcceptanceImage, captureAcceptanceFrame, nativeEvidence, output } from './playback-acceptance-support.mjs'
 import { installCanvasSubmissionObserver, checkSyntheticCanvasFrame } from './windows-canvas-checks.mjs'
@@ -20,14 +21,14 @@ function localSrtPickerFixture({ value = 136, pixels = 1000 } = {}) {
     if (command.kind === 'presentation') state.presentation = command.value
   } } }
   const page = { evaluate: async (callback, args) => vm.runInNewContext(`(${callback.toString()})(args)`, { window: { api }, args }),
-    waitForTimeout: async () => {}, getByRole: (_role, { name }) => ({ isDisabled: async () => false, click: async () => {
+    waitForTimeout: async () => {}, getByRole: (role, { name }) => role === 'dialog' ? page : ({ isDisabled: async () => false, click: async () => {
       if (name === '选择本机外挂字幕') state.tracks.push({ type: 'sub', id: 2, codec: 'subrip', selected: true })
-      if (name === '收起到底栏') state.presentation = 'docked'
+      if (name === '返回') state.presentation = 'docked'
       if (name === '恢复展开') state.presentation = 'expanded'
       if (name === '全屏') state.presentation = 'fullscreen'
     } }) }
   let fullscreenPrefix, ready = false
-  const context = { assert, process, path, whiteBitmapCoverage, application: {}, page,
+  const context = { assert, process, path, whiteBitmapCoverage, application: {}, page, dockPlayback,
     // Filtered small glyphs can have substantial coverage without bright cores.
     sharp: file => ({ ensureAlpha: () => ({ raw: () => ({ toBuffer: async () =>
       Buffer.alloc(pixels * 4, Buffer.from(file.endsWith('-on.png') ? [value, value, value, 255] : [17, 17, 17, 255])) }) }) }),

@@ -1,0 +1,116 @@
+.bar {
+  display: flex;
+  flex: 0 0 var(--window-bar-height);
+  align-items: center;
+  min-width: 0;
+  margin-inline-start: calc(-1 * var(--sidebar-space));
+  padding-inline-end: calc(var(--window-safe-end) + var(--chrome-inset, 16px));
+  padding-block-end: calc(var(--window-bar-height) - var(--window-controls-height));
+  color: var(--text-primary);
+  user-select: none;
+  app-region: drag;
+}
+
+/* Let outside clicks reach open dialogs before the title bar resumes native dragging. */
+:where(body:has([aria-modal='true'], [role='dialog']:not([hidden]))) .bar {
+  app-region: no-drag;
+}
+
+.leading {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 max(var(--sidebar-space), calc(var(--window-safe-start) + 54px));
+  margin-inline-end: var(--window-history-gap, var(--form-field-gap));
+  padding-inline: max(var(--window-safe-start), 20px) 12px;
+}
+
+.brand {
+  margin-right: auto;
+  padding-left: var(--form-label-gap);
+}
+
+.leading > .toggle {
+  --icon-glyph-size: 19px;
+
+  border-radius: var(--radius-nav, var(--radius-md));
+  color: var(--text-secondary);
+  app-region: no-drag;
+}
+
+.cluster {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 2px;
+  border-radius: var(--radius-nav, var(--radius-md));
+  background: var(--surface-chrome, var(--surface-panel));
+  box-shadow: var(--shadow-chrome, inset 0 0 0 1px var(--border-subtle));
+  app-region: no-drag;
+}
+
+.cluster > [data-ui='icon-button'] {
+  --icon-glyph-size: 17px;
+
+  border-radius: var(--radius-nav, var(--radius-sm));
+}
+
+:is(.leading, .cluster) > [data-ui='icon-button']:where(:enabled):hover {
+  background: color-mix(in srgb, var(--text-primary) 9%, transparent);
+  color: var(--text-primary);
+}
+
+:is(.leading, .cluster) > [data-ui='icon-button']:where(:enabled):active {
+  background: color-mix(in srgb, var(--text-primary) 15%, transparent);
+}
+
+.heading {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  margin-inline: var(--form-field-gap);
+  gap: var(--form-field-gap);
+}
+
+.library {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--form-label-gap);
+}
+
+.libraryIcon {
+  flex: none;
+  color: var(--media-library-color, var(--text-muted));
+}
+
+.title {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accessory {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: var(--form-field-gap);
+}
+
+.accessory:empty {
+  display: none;
+}
+
+.accessory::before {
+  content: '';
+  flex: 0 0 1px;
+  height: 14px;
+  background: var(--border-strong);
+}

@@ -1,0 +1,314 @@
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--form-label-gap);
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.section + .section {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--form-field-gap);
+}
+
+.heading,
+.heading > h3,
+.tools,
+.disclosure,
+.status,
+.progress > div,
+.delay,
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--form-label-gap);
+}
+
+.heading {
+  min-height: var(--target-min);
+  justify-content: space-between;
+}
+
+.heading > h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.heading > :where(h3) > svg {
+  color: var(--text-accent);
+}
+
+.source {
+  display: flex;
+  align-items: center;
+  gap: var(--form-label-gap);
+  min-height: var(--control-h-sm);
+  padding-inline: var(--form-label-gap);
+  border-radius: var(--radius-control, var(--radius-md));
+  background: var(--surface-control);
+}
+
+.source > svg {
+  flex: none;
+}
+
+.source > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+.properties,
+.shortcuts {
+  display: grid;
+  gap: var(--form-label-gap);
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.properties {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--form-field-gap);
+}
+
+.properties > dd {
+  margin: 0;
+  text-align: right;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.passed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--focus-ring-space);
+  vertical-align: top;
+}
+
+.passed > svg {
+  color: var(--text-success);
+}
+
+.warning {
+  display: inline-block;
+  margin-left: var(--focus-ring-space);
+  padding-inline: var(--focus-ring-space);
+  border-radius: var(--radius-sm);
+  background: var(--surface-warning);
+  color: var(--text-warning);
+}
+
+.shortcuts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--focus-ring-space);
+}
+
+.keys {
+  display: flex;
+  align-items: center;
+  gap: var(--focus-ring-space);
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.keys > kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(var(--control-h-sm) * 0.75);
+  min-height: calc(var(--control-h-sm) * 0.75);
+  padding-inline: var(--form-label-gap);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-control);
+  color: var(--text-primary);
+  font: inherit;
+  line-height: 1;
+}
+
+.section > p,
+.details > p,
+.details > dl,
+.details > dl > dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.status {
+  align-items: flex-start;
+  font-variant-numeric: tabular-nums;
+}
+
+.status > svg {
+  flex: none;
+  margin-top: calc(var(--focus-ring-space) / 2);
+  color: var(--text-success);
+}
+
+.error {
+  color: var(--text-danger);
+}
+
+.fields,
+.fields > label,
+.row {
+  display: grid;
+  min-width: 0;
+  gap: var(--form-label-gap);
+}
+
+.fields {
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  margin-block: var(--focus-ring-space);
+}
+
+.fields > label {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.actions {
+  display: flex;
+  gap: var(--form-label-gap);
+}
+
+.actions > button {
+  flex: 1;
+  min-width: 0;
+  gap: var(--focus-ring-space);
+  padding-inline: var(--form-label-gap);
+}
+
+.tools,
+.disclosure,
+.delay {
+  gap: var(--focus-ring-space);
+}
+
+.disclosure {
+  flex: 1;
+  min-height: var(--target-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.disclosure:hover,
+.disclosure[aria-expanded='true'] {
+  color: var(--text-accent);
+}
+
+.disclosure > svg {
+  transition: transform var(--motion-fast);
+}
+
+.disclosure[aria-expanded='true'] > svg {
+  transform: rotate(90deg);
+}
+
+.details:not([hidden]) {
+  display: grid;
+  gap: var(--form-label-gap);
+  padding: var(--form-field-gap);
+  border-radius: var(--radius-md);
+  background: var(--surface-control);
+}
+
+.details > dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--focus-ring-space) var(--form-label-gap);
+}
+
+.details > dl > dd {
+  color: var(--text-primary);
+}
+
+.progress {
+  display: grid;
+  gap: var(--focus-ring-space);
+  font-variant-numeric: tabular-nums;
+}
+
+.progress > div {
+  justify-content: space-between;
+}
+
+.progress > span {
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.progress > div > progress {
+  flex: 1;
+  min-width: 0;
+  height: var(--focus-ring-space);
+  appearance: none;
+  border: 0;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+
+.progress > div > progress::-webkit-progress-bar {
+  background: var(--surface-progress-track);
+}
+
+.progress > div > progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: var(--radius-pill);
+}
+
+.row {
+  align-items: center;
+  grid-template-columns: calc(var(--target-min) * 2) minmax(0, 1fr);
+  margin-top: var(--focus-ring-space);
+}
+
+.stepper {
+  flex: 1;
+  justify-content: space-between;
+  gap: 0;
+  min-height: var(--control-h-sm);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control, var(--radius-md));
+  background: var(--surface-control);
+}
+
+.stepper > output {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (height <= 800px) {
+  .properties,
+  .shortcuts {
+    row-gap: var(--focus-ring-space);
+  }
+
+  .keys > kbd {
+    min-height: calc(var(--target-min) - var(--form-label-gap));
+  }
+}
+
+@media (width <= 760px) {
+  .keys > kbd {
+    padding-inline: var(--focus-ring-space);
+  }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .actions > button {
+    padding-inline: var(--focus-ring-space);
+  }
+}

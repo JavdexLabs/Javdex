@@ -31,6 +31,11 @@
   transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
 }
 
+.toolbar[data-state='saved'] {
+  border-color: transparent;
+  background: transparent;
+}
+
 .toolbar[data-long-action='true'] {
   --save-action-width: 72px;
 }
@@ -144,10 +149,11 @@ button.status:hover {
   outline-offset: -2px;
 }
 
-.save[data-state='dirty'],
+.save[data-state='dirty']:enabled,
 .save[data-state='saving'] {
-  background: var(--accent);
-  color: var(--text-on-accent);
+  background: var(--surface-nav-selected, var(--surface-selected));
+  color: var(--text-primary);
+  font-weight: var(--settings-fw-strong, 700);
 }
 
 .save[data-state='error'] {
@@ -172,8 +178,8 @@ button.status:hover {
   color: var(--text-primary);
 }
 
-.save[data-state='dirty']:hover {
-  background: var(--accent-hover);
+.save[data-state='dirty']:where(:enabled):hover {
+  background: color-mix(in srgb, var(--accent) 24%, var(--surface-control));
 }
 
 .live {
@@ -250,20 +256,20 @@ button.status:hover {
 }
 
 .technical {
+  --copy-width: 100px;
+
   position: relative;
   margin-top: var(--form-field-gap);
   border-top: 1px solid var(--border-subtle);
-  padding-top: var(--settings-gap-sm, 8px);
 }
 
 .technical summary {
   display: flex;
-  height: var(--control-h-sm);
+  min-height: var(--control-h-md);
   align-items: center;
   gap: var(--settings-gap-sm, 8px);
-  padding-right: 110px;
+  padding-inline: var(--form-field-gap);
   color: var(--text-secondary);
-  cursor: pointer;
   font-size: var(--settings-fs-secondary, 12px);
   list-style: none;
 }
@@ -280,16 +286,15 @@ button.status:hover {
   transform: none;
 }
 
-.technical summary:focus-visible {
-  outline: var(--focus-outline);
-  outline-offset: 1px;
+.technical[open] summary {
+  margin-inline-end: calc(var(--copy-width) + var(--form-label-gap));
 }
 
 .copy {
   position: absolute;
   right: 0;
-  top: var(--settings-gap-sm, 8px);
-  width: 100px;
+  top: calc((var(--control-h-md) - var(--control-h-sm)) / 2);
+  width: var(--copy-width);
   gap: var(--settings-gap-sm, 8px);
 }
 

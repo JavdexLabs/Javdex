@@ -4,7 +4,7 @@ import { runtimeDistributionAssets } from './runtimeDistributionAssets'
 
 /** Fixed upstream releases and repository revisions, never resolve `latest` at installation. */
 export interface AiRuntimeAsset {
-  id: 'whisper' | 'translator' | 'ffmpeg' | 'kotoba' | 'translation-model' | 'vad' | 'cuda'
+  id: 'whisper' | 'translator' | 'ffmpeg' | 'kotoba' | 'translation-model' | 'vad' | 'cuda' | 'speech-cpp' | 'haas-vad' | 'haas'
   label: string
   url: string
   sha256: string
@@ -51,4 +51,55 @@ export function aiRuntimeAssets(target: AiRuntimeTarget = currentAiRuntimeTarget
   if (target.platform === 'win32' && target.arch === 'x64') return LOCAL_MODEL_ASSETS
   if (!aiRuntimeTargetSupported(target)) return portableAssets
   return [...runtimeDistributionAssets(target), ...portableAssets]
+}
+
+export type HaasRuntimeBackend = 'cpu' | 'metal' | 'vulkan'
+export const HAAS_RUNTIME_PLATFORM_MESSAGE = 'Haas-ja-v1.0 支持 Windows x64、macOS 15+（Apple 芯片）和 Linux x64'
+export const HAAS_RUNTIME_NOTICE = 'speech.cpp 0.12.0: MIT (https://github.com/nyosegawa/speech.cpp/blob/v0.12.0/LICENSE)\n'
+export const HAAS_MODEL_NOTICE = 'Haas-ja-v1.0: Apache-2.0, Third Intelligence (https://huggingface.co/third-intelligence/Haas-ja-v1.0); GGUF conversion by sakasegawa.\n'
+export const HAAS_VAD_NOTICE = 'Silero VAD v6.2: MIT (https://github.com/snakers4/silero-vad); GGUF conversion by sakasegawa.\n'
+export const WINDOWS_WHISPER_VULKAN_ARCHIVE = {
+  filename: 'whisper-b5130-r1-win32-x64-vulkan.zip', bytes: 18095994,
+  sha256: '4ebbd89cd9ce82685482b7c63be1ebeb13f5d91ee1e46c451f76bc809b36bfc5',
+  expandedBytes: 58161361, url: 'https://github.com/JavdexLabs/javdex-runtime/releases/download/whisper-b5130-r1/whisper-b5130-r1-win32-x64-vulkan.zip'
+} as const
+// Both the original two-download layout and the combined package contain these exact files.
+export const WINDOWS_HAAS_SPLIT_ENGINE_SHA256 = '5270153c3ba690953a29469188c537fe3e801330ba52cae02dd525e298b2b5a9'
+export const WINDOWS_HAAS_ENGINE_FILES = {
+  'speech.exe': '651c565c693b86ea7e7b8529a689d9505597e87523e67b61a0004eff63e9f245',
+  'speech.dll': '53587795cb33623a0bc7e2a8b8c3b27cc738c7a70db236e44e1cb284ca28c285'
+} as const
+export const WINDOWS_HAAS_LOADER_FILES = {
+  'vulkan-1.dll': '31862137c4179dcdbba782760f3e401f9fb526477947079d7f63987864f9b0eb',
+  'LICENSE-vulkan-loader.txt': '43c0a37e6a0fa7ff3c843b3ec5a4fac84b712558ddac103fbd4c1649662a9ece'
+} as const
+
+const haasRelease = 'https://github.com/JavdexLabs/javdex-runtime/releases/download/speech-0.12.0-r1'
+const haasEngines = new Map<string, { filename: string; backend: HaasRuntimeBackend; bytes: number; sha256: string }>([
+  ['win32-x64', { filename: 'speech-0.12.0-r1-win32-x64-vulkan.zip', backend: 'vulkan', bytes: 29589262,
+    sha256: '38c66e83c08d3521d320d8134b95627f09d10593f1556572e9d44a883f7308fc' }],
+  ['darwin-arm64', { filename: 'speech-0.12.0-macos-arm64-metal.zip', backend: 'metal', bytes: 6348450,
+    sha256: 'ad996ece16f77800b832db1dd54c87c0d8309db1cca357aeec5d9f81ed954879' }],
+  ['linux-x64', { filename: 'speech-0.12.0-linux-x64-cpu.zip', backend: 'cpu', bytes: 6590101,
+    sha256: '1878b161da41d766d882351377df2c2f51a7da15d99903c2813f71c24cdb8dab' }]
+])
+export const haasRuntimeBackend = ({ platform, arch }: AiRuntimeTarget): HaasRuntimeBackend | undefined => haasEngines.get(`${platform}-${arch}`)?.backend
+/** The pinned Metal executable declares macOS 15 as LC_BUILD_VERSION's minimum. */
+export function haasRuntimeTargetSupported(target: AiRuntimeTarget, hostVersion?: string | null): boolean {
+  if (!haasRuntimeBackend(target)) return false
+  return target.platform !== 'darwin' || hostVersion === undefined || Number(hostVersion?.split('.')[0]) >= 24
+}
+
+export function haasRuntimeAssets({ platform, arch }: AiRuntimeTarget): AiRuntimeAsset[] {
+  const pin = haasEngines.get(`${platform}-${arch}`)
+  if (!pin) return []
+  const filename = 'silero-vad-309K-v6.2-F32.gguf'
+  return [
+    { id: 'speech-cpp', label: 'Haas 语音引擎', filename: pin.filename, archive: true,
+      bytes: pin.bytes, expandedBytes: 256 * 1024 ** 2, url: `${haasRelease}/${pin.filename}`, sha256: pin.sha256,
+      ...(platform === 'win32' && { legacyInstalledIdentity: WINDOWS_HAAS_SPLIT_ENGINE_SHA256 }) },
+    { id: 'haas-vad', label: 'Haas 语音检测模型', filename, bytes: 1238624,
+      model: { family: 'silero-vad-v6.2', publisher: 'sakasegawa', revision: '7fcb7aa2a70c312f8579fc987b3e1cdecf9321ca', precision: 'F32', format: 'GGUF' },
+      url: `${haasRelease}/${filename}`, sha256: '2fc312514e5fc4fa4ffd02b25c76a4853fa4130e8fb9777d01502183b01238cb' }
+  ]
 }

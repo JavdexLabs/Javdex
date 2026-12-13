@@ -8,19 +8,19 @@
     'PingFang SC',
     'Microsoft YaHei',
     sans-serif;
-  --surface-base: #151719;
-  --surface-panel: #1b1e20;
-  --surface-elevated: #232729;
-  --surface-control: #292e30;
-  --surface-control-hover: #343b3d;
-  --surface-selected: #283d37;
-  --text-primary: #f0f2f1;
-  --text-secondary: #b9c0bd;
-  --text-muted: #8f9994;
-  --text-accent: #8fd2b3;
+  --surface-base: #101113;
+  --surface-panel: #17191c;
+  --surface-elevated: #202329;
+  --surface-control: #262a32;
+  --surface-control-hover: #303642;
+  --surface-selected: #24374b;
+  --text-primary: #f0f2f5;
+  --text-secondary: #abb3bf;
+  --text-muted: #8995a3;
+  --text-accent: #7fb0dc;
   --text-danger: #ffa9a4;
-  --border-subtle: #303638;
-  --border-strong: #596460;
+  --border-subtle: #363c46;
+  --border-strong: #575f6c;
   --focus-outline: 2px solid var(--text-accent);
   --focus-ring: 0 0 0 1px var(--text-accent);
   --focus-input-ring: 0 0 0 3px color-mix(in srgb, var(--text-accent) 18%, transparent);

@@ -1,14 +1,40 @@
+.favorite {
+  --poster-mark: color-mix(in srgb, var(--text-on-media) 65%, var(--danger));
+}
+
 .watch {
-  position: absolute;
-  right: 6px;
-  top: 6px;
-  z-index: 5;
+  --poster-mark: color-mix(in srgb, var(--text-on-media) 65%, var(--accent));
 }
 
-.favorite.favorite {
-  color: var(--danger);
+.heart {
+  fill-opacity: 0;
+  transform-origin: center;
+  transition: fill-opacity var(--motion-med), transform var(--motion-med);
 }
 
-.selected.selected {
-  color: var(--text-accent);
+.favorite[aria-pressed='true'] .heart {
+  fill-opacity: 1;
+  transform: scale(1.12);
+}
+
+.hands {
+  transform-origin: center;
+  transition: opacity var(--motion-fast), transform var(--motion-med);
+}
+
+.check {
+  opacity: 0;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: opacity var(--motion-fast), stroke-dashoffset var(--motion-med);
+}
+
+.watch[aria-pressed='true'] .hands {
+  opacity: 0;
+  transform: rotate(35deg);
+}
+
+.watch[aria-pressed='true'] .check {
+  opacity: 1;
+  stroke-dashoffset: 0;
 }

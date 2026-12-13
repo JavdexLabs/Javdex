@@ -92,12 +92,11 @@ export default function ConflictMergeActressesModal({
     setFinalMainNameActressId(null)
   }
 
+  const keeper = pair.find((actor) => actor.actressId === keepActressId)
+  const merged = pair.find((actor) => actor.actressId !== keepActressId)
+  const finalNameActor = pair.find((actor) => actor.actressId === finalMainNameActressId)
   const confirm = (): void => {
-    if (!confirmEnabled) return
-    const keeper = pair.find((actor) => actor.actressId === keepActressId)
-    const merged = pair.find((actor) => actor.actressId !== keepActressId)
-    const finalNameActor = pair.find((actor) => actor.actressId === finalMainNameActressId)
-    if (!keeper || !merged || !finalNameActor) return
+    if (!confirmEnabled || !keeper || !merged || !finalNameActor) return
     onConfirm({
       keepActressId: keeper.actressId,
       keepActressRevision: keeper.revision,
@@ -112,7 +111,13 @@ export default function ConflictMergeActressesModal({
       title="合并演员档案"
       size="md"
       danger
-      confirmText={busy ? '合并中…' : '确认合并'}
+      layout="form"
+      actionHint={keeper && merged ? (
+        <span title={`${merged.mainName} → ${keeper.mainName}`}>
+          {merged.mainName} → 保留 {keeper.mainName}{finalNameActor ? ` · 主名 ${finalNameActor.mainName}` : ''}
+        </span>
+      ) : undefined}
+      confirmText="确认合并"
       confirmDisabled={!confirmEnabled || busy}
       busy={busy}
       closeDisabled={busy}

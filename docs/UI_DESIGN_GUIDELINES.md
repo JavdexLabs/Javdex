@@ -2,6 +2,8 @@
 
 本项目是高密度本地媒体库工具，界面目标不是营销展示，而是帮助用户快速扫描、过滤、编辑和维护大量条目。设计上采用“安静、紧凑、可预期”的桌面工具风格。
 
+桌面提供经典模式和液态玻璃模式。模式切换、白天与夜晚配色、材质层级、组件覆盖和回退规则见[桌面界面模式与液态玻璃设计规范](DESKTOP_LIQUID_GLASS.md)。
+
 ## Design Principles
 
 1. 内容优先。海报、番号、标题、演员、标签和状态是主视觉，装饰只用于区分层级。
@@ -53,7 +55,7 @@
 - Filter popover: grouped fields, short labels, reset/apply actions at the bottom, selected filters mirrored as removable chips.
 - Cards: 8px radius maximum for repeated media/facet cards, hover may change border/elevation but must not resize layout.
 - Buttons: primary only for committing or starting major actions; ghost for low-emphasis actions; danger never filled unless destructive confirmation is explicit.
-- Modals: 12px radius, 同一次打开期间保持外框宽高和位置稳定，尺寸受视口约束；正文内部滚动，操作栏末端对齐。具体规则见下方 Layout stability。
+- 弹窗外框沿用 `--radius-overlay`，经典模式 12px，液态玻璃模式 19px。同一次打开期间保持外框宽高和位置稳定，尺寸受视口约束；正文内部滚动，操作栏末端对齐。具体规则见下方 Layout stability。
 - Scroll containers: use `scrollbar-gutter: stable` for scrollable panes, lists, logs, code blocks, and popovers. Avoid `stable both-edges` inside dense panels because it creates unnecessary left/right whitespace; reserve it only for rare centered layouts that truly need symmetric gutters. Pair stable gutters with fixed min/max dimensions so loading, filtering, or expanding content never changes the container width. When a scroll container contains bordered cards, sections, logs, or code blocks, keep only a small inner gap between content and the scrollbar track so the thumb never visually covers borders.
 - Text areas: multiline text inputs must reserve a stable scrollbar gutter by default. The readable text column must not rewrap or become narrower when the user types enough content to make the textarea scroll.
 - Focus clipping: scroll/clip containers around form controls must reserve `--focus-ring-space` on every edge. Shared form modals provide this space with padding and compensating margins; custom body styles must preserve it. Do not remove scrolling or replace the outer focus ring to hide clipping.

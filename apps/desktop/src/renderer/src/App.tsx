@@ -197,6 +197,9 @@ function AppContent(): JSX.Element {
                           />
                         ))
                       )}
+                      {/* Let SettingsPage canonicalize legacy links before the wildcard redirects to overview. */}
+                      <Route path="network/mode" element={<SettingsSectionOutlet />} />
+                      <Route path="models/advanced" element={<SettingsSectionOutlet />} />
                       <Route path="plugin-dev" element={<SettingsPluginDevOutlet />} />
                       <Route
                         path="*"
@@ -210,7 +213,11 @@ function AppContent(): JSX.Element {
                         <Route path={ROUTE_SEGMENT.detailActress} element={<ActressDetailPage fromVideo />} />
                       </Route>
                     </Route>
-                    <Route path={ROUTE_PATH.tasks} element={<TaskCenterPage />} />
+                    <Route path={ROUTE_PATH.tasks} element={<TaskCenterPage />}>
+                      <Route path={ROUTE_SEGMENT.scanTaskVideo} element={<DetailPage />}>
+                        <Route path={ROUTE_SEGMENT.detailActress} element={<ActressDetailPage fromVideo />} />
+                      </Route>
+                    </Route>
                     <Route path="*" element={<Navigate to={ROUTE_PATH.home} replace />} />
                   </Routes>
                   </Layout>

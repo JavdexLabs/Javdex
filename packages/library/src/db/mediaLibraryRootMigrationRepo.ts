@@ -268,22 +268,6 @@ function assertNoTargetDataConflicts(
       '目标媒体库已存在同路径的待处理扫描资源。'
     )
   }
-  const duplicatePendingIdentity = database
-    .prepare(
-      `SELECT moving.normalized_path
-         FROM pending_resource_identities moving
-         JOIN pending_resource_identities target
-           ON target.library_id = ? AND target.normalized_path = moving.normalized_path
-        WHERE moving.library_id = ? AND moving.root_id = ?
-        LIMIT 1`
-    )
-    .get(targetLibraryId, sourceLibraryId, rootId)
-  if (duplicatePendingIdentity) {
-    throw new MediaLibraryRepoError(
-      'VALIDATION_FAILED',
-      '目标媒体库已存在同路径的资源身份待办。'
-    )
-  }
 }
 
 function readCounts(
@@ -323,13 +307,9 @@ function readCounts(
                 AND source_membership.video_id = moving.video_id AND source_membership.is_pinned = 0
             )) AS source_memberships_becoming_resource_less,
         (SELECT COUNT(DISTINCT group_id) FROM pending_scan_resources
-          WHERE library_id = @sourceLibraryId AND root_id = @rootId) +
-        (SELECT COUNT(*) FROM pending_resource_identities
           WHERE library_id = @sourceLibraryId AND root_id = @rootId)
           AS pending_scan_group_count,
         (SELECT COUNT(*) FROM pending_scan_resources
-          WHERE library_id = @sourceLibraryId AND root_id = @rootId) +
-        (SELECT COUNT(*) FROM pending_resource_identities
           WHERE library_id = @sourceLibraryId AND root_id = @rootId)
           AS pending_scan_resource_count,
         (SELECT COUNT(DISTINCT source_group.id)
@@ -374,8 +354,6 @@ function readImpactRevision(
       WHERE library_id IN (@sourceLibraryId, @targetLibraryId) ORDER BY library_id, id`,
     `SELECT * FROM pending_scan_resources
       WHERE library_id IN (@sourceLibraryId, @targetLibraryId) ORDER BY library_id, id`,
-    `SELECT * FROM pending_resource_identities
-      WHERE library_id IN (@sourceLibraryId, @targetLibraryId) ORDER BY library_id, id`,
     `SELECT * FROM library_unrecognized_files
       WHERE library_id IN (@sourceLibraryId, @targetLibraryId)
       ORDER BY library_id, normalized_path`,
@@ -396,6 +374,9 @@ function readPreview(
   const targetLibraryId = positiveId(input.targetLibraryId, '目标媒体库 ID')
   const rootId = positiveId(input.rootId, '来源目录 ID')
   requireDifferentLibraries(sourceLibraryId, targetLibraryId)
+  if (database.prepare("SELECT 1 FROM media_libraries WHERE id IN (?,?) AND production_type='personal'").get(sourceLibraryId,targetLibraryId)) {
+    throw new Error('个人拍摄库不允许跨库迁移目录')
+  }
   const source = requireActiveLibrary(database, sourceLibraryId)
   const target = requireActiveLibrary(database, targetLibraryId)
   const root = requireMovableRoot(database, sourceLibraryId, rootId)
@@ -610,23 +591,6 @@ function moveUnrecognizedFiles(
   return count
 }
 
-function movePendingResourceIdentities(
-  database: Database.Database,
-  sourceLibraryId: number,
-  targetLibraryId: number,
-  sourceRootId: number,
-  targetRootId: number,
-  timestamp: string
-): number {
-  return database
-    .prepare(
-      `UPDATE pending_resource_identities
-          SET library_id = ?, root_id = ?, revision = revision + 1, updated_at = ?
-        WHERE library_id = ? AND root_id = ?`
-    )
-    .run(targetLibraryId, targetRootId, timestamp, sourceLibraryId, sourceRootId).changes
-}
-
 function moveHistoricalCleanupJobs(
   database: Database.Database,
   sourceLibraryId: number,
@@ -776,13 +740,6 @@ export function createMediaLibraryRootMigrationRepo(
         for (const videoId of movedVideoIds) pruneEmptyVideoMembership(input.sourceLibraryId, videoId, database)
 
         const movedPendingScanResourceCount = movePendingScanResources(
-          database,
-          input.sourceLibraryId,
-          input.targetLibraryId,
-          input.rootId,
-          targetRootId,
-          timestamp
-        ) + movePendingResourceIdentities(
           database,
           input.sourceLibraryId,
           input.targetLibraryId,

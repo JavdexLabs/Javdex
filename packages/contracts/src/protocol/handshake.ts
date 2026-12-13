@@ -11,6 +11,7 @@ export interface HandshakeCapabilities {
   writerBound: boolean
   browserEnabled: boolean
   managementEnabled: true
+  videoSubtitleFiles?: true
 }
 
 export interface HandshakeResult extends ProtocolVersions {

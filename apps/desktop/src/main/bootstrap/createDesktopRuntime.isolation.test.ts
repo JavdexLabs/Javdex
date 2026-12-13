@@ -27,7 +27,6 @@ import { ipcMutation } from '../application/mutationContext'
 
 function createDesktopRuntime(...args: Parameters<typeof createRuntime>) {
   return createRuntime(args[0], args[1], {
-    detectDefaultPlayer: async () => ({ status: 'unavailable', message: 'No system association in this test' }),
     ...args[2], verifyCertificate: async () => {}
   })
 }

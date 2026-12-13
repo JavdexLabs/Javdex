@@ -185,7 +185,6 @@ export default function VideoTagPanel({
           className={styles.addButton}
           icon={<Plus {...UI_ICON} />}
           label="添加自定义标签"
-          title="添加自定义标签"
           disabled={busy}
           onClick={() => setAddForVideoId(videoId)}
         />
@@ -195,8 +194,9 @@ export default function VideoTagPanel({
         <Modal
           title="添加自定义标签"
           hint="输入新名称创建，或从下方选择已有标签快速添加。"
-          size="md"
-          className={styles.modal}
+          size="sm"
+          layout="picker"
+          bodyOverflow="hidden"
           bodyClassName={styles.modalBody}
           confirmText="添加"
           busy={busy}
@@ -294,7 +294,7 @@ export default function VideoTagPanel({
         <Modal
           title="移除自定义标签"
           danger
-          confirmText="移除"
+          confirmText="移除标签"
           busy={busy}
           confirmDisabled={busy}
           onConfirm={() => removeTag(removeTarget)}

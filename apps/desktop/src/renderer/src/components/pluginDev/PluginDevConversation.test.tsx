@@ -57,6 +57,7 @@ describe('PluginDevConversation history controls', () => {
       true
     )
     assert.match(renderer?.root.findByType('textarea').props.placeholder ?? '', /具体反馈/)
+    assert.equal(renderer?.root.findByProps({ 'data-context-metric': 'active' }).findByType('strong').children.join(''), '0.0k / 256k')
     const continueButton = renderer?.root
       .findAllByType('button')
       .find((button) => renderedText(button) === '继续 Agent')
@@ -296,6 +297,7 @@ describe('PluginDevConversation history controls', () => {
 
     const tooltip = renderer?.root.findByProps({ role: 'tooltip' })
     assert.ok(tooltip)
+    assert.equal(tooltip.findByProps({ 'data-context-metric': 'active' }).findByType('strong').children.join(''), '16k / 128k')
     for (const metric of [
       'active',
       'total',

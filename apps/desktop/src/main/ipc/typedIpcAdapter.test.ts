@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { IPC } from '@shared/ipc-channels'
+import { DEFAULT_VIDEO_BADGES } from '@shared/settingsTypes'
 import type { VideoIpcContract } from '@shared/videoIpcContract'
 import { createTypedEventAdapter, createTypedIpcAdapter } from './typedIpcAdapter'
 import { structuredError } from '@shared/protocol/errors'
@@ -216,6 +217,24 @@ describe('typed IPC adapter', () => {
     }
   })
 
+  it('accepts independent boolean toggles for every poster badge category', () => {
+    const schema = appIpcSchemas[IPC.SETTINGS_UPDATE]
+    for (const key of Object.keys(DEFAULT_VIDEO_BADGES)) {
+      assert.equal(schema.safeParse([{ [key]: false }]).success, true, key)
+      assert.equal(schema.safeParse([{ [key]: 'false' }]).success, false, key)
+    }
+  })
+
+  it('keeps classic themes and glass tones separate at the settings boundary', () => {
+    const schema = appIpcSchemas[IPC.SETTINGS_UPDATE]
+    assert.equal(schema.safeParse([{ theme: 'warm', appearanceMode: 'glass', glassTone: 'night' }]).success, true)
+    assert.equal(schema.safeParse([{ appearanceMode: 'classic' }]).success, true)
+    assert.equal(schema.safeParse([{ glassTone: 'day' }]).success, true)
+    for (const patch of [{ appearanceMode: 'auto' }, { glassTone: 'graphite' }, { theme: 'glass-day' }]) {
+      assert.equal(schema.safeParse([patch]).success, false)
+    }
+  })
+
   it('keeps legacy model limits out of the generic settings mutation contract', () => {
     const schema = appIpcSchemas[IPC.SETTINGS_UPDATE]
     assert.equal(schema.safeParse([{ pluginDevAgentMaxTurns: 0 }]).success, false)
@@ -268,6 +287,13 @@ describe('typed IPC adapter', () => {
 
   it('accepts only the structured model-management command vocabulary', () => {
     const schema = appIpcSchemas[IPC.SETTINGS_MODEL_MANAGEMENT_APPLY]
+    const add = { type: 'add-model', connectionId: 'connection:test', modelId: 'chat', name: 'Chat' }
+    for (const verifiedOutputTokens of [undefined, 32_768, 0, -1, 1.5, '32768']) {
+      const result = schema.safeParse([{
+        expectedRevision: 'revision-1', command: { ...add, verifiedOutputTokens }
+      }])
+      assert.equal(result.success, verifiedOutputTokens === undefined || verifiedOutputTokens === 32_768)
+    }
     assert.equal(schema.safeParse([{
       expectedRevision: 'revision-1',
       command: {

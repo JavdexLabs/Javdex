@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { chromium } from 'playwright-core'
+import { standaloneVersion } from './web-resource-fixture.mjs'
 import { tabTo } from './web-keyboard-journey.mjs'
 
 const root = path.resolve('out/web')
@@ -78,6 +79,7 @@ try {
     page.on('pageerror', error => errors.push(error.message))
     let mode = 'loading', heldDetail, attempts = 0
     const resource = { id: 1, libraryId: 1, isPrimary: true, name: '很长的主资源名称'.repeat(5), kind: 'local',
+      ...standaloneVersion(1),
       playable: true, reason: null, mime: 'video/webm', format: 'WEBM', durationSeconds: 123, sizeBytes: 456,
       libraryName: '合成媒体库', downloadUrl: null, link: null }
     const film = { id: 17, title: '长中文影片标题与多行文本'.repeat(4), code: 'STYLE-17', cover: '/detail-fixture-cover',
@@ -105,6 +107,13 @@ try {
           headers: { 'Accept-Ranges': 'bytes', ...(range ? { 'Content-Range': `bytes ${start}-${end}/${movie.length}` } : {}) }, body: movie.subarray(start, end + 1) })
       }
       if (pathname === '/api/videos/17') {
+        if (mode === 'versions') return route.fulfill({ json: {
+          ...film, title: '海岸公路', code: '', personal: true, actresses: [], images: [], tags: [],
+          resources: [
+            { ...resource, versionGroupId: 1, versionTitle: '旅行影像完整版', versionTags: ['4K', 'VR'], partNumber: 1, nextPartId: 2 },
+            { ...resource, versionGroupId: 1, name: '日落与海风.mp4', id: 2, isPrimary: false, versionTitle: '旅行影像完整版', versionTags: ['1080p', 'VR'], partNumber: 2 }
+          ]
+        } })
         if (mode === 'loading') { heldDetail = route; return }
         if (mode === 'read-error' && attempts++ === 0) return route.fulfill({ status: 503, json: { error: '合成详情读取失败' } })
         return route.fulfill({ json: mode === 'empty' ? { ...film, cover: null, releaseDate: null, duration: null, rating: 0,
@@ -132,17 +141,85 @@ try {
       await snapshot(page, `${width}-actor-press`)
       await page.mouse.up()
     }
-    for (const state of ['fallback', 'empty', 'play-error', 'read-error']) {
+    for (const state of ['versions', 'fallback', 'empty', 'play-error', 'read-error']) {
       // Reset the actual document before changing fixture responses. Same-hash SPA
       // navigation can reuse the mounted detail and intentionally not refetch it.
       await page.goto(base)
       await page.reload()
-      await page.getByRole('heading', { name: '发现你的收藏', exact: true }).waitFor()
+      await page.getByRole('heading', { name: '发现', exact: true }).waitFor()
       mode = state
       const loaded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/videos/17')
       await page.goto(`${base}/#/browse/video/17`)
       await loaded
-      if (state === 'read-error') {
+      if (state === 'versions') {
+        const caption = page.locator('video + p')
+        const discs = number => page.getByRole('button', { name: '切换分盘，当前 CD' + number })
+        await discs(1).waitFor()
+        for (const text of ['旅行影像完整版', '4K', 'VR']) await caption.getByText(text, { exact: true }).waitFor()
+        assert.equal(await page.getByRole('button', { name: '下一盘' }).count(), 0)
+        const secondDisc = page.getByRole('button', { name: '播放 日落与海风.mp4' })
+        for (const text of ['旅行影像完整版', '1080p', 'VR']) await secondDisc.getByText(text, { exact: true }).waitFor()
+        const bounds = await secondDisc.boundingBox()
+        assert.ok(bounds.height >= 48 && bounds.width >= 48 && bounds.x + bounds.width <= width)
+        assert.ok(await secondDisc.evaluate(el => el.scrollWidth <= el.clientWidth))
+        await snapshot(page, `${width}-versions`)
+        await secondDisc.click()
+        await page.locator('video[src$="/media/2"]').waitFor()
+        await discs(2).waitFor()
+        await caption.getByText('1080p', { exact: true }).waitFor()
+        assert.equal(await caption.getByText('4K', { exact: true }).count(), 0)
+        assert.equal(await secondDisc.getAttribute('aria-pressed'), 'true')
+        await discs(2).click()
+        const panel = page.getByRole('dialog', { name: '切换分盘' })
+        const toggle = panel.getByRole('switch', { name: '自动连播' })
+        assert.equal(await toggle.getAttribute('aria-checked'), 'true')
+        await toggle.click()
+        assert.equal(await toggle.getAttribute('aria-checked'), 'false')
+        await panel.screenshot({ path: path.join(output, width + '-disc-menu.png') })
+        await toggle.click()
+        await panel.getByRole('button', { name: /^CD1/ }).click()
+        await discs(1).waitFor()
+        await page.waitForFunction(() => document.querySelector('video')?.readyState >= 2)
+        const before = await page.evaluate(() => history.length)
+        if (!touch) {
+          await page.getByRole('button', { name: '全屏播放' }).click()
+          await page.waitForFunction(() => document.fullscreenElement)
+        }
+        const player = page.locator('video')
+        await player.evaluate(el => { el.pause(); el.playbackRate = 1.5; el.currentTime = 0.5 })
+        const at = async (disc, position) => {
+          await discs(disc).waitFor({ timeout: 5000 })
+          await page.waitForFunction(t => {
+            const el = document.querySelector('video')
+            return el?.readyState >= 2 && !el.seeking && el.paused && Math.abs(el.currentTime - t) < 0.1
+          }, position, { timeout: 5000 })
+          assert.equal(await player.evaluate(el => el.playbackRate), 1.5)
+        }
+        await at(1, 0.5)
+        await player.press('ArrowRight')
+        await at(2, 2.5)
+        await player.press('ArrowLeft')
+        await at(1, 0.5)
+        assert.equal(await page.evaluate(() => history.length), before)
+        await player.evaluate(el => { el.playbackRate = 0.25; return el.play() })
+        for (const [key, disc, start] of [['ArrowRight', 2, 2.45], ['ArrowLeft', 1, 0.45]]) {
+          await player.press(key)
+          await discs(disc).waitFor({ timeout: 5000 })
+          await page.waitForFunction(t => {
+            const el = document.querySelector('video')
+            return el?.readyState >= 2 && !el.seeking && !el.paused && el.currentTime >= t && el.playbackRate === 0.25
+          }, start, { timeout: 5000 })
+        }
+        await player.evaluate(el => { el.playbackRate = 1.5; el.currentTime = 2.5; return el.play() })
+        await discs(2).waitFor({ timeout: 5000 })
+        await page.waitForFunction(() => !document.querySelector('video').paused)
+        assert.equal(await page.locator('video').evaluate(el => el.playbackRate), 1.5)
+        assert.equal(await page.evaluate(() => history.length), before)
+        if (!touch) {
+          await page.getByRole('button', { name: '退出全屏' }).click()
+          await page.waitForFunction(() => !document.fullscreenElement)
+        }
+      } else if (state === 'read-error') {
         await page.getByRole('alert').filter({ hasText: '合成详情读取失败' }).waitFor()
         await snapshot(page, `${width}-read-error`)
         await page.getByRole('button', { name: '重试', exact: true }).click()

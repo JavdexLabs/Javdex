@@ -1,10 +1,12 @@
+import { createResolutionProbe } from './resolutionProbe'
+import { createManualCovers } from './manualCovers'
 import { createPlaybackEngine } from './playbackEngine'
-import { app, dialog, shell, powerSaveBlocker, powerMonitor, type BrowserWindow } from 'electron'
+import { app, dialog, shell, powerSaveBlocker, powerMonitor, type BrowserWindow, type Event } from 'electron'
 import path from 'node:path'
 import type { CatalogBackend } from '../application/catalogBackend'
 import { removePlayedWatchLater } from '../application/watchLaterPlayback'
 import { createPlaybackSession } from './playbackSession'
-import { createPlaybackSourceResolver, playbackCatalogKey } from './playbackSource'
+import { createPlaybackSourceResolver, playbackCatalogKey, type PlaybackSource } from './playbackSource'
 import { builtinPlaybackAvailability, createLibmpvPlayback } from './libmpvPlayback'
 import { appCommandAdapter, appEventAdapter } from '../ipc/appContractAdapter'
 import { IPC } from '@shared/ipc-channels'
@@ -18,6 +20,7 @@ import fs from 'node:fs/promises'
 import { localAiDirectories } from '../services/localModels/modelStorage'
 import { createAiSubtitleController } from './aiSubtitles/aiSubtitleController'
 import { getLocalModels } from '../services/localModels/desktopLocalModels'
+import { LocalModelSetupRequired } from '../services/localModels/localModelManager'
 import { softwareStartupRequested } from '../bootstrap/startupGraphicsRecovery'
 import { waitForLinuxPlaybackCompositing } from './linuxPlaybackDevice'
 import { retireMacCpuSurface } from './macCpuShutdown'
@@ -26,16 +29,30 @@ import { preloadBuiltinPlaybackRuntime } from './playbackHostFactory'
 import { disposeWindowsPlaybackInterop } from './windowsPlaybackInterop'
 import { createSubtitleTasks } from './aiSubtitles/subtitleTasks'
 import { createBatchSubtitles } from './aiSubtitles/batchSubtitles'
+import { createSubtitleStorage } from './aiSubtitles/subtitleStorage'
 import { inspectSubtitleMedia } from './aiSubtitles/offlineInference'
-import { discoverSubtitleFiles } from '@library/sidecarSubtitles'
-import { inspectSubtitleOutputs } from './aiSubtitles/subtitleFiles'
 import { createSubtitleDiscovery } from './subtitleDiscovery'
 import { createSubtitleFileManagement } from './subtitleFileManagement'
 
 let active: ReturnType<typeof createPlaybackSession> | null = null
 let dispose: (() => Promise<void>) | null = null
+export function builtinPlaybackBusy(): boolean {
+  const phase = active?.snapshot()?.phase
+  return phase === 'playing' || phase === 'opening' || phase === 'buffering'
+}
 export function pauseBuiltinPlayback(): void { active?.pause() }
 export function stopBuiltinPlayback(): void { active?.stop() }
+
+/** The expanded player owns Close. A docked player leaves it to the main window. */
+export function handlePlaybackWindowClose(event: Pick<Event, 'preventDefault'>): boolean {
+  const session = active
+  const state = session?.snapshot()
+  if (!session || !state || state.presentation === 'docked') return false
+  event.preventDefault()
+  session.stop()
+  return true
+}
+
 export function disposeBuiltinPlayback(): Promise<void> {
   try { return dispose?.() ?? Promise.resolve() }
   finally { disposeWindowsPlaybackInterop(); dispose = null; active = null }
@@ -54,13 +71,14 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     gpuUnavailableReason: () => app.isHardwareAccelerationEnabled() ? 'GPU_INITIALIZATION_FAILED' : 'GPU_DISABLED'
   }, process.platform === 'darwin' ? 'darwin' : process.platform === 'win32' ? 'win32' : 'linux')
   const resolver = createPlaybackSourceResolver(backend)
+  const resolveSubtitleFileSource = (target: PlaybackTarget) => resolver.resolve(target, 'metadata')
   const volume = createPlaybackVolume(settings)
   let recordingEnabled = false
   const progress = createPlaybackResumeStore(path.join(app.getPath('userData'), 'playback-progress.json'), () => recordingEnabled)
   let blocker: number | null = null
   let bound: BrowserWindow | null = null
   let returnFromFullscreen = false
-  const onClosed = (): void => { active?.stop(); bound = null }
+  const onClosed = (): void => { disposeReaders(); active?.stop(); bound = null }
   // macOS emits hide during a fullscreen transition while the window remains visible.
   const onHidden = (): void => { if (bound && !bound.isDestroyed() && !bound.isVisible()) active?.pause() }
   const onMinimized = (): void => { active?.pause() }
@@ -71,7 +89,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
       // AppKit may reset first responder after React already restored DOM focus.
       // Complete the native -> HTML handoff when the fullscreen animation finishes.
       returnFromFullscreen = false
-      if (bound && !bound.isDestroyed()) bound.webContents.focus()
+      if (bound && !bound.isDestroyed() && bound.isFocused()) bound.webContents.focus()
     }
   }
   const bind = (): void => {
@@ -83,6 +101,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     window.on('closed', onClosed); window.on('hide', onHidden); window.on('leave-full-screen', onFullscreenExit)
     window.on('minimize', onMinimized)
     window.webContents.once('render-process-gone', onClosed)
+    window.webContents.on('did-start-loading', disposeReaders)
   }
   let observationRevision = 0
   const session = createPlaybackSession({
@@ -90,7 +109,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     ...(process.platform === 'linux' ? { prepareNative: async () => {
       if (renderMode !== 'cpu') await waitForLinuxPlaybackCompositing()
     } } : {}),
-    ending: () => { void stopSubtitles().catch(() => { console.warn('[playback] unable to finish subtitle cleanup') }) },
+    ending: nextDiscSessionId => { void stopSubtitles(nextDiscSessionId).catch(() => { console.warn('[playback] unable to finish subtitle cleanup') }) },
     readVolume: volume.read,
     volumeChanged: volume.remember,
     progress: {
@@ -116,7 +135,8 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     },
     focusControls: () => {
       const window = getWindow()
-      if (window && !window.isDestroyed()) {
+      // Focusing web contents on macOS also activates their window.
+      if (window && !window.isDestroyed() && window.isFocused()) {
         if (process.platform === 'win32') window.focusOnWebView()
         else window.webContents.focus()
       }
@@ -141,19 +161,27 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   })
   active = session
   const aiPaths = localAiDirectories(app.getPath('userData'))
+  const subtitleStorage = createSubtitleStorage(backend)
   const subtitleDiscovery = createSubtitleDiscovery({ filename: path.join(app.getPath('userData'), 'subtitle-selection.json'),
     native, playback: session.snapshot, source: session.aiSubtitleSource, validate: resolver.validate,
+    readSidecars: subtitleStorage.readSaved,
+    sidecarRemoved: async (file): Promise<boolean> => await aiSubtitles.fileRemoved(file, []) ?? false,
+    localStrm: { enabled: () => backend.mode === 'local', anchor: subtitleStorage.localSubtitleAnchor },
     add: session.addSubtitle, select: (id, track) => session.control(id, { kind: 'track', type: 'sub', id: track }) })
   const subtitleTasks = createSubtitleTasks({ root: path.join(app.getPath('userData'), 'subtitle-tasks'), cacheRoot: path.join(aiPaths.cache, 'cache'),
-    resolve: async target => {
-      if (backend.mode !== 'local') throw new Error('后台字幕任务目前仅支持本机资源')
-      return resolver.resolve(target)
-    }, validate: resolver.validate,
+    resolve: resolver.resolve, release: resolver.release, validate: resolver.validate, storage: subtitleStorage,
     runtime: getLocalModels().subtitleRuntime(), acquireRuntime: () => getLocalModels().acquireSubtitleRuntime(),
+    deleted: async (filename, jobs) => {
+      try { await aiSubtitles.fileRemoved(filename, jobs) }
+      finally { await subtitleDiscovery.fileRemoved(filename) }
+    },
     saved: (source, filename) => {
-      void subtitleDiscovery.associate(source, filename).then(() => {
+      const associate = source.mode === 'local' ? subtitleDiscovery.associate(source, filename) : Promise.resolve()
+      void associate.then(() => {
         const playback = session.snapshot()
-        if (playback && session.aiSubtitleSource(playback.sessionId).resumeKey === source.resumeKey) return subtitleDiscovery.refresh()
+        if (playback && session.aiSubtitleSource(playback.sessionId).resumeKey === source.resumeKey) {
+          return subtitleDiscovery.refreshSaved(playback.sessionId, path.isAbsolute(filename) ? filename : undefined)
+        }
       }).catch(() => { console.warn('[subtitles] saved subtitle association could not be refreshed') })
     }
   })
@@ -203,13 +231,20 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   renderTimer?.unref(); stateTimer.unref()
   const onSuspend = (): void => { runtimePreload.dispose(); session.pause() }
   powerMonitor.on('suspend', onSuspend)
-  const unsubscribe = backend.onSessionChanged?.(() => session.stop())
+  const covers = createManualCovers(backend, resolver, session, native)
+  const resolution = createResolutionProbe(resolver)
+  function disposeReaders(): void {
+    resolution.dispose()
+    covers.dispose()
+  }
+  const unsubscribe = backend.onSessionChanged?.(() => { disposeReaders(); session.stop() })
   const unsubscribeSettings = settings.onChanged?.(value => {
     runtimePreload.settingsChanged(value)
     recordingEnabled = value.resumePlayback === true
     if (!recordingEnabled) session.stopRecording()
   })
   dispose = () => {
+    disposeReaders()
     runtimePreload.dispose()
     const snapshot = session.snapshot()
     let surface = snapshot?.sharedTextureSurface
@@ -237,22 +272,45 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   appCommandAdapter.register(IPC.PLAYBACK_AVAILABILITY, availability)
   appCommandAdapter.register(IPC.PLAYBACK_SNAPSHOT, () => ({ revision: observationRevision, snapshot: session.snapshot() }))
   appCommandAdapter.register(IPC.PLAYBACK_AI_SUBTITLE_SNAPSHOT, aiSubtitles.snapshot)
-  appCommandAdapter.register(IPC.PLAYBACK_AI_SUBTITLE_COMMAND, (id, command) => {
-    if (command.action === 'start' || command.action === 'retry') subtitleDiscovery.suppressSelection()
-    return aiSubtitles.command(id, command)
-  })
+  appCommandAdapter.register(IPC.PLAYBACK_AI_SUBTITLE_COMMAND, aiSubtitles.command)
   appCommandAdapter.register(IPC.SUBTITLE_TASKS_SNAPSHOT, subtitleTasks.snapshot)
   const batch = createBatchSubtitles({ backend, resolver, queue: subtitleTasks,
+    storage: subtitleStorage,
     paths: () => getLocalModels().subtitleRuntime().paths(), acquire: () => getLocalModels().acquireSubtitleRuntime() })
   appCommandAdapter.register(IPC.SUBTITLE_BATCH_CONTEXT, batch.start)
   appCommandAdapter.register(IPC.SUBTITLE_BATCH_PREVIEW, batch.preview)
   appCommandAdapter.register(IPC.SUBTITLE_BATCH_SUBMIT, batch.submit)
+  const listSubtitleFiles = async (source: PlaybackSource) => {
+    await resolver.validate(source)
+    return backend.mode === 'remote' ? subtitleStorage.listRemoteFiles(source) : subtitleDiscovery.files(source)
+  }
+  const refreshSubtitleFiles = (source: PlaybackSource): void => {
+    const playback = session.snapshot()
+    if (playback && playback.phase !== 'error' && session.aiSubtitleSource(playback.sessionId).resumeKey === source.resumeKey) {
+      void subtitleDiscovery.refreshSaved(playback.sessionId).catch(() => { console.warn('[subtitles] cannot refresh sidecars') })
+    }
+  }
   const subtitleFiles = createSubtitleFileManagement({
-    resolve: async target => {
-      if (backend.mode !== 'local') throw new Error('字幕文件管理目前仅支持本机资源')
-      return resolver.resolve(target)
+    resolve: resolveSubtitleFileSource,
+    validate: resolver.validate,
+    files: listSubtitleFiles,
+    associate: async (source, paths) => {
+      if (backend.mode === 'local') return subtitleDiscovery.associateFiles(source, paths)
+      try { await subtitleStorage.associateRemoteFiles(source, paths, () => resolver.validate(source)) }
+      finally { refreshSubtitleFiles(source) }
     },
-    validate: resolver.validate, files: subtitleDiscovery.files, associate: subtitleDiscovery.associateFiles,
+    remove: async (source, revision) => {
+      if (backend.mode === 'local') return subtitleDiscovery.deleteFile(source, revision, subtitleTasks.deleteFile)
+      const { files } = await listSubtitleFiles(source)
+      const selected = files.find(file => file.deleteRevision === revision)
+      if (!selected) throw new Error('字幕或片源已变化，请刷新列表')
+      const affected = await subtitleTasks.deleteRemoteFile(source, selected.name, async () => {
+        await resolver.validate(source)
+        await subtitleStorage.removeRemoteFile(source, selected.name, revision)
+      })
+      await aiSubtitles.fileRemoved(selected.name, affected)
+      refreshSubtitleFiles(source)
+    },
     choose: async () => {
       const window = getWindow()
       if (!window || window.isDestroyed()) throw new Error('应用窗口已关闭')
@@ -260,30 +318,36 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
         filters: [{ name: '字幕文件', extensions: ['srt', 'ass'] }] })
       return result.canceled ? null : result.filePaths
     },
-    changed: source => {
-      const playback = session.snapshot()
-      if (playback && session.aiSubtitleSource(playback.sessionId).resumeKey === source.resumeKey) void subtitleDiscovery.refresh()
-    }
+    changed: source => { if (backend.mode === 'local') refreshSubtitleFiles(source) }
   })
   appCommandAdapter.register(IPC.SUBTITLE_FILES_LIST, subtitleFiles.list)
   appCommandAdapter.register(IPC.SUBTITLE_FILES_ADD, subtitleFiles.add)
+  appCommandAdapter.register(IPC.SUBTITLE_FILES_DELETE, subtitleFiles.remove)
   const prepareSubtitles = async (target: PlaybackTarget) => {
-    if (backend.mode !== 'local') throw new Error('后台字幕任务目前仅支持本机资源')
-    const source = await resolver.resolve(target)
-    const subtitles = (await discoverSubtitleFiles(source.locator)).map(file => path.basename(file))
+    const source = await resolveSubtitleFileSource(target)
+    let subtitles: string[] = []
     let release: (() => void) | undefined
+    let media: PlaybackSource | undefined
     try {
+      const inspection = await subtitleStorage.inspect(source)
+      subtitles = (await listSubtitleFiles(source)).files.map(file => file.name)
       release = await getLocalModels().acquireSubtitleRuntime()
-      const metadata = await inspectSubtitleMedia(getLocalModels().subtitleRuntime().paths(), source.locator, AbortSignal.timeout(35000))
+      media = await resolver.resolve(target)
+      if (source.resumeKey !== media.resumeKey) throw new Error('影片资源已变化，请刷新音轨')
+      const metadata = await inspectSubtitleMedia(getLocalModels().subtitleRuntime().paths(), media.locator, AbortSignal.timeout(35000), media.mode === 'strm')
       await resolver.validate(source)
-      return { source, ...metadata, subtitles, existingFiles: await inspectSubtitleOutputs(source.locator), error: null }
+      const latest = await subtitleStorage.inspect(source)
+      if (latest.anchorRevision !== inspection.anchorRevision) throw new Error('片源已变化，请刷新音轨')
+      return { source, ...metadata, subtitles, existingFiles: latest.files, anchorRevision: latest.anchorRevision, error: null }
     } catch (cause) {
-      return { source, duration: null, audio: [], subtitles, existingFiles: {}, error: cause instanceof Error ? cause.message : '无法读取音轨，请检查模型运行环境' }
-    } finally { release?.() }
+      return { source, duration: null, audio: [], subtitles, existingFiles: {}, anchorRevision: undefined,
+        error: cause instanceof Error ? cause.message : '无法读取音轨，请检查模型运行环境',
+        requiresModelSetup: cause instanceof LocalModelSetupRequired }
+    } finally { if (media) resolver.release(media); release?.() }
   }
   appCommandAdapter.register(IPC.SUBTITLE_TASKS_PREPARE, async target => {
-    const { duration, audio, subtitles, existingFiles, error } = await prepareSubtitles(target)
-    return { duration, audio, subtitles, existingFiles, error }
+    const { duration, audio, subtitles, existingFiles, error, requiresModelSetup } = await prepareSubtitles(target)
+    return { duration, audio, subtitles, existingFiles, error, ...(requiresModelSetup ? { requiresModelSetup } : {}) }
   })
   appCommandAdapter.register(IPC.SUBTITLE_TASKS_COMMAND, async command => {
     if (command.action === 'enqueue') {
@@ -291,9 +355,11 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
       if (prepared.duration == null) throw new Error(prepared.error ?? '无法读取影片时长')
       if (!prepared.audio.some(audio => audio.index === command.audioIndex)) throw new Error('所选音轨已变化，请刷新后重试')
       if (!command.replaceRevision && prepared.existingFiles[command.output]) throw new Error('同名字幕已存在，请刷新后选择是否覆盖')
-      await subtitleTasks.enqueue(prepared.source, command.audioIndex, prepared.duration, command.output, command.replaceRevision)
+      await subtitleTasks.enqueue(prepared.source, command.audioIndex, prepared.duration, command.output, command.replaceRevision, prepared.anchorRevision)
     } else if (command.action === 'bulk') {
       await subtitleTasks.bulkAction(command.operation, command.ids)
+    } else if (command.action === 'resolve-conflict') {
+      await subtitleTasks.resolveConflict(command.id, command.decision, command.revision)
     } else if (command.action === 'save-as' || command.action === 'export-srt') {
       const job = (await subtitleTasks.snapshot()).tasks.find(job => job.id === command.id)
       if (!job) throw new Error('字幕任务不存在')
@@ -330,6 +396,14 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     }
   }
   appCommandAdapter.register(IPC.PLAYBACK_OPEN, open)
+  appCommandAdapter.register(IPC.PLAYBACK_PROBE_RESOLUTION, command => {
+    bind()
+    return resolution.run(command)
+  })
+  appCommandAdapter.register(IPC.PLAYBACK_COVER_FRAME, command => {
+    bind()
+    return covers.run(command)
+  })
   appCommandAdapter.register(IPC.PLAYBACK_CONTROL, (id, command) => {
     if (session.snapshot()?.sessionId === id && command.kind === 'track' && command.type === 'sub') {
       subtitleDiscovery.selected(command.id)

@@ -1,3 +1,5 @@
+import { desktopPalette } from '@shared/desktop/appearance'
+import { syncWindowChrome } from '../desktop/windowChrome'
 import { setCloseToTrayEnabled } from '../appTray'
 import { webAccess } from '../web/webAccess'
 import { clipboard, dialog, shell } from 'electron'
@@ -36,6 +38,7 @@ import { ModelManagementError, modelManagement } from '../agent-platform/modelMa
 import type { CatalogBackend } from '../application/catalogBackend'
 import { ipcMutation } from '../application/mutationContext'
 import { structuredError } from '@shared/protocol/errors'
+import { localModelGroup } from '@shared/desktop/localModels'
 import type { WebAccessStatus, WebDevice } from '@shared/webTypes'
 
 function mapRemoteBrowserStatus(value: unknown): WebAccessStatus {
@@ -212,14 +215,18 @@ export function registerSettingsHandlers(ctx: IpcContext, backend: CatalogBacken
     ) {
       throw new Error(`演员刮削插件「${safePatch.defaultActressScraper}」不可用`)
     }
-    const previousCloseToTray = getSettings().closeToTray
+    const previous = getSettings()
     if (safePatch.closeToTray !== undefined) setCloseToTrayEnabled(safePatch.closeToTray)
+    let next: AppSettings
     try {
-      return toSettingsSnapshot(updateSettings(safePatch))
+      next = updateSettings(safePatch)
     } catch (error) {
-      if (safePatch.closeToTray !== undefined) setCloseToTrayEnabled(previousCloseToTray)
+      if (safePatch.closeToTray !== undefined) setCloseToTrayEnabled(previous.closeToTray)
       throw error
     }
+    const palette = desktopPalette(next)
+    if (desktopPalette(previous) !== palette) syncWindowChrome(ctx.getWindow(), palette)
+    return toSettingsSnapshot(next)
   })
 
   appCommandAdapter.register(IPC.SETTINGS_PICK_FOLDER, async (): Promise<string[]> => {
@@ -310,9 +317,14 @@ export function registerSettingsHandlers(ctx: IpcContext, backend: CatalogBacken
     else if (command.action === 'copy-download-url') await clipboard.writeText(await models.downloadUrl(command.model, command.variant))
     else if (command.action === 'import') {
       const snapshot = await models.snapshot()
-      const model = snapshot.models.find(item => item.id === command.model)!
-      const variant = model.variants.find(item => item.id === (command.variant ?? model.selectedVariant))!
-      if (snapshot.supported && !variant.runtimeReady) throw new Error(`请先安装${command.model === 'kotoba' ? '语音' : '文本'}模型的基础运行环境；GPU 加速支持可选`)
+      const model = snapshot.models.find(item => item.id === command.model)
+      const variant = model?.variants.find(item => item.id === (command.variant ?? model.selectedVariant))
+      if (!model || !variant) throw new Error('当前配置中没有此模型或精度')
+      if (snapshot.supported && !variant.runtimeReady) {
+        const group = localModelGroup(command.model)
+        const name = group === 'speech-experimental' ? 'Haas 语音识别' : group === 'speech' ? 'Whisper 语音识别' : '文本'
+        throw new Error(`请先安装${name}模型的基础运行环境，GPU 加速支持可选`)
+      }
       const options = { title: `导入 ${model.name} · ${variant.precision} · ${variant.publisher}`,
         properties: ['openFile'] as Array<'openFile'>,
         filters: [{ name: '模型文件', extensions: variant.format === 'GGUF' ? ['gguf'] : ['bin'] }, { name: '所有文件', extensions: ['*'] }] }
@@ -333,13 +345,15 @@ export function registerSettingsHandlers(ctx: IpcContext, backend: CatalogBacken
     else if (command.action === 'translation-model') await models.selectTranslationModel(command.model)
     else if (command.action === 'usage') await models.setUsage(command.usage, command.expectedRevision)
     else if (command.action === 'delete') {
-      const model = (await models.snapshot()).models.find(item => item.id === command.model)!
-      const variant = model.variants.find(item => item.id === (command.variant ?? model.selectedVariant))!
       // The settings page confirms once; the manager retains identity, lease and dependency guards.
-      await models.remove(command.model, variant.id)
+      await models.remove(command.model, command.variant)
     } else if (command.action === 'export' || command.action === 'choose-location') {
-      const variant = command.action === 'export' ? command.variant
-        ?? (await models.snapshot()).models.find(item => item.id === command.model)!.selectedVariant : undefined
+      let variant: string | undefined
+      if (command.action === 'export') {
+        const model = (await models.snapshot()).models.find(item => item.id === command.model)
+        if (!model) throw new Error('当前配置中没有此模型')
+        variant = command.variant ?? model.selectedVariant
+      }
       const options = { title: command.action === 'export' ? '选择模型导出目录' : '选择本地模型保存位置', properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'> }
       const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
       if (!result.canceled && result.filePaths[0]) {

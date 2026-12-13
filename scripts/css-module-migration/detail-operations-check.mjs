@@ -4,13 +4,14 @@ import path from 'node:path'
 export async function checkDetailOperations({ page, name, width, theme, output }) {
   const last = name !== 'videoDetailOperations'
   const strm = name === 'videoDetailLastStrm'
+  const toolbar = page.getByRole('toolbar', { name: '影片操作', exact: true })
   const snapshot = async suffix => {
     await page.waitForTimeout(200)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
     await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}-${suffix}.png`), caret: 'hide' })
   }
   const toolbarMenu = async label => {
-    await page.getByRole('toolbar', { name: '影片操作', exact: true }).getByRole('button', { name: '更多', exact: true }).click()
+    await toolbar.getByRole('button', { name: '更多', exact: true }).click()
     await page.getByRole('menuitem', { name: label, exact: true }).click()
   }
   const resourceMenu = async (index, label) => {
@@ -28,11 +29,30 @@ export async function checkDetailOperations({ page, name, width, theme, output }
     await error.waitFor()
   }
   await page.getByRole('heading', { name: /影片详情操作验收/ }).waitFor()
+  const meta = await page.locator('[data-primary-meta]').boundingBox()
+  const actions = await toolbar.boundingBox()
+  assert.ok(meta && actions && actions.y >= meta.y + meta.height, 'Video actions must follow the primary metadata')
+  assert.ok(Math.abs(actions.x - meta.x) < 1, 'Video actions must align with the metadata column')
+  const buttons = await toolbar.getByRole('button').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().y))
+  assert.equal(new Set(buttons).size, 1, 'Keep the More button on the same row as Play')
   assert.equal(await page.locator('[data-resource-row]').count(), last ? 1 : 3)
+  const source = page.getByRole('group', { name: '播放来源', exact: true })
+  const filename = source.getByTitle(strm ? '测试资源 11' : /制作特辑\.mp4$/)
+  const file = await filename.boundingBox()
+  const kind = await source.getByText(strm ? '视频直链' : '本地文件', { exact: true }).boundingBox()
+  assert.ok(file && kind && file.y >= actions.y + actions.height && file.x + file.width <= kind.x,
+    'The playback source shows the name followed by its kind beneath the toolbar')
+  if (!strm) {
+    assert.ok(await filename.evaluate(el => {
+      const tail = document.createRange()
+      tail.selectNodeContents(el.lastChild)
+      return tail.toString().endsWith('.mp4') && tail.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1
+    }), 'The filename extension stays visible')
+  }
+  assert.equal(await source.getByRole('button').count(), 0)
   await snapshot('page')
   if (last) {
     if (!strm) {
-      const toolbar = page.getByRole('toolbar', { name: '影片操作', exact: true })
       const playButtons = [
         toolbar.getByRole('button', { name: '播放', exact: true }),
         page.getByRole('button', { name: '播放此文件', exact: true })
@@ -59,8 +79,13 @@ export async function checkDetailOperations({ page, name, width, theme, output }
   }
   if (!last) {
     await toolbarMenu('修正番号')
-    let dialog = page.getByRole('dialog', { name: '修正导入', exact: true })
+    let dialog = page.getByRole('dialog', { name: /^修正导入\s*ABC-123$/ })
     const code = dialog.getByRole('textbox', { name: '番号', exact: true })
+    await code.fill('')
+    const beforeError = await dialog.boundingBox()
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await dialog.getByRole('alert').filter({ hasText: '番号不能为空' }).waitFor()
+    assert.deepEqual(await dialog.boundingBox(), beforeError)
     await code.fill('NEW-456')
     assert.equal(await code.evaluate(el => el === document.activeElement), true)
     await snapshot('correct-draft')
@@ -71,8 +96,9 @@ export async function checkDetailOperations({ page, name, width, theme, output }
     await rejectCommand()
     await snapshot('correct-error')
     assert.equal(await code.inputValue(), 'NEW-456')
+    assert.equal(await code.getAttribute('aria-invalid'), 'true')
     await dialog.getByRole('button', { name: '取消', exact: true }).click()
-    await page.getByRole('button', { name: '关闭', exact: true }).click()
+    await dialog.waitFor({ state: 'detached' })
 
     await toolbarMenu('合并同番号影片')
     dialog = page.getByRole('dialog', { name: /^合并同番号影片/ })
@@ -83,6 +109,9 @@ export async function checkDetailOperations({ page, name, width, theme, output }
     await page.getByRole('option', { name: /ID 2/ }).click()
     await dialog.getByRole('radio', { name: '保留当前影片 ID 1', exact: true }).check()
     assert.equal(await merge.isDisabled(), false)
+    const flow = dialog.getByRole('region', { name: '影片合并方向' })
+    assert.match(await flow.locator('article').first().innerText(), /影片 #2/)
+    assert.match(await flow.locator('article[data-retained]').innerText(), /影片 #1/)
     await snapshot('merge-selected')
     await merge.click()
     await page.waitForFunction(() => window.lastDetailCommand?.name === 'merge')
@@ -92,17 +121,17 @@ export async function checkDetailOperations({ page, name, width, theme, output }
     await dialog.getByRole('button', { name: '取消', exact: true }).click()
     await page.getByRole('button', { name: '关闭', exact: true }).click()
 
-    await resourceMenu(0, '编辑标签')
-    dialog = page.getByRole('dialog', { name: /^编辑本地资源/ })
-    const label = dialog.getByRole('textbox')
-    await label.fill('新的本地资源标签')
+    await resourceMenu(0, '编辑名称')
+    dialog = page.getByRole('dialog', { name: /^编辑资源名称/ })
+    const resourceName = dialog.getByRole('textbox', { name: '资源名称' })
+    await resourceName.fill('制作特辑')
     await snapshot('label-draft')
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
     await page.waitForFunction(() => window.lastDetailCommand?.name === 'label')
-    assert.deepEqual(await page.evaluate(() => window.lastDetailCommand.input), [3, 1, 11, '新的本地资源标签'])
+    assert.deepEqual(await page.evaluate(() => window.lastDetailCommand.input), [3, 1, 11, '制作特辑'])
     await snapshot('label-busy')
     await rejectCommand()
-    assert.equal(await label.inputValue(), '新的本地资源标签')
+    assert.equal(await resourceName.inputValue(), '制作特辑')
     await snapshot('label-error')
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
     await page.evaluate(() => window.resolveDetailCommand(true))
@@ -137,4 +166,47 @@ export async function checkDetailOperations({ page, name, width, theme, output }
   await rejectCommand()
   await snapshot('remove-error')
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await dialog.waitFor({ state: 'detached' })
+
+  // Leave room to scroll the same resource to either edge of the detail pane.
+  const row = page.locator('[data-resource-row]').last()
+  const more = row.getByRole('button', { name: '更多', exact: true })
+  await more.focus()
+  await row.evaluate(el => {
+    el.style.transitionProperty = 'none'
+    el.style.marginBlock = '100vh'
+    el.scrollIntoView({ block: 'end' })
+  })
+  const trigger = await more.boundingBox()
+  await page.keyboard.press('Enter')
+  const menu = row.getByRole('menu')
+  await menu.waitFor()
+  assert.equal((await more.boundingBox()).y, trigger.y, 'Focusing the menu keeps the resource in place')
+  const popup = await menu.boundingBox()
+  assert.ok(popup.y >= 0 && popup.y + popup.height <= trigger.y,
+    `Resource menu should open above a low trigger: ${JSON.stringify({ popup, trigger })}`)
+  assert.ok(await menu.evaluate(el => el.scrollHeight === el.clientHeight), 'The full menu fits above the trigger')
+  await row.evaluate(el => el.scrollIntoView({ block: 'start' }))
+  await row.locator('[role="menu"][data-placement="bottom"]').waitFor()
+  const moved = await more.boundingBox()
+  const below = await menu.boundingBox()
+  assert.ok(below.y >= moved.y + moved.height && below.y + below.height <= page.viewportSize().height)
+
+  // Neither side fits. The last command stays reachable inside the menu.
+  await page.setViewportSize({ width, height: 380 })
+  await row.evaluate(el => el.scrollIntoView({ block: 'center' }))
+  await page.waitForFunction(() => {
+    const panel = document.querySelector('[data-resource-row] [role="menu"]')
+    return panel && panel.scrollHeight > panel.clientHeight
+  })
+  await page.keyboard.press('End')
+  assert.ok(await menu.getByRole('menuitem').last().evaluate(el => {
+    const item = el.getBoundingClientRect()
+    const panel = el.closest('[role="menu"]').getBoundingClientRect()
+    return document.activeElement === el && item.top >= panel.top && item.bottom <= panel.bottom &&
+      panel.top >= 0 && panel.bottom <= innerHeight
+  }))
+  await page.keyboard.press('Escape')
+  await menu.waitFor({ state: 'detached' })
+  assert.ok(await more.evaluate(el => document.activeElement === el))
 }

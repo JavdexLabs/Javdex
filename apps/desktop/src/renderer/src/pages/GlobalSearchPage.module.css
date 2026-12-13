@@ -6,12 +6,13 @@
 
 .filters {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   min-width: 0;
   gap: 6px;
 }
 
 .filterLabel {
+  line-height: var(--control-h-sm);
   flex: 0 0 auto;
   margin-right: 2px;
   color: var(--text-muted);
@@ -23,16 +24,28 @@
 .libraryFilters {
   display: flex;
   min-width: 0;
-  padding-right: 2px;
+  padding: 4px;
+  margin-block: -4px;
+  overscroll-behavior-inline: contain;
   gap: 4px;
   overflow-x: auto;
-  scrollbar-gutter: stable;
+  scrollbar-width: thin;
 }
 
 .libraryFilter[aria-pressed="true"] {
   border-color: var(--border-accent);
   background: var(--surface-selected);
   color: var(--text-accent);
+}
+
+@scope (:root[data-theme^='glass-']) {
+  .filters {
+    --radius-control: var(--radius-nav);
+  }
+
+  .libraryFilter[aria-pressed='true'] {
+    border-color: transparent;
+  }
 }
 
 .libraryDot {
@@ -42,4 +55,10 @@
   flex: 0 0 auto;
   border-radius: 50%;
   background: var(--media-library-color, var(--text-muted));
+}
+
+.libraryFilter {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  scroll-margin-inline: 4px;
 }

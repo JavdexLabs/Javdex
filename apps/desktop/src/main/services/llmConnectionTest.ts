@@ -16,7 +16,14 @@ const RETRYABLE_HTTP_STATUS = new Set([408, 409, 425, 429, 500, 502, 503, 504, 5
 
 type OpenAiErrorPayload = {
   error?: { message?: string }
-  data?: Array<{ id?: string; name?: string; owned_by?: string }>
+  data?: Array<{
+    id?: string
+    name?: string
+    owned_by?: string
+    max_output_tokens?: number
+    max_completion_tokens?: number
+    top_provider?: { max_completion_tokens?: number | null }
+  }>
   choices?: Array<{
     finish_reason?: string
     message?: {
@@ -29,7 +36,7 @@ type OpenAiErrorPayload = {
 
 type AnthropicErrorPayload = {
   error?: { message?: string; type?: string }
-  data?: Array<{ id?: string; display_name?: string; created_at?: string }>
+  data?: Array<{ id?: string; display_name?: string; created_at?: string; max_tokens?: number | null }>
   content?: Array<{ type?: string; text?: string }>
 }
 
@@ -259,7 +266,11 @@ async function listOpenAiCompatibleModels(
   if (!response.ok) {
     throw new Error(payload.error?.message || `查询模型失败：HTTP ${response.status}`)
   }
-  return normalizeModelList(payload.data)
+  return normalizeModelList(payload.data?.map(model => ({
+    id: model?.id,
+    name: model?.name,
+    outputLimit: model?.top_provider?.max_completion_tokens ?? model?.max_output_tokens ?? model?.max_completion_tokens
+  })))
 }
 
 async function listAnthropicModels(
@@ -298,7 +309,9 @@ async function listAnthropicModels(
   if (!response.ok) {
     throw new Error(payload.error?.message || `查询模型失败：HTTP ${response.status}`)
   }
-  return normalizeModelList(payload.data?.map((model) => ({ id: model.id, name: model.display_name })))
+  return normalizeModelList(payload.data?.map(model => ({
+    id: model?.id, name: model?.display_name, outputLimit: model?.max_tokens
+  })))
 }
 
 async function listGoogleModels(config: ResolvedLlmRequestConfig, signal?: AbortSignal): Promise<LlmModelDefinition[]> {
@@ -319,7 +332,7 @@ async function listGoogleModels(config: ResolvedLlmRequestConfig, signal?: Abort
     })
     const payload = await response.json() as {
       error?: { message?: string }
-      models?: Array<{ name?: string; displayName?: string; supportedGenerationMethods?: string[] }>
+      models?: Array<{ name?: string; displayName?: string; supportedGenerationMethods?: string[]; outputTokenLimit?: number }>
       nextPageToken?: string
     }
     if (!response.ok) throw new Error(payload.error?.message || `查询模型失败：HTTP ${response.status}`)
@@ -329,7 +342,7 @@ async function listGoogleModels(config: ResolvedLlmRequestConfig, signal?: Abort
       const methods = item.supportedGenerationMethods ?? []
       const kind = methods.includes('generateContent') ? 'chat' : methods.includes('embedContent') ? 'embedding' : undefined
       if (!kind) continue
-      models.push({ id, name: item.displayName?.trim() || id, kind })
+      models.push({ id, name: item.displayName?.trim() || id, kind, ...outputBudget(item.outputTokenLimit) })
     }
     pageToken = payload.nextPageToken
     if (pageToken) {
@@ -341,7 +354,12 @@ async function listGoogleModels(config: ResolvedLlmRequestConfig, signal?: Abort
     .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
 }
 
-function normalizeModelList(input: Array<{ id?: string; name?: string } | undefined> | undefined): LlmModelDefinition[] {
+// Only use explicit output fields. Context length includes input tokens.
+function outputBudget(limit: unknown): Pick<LlmModelDefinition, 'verifiedOutputTokens'> {
+  return typeof limit === 'number' && Number.isSafeInteger(limit) && limit > 0 ? { verifiedOutputTokens: limit } : {}
+}
+
+function normalizeModelList(input: Array<{ id?: string; name?: string; outputLimit?: number | null }> | undefined): LlmModelDefinition[] {
   const seen = new Set<string>()
   const models: LlmModelDefinition[] = []
   for (const item of input ?? []) {
@@ -349,7 +367,7 @@ function normalizeModelList(input: Array<{ id?: string; name?: string } | undefi
     if (!id || seen.has(id)) continue
     seen.add(id)
     const model = { id, name: item?.name?.trim() || id }
-    models.push({ ...model, kind: inferLlmModelKind(model) })
+    models.push({ ...model, kind: inferLlmModelKind(model), ...outputBudget(item.outputLimit) })
   }
   return models.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
 }

@@ -7,7 +7,6 @@ import type { LibraryScanFileAuditEntry } from '@shared/libraryTypes'
 import { closeDatabase, initDatabaseAtPath, openReadOnlyDatabaseAtPath } from '@library/db/database'
 import { createMediaLibrary } from '@library/db/mediaLibraryRepo'
 import { upsertPendingScanResources } from '@library/db/pendingScanRepo'
-import { upsertPendingResourceIdentity } from '@library/db/pendingResourceIdentityRepo'
 import { beginLibraryScanRun } from '@library/db/libraryScanRepo'
 import { createScanAuditWriter, type ScanAuditMetadata } from '@library/db/scanAuditWriter'
 import { resetSettingsCacheForTests } from '../settings/settingsStore'
@@ -385,23 +384,18 @@ it(`rolls back ${sourceKind} ${mode} business rows with native audit failure and
 })
 }
 
-for(const kind of ['local','strm'] as const)for(const mode of ['identity-create','identity-refresh','pending-refresh'] as const)it(`rolls back ${kind} ${mode} on native audit failure and commits retry with matching pending state`,async()=>{
+for(const kind of ['local','strm'] as const)it(`rolls back ${kind} pending refresh on native audit failure and commits retry with matching pending state`,async()=>{
   const name=`IDENT-001.${kind==='local'?'mp4':'strm'}`,current=setup([name]),file=path.join(media,name)
   const oldTarget='https://example.test/old.mp4',newTarget='https://example.test/changed-longer.mp4'
   const target=kind==='strm'?{targetKind:'direct' as const,targetLocator:oldTarget,targetKey:`direct:${oldTarget}`} : {}
   fs.writeFileSync(file,kind==='strm'?oldTarget:'old')
   fs.utimesSync(file,1000,1000)
   const original=fs.statSync(file)
-  if(mode==='identity-refresh')upsertPendingResourceIdentity({
-    libraryId:current.request.libraryId,rootId:current.request.roots[0].id,filePath:file,sourceKind:kind,
-    filenameCode:'IDENT-001',nfoCode:'OTHER-999',sizeBytes:original.size,fileMtimeMs:original.mtimeMs,...target
-  })
-  if(mode==='pending-refresh')upsertPendingScanResources(current.request.libraryId,'IDENT-001',[{
+  upsertPendingScanResources(current.request.libraryId,'IDENT-001',[{
     rootId:current.request.roots[0].id,filePath:file,sourceKind:kind,
     sizeBytes:original.size,fileMtimeMs:original.mtimeMs,durationSeconds:10,...target
   }])
   const snapshot=(connection:typeof current.db)=>({
-    identities:connection.prepare('SELECT * FROM pending_resource_identities ORDER BY id').all() as Record<string,unknown>[],
     groups:connection.prepare('SELECT * FROM pending_scan_groups ORDER BY id').all() as Record<string,unknown>[],
     pending:connection.prepare('SELECT * FROM pending_scan_resources ORDER BY id').all() as Record<string,unknown>[],
     videos:connection.prepare('SELECT * FROM videos ORDER BY id').all(),
@@ -415,35 +409,22 @@ for(const kind of ['local','strm'] as const)for(const mode of ['identity-create'
   assert.notEqual(fingerprint.size,original.size);assert.notEqual(fingerprint.mtimeMs,original.mtimeMs)
   current.writer.start(current.meta)
   const reader=openReadOnlyDatabaseAtPath(current.db.name)
-  let faults=0,calls=0,probes=0,reports=0,applies=0
+  let faults=0,calls=0,probes=0,reports=0
   const changedState=(state:ReturnType<typeof snapshot>)=>{
-    if(mode==='pending-refresh'){
-      assert.equal(state.pending.length,1)
-      assert.equal(state.pending[0].id,before.pending[0].id)
-      assert.notDeepEqual(state.pending,before.pending)
-      assert.ok(Number(state.groups[0].revision)>Number(before.groups[0].revision))
-      if(kind==='local'){
-        assert.equal(state.pending[0].duration_seconds,180)
-        assert.equal(state.pending[0].size_bytes,fingerprint.size)
-        assert.equal(state.pending[0].file_mtime_ms,fingerprint.mtimeMs)
-      }else assert.equal(state.pending[0].target_locator,newTarget)
-    }else{
-      assert.equal(state.identities.length,1)
-      const identity=state.identities[0]
-      assert.equal(identity.filename_code,'IDENT-001');assert.equal(identity.nfo_code,'OTHER-999')
-      assert.equal(identity.size_bytes,fingerprint.size);assert.equal(identity.file_mtime_ms,fingerprint.mtimeMs)
-      if(kind==='strm')assert.equal(identity.target_locator,newTarget)
-      if(mode==='identity-refresh'){
-        assert.equal(identity.id,before.identities[0].id)
-        assert.equal(identity.revision,Number(before.identities[0].revision)+1)
-      }else assert.equal(identity.revision,1)
-    }
+    assert.equal(state.pending.length,1)
+    assert.equal(state.pending[0].id,before.pending[0].id)
+    assert.notDeepEqual(state.pending,before.pending)
+    assert.ok(Number(state.groups[0].revision)>Number(before.groups[0].revision))
+    if(kind==='local'){
+      assert.equal(state.pending[0].duration_seconds,180)
+      assert.equal(state.pending[0].size_bytes,fingerprint.size)
+      assert.equal(state.pending[0].file_mtime_ms,fingerprint.mtimeMs)
+    }else assert.equal(state.pending[0].target_locator,newTarget)
   }
   current.db.function('observe_pending_native_fault',()=>{faults++;return 1})
   current.db.exec(`CREATE TEMP TRIGGER fail_pending_revision AFTER INSERT ON library_scan_audit_entries
     WHEN NEW.section='files' BEGIN SELECT observe_pending_native_fault();SELECT RAISE(ABORT,'pending revision audit fault');END;`)
-  const options:ScanOptions={...current.options,autoImportLocalNfo:mode==='identity-create',
-    localNfoService:{inspectIdentity:()=>({status:'found',code:'OTHER-999',warnings:[]}),apply:async()=>{applies++;return {disposition:'none',warnings:[]}}},
+  const options:ScanOptions={...current.options,autoImportLocalNfo:false,
     readDurationSeconds:async()=>{probes++;assert.equal(current.db.inTransaction,false);return 180},
     auditSink:{...current.sink,recordFile:entry=>{
       calls++;assert.equal(current.db.inTransaction,true)
@@ -454,26 +435,22 @@ for(const kind of ['local','strm'] as const)for(const mode of ['identity-create'
   const progress:Parameters<typeof scanFolders>[1]=value=>{assert.equal(current.db.inTransaction,false);if(value.currentFile===file)reports++}
   try{
     await assert.rejects(scanFolders(current.request,progress,options),/pending revision audit fault/)
-    assert.equal(faults,1);assert.equal(calls,1);assert.equal(reports,0);assert.equal(applies,0)
+    assert.equal(faults,1);assert.equal(calls,1);assert.equal(reports,0)
     assert.deepEqual(snapshot(current.db),before);assert.deepEqual(snapshot(reader),before);assert.deepEqual(current.rows(),[])
     assert.equal(current.db.inTransaction,false)
     current.db.exec('DROP TRIGGER fail_pending_revision')
     const result=await scanFolders(current.request,progress,options)
     assert.equal(calls,2);assert.equal(reports,1);assert.equal(result.failed,0);assert.equal(result.scannedFiles,1)
-    assert.equal(result.imported,0);assert.equal(result.pendingResources,mode==='identity-create'?1:0)
-    assert.equal(result.pendingGroups,mode==='pending-refresh'?1:0);assert.equal(applies,0)
+    assert.equal(result.imported,0);assert.equal(result.pendingResources,0)
+    assert.equal(result.pendingGroups,1)
     const committed=snapshot(current.db);changedState(committed);assert.deepEqual(snapshot(reader),committed)
     assert.deepEqual(committed.videos,before.videos);assert.deepEqual(committed.resources,before.resources);assert.deepEqual(committed.memberships,before.memberships)
     assert.equal(current.rows().length,1);assert.equal(current.rows()[0].ordinal,0)
     const entry=JSON.parse(current.rows()[0].entry_json)
     assert.equal(entry.filePath,file);assert.equal(entry.sourceKind,kind);assert.equal(entry.outcome,'pending')
-    assert.equal(entry.addedToQueue,mode==='identity-create')
-    if(mode==='pending-refresh')assert.equal(entry.groupId,committed.groups[0].id)
-    else {
-      assert.equal(entry.nfo.disposition,'identity-conflict')
-      if(mode==='identity-create')assert.equal(entry.nfo.pendingIdentityId,committed.identities[0].id)
-    }
-    if(kind==='local'&&mode!=='identity-refresh')assert.ok(probes>=2)
+    assert.equal(entry.addedToQueue,false)
+    assert.equal(entry.groupId,committed.groups[0].id)
+    if(kind==='local')assert.ok(probes>=2)
     else assert.equal(probes,0,'this path has no duration await; not evidence of a probe having run')
     assert.deepEqual(current.db.pragma('foreign_key_check'),[])
   }finally{reader.close()}

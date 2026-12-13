@@ -1,0 +1,32 @@
+.panel {
+  container: playback-versions / inline-size;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.header {
+  flex-wrap: wrap;
+  gap: var(--form-label-gap);
+}
+
+.warning {
+  margin: 0;
+  color: var(--text-warning);
+  font-size: 12px;
+}
+
+.discs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  max-width: 55cqi;
+  gap: 4px;
+}
+
+.action {
+  max-width: 100%;
+  gap: 5px;
+}

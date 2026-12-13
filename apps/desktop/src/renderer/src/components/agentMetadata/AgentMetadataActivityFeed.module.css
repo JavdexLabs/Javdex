@@ -244,23 +244,12 @@
   min-height: 34px;
   padding: 7px 9px;
   color: var(--text-muted);
-  cursor: pointer;
   list-style: none;
   user-select: none;
 }
 
 .reasoningSummary::-webkit-details-marker {
   display: none;
-}
-
-.reasoningSummary:hover {
-  background: var(--surface-control-hover);
-}
-
-.reasoningSummary:focus-visible {
-  outline: var(--focus-outline);
-  outline-offset: -2px;
-  box-shadow: var(--focus-ring);
 }
 
 .reasoningHeading {

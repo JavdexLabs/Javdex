@@ -148,6 +148,9 @@ describe('PiRuntime contract', () => {
       const requests: Array<{ url: string; headers: Headers; body: Record<string, unknown> }> = []
       const input = runtimeInput(root, requests)
       input.model.model.api = api
+      input.model.model.contextWindow = 256_000
+      input.model.model.maxTokens = 32_768
+      input.model.preset.maxTokens = 32_768
       input.model.model.modelId = api === 'google-generative-ai' ? 'gemini-3.8-flash' : 'test-model'
       input.model.model.baseUrl = api === 'google-generative-ai' ? 'https://google.example/v1beta' : 'https://responses.example/v1'
       if (api === 'anthropic-messages') {
@@ -245,17 +248,20 @@ describe('PiRuntime contract', () => {
         if (api === 'google-generative-ai') {
           assert.match(requests[0].url, /v1beta\/models\/gemini-3.8-flash:streamGenerateContent/)
           assert.equal(requests[0].headers.get('x-goog-api-key'), 'test-key')
+          assert.equal((requests[0].body.generationConfig as { maxOutputTokens: number }).maxOutputTokens, 32_768)
           assert.match(JSON.stringify(requests[1].body.contents), /bmF0aXZlLXNpZ25hdHVyZQ==/)
           assert.match(JSON.stringify(requests[1].body.contents), /functionResponse/)
         } else if (api === 'anthropic-messages') {
           assert.equal(requests[0].url, 'https://minimax.example/anthropic/v1/messages')
           assert.equal(requests[0].headers.get('x-api-key'), 'test-key')
+          assert.equal(requests[0].body.max_tokens, 32_768)
           const history = JSON.stringify(requests[1].body.messages)
           assert.match(history, /"type":"thinking","thinking":"unsigned reasoning","signature":""/)
           assert.match(history, /tool_result/)
         } else {
           assert.equal(requests[0].url, 'https://responses.example/v1/responses')
           assert.equal(requests[0].headers.get('authorization'), 'Bearer test-key')
+          assert.equal(requests[0].body.max_output_tokens, 32_768)
           assert.match(JSON.stringify(requests[1].body.input), /function_call_output/)
         }
         const ref = structuredClone(opened.session.ref)
@@ -398,6 +404,9 @@ describe('PiRuntime contract', () => {
     }
     const port = createPiRuntimePort()
     const input = runtimeInput(root, requests)
+    input.model.model.contextWindow = 256_000
+    input.model.model.maxTokens = 32_768
+    input.model.preset.maxTokens = 32_768
     const opened = await port.open(input, observer)
     assert.equal(opened.source, 'created')
 
@@ -419,6 +428,7 @@ describe('PiRuntime contract', () => {
     assert.equal(fs.existsSync(opened.session.ref.sessionFile), true)
     for (const request of requests) {
       assert.match(request.url, /chat\/completions/)
+      assert.equal(request.body.max_completion_tokens ?? request.body.max_tokens, 32_768)
       assert.equal(request.body.prompt_cache_key, input.cache.primaryAffinityId)
       assert.equal(request.headers.get('x-session-affinity'), input.cache.primaryAffinityId)
       const messages = request.body.messages as Array<{ role?: string; content?: string }>

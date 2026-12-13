@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import type { PlaybackRenderMode, PlaybackControl } from '@shared/desktop/playback'
 import type { NativePlayback, NativePlaybackState } from './nativePlayback'
+import { externalSubtitleTrackIds, normalizeSubtitlePath } from './aiSubtitles/subtitleFiles'
 import { isGraphicsPlaybackFailure, graphicsPlaybackFailure, playbackFallbackReason } from './playbackGraphicsFailure'
 
 /** Retry the same authorized source once in the independent SW renderer. After
@@ -122,6 +123,10 @@ export function createPlaybackEngine(gpu: NativePlayback, cpu: NativePlayback,
       pauseIntent = source.paused; seekIntent = undefined
       perform(() => current.load(locator, options))
     },
+    async captureCover() {
+      if (!active || recovery || !current.captureCover) throw new Error('当前无法取帧，请稍后重试')
+      return current.captureCover()
+    },
     command(control): void {
       if (control.kind === 'pause') {
         pauseIntent = control.paused
@@ -171,6 +176,17 @@ export function createPlaybackEngine(gpu: NativePlayback, cpu: NativePlayback,
       // Once restoration starts, the queued subtitles have already been sent.
       // A newly selected sidecar must reach CPU even while its seek is pending.
       if (!recovery || restoring) perform(() => current.addSubtitle(file, select))
+    },
+    async removeSubtitleFile(file): Promise<void> {
+      const key = normalizeSubtitlePath(file, platform)
+      for (let index = subtitles.length - 1; index >= 0; index--) {
+        if (normalizeSubtitlePath(subtitles[index].file, platform) === key) subtitles.splice(index, 1)
+      }
+      const selection = controls.get('track:sub')
+      if (selection?.kind === 'track' && selection.id !== null
+        && externalSubtitleTrackIds(last['track-list'], file, platform).includes(selection.id)) controls.delete('track:sub')
+      // Before recovery starts its replacement host has no sidecars to unload.
+      if (active && (!recovery || restoring)) await current.removeSubtitleFile?.(file)
     },
     updateGeneratedSubtitle(...args) {
       // AI selects once; later select=false updates only replace its timeline.

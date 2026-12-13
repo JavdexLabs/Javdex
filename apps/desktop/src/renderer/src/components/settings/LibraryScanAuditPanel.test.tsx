@@ -25,7 +25,6 @@ function getAuditViewPage(snapshot: ScanAuditSnapshotIdentity, query: ScanAuditV
 }
 
 let presentIds = new Set<number>()
-let presentIdentities = new Set<number>()
 let presentGroups = new Set<number>()
 const presenceRequests: number[][] = []
 
@@ -34,9 +33,9 @@ Object.defineProperty(globalThis, 'window', {
   configurable: true,
   value: {
     api: {
-      scan: { getAuditViewPage, pendingAuditPresence: async (_libraryId:number, ids:{groupIds:number[];identityIds:number[];scrapeIds:number[]}) => {
-        presenceRequests.push([...ids.groupIds,...ids.identityIds,...ids.scrapeIds]);
-        return {groupIds:ids.groupIds.filter(id=>presentGroups.has(id)),identityIds:ids.identityIds.filter(id=>presentIdentities.has(id)),scrapeIds:ids.scrapeIds.filter(id=>presentIds.has(id))}
+      scan: { getAuditViewPage, pendingAuditPresence: async (_libraryId:number, ids:{groupIds:number[];scrapeIds:number[]}) => {
+        presenceRequests.push([...ids.groupIds,...ids.scrapeIds]);
+        return {groupIds:ids.groupIds.filter(id=>presentGroups.has(id)),scrapeIds:ids.scrapeIds.filter(id=>presentIds.has(id))}
       }, revealAuditFile: async () => ({ ok: true }) },
       videos: { list: async () => ({ items: [], total: 0 }) }
     },
@@ -104,7 +103,6 @@ async function renderPanel({
   scanAudit,
   unrecognized = [],
   currentPendingGroupIds = new Set(),
-  currentPendingIdentityIds = new Set(),
   currentPendingScrapeIds = new Set(),
   onOpenPending = () => undefined
 }: {
@@ -112,14 +110,12 @@ async function renderPanel({
   scanAudit: LibraryScanAudit | null
   unrecognized?: LibraryScanLatestSnapshot['unrecognized']
   currentPendingGroupIds?: Set<number>
-  currentPendingIdentityIds?: Set<number>
   currentPendingScrapeIds?: Set<number>
   onOpenPending?: (target: PendingItemKey) => void
 }): Promise<void> {
   fixtureAudit = scanAudit
   fixtureUnrecognized = unrecognized
   presentIds = currentPendingScrapeIds
-  presentIdentities = currentPendingIdentityIds
   presentGroups = currentPendingGroupIds
   const { default: LibraryScanAuditPanel } = await import('./LibraryScanAuditPanel')
   await act(async () => {
@@ -128,8 +124,6 @@ async function renderPanel({
         summary={scanSummary}
         revision={1}
         onRefreshHistory={async () => undefined}
-        selected={null}
-        onSelect={() => undefined}
         onOpenVideo={() => undefined}
         onOpenPending={onOpenPending}
       />
@@ -151,7 +145,7 @@ describe('LibraryScanAuditPanel', () => {
       )
     assert.ok(attentionTab)
     assert.match(attentionTab.props.className, /tabBtnActive/)
-    assert.match(JSON.stringify(renderer?.toJSON()), /异常与待办清单/)
+    assert.equal(attentionTab.props['aria-pressed'], true)
   })
 
   it('keeps cached unrecognized files visible with their root-scoped resolution controls', async () => {
@@ -209,7 +203,7 @@ describe('LibraryScanAuditPanel', () => {
     assert.match(output, /处理/)
   })
 
-  it('shows an NFO identity conflict as a secondary scan disposition and opens the pending center', async () => {
+  it('keeps legacy conflict audits readable without a retired pending action', async () => {
     let opened: PendingItemKey | null = null
     await renderPanel({
       scanSummary: summary({ scannedFiles: 1, pendingScanResources: 1 }),
@@ -231,7 +225,6 @@ describe('LibraryScanAuditPanel', () => {
         ]),
         schemaVersion: 2
       },
-      currentPendingIdentityIds: new Set([4]),
       onOpenPending: (target) => {
         opened = target
       }
@@ -239,12 +232,11 @@ describe('LibraryScanAuditPanel', () => {
 
     const output = JSON.stringify(renderer?.toJSON())
     assert.match(output, /NFO 身份冲突/)
+    assert.equal(opened, null)
     const process = renderer!.root
       .findAllByType('button')
       .find((candidate) => renderedText(candidate) === '处理待办')
-    assert.ok(process)
-    act(() => process.props.onClick())
-    assert.deepEqual(opened, { domain: 'scan', id: 'identity-4' })
+    assert.equal(process, undefined)
   })
 
   it('routes a current NFO candidate to its scrape pending item', async () => {
@@ -321,7 +313,7 @@ describe('LibraryScanAuditPanel', () => {
     )
   })
 
-  it('keeps the attention badge equal to the visible list when only an NFO warning exists', async () => {
+  it('shows a filename mismatch as an NFO warning with a video link and no pending action', async () => {
     await renderPanel({
       scanSummary: summary({ scannedFiles: 1 }),
       scanAudit: {
@@ -338,7 +330,7 @@ describe('LibraryScanAuditPanel', () => {
             createdVideo: true,
             nfo: {
               disposition: 'warning',
-              warnings: [{ code: 'nfo-warning', message: '远程图片已忽略' }]
+              warnings: [{ code: 'nfo-warning', message: 'NFO 番号不一致，已忽略' }]
             }
           }
         ]),
@@ -348,13 +340,11 @@ describe('LibraryScanAuditPanel', () => {
 
     const output = JSON.stringify(renderer?.toJSON())
     assert.match(output, /异常与待办.*1/s)
-    assert.equal(
-      renderer!.root
-        .findAllByProps({ 'data-status': 'muted' })
-        .some((pill) => pill.children.join('') === '1 项'),
-      true
-    )
-    assert.match(output, /远程图片已忽略/)
+    assert.match(renderedText(renderer!.root), /1 项/)
+    assert.match(output, /NFO 番号不一致，已忽略/)
+    assert.match(output, /查看影片/)
+    assert.doesNotMatch(output, /处理待办/)
+    assert.deepEqual(presenceRequests, [])
   })
 })
 
@@ -377,18 +367,18 @@ it('limits a large failed audit to100 visible rows and queries only their pendin
 })
 
 
-it('routes all three kinds from one mixed pending presence response',async()=>{
+it('routes only live groups and scrape candidates from mixed audit history',async()=>{
   const opened:PendingItemKey[]=[]
   const files:LibraryScanAudit['files']=[
     {outcome:'added',rootId:1,sourceKind:'local',filePath:'/identity.mp4',videoId:1,videoCode:'IDENTITY',resourceId:1,resourceKind:'local',createdVideo:true,nfo:{disposition:'identity-conflict',pendingIdentityId:7}},
     {outcome:'added',rootId:1,sourceKind:'local',filePath:'/scrape.mp4',videoId:2,videoCode:'SCRAPE',resourceId:2,resourceKind:'local',createdVideo:true,nfo:{disposition:'pending-candidate',pendingScrapeId:8}}
   ]
-  await renderPanel({scanSummary:summary(),scanAudit:{...audit(files),schemaVersion:2,pendingGroups:[{groupId:9,normalizedCode:'GROUP',resourceCount:1}]},currentPendingGroupIds:new Set([9]),currentPendingIdentityIds:new Set([7]),currentPendingScrapeIds:new Set([8]),onOpenPending:target=>opened.push(target)})
-  assert.deepEqual(presenceRequests,[ [9,7,8] ])
+  await renderPanel({scanSummary:summary(),scanAudit:{...audit(files),schemaVersion:2,pendingGroups:[{groupId:9,normalizedCode:'GROUP',resourceCount:1}]},currentPendingGroupIds:new Set([9]),currentPendingScrapeIds:new Set([8]),onOpenPending:target=>opened.push(target)})
+  assert.deepEqual(presenceRequests,[ [9,8] ])
   const buttons=renderer!.root.findAllByType('button').filter(node=>renderedText(node)==='处理待办')
-  assert.equal(buttons.length,3)
+  assert.equal(buttons.length,2)
   act(()=>buttons.forEach(button=>button.props.onClick()))
-  assert.deepEqual(opened,[{domain:'scan',id:'identity-7'},{domain:'scrape',id:'8'},{domain:'scan',id:'9'}])
+  assert.deepEqual(opened,[{domain:'scrape',id:'8'},{domain:'scan',id:'9'}])
 })
 
 

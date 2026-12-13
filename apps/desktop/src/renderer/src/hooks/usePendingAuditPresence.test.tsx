@@ -11,12 +11,12 @@ const requests:Array<{ids:number[]} & ReturnType<typeof deferred>>=[]
 Object.defineProperty(globalThis,'React',{configurable:true,value:React})
 Object.defineProperty(globalThis,'window',{configurable:true,value:{api:{scan:{pendingAuditPresence:(_libraryId:number,input:{scrapeIds:number[]})=>{
   const ids=input.scrapeIds;
-  const request={ids,...deferred()};requests.push(request);return request.promise.then(scrapeIds=>({groupIds:[],identityIds:[],scrapeIds}))
+  const request={ids,...deferred()};requests.push(request);return request.promise.then(scrapeIds=>({groupIds:[],scrapeIds}))
 }}}}})
 let renderer:TestRenderer.ReactTestRenderer | undefined
 let current:ReturnType<typeof import('./usePendingAuditPresence').usePendingAuditPresence>
 let hook:typeof import('./usePendingAuditPresence').usePendingAuditPresence
-function Probe({ids,scope}:{ids:number[];scope:string}):null {current=hook(1,{groupIds:[],identityIds:[],scrapeIds:ids},scope);return null}
+function Probe({ids,scope}:{ids:number[];scope:string}):null {current=hook(1,{groupIds:[],scrapeIds:ids},scope);return null}
 async function show(ids:number[],scope='one') {
   hook=(await import('./usePendingAuditPresence')).usePendingAuditPresence
   await act(async()=>{

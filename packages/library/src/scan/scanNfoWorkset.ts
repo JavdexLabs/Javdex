@@ -6,11 +6,9 @@ import type { LocalNfoAnchor, LocalNfoIdentityInspection } from '@library/nfo/lo
 import type { DirectoryVideoIdentitySummary } from '@library/nfo/directoryVideoIdentity'
 
 export interface ScanNfoPreflight {
+  artworkOnly?: boolean
   anchor: LocalNfoAnchor
-  filenameCode: string | null
-  nfoCode: string | null
   effectiveCode: string | null
-  identityConflict: boolean
   inspection: LocalNfoIdentityInspection
 }
 export interface ScanNfoVideoBatch { code: string; anchors: LocalNfoAnchor[] }
@@ -174,7 +172,7 @@ function workset(storage: Storage, roots: readonly Readonly<MediaLibraryRoot>[],
     sealDirectories() { checked(() => { mutate('directories'); state = 'preflights' }) },
     setPreflight(path, value) { checked(() => {
       mutate('preflights')
-      if (value.inspection.status === 'missing') return
+      if (value.inspection.status === 'missing' && !value.artworkOnly) return
       if (!snapshots.has(value.anchor.root.id)) throw new Error('Unknown NFO workset root')
       const sidecars = value.anchor.directorySidecars === undefined ? undefined : mapSnapshots.get(value.anchor.directorySidecars)
       if (value.anchor.directorySidecars !== undefined && sidecars === undefined) throw new Error('NFO sidecars must belong to this workset')
@@ -198,7 +196,7 @@ function workset(storage: Storage, roots: readonly Readonly<MediaLibraryRoot>[],
       const row = storage.preflightGet(key)
       if (!row) return
       const value = JSON.parse(row.body) as Body
-      if (value.identityConflict || value.inspection.status !== 'found') return
+      if (value.inspection.status !== 'found' && !value.artworkOnly) return
       storage.transaction(() => storage.enqueue(videoId, encodedCode, key))
     }) },
     sealQueue() { checked(() => { mutate('queue'); state = 'sealed' }) },

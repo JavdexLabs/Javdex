@@ -8,8 +8,10 @@ import {
   type Session,
   type WebContents
 } from 'electron'
+import type { DesktopPalette } from '@shared/desktop/appearance'
 import fs from 'fs/promises'
 import path from 'path'
+import { syncWindowChrome, windowChrome } from '../desktop/windowChrome'
 import { diagnoseCloudflareChallenge, isCloudflareChallengeText } from './challenge'
 import {
   hasImageMagicBytes,
@@ -78,7 +80,8 @@ function createScraperHelperWindow(
       this.contentView.addChildView(page)
       const layout = (): void => {
         const { width, height } = this.contentView.getBounds()
-        page.setBounds({ x: 0, y: 0, width, height: Math.max(1, height) })
+        // Keep the external page below the app-owned controls, even between prompts.
+        page.setBounds({ x: 0, y: HELPER_TOOLBAR_HEIGHT, width, height: Math.max(1, height - HELPER_TOOLBAR_HEIGHT) })
       }
       layout()
       this.on('resize', layout)
@@ -105,39 +108,56 @@ function escapeHtml(value: string): string {
 
 export function buildHelperToolbarHtml(
   kind: HelperBannerKind,
-  pluginName = ''
+  pluginName = '',
+  palette?: DesktopPalette
 ): string {
-  if (kind === 'none') return '<!doctype html><body></body>'
-
+  const scheme = palette === 'glass-day' ? 'light' : palette === 'glass-night' ? 'dark' : null
+  const dark = palette && palette !== 'light' && palette !== 'glass-day'
   const pluginLabel = pluginName.trim() ? `插件【${pluginName.trim()}】` : '插件'
-  const status = kind === 'preLogin'
-    ? `⚠️ ${pluginLabel}开启了预登入，当前刮削已暂停，请在页面中完成登入后点击右侧的登入完成按钮`
-    : '⚠️ 检测到 Cloudflare 人机验证，当前刮削已暂停，请在页面中完成验证后点击右侧的验证通过按钮'
-  const actions = kind === 'preLogin'
+  const status = kind === 'none' ? '元数据刮削 · 浏览器' : kind === 'preLogin'
+    ? `${pluginLabel}开启了预登入，请在页面中完成登入后点击右侧的登入完成按钮`
+    : '检测到 Cloudflare 人机验证，请在页面中完成验证后点击右侧的验证通过按钮'
+  const message = kind === 'none' ? status : kind === 'preLogin'
+    ? `刮削已暂停 · 请先登入${pluginName.trim() ? ` · ${pluginName.trim()}` : ''}`
+    : '刮削已暂停 · 请完成人机验证'
+  const actions = kind === 'none' ? '' : kind === 'preLogin'
     ? `
-        <a class="toolbar-action" href="${HELPER_TOOLBAR_ACTION_PROTOCOL}//refresh">↻ 刷新页面</a>
-        <a class="toolbar-action toolbar-action--primary" href="${HELPER_TOOLBAR_ACTION_PROTOCOL}//pre-login-done">✅ 登入完成</a>`
+        <a class="toolbar-action" href="${HELPER_TOOLBAR_ACTION_PROTOCOL}//refresh">刷新页面</a>
+        <a class="toolbar-action toolbar-action--primary" href="${HELPER_TOOLBAR_ACTION_PROTOCOL}//pre-login-done">登入完成</a>`
     : `
-        <a class="toolbar-action" href="${HELPER_TOOLBAR_ACTION_PROTOCOL}//refresh">↻ 刷新页面</a>
-        <a class="toolbar-action" href="${HELPER_TOOLBAR_ACTION_PROTOCOL}//save">💾 保存页面</a>
-        <a class="toolbar-action toolbar-action--primary" href="${HELPER_TOOLBAR_ACTION_PROTOCOL}//challenge-passed">✅ 验证通过</a>`
+        <a class="toolbar-action" href="${HELPER_TOOLBAR_ACTION_PROTOCOL}//refresh">刷新页面</a>
+        <a class="toolbar-action" href="${HELPER_TOOLBAR_ACTION_PROTOCOL}//save">保存页面</a>
+        <a class="toolbar-action toolbar-action--primary" href="${HELPER_TOOLBAR_ACTION_PROTOCOL}//challenge-passed">验证通过</a>`
 
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN"${scheme ? ` data-glass="${scheme}"` : ''}>
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <style>
       :root {
-        --surface-banner: rgba(246, 246, 247, 0.96);
-        --surface-control: rgba(0, 0, 0, 0.06);
-        --surface-control-hover: rgba(0, 0, 0, 0.12);
+        color-scheme: ${dark ? 'dark' : 'light'};
+        --surface-banner: light-dark(#f6f6f7, #1c1d20);
+        --surface-control: color-mix(in srgb, var(--text-primary) 7%, transparent);
+        --surface-control-hover: color-mix(in srgb, var(--text-primary) 14%, transparent);
         --surface-selected: #2878d7;
-        --text-primary: #29292d;
-        --text-secondary: #66666d;
+        --text-primary: light-dark(#29292d, #f0f2f5);
+        --text-secondary: light-dark(#48484e, #d1d6dd);
         --text-on-accent: #ffffff;
-        --border-subtle: rgba(0, 0, 0, 0.13);
+        --border-subtle: color-mix(in srgb, var(--text-primary) 14%, transparent);
         --focus-ring: #2878d7;
+      }
+      :root[data-glass] {
+        --surface-banner: linear-gradient(115deg, light-dark(oklch(93% 0.039 242), oklch(30% 0.042 247)), light-dark(white, oklch(24% 0.018 247)));
+        --surface-control: light-dark(white, oklch(34% 0.022 241));
+        --surface-control-hover: light-dark(oklch(93% 0.017 234), oklch(40% 0.033 239));
+        --surface-selected: light-dark(oklch(46% 0.134 246), oklch(80% 0.115 230));
+        --text-primary: light-dark(oklch(24% 0.034 249), oklch(97.5% 0.005 240));
+        --text-secondary: light-dark(oklch(37% 0.039 246), oklch(87% 0.018 233));
+        --text-on-accent: light-dark(white, oklch(20% 0.041 249));
+        --border-subtle: color-mix(in srgb, var(--text-primary) 19%, transparent);
+        --focus-ring: var(--surface-selected);
+        --radius-control: 11px;
       }
       * { box-sizing: border-box; }
       html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
@@ -153,8 +173,11 @@ export function buildHelperToolbarHtml(
         align-items: center;
         width: 100%;
         height: 100%;
-        padding: 0 12px;
+        --safe-start: env(titlebar-area-x, 0px);
+        --safe-end: max(0px, 100vw - env(titlebar-area-width, 100vw) - var(--safe-start));
+        padding-inline: calc(var(--safe-start) + 12px) calc(var(--safe-end) + 12px);
         gap: 10px;
+        app-region: drag;
       }
       .toolbar-status {
         display: flex;
@@ -171,9 +194,11 @@ export function buildHelperToolbarHtml(
         min-width: 0;
         overflow: hidden;
         color: var(--text-secondary);
+        font-weight: 600;
         text-overflow: ellipsis;
       }
       .toolbar-actions {
+        app-region: no-drag;
         display: flex;
         flex: 0 0 auto;
         align-items: center;
@@ -185,7 +210,7 @@ export function buildHelperToolbarHtml(
         min-height: 32px;
         padding: 0 9px;
         border: 1px solid var(--border-subtle);
-        border-radius: 6px;
+        border-radius: var(--radius-control, 6px);
         color: var(--text-primary);
         background: var(--surface-control);
         text-decoration: none;
@@ -202,18 +227,16 @@ export function buildHelperToolbarHtml(
         border-color: var(--surface-selected);
         background: var(--surface-selected);
       }
-      .toolbar-action--primary:hover { filter: brightness(0.94); }
+      .toolbar-action--primary:hover { background: var(--surface-selected); filter: brightness(0.94); }
     </style>
   </head>
   <body>
-    <div class="toolbar" role="toolbar" aria-label="刮削操作">
+    <header class="toolbar">
       <div class="toolbar-status">
-        <span class="toolbar-message" title="${escapeHtml(status)}">${escapeHtml(status)}</span>
+        <span class="toolbar-message" title="${escapeHtml(status)}">${escapeHtml(message)}</span>
       </div>
-      <nav class="toolbar-actions" aria-label="刮削操作">
-        ${actions}
-      </nav>
-    </div>
+      ${actions && `<nav class="toolbar-actions" aria-label="刮削操作">${actions}</nav>`}
+    </header>
   </body>
 </html>`
 }
@@ -275,6 +298,7 @@ function injectGoogleChrome(existing: string | undefined, major: string, full = 
  * requests, which resolve automatically.
  */
 export class ScrapeBrowserHelperRuntime {
+  private toolbarPalette: DesktopPalette = 'light'
   private win: ScraperHelperWindow | null = null
   private windowPresentationAllowed = true
   private revealAfterUnlock = false
@@ -331,6 +355,13 @@ export class ScrapeBrowserHelperRuntime {
   private readonly actionNetwork = new ActionNetworkCapture()
 
   constructor(private readonly onWindowClosed?: () => void) {}
+
+  setToolbarPalette(palette: DesktopPalette = 'light'): void {
+    if (palette === this.toolbarPalette) return
+    this.toolbarPalette = palette
+    syncWindowChrome(this.win, palette)
+    this.renderHelperToolbar(this.helperBannerKind, this.preLoginPluginName)
+  }
 
   setWindowPresentationAllowed(allowed: boolean): void {
     if (this.windowPresentationAllowed === allowed) return
@@ -468,7 +499,7 @@ export class ScrapeBrowserHelperRuntime {
       // Resource-only plugins need the session, but no visible verification UI.
       show: false,
       title: '元数据刮削 · 浏览器',
-      backgroundColor: '#101014',
+      ...windowChrome(this.toolbarPalette, 'helper'),
       webPreferences: {
         session: this.getSession(),
         backgroundThrottling: false,
@@ -484,10 +515,7 @@ export class ScrapeBrowserHelperRuntime {
     win.webContents.on('will-attach-webview', (event) => event.preventDefault())
 
     // Keep the banner in sync with login and challenge state.
-    const syncBanner = (): void => {
-      this.layoutHelperToolbar(win)
-      void this.syncHelperBanner(win)
-    }
+    const syncBanner = (): void => { void this.syncHelperBanner(win) }
     win.webContents.on('dom-ready', syncBanner)
     win.webContents.on('did-finish-load', syncBanner)
     win.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
@@ -496,8 +524,7 @@ export class ScrapeBrowserHelperRuntime {
       this.mainFrameChallengeUrl = ''
     })
     win.on('show', () => {
-      if (this.windowPresentationAllowed) this.layoutHelperToolbar(win)
-      else win.hide()
+      if (!this.windowPresentationAllowed) win.hide()
     })
 
     win.on('closed', () => {
@@ -534,8 +561,12 @@ export class ScrapeBrowserHelperRuntime {
     })
     this.helperToolbarView = toolbar
     win.contentView.addChildView(toolbar)
-    toolbar.setVisible(false)
-    this.layoutHelperToolbar(win)
+    toolbar.setBackgroundColor('#00000000')
+    const layout = (): void => {
+      toolbar.setBounds({ x: 0, y: 0, width: win.contentView.getBounds().width, height: HELPER_TOOLBAR_HEIGHT })
+    }
+    layout()
+    win.on('resize', layout)
 
     toolbar.webContents.on('will-navigate', (event, url) => {
       if (url.startsWith('data:text/html')) return
@@ -546,44 +577,17 @@ export class ScrapeBrowserHelperRuntime {
       this.handleHelperToolbarAction(url, win)
       return { action: 'deny' }
     })
-    win.on('resize', () => this.layoutHelperToolbar(win))
     this.toolbarReady = toolbar.webContents.loadURL(this.buildHelperToolbarDataUrl('none'))
     void this.toolbarReady.catch(() => {}) // initialize() propagates startup failures.
   }
 
-  private layoutHelperToolbar(win: ScraperHelperWindow): void {
-    const toolbar = this.helperToolbarView
-    if (!toolbar || toolbar.webContents.isDestroyed()) return
-    const bounds = win.contentView.getBounds()
-    const top = this.helperBannerKind === 'none' ? 0 : HELPER_TOOLBAR_HEIGHT
-    toolbar.setVisible(top > 0)
-
-    const pageView = win.contentView.children.find(
-      (child): child is WebContentsView =>
-        child instanceof WebContentsView && child.webContents === win.webContents
-    )
-    pageView?.setBounds({
-      x: 0,
-      y: top,
-      width: Math.max(1, bounds.width),
-      height: Math.max(1, bounds.height - top)
-    })
-    toolbar.setBounds({
-      x: 0,
-      y: 0,
-      width: Math.max(1, bounds.width),
-      height: top
-    })
-  }
-
   private buildHelperToolbarDataUrl(kind: HelperBannerKind, pluginName = ''): string {
-    return `data:text/html;charset=utf-8,${encodeURIComponent(buildHelperToolbarHtml(kind, pluginName))}`
+    return `data:text/html;charset=utf-8,${encodeURIComponent(buildHelperToolbarHtml(kind, pluginName, this.toolbarPalette))}`
   }
 
   private renderHelperToolbar(kind: HelperBannerKind, pluginName = ''): void {
     const toolbar = this.helperToolbarView
     if (!toolbar || toolbar.webContents.isDestroyed()) return
-    if (this.win && !this.win.isDestroyed()) this.layoutHelperToolbar(this.win)
     void toolbar.webContents.loadURL(this.buildHelperToolbarDataUrl(kind, pluginName)).catch(() => {})
   }
 
@@ -985,7 +989,6 @@ export class ScrapeBrowserHelperRuntime {
         this.installPreLoginBanner(win, this.preLoginPluginName)
       }
       this.presentWindow(win, true, true)
-      this.layoutHelperToolbar(win)
       return
     }
     const url = win.webContents.getURL()

@@ -25,7 +25,8 @@
   inset: 0;
   border: 1px solid var(--border-subtle);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--surface-control) 88%, var(--surface-base));
+  background: var(--surface-switch, color-mix(in srgb, var(--surface-control) 88%, var(--surface-base)));
+  box-shadow: var(--shadow-field, none);
   transition:
     background var(--motion-fast),
     border-color var(--motion-fast);
@@ -38,7 +39,7 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--text-primary);
+  background: var(--surface-switch-thumb, var(--text-primary));
   box-shadow: 0 1px 2px color-mix(in srgb, var(--text-primary) 18%, transparent);
   content: '';
   transition:
@@ -52,7 +53,7 @@
 
 .root :where(input:checked) + .slider {
   border-color: color-mix(in srgb, var(--accent) 72%, var(--border-subtle));
-  background: color-mix(in srgb, var(--accent) 82%, var(--surface-control));
+  background: var(--surface-switch-on, color-mix(in srgb, var(--accent) 82%, var(--surface-control)));
 }
 
 .root :where(input:checked) + .slider::after {

@@ -10,6 +10,7 @@ import {
 } from 'react'
 import {
   ASSUMED_LOCAL_SESSION,
+  EMPTY_DESKTOP_SESSION,
   sessionAllowsCatalogReads,
   type DesktopSession,
   type DesktopSessionSnapshot,
@@ -21,20 +22,20 @@ import { DESKTOP_CAPABILITY_ACTIONS } from '@shared/desktop/capabilities'
 import { queryClient } from '../query/queryClient'
 import { invalidateVideoLibraryQueries } from '../query/invalidateLibraryQueries'
 
-function assumedLocalCapabilities(): DesktopCapabilityMap {
+function initialCapabilities(assumeLocal: boolean): DesktopCapabilityMap {
   return Object.fromEntries(
     DESKTOP_CAPABILITY_ACTIONS.map((action) => [
       action,
       {
         action,
-        allowed: action !== 'playRemoteFile',
-        reason: action === 'playRemoteFile' ? 'localMode' : 'available'
+        allowed: assumeLocal && action !== 'playRemoteFile',
+        reason: !assumeLocal ? 'disconnected' : action === 'playRemoteFile' ? 'localMode' : 'available'
       }
     ])
   ) as DesktopCapabilityMap
 }
 
-const FALLBACK_CAPABILITIES = assumedLocalCapabilities()
+const FALLBACK_CAPABILITIES = initialCapabilities(true)
 
 interface DesktopSessionContextValue {
   session: DesktopSession
@@ -55,9 +56,12 @@ export const DesktopSessionContext = createContext<DesktopSessionContextValue>({
 })
 
 export function DesktopSessionProvider({ children }: { children: ReactNode }): JSX.Element {
-  const [session, setSession] = useState<DesktopSession>(ASSUMED_LOCAL_SESSION)
-  const [capabilities, setCapabilities] = useState<DesktopCapabilityMap>(FALLBACK_CAPABILITIES)
-  const identityRef = useRef({ catalogId: ASSUMED_LOCAL_SESSION.catalogId, generation: ASSUMED_LOCAL_SESSION.generation })
+  const [session, setSession] = useState<DesktopSession>(() =>
+    typeof window.api?.desktop?.getSession === 'function' ? EMPTY_DESKTOP_SESSION : ASSUMED_LOCAL_SESSION)
+  const [capabilities, setCapabilities] = useState<DesktopCapabilityMap>(() =>
+    session === ASSUMED_LOCAL_SESSION ? FALLBACK_CAPABILITIES : initialCapabilities(false))
+  const identityRef = useRef({ catalogId: session.catalogId, generation: session.generation })
+  const refetchAfterReset = useRef(false)
 
   useEffect(() => window.api.metadataTranslation.onApplied(() => invalidateVideoLibraryQueries(queryClient)), [])
 
@@ -68,10 +72,10 @@ export function DesktopSessionProvider({ children }: { children: ReactNode }): J
       previous.catalogId !== snapshot.session.catalogId ||
       previous.generation !== snapshot.session.generation
     ) {
-      // Keep mounted observers attached while clearing data from the previous catalog.
-      // clear() removes their queries, leaving an in-flight startup page loading forever.
-      void queryClient.resetQueries()
+      // Keep observers attached, but let them adopt the new session before refetching.
+      for (const query of queryClient.getQueryCache().getAll()) query.reset()
       queryClient.getMutationCache().clear()
+      refetchAfterReset.current = true
     }
     identityRef.current = {
       catalogId: snapshot.session.catalogId,
@@ -82,12 +86,22 @@ export function DesktopSessionProvider({ children }: { children: ReactNode }): J
   }, [])
 
   useEffect(() => {
+    if (!refetchAfterReset.current) return
+    refetchAfterReset.current = false
+    void queryClient.refetchQueries({ type: 'active', fetchStatus: 'idle' })
+  }, [session])
+
+  useEffect(() => {
     const desktop = window.api?.desktop
     if (!desktop?.getSession) return
     let cancelled = false
     let receivedEvent = false
     void desktop.getSession().then((snapshot) => {
       if (!cancelled && !receivedEvent) applySnapshot(snapshot)
+    }).catch((error: unknown) => {
+      if (!cancelled && !receivedEvent) setSession({
+        ...EMPTY_DESKTOP_SESSION, state: 'disconnected', message: error instanceof Error ? error.message : String(error)
+      })
     })
     const unsubscribe = desktop.onSessionChanged?.(snapshot => { receivedEvent = true; applySnapshot(snapshot) })
     return () => {

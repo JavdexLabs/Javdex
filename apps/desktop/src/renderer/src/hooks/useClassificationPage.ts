@@ -20,7 +20,7 @@ import {
 } from '../listView/listQueryParams'
 
 /** Three observed pages support continuous browsing and nested detail navigation. */
-export function useClassificationPage<T>(
+export function useClassificationPage<T extends { imagePath?: string | null; fallbackCoverPath?: string | null }>(
   scope: string,
   keyForPage: (hash: string) => QueryKey,
   readPage: (input: SeriesListQuery & ClassificationPageQuery) => Promise<ClassificationListPage<T>>
@@ -103,6 +103,14 @@ export function useClassificationPage<T>(
     }), { replace: true })
   }, [context, draft, urlQ, params, setParams])
   const total = continuous.known ? continuous.total : undefined
+  // Keep a common height for the virtual grid, even when a later page first supplies art.
+  const hasCover = continuous.items.some(item => item.imagePath || item.fallbackCoverPath)
+  const [illustratedQuery, setIllustratedQuery] = useState<string | null>(null)
+  useEffect(() => {
+    if (hasCover) setIllustratedQuery(queryHash)
+    else if (continuous.items.length === total) setIllustratedQuery(null)
+  }, [hasCover, queryHash, continuous.items.length, total])
+  const compact = !hasCover && (illustratedQuery !== queryHash || continuous.items.length === total)
   const lastOffset = total === undefined ? offset : Math.max(0, Math.ceil(total / CLASSIFICATION_PAGE_SIZE) - 1) * CLASSIFICATION_PAGE_SIZE
   const outOfBounds = !resetting && continuous.known && !query.isError && offset > lastOffset
   useEffect(() => {
@@ -120,7 +128,7 @@ export function useClassificationPage<T>(
   return {
     query, queryHash, urlQ, searchInput, setSearchInput, sortBy, sortDir, patchSort,
     offset, move, total,
-    items: continuous.items,
+    items: continuous.items, compact,
     window: continuous.window,
     loading: query.isPending,
     canNext: !query.isError && total !== undefined && offset + CLASSIFICATION_PAGE_SIZE < total

@@ -9,7 +9,8 @@
   overflow: hidden;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  background: var(--surface-sheet, var(--surface-panel));
+  box-shadow: var(--shadow-tile, none);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -105,4 +106,37 @@
   color: var(--text-2);
   font-size: 12px;
   line-height: 16px;
+}
+
+.card[data-compact] {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  align-items: center;
+}
+
+.card[data-compact] > .thumb {
+  width: 36px;
+  margin-inline-start: 12px;
+  border-radius: var(--radius-md);
+  aspect-ratio: 1;
+  background: var(--surface-control);
+}
+
+.card[data-compact] > :where(.thumb) > .placeholder {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+}
+
+.card[data-compact] > .metadata {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+
+.card[data-compact] > :where(.metadata) > .name,
+.card[data-compact] > :where(.metadata) > .count {
+  padding-block: 1px;
 }

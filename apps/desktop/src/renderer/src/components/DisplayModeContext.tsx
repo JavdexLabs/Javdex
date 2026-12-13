@@ -1,5 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  DEFAULT_VIDEO_BADGES,
+  normalizeVideoBadges,
+  type VideoBadgeSettings,
   normalizeCoverDisplayMode,
   normalizeCoverSizePreset,
   normalizeListLoadMode,
@@ -9,39 +12,38 @@ import {
   type ListLoadMode,
   type ListPageSize
 } from '@shared/settingsTypes'
+import { useToast } from './Toast'
 
 export type CoverMode = CoverDisplayMode
 
 interface DisplayModeCtx {
   mode: CoverMode
-  setMode: (m: CoverMode) => void
+  persistCoverMode: (mode: CoverMode) => Promise<boolean>
   coverSize: CoverSizePreset
-  setCoverSize: (size: CoverSizePreset) => void
   persistCoverSize: (size: CoverSizePreset) => Promise<boolean>
   listLoadMode: ListLoadMode
   setListLoadMode: (mode: ListLoadMode) => void
   listPageSize: ListPageSize
   setListPageSize: (size: ListPageSize) => void
   persistListPageSize: (size: ListPageSize) => Promise<boolean>
-  showResourceTypeBadges: boolean
-  syncResourceTypeBadges: (show: boolean) => void
+  videoBadges: VideoBadgeSettings
+  syncVideoBadges: (patch: Partial<VideoBadgeSettings>) => void
 }
 
 const LEGACY_STORAGE_KEY = 'coverDisplayMode'
 
 const Ctx = createContext<DisplayModeCtx>({
   mode: 'portrait',
-  setMode: () => {},
+  persistCoverMode: async () => true,
   coverSize: 'md',
-  setCoverSize: () => {},
   persistCoverSize: async () => true,
   listLoadMode: 'scroll',
   setListLoadMode: () => {},
   listPageSize: 100,
   setListPageSize: () => {},
   persistListPageSize: async () => true,
-  showResourceTypeBadges: false,
-  syncResourceTypeBadges: () => {}
+  videoBadges: DEFAULT_VIDEO_BADGES,
+  syncVideoBadges: () => {}
 })
 
 export function useDisplayMode(): DisplayModeCtx {
@@ -61,15 +63,17 @@ function clearLegacyCoverMode(): void {
   }
 }
 
-function useSavedPreference<T>(initial: T, save: (value: T) => Promise<T>) {
+function useSavedPreference<T>(initial: T | (() => T), save: (value: T) => Promise<T>, onError?: (cause: unknown) => void) {
   const [value, render] = useState(initial)
   const revision = useRef(0)
   const visibleRevision = useRef(0)
-  const confirmed = useRef({ revision: 0, value: initial })
+  const confirmed = useRef({ revision: 0, value })
   const load = useCallback((next: T) => {
-    if (revision.current !== 0) return
-    confirmed.current.value = next
-    render(next)
+    if (confirmed.current.revision === 0) {
+      confirmed.current.value = next
+      if (visibleRevision.current === 0) render(next)
+    }
+    return revision.current === 0
   }, [])
   const set = useCallback((next: T) => {
     confirmed.current = { revision: ++revision.current, value: next }
@@ -88,15 +92,22 @@ function useSavedPreference<T>(initial: T, save: (value: T) => Promise<T>) {
         render(saved)
       }
       return true
-    } catch {
+    } catch (cause) {
       if (request === visibleRevision.current) {
         visibleRevision.current = confirmed.current.revision
         render(confirmed.current.value)
+        onError?.(cause)
       }
       return false
     }
-  }, [save])
+  }, [save, onError])
   return [value, set, load, persist] as const
+}
+
+async function saveCoverMode(value: CoverMode): Promise<CoverMode> {
+  const settings = await window.api.settings.update({ coverDisplayMode: value })
+  clearLegacyCoverMode()
+  return normalizeCoverDisplayMode(settings.coverDisplayMode)
 }
 
 async function saveCoverSize(value: CoverSizePreset): Promise<CoverSizePreset> {
@@ -108,14 +119,16 @@ async function savePageSize(value: ListPageSize): Promise<ListPageSize> {
 }
 
 export function DisplayModeProvider({ children }: { children: ReactNode }): JSX.Element {
-  const [applicationMode, setApplicationMode] = useState<CoverMode>(
-    () => readLegacyCoverMode() ?? 'portrait'
-  )
-  const [coverSize, setCoverSize, loadCoverSize, persistCoverSize] = useSavedPreference<CoverSizePreset>('md', saveCoverSize)
+  const toast = useToast()
+  const reportCoverError = useCallback((cause: unknown) => {
+    toast.show(`封面设置保存失败：${cause instanceof Error ? cause.message : String(cause)}`, 'error')
+  }, [toast])
+  const [applicationMode, , loadCoverMode, persistCoverMode] = useSavedPreference<CoverMode>(
+    () => readLegacyCoverMode() ?? 'portrait', saveCoverMode, reportCoverError)
+  const [coverSize, , loadCoverSize, persistCoverSize] = useSavedPreference<CoverSizePreset>('md', saveCoverSize, reportCoverError)
   const [listPageSize, setListPageSize, loadPageSize, persistListPageSize] = useSavedPreference<ListPageSize>(100, savePageSize)
   const [listLoadMode, setListLoadModeState] = useState<ListLoadMode>('scroll')
-  const [showResourceTypeBadges, setShowResourceTypeBadges] = useState(false)
-  const touchedMode = useRef(false)
+  const [badgeOverrides, setBadgeOverrides] = useState<Partial<VideoBadgeSettings>>({})
   const touchedLoadMode = useRef(false)
 
   useEffect(() => {
@@ -124,51 +137,39 @@ export function DisplayModeProvider({ children }: { children: ReactNode }): JSX.
       .get()
       .then(async (settings) => {
         if (!active) return
-        setShowResourceTypeBadges(settings.showVideoResourceTypeBadges)
+        // A save from Appearance may finish before the initial read.
+        setBadgeOverrides(current => ({ ...normalizeVideoBadges(settings), ...current }))
         loadCoverSize(normalizeCoverSizePreset(settings.coverSizePreset))
         loadPageSize(normalizeListPageSize(settings.listPageSize))
         if (!touchedLoadMode.current) setListLoadModeState(normalizeListLoadMode(settings.listLoadMode))
         const legacy = readLegacyCoverMode()
         const fromSettings = normalizeCoverDisplayMode(settings.coverDisplayMode)
         if (legacy && legacy !== fromSettings) {
+          if (!loadCoverMode(legacy)) return
           try {
-            const next = await window.api.settings.update({ coverDisplayMode: legacy })
-            if (!active) return
-            clearLegacyCoverMode()
-            if (!touchedMode.current) {
-              setApplicationMode(normalizeCoverDisplayMode(next.coverDisplayMode))
-            }
-            return
+            const saved = await saveCoverMode(legacy)
+            if (active) loadCoverMode(saved)
           } catch {
-            if (!active) return
-            if (!touchedMode.current) setApplicationMode(legacy)
-            return
+            // Keep the legacy value for the next startup if migration fails.
           }
+          return
         }
         clearLegacyCoverMode()
-        if (!touchedMode.current) setApplicationMode(fromSettings)
+        loadCoverMode(fromSettings)
       })
-      .catch(() => {
-        if (!active) return
-        setShowResourceTypeBadges(false)
-      })
+      .catch(() => { /* Retain defaults and any already saved changes. */ })
     return () => {
       active = false
     }
-  }, [loadCoverSize, loadPageSize])
-
-  const setMode = useCallback((m: CoverMode) => {
-    touchedMode.current = true
-    setApplicationMode(m)
-  }, [])
+  }, [loadCoverMode, loadCoverSize, loadPageSize])
 
   const setListLoadMode = useCallback((next: ListLoadMode) => {
     touchedLoadMode.current = true
     setListLoadModeState(normalizeListLoadMode(next))
   }, [])
 
-  const syncResourceTypeBadges = useCallback((show: boolean): void => {
-    setShowResourceTypeBadges(show)
+  const syncVideoBadges = useCallback((patch: Partial<VideoBadgeSettings>): void => {
+    setBadgeOverrides(current => ({ ...current, ...patch }))
   }, [])
 
   useEffect(() => {
@@ -187,17 +188,16 @@ export function DisplayModeProvider({ children }: { children: ReactNode }): JSX.
     <Ctx.Provider
       value={{
         mode: applicationMode,
-        setMode,
+        persistCoverMode,
         coverSize,
-        setCoverSize,
         persistCoverSize,
         listLoadMode,
         setListLoadMode,
         listPageSize,
         setListPageSize,
         persistListPageSize,
-        showResourceTypeBadges,
-        syncResourceTypeBadges
+        videoBadges: { ...DEFAULT_VIDEO_BADGES, ...badgeOverrides },
+        syncVideoBadges
       }}
     >
       {children}

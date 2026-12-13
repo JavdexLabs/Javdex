@@ -1,8 +1,14 @@
 import type {
   ExternalVideoResourceKind,
   LinkVideoResourceKind,
+  VideoResource,
   VideoResourceSizeUnit
 } from './videoTypes'
+
+/** A scanned STRM can point to a stream whose URL has no video extension. */
+export function isHttpStrmResource(resource: Pick<VideoResource, 'kind' | 'strm_source_path'>): boolean {
+  return Boolean(resource.strm_source_path) && (resource.kind === 'direct' || resource.kind === 'web')
+}
 
 const DIRECT_VIDEO_EXTENSIONS = new Set([
   '.mp4',

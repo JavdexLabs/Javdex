@@ -214,9 +214,9 @@ export default function ImageImportModal({
   return (
     <Modal
         title={title}
-
         size="lg"
-        className={styles.modal}
+        layout="form"
+        bodyOverflow="hidden"
         bodyClassName={styles.body}
         confirmText={`导入${itemLabel}`}
         busy={saving}

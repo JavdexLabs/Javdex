@@ -1,17 +1,17 @@
 .root {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--settings-gap, 12px);
 }
 
 .hero {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 20px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  gap: var(--form-section-gap);
+}
+
+.hero > button {
+  gap: calc(var(--settings-gap-sm) / 2);
 }
 
 .appMark {
@@ -45,57 +45,60 @@
   line-height: 1.2;
 }
 
-.heroCopy p,
-.infoCardHead p {
+.heroCopy p {
   margin: 0;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--settings-fs-secondary);
   line-height: 1.5;
 }
 
-.infoGrid {
+.sheet {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  column-gap: var(--settings-card-pad-x);
 }
 
-.infoCard {
+.project,
+.terms {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-width: 0;
+}
+
+.terms {
+  grid-template-rows: auto 1fr 1fr;
+  padding-inline-start: var(--settings-card-pad-x);
+  border-inline-start: 1px solid var(--border-subtle);
+}
+
+.sectionTitle {
   display: flex;
-  flex-direction: column;
-  gap: 14px;
+  align-items: center;
+  gap: var(--settings-gap-sm);
+  padding-bottom: var(--settings-gap);
 }
 
-.infoCardHead {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.infoCardHead > svg {
-  flex: none;
-  margin-top: 2px;
+.sectionTitle > svg {
   color: var(--text-accent);
-}
-
-.infoCardHead h3 {
-  margin: 0 0 3px;
-  color: var(--text-primary);
-  font-size: 14px;
 }
 
 .factList {
   display: grid;
-  gap: 0;
+  grid-auto-rows: 1fr;
   margin: 0;
+}
+
+.factList > div,
+.note {
+  padding-block: var(--settings-gap-sm);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .factList > div {
   display: grid;
-  grid-template-columns: 82px minmax(0, 1fr);
-  gap: 12px;
-  padding: 8px 0;
-  border-top: 1px solid var(--border-subtle);
-  font-size: 12px;
+  grid-template-columns: 6em minmax(0, 1fr);
+  align-items: center;
+  gap: var(--settings-gap);
 }
 
 .factList dt {
@@ -104,53 +107,90 @@
 
 .factList dd {
   margin: 0;
+  overflow-wrap: anywhere;
   color: var(--text-primary);
 }
 
-.linkList {
-  display: grid;
-  gap: 6px;
-}
-
-.linkList button {
+.note {
   display: flex;
-  min-height: var(--control-h-md);
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 var(--control-pad-x);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--surface-control);
+  flex-direction: column;
+  justify-content: center;
+  gap: calc(var(--settings-gap-sm) / 2);
+  line-height: 1.6;
+}
+
+.note h4 {
+  margin: 0;
   color: var(--text-primary);
+  font-size: var(--settings-fs-secondary);
+  font-weight: var(--settings-fw-label);
+}
+
+.note p {
+  margin: 0;
+  color: var(--text-secondary);
+  text-wrap: balance;
+}
+
+.licenseHeading,
+.licenseLink {
+  display: flex;
+  align-items: center;
+  gap: var(--settings-gap-sm);
+}
+
+.licenseHeading {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.licenseLink {
+  min-height: var(--target-min);
+  margin-block: calc(-1 * var(--focus-ring-space));
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-accent);
   font: inherit;
-  font-size: 12px;
   cursor: pointer;
-  transition: background var(--motion-fast), border-color var(--motion-fast);
 }
 
-.linkList button:hover {
-  border-color: var(--border-strong);
-  background: var(--surface-control-hover);
+.licenseLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
-.linkList button:focus-visible {
+.licenseLink:focus-visible {
   outline: var(--focus-outline);
-  box-shadow: var(--focus-ring);
+  outline-offset: 2px;
 }
 
-.linkList svg {
-  color: var(--text-muted);
+@container settings-workspace (width < 690px) {
+  .sheet {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--form-section-gap);
+  }
+
+  .factList {
+    grid-auto-rows: auto;
+  }
+
+  .terms {
+    grid-template-rows: auto;
+    padding-inline-start: 0;
+    border-inline-start: none;
+  }
 }
 
 .footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--form-section-gap);
   padding: 4px 2px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--settings-fs-caption);
 }
 
 .footer span:last-child {
@@ -167,10 +207,6 @@
 
   .heroCopy {
     flex-basis: calc(100% - 72px);
-  }
-
-  .infoGrid {
-    grid-template-columns: 1fr;
   }
 
   .footer {

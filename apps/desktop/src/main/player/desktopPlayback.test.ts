@@ -37,10 +37,15 @@ function fixture(t: TestContext, pause: 'recent' | 'playlist', renderPolling = t
   let resolutions = 0, validations = 0, subtitleStops = 0
   let subtitleDependencies!: Parameters<typeof createAiSubtitleController>[0]
   let generation = 1
+  const sessionEvents = new EventEmitter()
   const identity = { mode: 'remote' as const, catalogId: 'catalog-A', serverId: 'server-1' }
   const backend = {
     identity, mode: 'remote', get generation() { return generation },
     session: () => ({ state: 'available', writerEpoch: 1 }),
+    onSessionChanged: (listener: () => void) => {
+      sessionEvents.on('changed', listener)
+      return () => { sessionEvents.off('changed', listener) }
+    },
     playlists: {
       listForVideo: async () => {
         if (pause === 'playlist') { entered.resolve(); await release.promise }
@@ -94,7 +99,9 @@ function fixture(t: TestContext, pause: 'recent' | 'playlist', renderPolling = t
   return { removals, entered, release, finished, open, source, released, native, timers, snapshot: () => session.snapshot(), subtitles: () => subtitleDependencies,
     setSurface: (surface: string) => { raw = { ...raw, sharedTextureSurface: surface, presentedFrames: 0 } },
     control: (command: Parameters<typeof session.control>[1]) => session.control(session.snapshot()!.sessionId, command),
+    windowClose: exports.handlePlaybackWindowClose,
     dispose: () => exports.disposeBuiltinPlayback(),
+    notifySessionChange: () => sessionEvents.emit('changed'),
     resolutions: () => resolutions, validations: () => validations, subtitleStops: () => subtitleStops,
     creates: () => ({ gpu: gpuCreates, cpu: cpuCreates }),
     restore: () => { identity.catalogId = 'catalog-B'; generation++; exports.stopBuiltinPlayback() },
@@ -107,12 +114,58 @@ function fixture(t: TestContext, pause: 'recent' | 'playlist', renderPolling = t
     } }
 }
 
+test('window close stops expanded and fullscreen playback, but leaves docked playback and idle windows alone', async t => {
+  const f = fixture(t, 'recent')
+  const passThrough = { preventDefault: () => assert.fail('ordinary close must reach window policy') }
+  assert.equal(f.windowClose(passThrough), false)
+  for (const presentation of ['expanded', 'fullscreen'] as const) {
+    assert.ok((await f.open(f.source.target)).ok)
+    f.control({ kind: 'presentation', value: 'docked' })
+    assert.equal(f.windowClose(passThrough), false)
+    assert.equal(f.snapshot()?.presentation, 'docked')
+    f.control({ kind: 'presentation', value: presentation })
+    let prevented = false
+    assert.equal(f.windowClose({ preventDefault() {
+      assert.equal(f.snapshot()?.presentation, presentation)
+      prevented = true
+    } }), true)
+    assert.equal(prevented, true)
+    assert.equal(f.snapshot(), null)
+    assert.equal(f.windowClose(passThrough), false)
+  }
+  assert.equal(f.released.length, 2)
+})
+
+test('catalog notifications restore playback focus only for an active player in the foreground window', async t => {
+  let focused = false, fullscreen = false, focusRequests = 0
+  const window = Object.assign(new EventEmitter(), {
+    webContents: Object.assign(new EventEmitter(), { focus: () => { focusRequests++ }, getZoomFactor: () => 1 }),
+    isDestroyed: () => false, isFocused: () => focused, isFullScreen: () => fullscreen,
+    setFullScreen: (value: boolean) => { fullscreen = value }, getContentSize: () => [1280, 720]
+  }) as unknown as BrowserWindow
+  const f = fixture(t, 'recent', false, 'darwin', { window })
+  focused = true
+  f.notifySessionChange()
+  assert.equal(focusRequests, 0, 'an idle player has no focus to restore')
+  await f.open(f.source.target)
+  f.control({ kind: 'presentation', value: 'fullscreen' })
+  focused = false
+  f.notifySessionChange()
+  window.emit('leave-full-screen')
+  assert.equal(f.snapshot(), null)
+  assert.equal(focusRequests, 0, 'both cleanup and the late fullscreen event respect the background window')
+  focused = true
+  await f.open(f.source.target)
+  f.control({ kind: 'stop' })
+  assert.equal(focusRequests, 1)
+})
+
 test('macOS CPU shutdown stops playback and waits for the current renderer surface to retire', async t => {
   const retire = deferred(), calls: Array<{ contents: WebContents; surface: string }> = []
   t.after(() => retire.resolve())
   const contents = Object.assign(new EventEmitter(), { isDestroyed: () => false, focus() {}, getZoomFactor: () => 1 }) as unknown as WebContents
   const window = Object.assign(new EventEmitter(), { webContents: contents, isDestroyed: () => false,
-    isFullScreen: () => false, setFullScreen() {}, getContentSize: () => [1280, 720] }) as unknown as BrowserWindow
+    isFocused: () => true, isFullScreen: () => false, setFullScreen() {}, getContentSize: () => [1280, 720] }) as unknown as BrowserWindow
   const f = fixture(t, 'recent', false, 'darwin', { args: ['--javdex-cpu'], window,
     retireSurface: (received, surface) => { calls.push({ contents: received, surface }); return retire.promise } })
   assert.equal((await f.open(f.source.target)).ok, true)
@@ -136,7 +189,7 @@ for (const [platform, args, surface] of [
   const calls: string[] = []
   const contents = Object.assign(new EventEmitter(), { isDestroyed: () => false, focus() {}, getZoomFactor: () => 1 }) as unknown as WebContents
   const window = Object.assign(new EventEmitter(), { webContents: contents, isDestroyed: () => false,
-    isFullScreen: () => false, setFullScreen() {}, getContentSize: () => [1280, 720], focusOnWebView() {} }) as unknown as BrowserWindow
+    isFocused: () => true, isFullScreen: () => false, setFullScreen() {}, getContentSize: () => [1280, 720], focusOnWebView() {} }) as unknown as BrowserWindow
   const f = fixture(t, 'recent', false, platform, { args, window, retireSurface: async (_contents, token) => { calls.push(token) } })
   assert.equal((await f.open(f.source.target)).ok, true)
   f.setSurface(surface); f.timers.get(200)!()
@@ -188,7 +241,7 @@ test('macOS shutdown retires the CPU surface after automatic GPU recovery', asyn
   const calls: string[] = []
   const contents = Object.assign(new EventEmitter(), { isDestroyed: () => false, focus() {}, getZoomFactor: () => 1 }) as unknown as WebContents
   const window = Object.assign(new EventEmitter(), { webContents: contents, isDestroyed: () => false,
-    isFullScreen: () => false, setFullScreen() {}, getContentSize: () => [1280, 720] }) as unknown as BrowserWindow
+    isFocused: () => true, isFullScreen: () => false, setFullScreen() {}, getContentSize: () => [1280, 720] }) as unknown as BrowserWindow
   const f = fixture(t, 'recent', false, 'darwin', { window, retireSurface: async (_contents, surface) => { calls.push(surface) } })
   assert.equal((await f.open(f.source.target)).ok, true)
   f.timers.get(200)!()
@@ -208,7 +261,7 @@ test('macOS shutdown finds a CPU surface when recovery outruns the state sample'
   const calls: string[] = []
   const contents = Object.assign(new EventEmitter(), { isDestroyed: () => false, focus() {}, getZoomFactor: () => 1 }) as unknown as WebContents
   const window = Object.assign(new EventEmitter(), { webContents: contents, isDestroyed: () => false,
-    isFullScreen: () => false, setFullScreen() {}, getContentSize: () => [1280, 720] }) as unknown as BrowserWindow
+    isFocused: () => true, isFullScreen: () => false, setFullScreen() {}, getContentSize: () => [1280, 720] }) as unknown as BrowserWindow
   const f = fixture(t, 'recent', false, 'darwin', { window, retireSurface: async (_contents, surface) => { calls.push(surface) } })
   assert.equal((await f.open(f.source.target)).ok, true)
   f.setSurface('11111111-1111-4111-8111-111111111111'); f.timers.get(200)!()

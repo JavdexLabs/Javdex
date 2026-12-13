@@ -19,6 +19,9 @@ export type SettingsTab =
   | 'providers'
   | 'local'
   | 'theme'
+  | 'avatar'
+  | 'privacy'
+  | 'player'
   | 'assets'
   | 'proxy'
   | 'web'
@@ -85,9 +88,13 @@ export const SETTINGS_GROUPS: SettingsGroupItem[] = [
   {
     id: 'appearance',
     label: '外观与隐私',
-    hint: '主题配色',
+    hint: '主题、构图与隐私',
     defaultTab: 'theme',
-    tabs: [{ id: 'theme', label: '主题' }]
+    tabs: [
+      { id: 'theme', label: '界面外观' },
+      { id: 'avatar', label: '头像构图' },
+      { id: 'privacy', label: '隐私与窗口' }
+    ]
   },
   {
     id: 'storage',
@@ -96,6 +103,7 @@ export const SETTINGS_GROUPS: SettingsGroupItem[] = [
     defaultTab: 'mode',
     tabs: [
       { id: 'mode', label: '资料库连接' },
+      { id: 'player', label: '播放器' },
       { id: 'assets', label: '图片资源' },
       { id: 'backup', label: '备份与恢复' },
       { id: 'export', label: '导出影片资料' }

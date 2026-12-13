@@ -208,9 +208,11 @@ export function renderNfoExportDocument(
 ): Buffer {
   const profile = definitionFor(profileId)
   const lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<movie>']
-  lines.push(`  <uniqueid type="num" default="true">${escapeNfoXml(document.code)}</uniqueid>`)
-  lines.push(renderNfoElement('id', document.code))
-  if (profile.includeNum) lines.push(renderNfoElement('num', document.code))
+  if (document.code) {
+    lines.push(`  <uniqueid type="num" default="true">${escapeNfoXml(document.code)}</uniqueid>`)
+    lines.push(renderNfoElement('id', document.code))
+    if (profile.includeNum) lines.push(renderNfoElement('num', document.code))
+  }
   lines.push(renderNfoElement('title', document.title || document.code))
   if (profile.includeOriginalTitle && document.originalTitle) {
     lines.push(renderNfoElement('originaltitle', document.originalTitle))

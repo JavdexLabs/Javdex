@@ -17,7 +17,10 @@ try {
   await server.listen()
   browser = await chromium.launch({ ...(process.env.JAVDEX_BROWSER_EXECUTABLE
     ? { executablePath: process.env.JAVDEX_BROWSER_EXECUTABLE } : { channel: process.env.JAVDEX_BROWSER_CHANNEL || 'chrome' }), headless: true })
-  for (const [width, height, theme] of [[1440, 900, 'slate'], [1000, 640, 'light']]) {
+  for (const [width, height, theme] of [
+    [1440, 900, 'slate'], [1000, 640, 'light'],
+    [1440, 900, 'glass-night'], [1000, 640, 'glass-day']
+  ]) {
     const viewport = { width, height }
     for (const mode of ['move', 'loading', 'editor', 'compact']) {
       const compact = mode === 'compact'

@@ -88,7 +88,7 @@ test('64 owned and 64 external proxies allow another external handoff without se
       assets: { grantPlayback: () => f.bridge.external('64', async () => f.issue(64)) },
       finishExternalPlayback: (handle: string, opened: boolean) => f.bridge.finishExternal(handle, opened)
     } as never,
-    readPlayerPath: async () => '/synthetic/player',
+    readExternalPlayer: async () => ({ playerPath: '/synthetic/player' }),
     spawnPlayer: async (_program, [handle]) => {
       assert.deepEqual(await read(handle), { status: 206, data: '0123' })
       return { ok: true }

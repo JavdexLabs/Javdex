@@ -5,6 +5,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { chromium } from 'playwright-core'
+import { standaloneVersion } from './web-resource-fixture.mjs'
 import { keyboardJourney, tabTo } from './web-keyboard-journey.mjs'
 
 // Run after web:build. Safe synthetic catalog; never connects to a personal library.
@@ -27,19 +28,18 @@ async function checkControlFocus(locator, textField = false) {
   const before = await locator.boundingBox()
   await locator.focus()
   await locator.page().waitForFunction(element =>
-    getComputedStyle(element).borderTopColor === 'rgb(143, 210, 179)',
+    getComputedStyle(element).borderTopColor === 'rgb(127, 176, 220)',
   await locator.elementHandle(), { timeout: 5000 })
   const style = await locator.evaluate(el => {
     const css = getComputedStyle(el)
-    return { outline: css.outlineStyle, border: css.borderTopColor, ring: css.boxShadow,
-      accent: css.getPropertyValue('--text-accent').trim() }
+    return { outline: css.outlineStyle, border: css.borderTopColor, ring: css.boxShadow }
   })
   assert.equal(style.outline, 'none')
-  assert.equal(style.border, 'rgb(143, 210, 179)')
+  assert.equal(style.border, 'rgb(127, 176, 220)')
   if (textField) {
     assert.match(style.ring, /0px 0px 0px 3px$/)
     assert.match(style.ring, /(?:\/|,)\s*0\.18\)/, 'text inputs use a soft translucent halo')
-  } else assert.equal(style.ring, 'rgb(143, 210, 179) 0px 0px 0px 1px')
+  } else assert.equal(style.ring, 'rgb(127, 176, 220) 0px 0px 0px 1px')
   const after = await locator.boundingBox()
   assert.equal(after.width, before.width)
   assert.equal(after.height, before.height)
@@ -88,10 +88,10 @@ try {
             { id: 2, name: '示例男演员', gender: 'male', avatar: null },
             { id: 3, name: '未知演员', gender: null, avatar: 'data:image/png;base64,broken' }
           ], tags: [], cover: '/preview-fixture-cover', images: ['/preview-fixture-landscape', '/preview-fixture-portrait', '/preview-fixture-broken'], resources: [
-            { id: 1, name: '主资源', kind: 'local', mime: 'video/mp4', isPrimary: true, playable: true, reason: null },
-            { id: 2, name: '其他资源', kind: 'local', mime: null, isPrimary: false, playable: false, reason: '浏览器不支持此格式', downloadUrl: '/api/videos/17/media/2?download=1' },
-            { id: 3, name: '网页资源', kind: 'web', isPrimary: false, playable: false, reason: '请在新窗口打开', link: 'https://example.com/watch?id=17' },
-            { id: 4, name: '备用链接', kind: 'web', isPrimary: false, playable: false, reason: null, link: 'https://example.com/alternate' }
+            { id: 1, ...standaloneVersion(1), name: '主资源', kind: 'local', mime: 'video/mp4', isPrimary: true, playable: true, reason: null },
+            { id: 2, ...standaloneVersion(2, 2), name: '其他资源', kind: 'local', mime: null, isPrimary: false, playable: false, reason: '浏览器不支持此格式', downloadUrl: '/api/videos/17/media/2?download=1' },
+            { id: 3, ...standaloneVersion(3, 3), name: '网页资源', kind: 'web', isPrimary: false, playable: false, reason: '请在新窗口打开', link: 'https://example.com/watch?id=17' },
+            { id: 4, ...standaloneVersion(4, 4), name: '备用链接', kind: 'web', isPrimary: false, playable: false, reason: null, link: 'https://example.com/alternate' }
           ] }
       return route.fulfill({ json })
     })
@@ -205,12 +205,30 @@ try {
       assert.equal(await page.evaluate(() => scrollY), 0, 'pointer scope change stays at the top after loading')
       assert.equal(await page.locator('[data-web-collection-trigger]').evaluate(el => el === document.activeElement), true)
       await page.locator('[data-web-collection-trigger]').click()
+      const closePicker = page.getByRole('button', { name: '关闭浏览范围' })
+      const headerBounds = await closePicker.boundingBox()
+      assert.ok(headerBounds.width >= 48 && headerBounds.height >= 48)
+      const lastPlaylist = page.locator('[data-scope="playlist:12"]')
+      await lastPlaylist.scrollIntoViewIfNeeded()
+      assert.deepEqual(await closePicker.boundingBox(), headerBounds, 'collection picker close stays visible at the end')
+      assert.ok(await lastPlaylist.evaluate(el => el.getBoundingClientRect().height >= 48))
+      assert.equal(await lastPlaylist.evaluate(el => el.closest('dialog').scrollTop), 0)
       const unchangedScope = page.url()
       const unchangedScroll = await page.evaluate(() => scrollY)
       await page.locator('[data-scope="playlist:3"]').click()
       assert.equal(page.url(), unchangedScope)
       assert.equal(await page.evaluate(() => scrollY), unchangedScroll)
       await page.locator('[data-web-collection-trigger]').click()
+      await page.locator('[data-scope="all"]').click()
+      await page.waitForURL('**/#/browse')
+      await page.goto(`${base}/#/browse?library=1&playlist=3`)
+      const collectionTrigger = page.locator('[data-web-collection-trigger]')
+      await collectionTrigger.getByText('默认媒体库', { exact: true }).waitFor()
+      const chips = page.locator('[data-web-filter-chips]')
+      await chips.getByRole('button', { name: '清单 3', exact: true }).click()
+      await page.waitForURL('**/*library=1')
+      assert.equal(await chips.getByRole('button', { name: '默认媒体库', exact: true }).count(), 0)
+      await collectionTrigger.click()
       await page.locator('[data-scope="all"]').click()
       await page.waitForURL('**/#/browse')
       await page.getByRole('link', { name: '查看全部', exact: true }).click()

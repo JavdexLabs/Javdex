@@ -66,6 +66,8 @@ const rootPatch = requirePatch(
 const libraryPatch = requirePatch(
   z
     .object({
+      productionType: z.enum(['studio', 'personal']).optional(),
+      autoPersonalCover: z.boolean().optional(),
       name: libraryName.optional(),
       icon: z.enum(MEDIA_LIBRARY_ICONS).optional(),
       color: z.enum(MEDIA_LIBRARY_COLORS).optional(),
@@ -100,6 +102,8 @@ export const mediaLibraryIpcSchemas = {
   [IPC.MEDIA_LIBRARY_CREATE]: z.tuple([
     z
       .object({
+        productionType: z.enum(['studio', 'personal']).optional(),
+        autoPersonalCover: z.boolean().optional(),
         name: libraryName,
         icon: z.enum(MEDIA_LIBRARY_ICONS).optional(),
         color: z.enum(MEDIA_LIBRARY_COLORS).optional(),
@@ -110,6 +114,11 @@ export const mediaLibraryIpcSchemas = {
       })
       .strict()
   ]),
+  [IPC.MEDIA_LIBRARY_PERSONAL_COVERS]: z.tuple([z.object({
+    libraryId: positiveSafeInteger,
+    action: z.enum(['preview', 'start', 'cancel', 'status']),
+    token: z.string().uuid().optional()
+  }).strict()]),
   [IPC.MEDIA_LIBRARY_UPDATE]: z.tuple([
     revisionInput.extend({ patch: libraryPatch }).strict()
   ]),
@@ -143,6 +152,15 @@ export const mediaLibraryIpcSchemas = {
   ]),
   [IPC.MEDIA_LIBRARY_ROOT_REMOVE_CANCEL]: z.tuple([
     revisionInput.extend({ rootId: positiveSafeInteger }).strict()
+  ]),
+  [IPC.MEDIA_LIBRARY_ROOT_REMOUNT_PREVIEW]: z.tuple([
+    z.object({ libraryId: positiveSafeInteger, rootId: positiveSafeInteger }).strict()
+  ]),
+  [IPC.MEDIA_LIBRARY_ROOT_REMOUNT_CONFIRM]: z.tuple([
+    revisionInput.extend({
+      rootId: positiveSafeInteger,
+      expectedImpactRevision: z.string().regex(/^[a-f0-9]{64}$/)
+    }).strict()
   ]),
   [IPC.MEDIA_LIBRARY_ROOT_MIGRATE_PREVIEW]: z.tuple([
     z

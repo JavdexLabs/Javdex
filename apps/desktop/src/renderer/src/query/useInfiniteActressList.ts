@@ -16,6 +16,7 @@ export interface InfiniteActressListResult {
   window: CatalogWindow<ActressCard>
   items: ActressCard[]
   total: number
+  knownTotal: number | undefined
   statusCounts: ActressListStatusCounts
   error: unknown
   retry: () => void
@@ -38,7 +39,10 @@ export function useInfiniteActressList(
     actressKeys.list(query, queryHash), 200,
     async offset => toActressCardPage(await api.actresses.listPage({ ...query, limit: 200, offset }))
   )
-  useEffect(() => { if (result.error) onError(result.error) }, [result.error, onError])
+  // The initial failure has a persistent, retryable page state of its own.
+  useEffect(() => {
+    if (result.error && result.total > 0) onError(result.error)
+  }, [result.error, result.total, onError])
   return { ...result, statusCounts: result.page?.statusCounts ?? EMPTY_STATUS_COUNTS,
     loadingMore: result.isFetching && !result.loading, nextPageError: Boolean(result.error), retryLoadMore: result.retry }
 }

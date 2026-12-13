@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import Switch from './Switch'
 import styles from './SettingsSwitchRow.module.css'
 
@@ -17,16 +18,18 @@ export default function SettingsSwitchRow({
   disabled = false,
   onChange
 }: Props): JSX.Element {
+  const descriptionId = useId()
   return (
     <label
       className={`${styles.root}${disabled ? ` ${styles.disabled}` : ''}`}
     >
       <span className={styles.copy}>
         <span className={styles.title}>{title}</span>
-        {description ? <span className={styles.description}>{description}</span> : null}
+        {description ? <span id={descriptionId} className={styles.description}>{description}</span> : null}
       </span>
       <Switch
         aria-label={title}
+        aria-describedby={description ? descriptionId : undefined}
         checked={checked}
         disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}

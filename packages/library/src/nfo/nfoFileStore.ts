@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import type { MediaLibraryRoot } from '@shared/mediaLibraryTypes'
+import { resolveCanonicalMediaPath } from '../mediaLibraryRootPath'
 import type { ManagedRootFileCapability } from './managedRootFileCapability'
 import { MAX_NFO_BYTES } from './nfoArtifactCodec'
 
@@ -37,7 +38,7 @@ export function createNfoFileStore(options: {
   return {
     issue(root, filePath) {
       options.authorize(filePath, root)
-      const resolved = fs.realpathSync.native(filePath)
+      const { realPath: resolved } = resolveCanonicalMediaPath(filePath)
       const stat = fs.statSync(resolved, { bigint: true })
       if (!stat.isFile()) throw new Error('媒体库根目录内目标不是文件')
       const capability = Object.freeze({}) as ManagedRootFileCapability

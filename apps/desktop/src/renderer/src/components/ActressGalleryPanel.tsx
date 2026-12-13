@@ -203,7 +203,7 @@ export default function ActressGalleryPanel({
 
   return (
     <>
-      <div className={styles.toolbar}>
+      {items.length > 0 && <div className={styles.toolbar}>
         <div className={styles.count}>{photos.data ? `${photos.data.total} 张写真` : '写真读取中…'}</div>
         <IconButton
           className={styles.importAction}
@@ -211,7 +211,7 @@ export default function ActressGalleryPanel({
           label="导入写真"
           onClick={() => setShowImport(true)}
         />
-      </div>
+      </div>}
 
       {photos.loading ? <p role="status">正在加载写真…</p> : photos.error ? (
         <div role="alert">{photos.error}<Button onClick={photos.reload}>重试</Button></div>
@@ -221,7 +221,9 @@ export default function ActressGalleryPanel({
           icon={<ImagePlus {...UI_ICON} aria-hidden />}
           title="暂无写真"
           description="导入图片后会在这里展示。"
-        />
+        >
+          <Button size="sm" onClick={() => setShowImport(true)}>导入写真</Button>
+        </EmptyState>
       ) : (
         <div
           className={styles.masonry}
@@ -294,7 +296,8 @@ export default function ActressGalleryPanel({
         <Modal
           title="删除写真"
           danger
-          confirmText={deleting ? '删除中...' : '删除'}
+          busy={deleting}
+          confirmText="删除写真"
           onConfirm={() => void deleteImage()}
           onCancel={() => {
             if (!deleting) setDeleteTarget(null)

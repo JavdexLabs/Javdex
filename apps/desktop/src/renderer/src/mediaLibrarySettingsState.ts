@@ -7,10 +7,14 @@ import type {
   MediaLibrarySummary,
   MediaLibraryPatch
 } from '@shared/mediaLibraryTypes'
-import { DEFAULT_MEDIA_LIBRARY_CONFIG } from '@shared/mediaLibraryTypes'
+import { DEFAULT_AUTO_PERSONAL_COVER, DEFAULT_MEDIA_LIBRARY_CONFIG } from '@shared/mediaLibraryTypes'
 import type { LibraryPathRemovalPreview } from '@shared/libraryTypes'
 
 export interface MediaLibraryIdentityDraft {
+  productionType: MediaLibrary['productionType']
+  autoPersonalCover: boolean
+  personalCoverDevice?: MediaLibrary['personalCoverDevice']
+  takeOverCovers?: boolean
   name: string
   icon: MediaLibrary['icon']
   color: MediaLibrary['color']
@@ -26,6 +30,8 @@ export interface CreateMediaLibraryDraft extends MediaLibraryIdentityDraft {
 export function createMediaLibraryDraft(): CreateMediaLibraryDraft {
   return {
     name: '',
+    productionType: 'studio',
+    autoPersonalCover: DEFAULT_AUTO_PERSONAL_COVER,
     icon: 'library',
     color: 'slate',
     position: 0,
@@ -36,7 +42,8 @@ export function createMediaLibraryDraft(): CreateMediaLibraryDraft {
 }
 
 export function buildCreateMediaLibraryInput(
-  draft: CreateMediaLibraryDraft
+  draft: CreateMediaLibraryDraft,
+  remoteRoots?: CreateMediaLibraryInput['remoteRoots']
 ): CreateMediaLibraryInput {
   const name = draft.name.trim()
   if (!name) throw new Error('媒体库名称不能为空')
@@ -50,10 +57,12 @@ export function buildCreateMediaLibraryInput(
   validateMediaLibraryConfigValues(config)
   return {
     name,
+    productionType: draft.productionType,
+    ...(draft.productionType === 'personal' ? { autoPersonalCover: draft.autoPersonalCover } : {}),
     icon: draft.icon,
     color: draft.color,
     config,
-    roots: roots.map((path) => ({ path, state: 'active' }))
+    ...(remoteRoots ? { remoteRoots } : { roots: roots.map((path) => ({ path, state: 'active' as const })) })
   }
 }
 
@@ -78,6 +87,9 @@ export function identityDraftFromLibrary(
 ): MediaLibraryIdentityDraft {
   return {
     name: library.name,
+    productionType: library.productionType,
+    autoPersonalCover: library.productionType === 'personal' ? !!library.autoPersonalCover : DEFAULT_AUTO_PERSONAL_COVER,
+    ...(library.personalCoverDevice ? { personalCoverDevice: library.personalCoverDevice } : {}),
     icon: library.icon,
     color: library.color,
     position: library.position
@@ -94,6 +106,11 @@ export function buildMediaLibraryIdentityPatch(
     throw new Error('导航排序必须是非负整数')
   }
   const patch: MediaLibraryPatch = {}
+  if (draft.productionType !== library.productionType) patch.productionType = draft.productionType
+  if (draft.productionType === 'personal' &&
+      (patch.productionType || draft.takeOverCovers || draft.autoPersonalCover !== !!library.autoPersonalCover)) {
+    patch.autoPersonalCover = draft.autoPersonalCover
+  }
   if (name !== library.name) patch.name = name
   if (draft.icon !== library.icon) patch.icon = draft.icon
   if (draft.color !== library.color) patch.color = draft.color

@@ -1,3 +1,4 @@
+import { normalizeAppearance, type DesktopAppearance } from './desktop/appearance'
 import { DEFAULT_AVATAR_FACE_RATIO, DEFAULT_AVATAR_FACE_SCALE_PRESET, type AvatarFaceScalePreset } from './avatarFaceScale'
 import { DEFAULT_AVATAR_CENTERING_MODE, type AvatarCenteringMode } from './avatarCentering'
 import type {
@@ -6,6 +7,7 @@ import type {
   ScraperPluginPreLoginSettings
 } from './scraperPluginTypes'
 import type { LibraryScanSummary } from './libraryTypes'
+import { DEFAULT_MODEL_CONTEXT_TOKENS } from './modelManagementTypes'
 import { networkProxyRoute, networkProxySettings, type NetworkProxySettings } from './networkProxy'
 import {
   DEFAULT_SCRAPER_SERVICE_CONFIGS,
@@ -16,14 +18,7 @@ import {
   type NfoExportPreferences
 } from './nfoExportTypes'
 
-/** UI color theme id (maps to CSS variables on html[data-theme]). */
-export type ThemeId = 'graphite' | 'warm' | 'slate' | 'light'
-
-const VALID_THEMES: ThemeId[] = ['graphite', 'warm', 'slate', 'light']
-
-export function normalizeTheme(value: unknown): ThemeId {
-  return VALID_THEMES.includes(value as ThemeId) ? (value as ThemeId) : 'graphite'
-}
+export { normalizeTheme, type ThemeId } from './desktop/appearance'
 
 export const COVER_DISPLAY_MODES = ['portrait', 'landscape'] as const
 
@@ -89,7 +84,29 @@ export function normalizePrivacyModeScopes(value: unknown): PrivacyModeScope[] {
   )
 }
 
-export interface AppSettings {
+// Keep the existing resource preference key so upgrades preserve explicit choices.
+export const DEFAULT_VIDEO_BADGES = {
+  showVideoUnscrapedBadge: true,
+  showVideoScrapeIssues: true,
+  showVideoEditionBadges: true,
+  showVideoQualityBadge: true,
+  showVideoVrBadge: true,
+  showVideoVersionCount: false,
+  showVideoResourceTypeBadges: false
+}
+
+export type VideoBadgeSettings = typeof DEFAULT_VIDEO_BADGES
+
+export function normalizeVideoBadges(settings: Partial<VideoBadgeSettings>): VideoBadgeSettings {
+  const result = { ...DEFAULT_VIDEO_BADGES }
+  for (const key of Object.keys(result) as (keyof VideoBadgeSettings)[]) {
+    const value = settings[key]
+    if (typeof value === 'boolean') result[key] = value
+  }
+  return result
+}
+
+export interface AppSettings extends DesktopAppearance, VideoBadgeSettings {
   /** Hide the main window on close; explicit application quit still exits. */
   closeToTray: boolean
   /** Folders to scan for media files. */
@@ -128,8 +145,6 @@ export interface AppSettings {
   /** Min/max delay (ms) between batch scrape tasks to avoid anti-crawling. */
   batchDelayMinMs: number
   batchDelayMaxMs: number
-  /** Interface color theme. */
-  theme: ThemeId
   /** Apply display-only anti-peep protection to selected UI surfaces and interactions. */
   privacyModeEnabled: boolean
   /** UI surfaces and interactions protected while anti-peep mode is enabled. */
@@ -146,8 +161,6 @@ export interface AppSettings {
   videoDetailUseFirstSampleBackground: boolean
   /** Display-only: use first local gallery photo as actress detail background when no poster is set. */
   actressDetailUseFirstGalleryBackground: boolean
-  /** Display compact resource-kind badges on every video card. */
-  showVideoResourceTypeBadges: boolean
   /** Media-library video cards use portrait posters or landscape covers. */
   coverDisplayMode: CoverDisplayMode
   /** Preset card/cover width across library, search, actress, and related-video grids. */
@@ -277,8 +290,8 @@ export function normalizePluginDevAgentMaxContextTokens(value: unknown): number 
       ? value
       : typeof value === 'string' && value.trim()
         ? Number(value)
-        : 128000
-  if (!Number.isFinite(parsed) || parsed <= 0) return 128000
+        : DEFAULT_MODEL_CONTEXT_TOKENS
+  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_MODEL_CONTEXT_TOKENS
   return Math.min(512000, Math.max(8000, Math.round(parsed)))
 }
 
@@ -302,7 +315,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultActressScraper: 'Xslist',
   batchDelayMinMs: 3000,
   batchDelayMaxMs: 5000,
-  theme: 'graphite',
+  ...normalizeAppearance({}),
   privacyModeEnabled: false,
   privacyModeScopes: [...PRIVACY_MODE_SCOPES],
   avatarFaceRatio: DEFAULT_AVATAR_FACE_RATIO,
@@ -311,7 +324,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   avatarPreserveFullHead: false,
   videoDetailUseFirstSampleBackground: false,
   actressDetailUseFirstGalleryBackground: true,
-  showVideoResourceTypeBadges: false,
+  ...DEFAULT_VIDEO_BADGES,
   coverDisplayMode: 'portrait',
   coverSizePreset: 'md',
   listLoadMode: 'scroll',
@@ -339,7 +352,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   customLlmProviders: [],
   llmCustomModels: [],
   pluginDevAgentMaxTurns: 0,
-  pluginDevAgentMaxContextTokens: 128000,
+  pluginDevAgentMaxContextTokens: DEFAULT_MODEL_CONTEXT_TOKENS,
   nfoExportPreferences: { ...DEFAULT_NFO_EXPORT_PREFERENCES }
 }
 

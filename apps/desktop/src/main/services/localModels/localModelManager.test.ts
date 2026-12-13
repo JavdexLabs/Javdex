@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createLocalModelManager } from './localModelManager'
-import { createAiRuntimeInstaller } from './runtimeInstaller'
+import { createAiRuntimeInstaller, localHaasRuntimeSupported } from './runtimeInstaller'
 import { localAiDirectories } from './modelStorage'
 import { modelDownloadFile } from './modelStorage'
 import { localModelVariant } from './modelCatalog'
@@ -14,12 +14,12 @@ test('cleanup refreshes partial-file inventory, resume bytes and storage before 
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-cleanup-inventory-')))
   const manager = createLocalModelManager(root, { runtimeSupported: () => true, detectDevices: async () => [] })
   try {
-    const state = await manager.snapshot(), variant = localModelVariant('qwen3')
+    const state = await manager.snapshot(), variant = localModelVariant('hy-mt3-1.8b')
     const partial = modelDownloadFile(state.directory, variant.asset)
     await fs.mkdir(path.dirname(partial), { recursive: true }); await fs.writeFile(partial, 'partial')
     await manager.detectDevices()
     const before = await manager.snapshot()
-    const precision = (value: typeof before) => value.models.find(model => model.id === 'qwen3')!.variants.find(item => item.id === variant.id)!
+    const precision = (value: typeof before) => value.models.find(model => model.id === variant.model)!.variants.find(item => item.id === variant.id)!
     assert.equal(precision(before).hasFiles, true)
     assert.equal(precision(before).preparation!.downloadBytes, variant.asset.bytes - 7)
     assert.equal(before.storage!.downloads.bytes, 7)
@@ -32,16 +32,22 @@ test('cleanup refreshes partial-file inventory, resume bytes and storage before 
   } finally { await manager.close(); await fs.rm(root, { recursive: true, force: true }) }
 })
 
-async function fixture(options: { inference?: NonNullable<Parameters<typeof createLocalModelManager>[1]>['inference']; runtimeSupported?: () => boolean; runtimeAvailable?: () => boolean;
-  validate?: NonNullable<Parameters<typeof createLocalModelManager>[1]>['validate'] } = {}) {
+async function fixture({ partialModels = [], ...options }: { inference?: NonNullable<Parameters<typeof createLocalModelManager>[1]>['inference']; runtimeSupported?: () => boolean; runtimeAvailable?: () => boolean;
+  validate?: NonNullable<Parameters<typeof createLocalModelManager>[1]>['validate']; partialModels?: Array<'kotoba' | 'hy-mt2-7b' | 'qwen3'> } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-local-models-'))
+  for (const model of partialModels) {
+    const partial = modelDownloadFile(localAiDirectories(root).store, localModelVariant(model).asset)
+    await fs.mkdir(path.dirname(partial), { recursive: true })
+    await fs.writeFile(partial, 'existing partial download')
+  }
   let fail = false, attempts = 0
   const downloadUrls: string[] = []
   const installer: typeof createAiRuntimeInstaller = (directory, download, assets) => {
     const base = createAiRuntimeInstaller(directory, download, assets)
-    const modelFile = (id: string): string => `${id === 'kotoba' ? base.paths().kotoba : base.paths().translationModel}.ready`
-    const weights = (ids: readonly string[]) => ids.filter(id => id === 'kotoba' || id === 'translation-model')
-    const assetsInstalled = async (ids: readonly string[]) => (!ids.some(id => id !== 'kotoba' && id !== 'translation-model') || options.runtimeAvailable?.() !== false)
+    const modelFile = (id: string): string => `${id === 'kotoba' ? base.paths().kotoba : id === 'haas' ? base.paths().haas!.model : base.paths().translationModel}.ready`
+    const isWeight = (id: string): boolean => ['kotoba', 'haas', 'translation-model'].includes(id)
+    const weights = (ids: readonly string[]) => ids.filter(isWeight)
+    const assetsInstalled = async (ids: readonly string[]) => (!ids.some(id => !isWeight(id)) || options.runtimeAvailable?.() !== false)
       && (await Promise.all(weights(ids).map(id => fs.access(modelFile(id)).then(() => true, () => false)))).every(Boolean)
     return { ...base,
       installed: () => assetsInstalled(['kotoba', 'translation-model']), assetsInstalled,
@@ -69,13 +75,20 @@ async function idle(manager: ReturnType<typeof createLocalModelManager>): Promis
   assert.fail('model operation did not settle')
 }
 
-async function qwenFixture(options: Parameters<typeof fixture>[0] = {}) {
-  const f = await fixture(options)
+async function qwenFixture({ partialModels = [], ...options }: Parameters<typeof fixture>[0] = {}) {
+  const f = await kotobaFixture({ ...options, partialModels: ['qwen3', ...partialModels] })
   const { usage } = await f.manager.snapshot()
   await f.manager.setUsage({ ...usage,
     subtitleTranslation: { model: 'qwen3', variant: 'qwen3-q4_k_m' },
     textTranslation: { mode: 'app-default', model: 'qwen3', variant: 'qwen3-q4_k_m' }
   })
+  return f
+}
+
+async function kotobaFixture({ partialModels = [], ...options }: Parameters<typeof fixture>[0] = {}) {
+  const f = await fixture({ ...options, partialModels: ['kotoba', ...partialModels] })
+  const { usage } = await f.manager.snapshot()
+  await f.manager.setUsage({ ...usage, subtitleRecognition: { model: 'kotoba', variant: 'kotoba-q5_0' } })
   return f
 }
 
@@ -279,7 +292,7 @@ test('a failed location config commit rolls back promoted entries and leaves ori
 })
 
 test('relocation carries resume data, leaves caches and unrelated files, and cleanup respects inference leases', async () => {
-  const f = await fixture()
+  const f = await fixture({ partialModels: ['qwen3'] })
   try {
     await f.manager.download('qwen3'); await idle(f.manager)
     const old = (await f.manager.snapshot()).directory
@@ -307,7 +320,7 @@ test('relocation carries resume data, leaves caches and unrelated files, and cle
 })
 
 test('resetting an aliased default directory preserves its settings identity across restart', async () => {
-  const f = await fixture()
+  const f = await fixture({ partialModels: ['qwen3'] })
   const alias = path.join(f.root, 'user-data-alias')
   await fs.symlink(f.root, alias, 'junction')
   const manager = createLocalModelManager(alias, { installer: f.installer, runtimeSupported: () => true })
@@ -334,7 +347,7 @@ test('resetting an aliased default directory preserves its settings identity acr
 })
 
 test('export rejects canonical and linked aliases of the managed model directory without leaving a busy operation', async () => {
-  const f = await fixture()
+  const f = await fixture({ partialModels: ['qwen3'] })
   try {
     await f.manager.download('qwen3'); await idle(f.manager)
     const directory = (await f.manager.snapshot()).directory, canonical = await fs.realpath(directory)
@@ -442,13 +455,15 @@ test('new configuration starts with exact defaults and invalid variant identitie
   } })
   try {
     const initial = await f.manager.snapshot()
+    const recognition = localHaasRuntimeSupported() ? { model: 'haas-ja-v1.0', variant: 'haas-ja-v1.0-q4_k' } as const
+      : { model: 'kotoba', variant: 'kotoba-q5_0' } as const
     assert.deepEqual(initial.usage, {
-      subtitleRecognition: { model: 'kotoba', variant: 'kotoba-q5_0' },
-      subtitleTranslation: { model: 'hy-mt2-7b', variant: 'hy-mt2-7b-q4_k_m' },
-      textTranslation: { mode: 'local', model: 'hy-mt2-7b', variant: 'hy-mt2-7b-q4_k_m' }
+      subtitleRecognition: recognition,
+      subtitleTranslation: { model: 'hy-mt3-7b', variant: 'hy-mt3-7b-q4_k_m' },
+      textTranslation: { mode: 'local', model: 'hy-mt3-7b', variant: 'hy-mt3-7b-q4_k_m' }
     })
     assert.equal(initial.translation, 'local')
-    assert.equal(initial.translationModel, 'hy-mt2-7b')
+    assert.equal(initial.translationModel, 'hy-mt3-7b')
     assert.equal(await f.manager.mode(), 'local')
     assert.ok(initial.models.every(model => model.variants.every(variant => !variant.installed)))
     await assert.rejects(f.manager.translateText('日本語'), /未安装/)
@@ -462,26 +477,98 @@ test('new configuration starts with exact defaults and invalid variant identitie
     const restarted = createLocalModelManager(f.root, { installer: f.installer, detectDevices: async () => [] })
     try {
       const state = await restarted.snapshot()
-      assert.deepEqual(state.models.map(item => item.selectedVariant), ['qwen3-q4_k_m', 'kotoba-q5_0', 'hy-mt2-7b-q4_k_m'])
+      assert.deepEqual(state.models.map(item => item.selectedVariant).sort(),
+        [recognition.variant, 'hy-mt3-1.8b-q4_k_m', 'hy-mt3-7b-q4_k_m'].sort())
       assert.deepEqual(state.usage, initial.usage)
       await assert.rejects(restarted.selectVariant('qwen3', 'kotoba-q5_0'), /不匹配/)
       await assert.rejects(restarted.download('kotoba', '../custom-file'), /不匹配/)
-      await assert.rejects(restarted.remove('qwen3', 'missing-precision'), /不匹配/)
+      await assert.rejects(restarted.remove('hy-mt3-1.8b', 'missing-precision'), /不匹配/)
       assert.equal((await restarted.snapshot()).operation, null)
     } finally { await restarted.close() }
-    for (const model of ['kotoba', 'hy-mt2-7b'] as const) { await f.manager.download(model); await idle(f.manager) }
+    for (const model of [recognition.model, 'hy-mt3-7b'] as const) { await f.manager.download(model); await idle(f.manager) }
     assert.equal(await f.manager.translateText('日本語'), '译文')
-    assert.equal(opened[0].model, 'hy-mt2-7b')
-    assert.match(opened[0].file, /Hy-MT2-7B-Q4_K_M\.gguf$/)
+    assert.equal(opened[0].model, 'hy-mt3-7b')
+    assert.match(opened[0].file, /Hy-MT3-7B-Q4_K_M\.gguf$/)
     const release = await f.manager.acquireSubtitleRuntime()
     try {
       const paths = f.manager.subtitleRuntime().paths()
-      assert.match(paths.kotoba, /kotoba-whisper-v2\.0-q5_0\.bin$/)
-      assert.equal(paths.translationModelId, 'hy-mt2-7b')
+      assert.equal(paths.recognitionModel, recognition.model)
+      if (recognition.model === 'haas-ja-v1.0') assert.match(paths.haas!.model, /Haas-616M-ja-v1\.0-Q4_K\.gguf$/)
+      else assert.match(paths.kotoba, /kotoba-whisper-v2\.0-q5_0\.bin$/)
+      assert.equal(paths.translationModelId, 'hy-mt3-7b')
       assert.equal(paths.translationModel, opened[0].file)
     } finally { release() }
-    assert.equal((await f.manager.snapshot()).models.find(model => model.id === 'qwen3')!.installed, false)
+    assert.equal((await f.manager.snapshot()).models.find(model => model.id === 'hy-mt3-1.8b')!.installed, false)
   } finally { await f.cleanup() }
+})
+
+test('a fresh profile hides obsolete models and cannot download, import or bind them', async () => {
+  const f = await fixture()
+  try {
+    const initial = await f.manager.snapshot()
+    for (const model of ['kotoba', 'hy-mt2-7b', 'qwen3'] as const) {
+      if (model === initial.usage.subtitleRecognition.model) continue
+      const variant = localModelVariant(model)
+      assert.equal(initial.models.some(item => item.id === model), false)
+      await assert.rejects(f.manager.download(model), /过时模型/)
+      await assert.rejects(f.manager.downloadUrl(model), /过时模型/)
+      await assert.rejects(f.manager.importModel(model, path.join(f.root, variant.asset.filename)), /过时模型/)
+      const purpose = model === 'kotoba' ? 'subtitleRecognition' : 'subtitleTranslation'
+      await assert.rejects(f.manager.setUsage({ ...initial.usage, [purpose]: { model, variant: variant.id } }), /过时模型/)
+    }
+    assert.equal(f.attempts(), 0)
+    assert.deepEqual((await f.manager.snapshot()).usage, initial.usage)
+  } finally { await f.cleanup() }
+})
+
+for (const model of ['hy-mt2-7b', 'qwen3'] as const) test(`${model} stays usable until the last file and binding are removed`, async () => {
+  const f = await fixture({ partialModels: [model], inference: paths => ({ translateText: async () => paths.translationModelId!, close: async () => {} }) })
+  try {
+    const initial = await f.manager.snapshot()
+    assert.equal(initial.models.find(item => item.id === model)?.obsolete, true)
+    const legacy = { model, variant: localModelVariant(model).id }
+    for (const id of [legacy.model, initial.usage.subtitleRecognition.model]) { await f.manager.download(id); await idle(f.manager) }
+    await f.manager.cleanDownloads()
+    await f.manager.setUsage({ ...initial.usage, subtitleTranslation: legacy, textTranslation: { ...legacy, mode: 'local' } })
+    assert.equal((await f.manager.snapshot()).models.find(model => model.id === legacy.model)?.installed, true)
+    assert.equal(await f.manager.translateText('こんにちは'), legacy.model)
+    const release = await f.manager.acquireSubtitleRuntime()
+    try { assert.equal(f.manager.subtitleRuntime().paths().translationModelId, legacy.model) }
+    finally { release() }
+    await f.manager.setUsage(initial.usage)
+    assert.equal(await f.manager.translateText('こんにちは', legacy), legacy.model)
+    assert.equal((await f.manager.snapshot()).models.find(model => model.id === legacy.model)?.obsolete, true)
+    await f.manager.remove(legacy.model)
+    assert.equal((await f.manager.snapshot()).models.some(model => model.id === legacy.model), false)
+  } finally { await f.cleanup() }
+})
+
+test('platforms without Haas offer Kotoba for fresh profiles and profiles migrated from Haas', async () => {
+  const arch = Object.getOwnPropertyDescriptor(process, 'arch')!
+  // The installer derives its target from the host. Spoof an unavailable Haas build without launching native tools.
+  Object.defineProperty(process, 'arch', { ...arch, value: 'ia32' })
+  try {
+    const f = await fixture()
+    try {
+      const state = await f.manager.snapshot()
+      assert.deepEqual(state.usage.subtitleRecognition, { model: 'kotoba', variant: 'kotoba-q5_0' })
+      assert.equal(state.models.find(model => model.id === 'kotoba')?.obsolete, true)
+      assert.equal(state.models.some(model => model.id === 'haas-ja-v1.0'), false)
+      await f.manager.close()
+      const file = path.join(f.root, 'local-models.json')
+      const saved = JSON.parse(await fs.readFile(file, 'utf8'))
+      saved.usage.subtitleRecognition = { model: 'haas-ja-v1.0', variant: 'haas-ja-v1.0-q4_k' }
+      await fs.writeFile(file, JSON.stringify(saved))
+      const migrated = createLocalModelManager(f.root, { installer: f.installer, detectDevices: async () => [] })
+      try {
+        const current = await migrated.snapshot()
+        assert.deepEqual(current.usage.subtitleRecognition, saved.usage.subtitleRecognition)
+        assert.equal(current.models.find(model => model.id === 'kotoba')?.obsolete, true)
+        await migrated.setUsage(state.usage)
+        assert.deepEqual((await migrated.snapshot()).usage, state.usage)
+      } finally { await migrated.close() }
+    } finally { await f.cleanup() }
+  } finally { Object.defineProperty(process, 'arch', arch) }
 })
 
 test('damaged configuration blocks translation routing until the user explicitly selects a mode', async () => {
@@ -538,7 +625,7 @@ test('storing and selecting portable weights does not enable inference on an uns
 test('HY download and precision selection remain separate from the active translation family and mode', async () => {
   const opened: Array<{ file: string; model: string | undefined }> = []
   let closed = 0
-  const f = await qwenFixture({ inference: paths => {
+  const f = await qwenFixture({ partialModels: ['hy-mt2-7b'], inference: paths => {
     opened.push({ file: paths.translationModel, model: paths.translationModelId })
     return { translateText: async () => paths.translationModelId!, close: async () => { closed++ } }
   } })
@@ -568,7 +655,7 @@ test('HY download and precision selection remain separate from the active transl
 })
 
 test('HY choices and all family weights survive restart and migration, with no fallback after deleting the active HY precision', async () => {
-  const f = await fixture()
+  const f = await kotobaFixture({ partialModels: ['hy-mt2-7b', 'qwen3'] })
   try {
     for (const model of ['kotoba', 'qwen3', 'hy-mt2-7b'] as const) { await f.manager.download(model); await idle(f.manager) }
     await f.manager.download('hy-mt2-7b', 'hy-mt2-7b-q8_0'); await idle(f.manager)
@@ -602,7 +689,7 @@ test('HY choices and all family weights survive restart and migration, with no f
 })
 
 test('active HY leases block family changes and repairs of either shared translator without requiring Qwen for subtitles', async () => {
-  const f = await fixture()
+  const f = await kotobaFixture({ partialModels: ['hy-mt2-7b', 'qwen3'] })
   try {
     for (const model of ['kotoba', 'hy-mt2-7b'] as const) { await f.manager.download(model); await idle(f.manager) }
     await f.manager.selectTranslationModel('hy-mt2-7b')
@@ -647,7 +734,7 @@ test('unpublished model configuration versions are rejected without silent rewri
 })
 
 test('portable HY family selection does not enable unsupported inference', async () => {
-  const f = await qwenFixture({ runtimeSupported: () => false })
+  const f = await qwenFixture({ partialModels: ['hy-mt2-7b'], runtimeSupported: () => false })
   try {
     await f.manager.download('hy-mt2-7b'); await idle(f.manager)
     await f.manager.selectTranslationModel('hy-mt2-7b')
@@ -661,7 +748,7 @@ test('portable HY family selection does not enable unsupported inference', async
 test('HY download and precision selection require an explicit family change and retire the idle translator', async () => {
   const opened: Array<{ file: string; model: string | undefined }> = []
   let closed = 0
-  const f = await qwenFixture({ inference: paths => {
+  const f = await qwenFixture({ partialModels: ['hy-mt2-7b'], inference: paths => {
     opened.push({ file: paths.translationModel, model: paths.translationModelId })
     return { translateText: async () => paths.translationModelId!, close: async () => { closed++ } }
   } })
@@ -688,10 +775,10 @@ test('HY download and precision selection require an explicit family change and 
   } finally { await f.cleanup() }
 })
 
-test('all three families and HY precision choices survive migration and restart without fallback after deletion', async () => {
-  const f = await fixture()
+test('portable families and HY precision choices survive migration and restart without fallback after deletion', async () => {
+  const f = await fixture({ partialModels: ['kotoba', 'hy-mt2-7b', 'qwen3'] })
   try {
-    for (const model of ['kotoba', 'qwen3', 'hy-mt2-7b'] as const) {
+    for (const model of ['kotoba', 'qwen3', 'hy-mt2-7b', 'hy-mt3-7b', 'hy-mt3-1.8b'] as const) {
       await f.manager.download(model); await idle(f.manager)
     }
     await f.manager.download('hy-mt2-7b', 'hy-mt2-7b-q8_0'); await idle(f.manager)
@@ -703,7 +790,7 @@ test('all three families and HY precision choices survive migration and restart 
       const before = await restarted.snapshot()
       assert.equal(before.translationModel, 'hy-mt2-7b')
       assert.equal(before.translation, 'local')
-      assert.equal(before.models.every(model => model.installed), true)
+      assert.equal(before.models.filter(model => model.id !== 'haas-ja-v1.0').every(model => model.installed), true)
       const hy = before.models.find(model => model.id === 'hy-mt2-7b')!
       assert.equal(hy.selectedVariant, 'hy-mt2-7b-q8_0')
       assert.equal(hy.variants.filter(variant => variant.installed).length, 2)
@@ -714,13 +801,13 @@ test('all three families and HY precision choices survive migration and restart 
       assert.equal(await restarted.mode(), 'local')
       await assert.rejects(restarted.translateText('はい'), /未安装/)
       assert.equal(await restarted.subtitleRuntime().installed(), false)
-      assert.equal((await restarted.snapshot()).models.filter(model => model.id !== 'hy-mt2-7b').every(model => model.installed), true)
+      assert.equal((await restarted.snapshot()).models.filter(model => model.id === 'kotoba' || model.id === 'qwen3').every(model => model.installed), true)
     } finally { await restarted.close() }
   } finally { await f.cleanup() }
 })
 
 test('HY subtitles do not require other translators and their leases protect the shared runtime against every family repair', async () => {
-  const f = await fixture()
+  const f = await kotobaFixture({ partialModels: ['hy-mt2-7b'] })
   try {
     for (const model of ['kotoba', 'hy-mt2-7b'] as const) { await f.manager.download(model); await idle(f.manager) }
     await f.manager.selectTranslationModel('hy-mt2-7b')
@@ -763,7 +850,7 @@ test('download source persists, covers repair and rejects changes during downloa
   try {
     assert.equal((await f.manager.snapshot()).downloadSource, 'official')
     await f.manager.setDownloadSource('hf-mirror')
-    await f.manager.download('qwen3')
+    await f.manager.download('hy-mt3-1.8b')
     await assert.rejects(f.manager.setDownloadSource('official'), /等待/)
     await idle(f.manager)
     assert.ok(f.downloadUrls.some(url => url.startsWith('https://hf-mirror.com/')))
@@ -773,32 +860,32 @@ test('download source persists, covers repair and rejects changes during downloa
     finally { await reopened.close() }
     f.downloadUrls.length = 0
     await f.manager.setDownloadSource('official')
-    await f.manager.download('qwen3'); await idle(f.manager)
+    await f.manager.download('hy-mt3-1.8b'); await idle(f.manager)
     assert.ok(f.downloadUrls.some(url => url.startsWith('https://huggingface.co/')))
-    assert.equal((await f.manager.snapshot()).models.find(model => model.id === 'qwen3')?.installed, true)
+    assert.equal((await f.manager.snapshot()).models.find(model => model.id === 'hy-mt3-1.8b')?.installed, true)
   } finally { await f.cleanup() }
 })
 
 test('copy addresses use the selected download source and imports reject mismatched files without selecting variants', async () => {
   const f = await fixture()
   try {
-    const official = await f.manager.downloadUrl('qwen3', 'qwen3-official-q8_0')
-    assert.match(official, /^https:\/\/huggingface.co\/Qwen\//)
+    const official = await f.manager.downloadUrl('hy-mt3-1.8b', 'hy-mt3-1.8b-q8_0')
+    assert.match(official, /^https:\/\/huggingface.co\/tencent\//)
     await f.manager.setDownloadSource('hf-mirror')
-    assert.equal(await f.manager.downloadUrl('qwen3', 'qwen3-official-q8_0'), official.replace('huggingface.co', 'hf-mirror.com'))
+    assert.equal(await f.manager.downloadUrl('hy-mt3-1.8b', 'hy-mt3-1.8b-q8_0'), official.replace('huggingface.co', 'hf-mirror.com'))
     const source = path.join(f.root, 'bad.gguf')
     await fs.writeFile(source, 'not a model')
-    await assert.rejects(f.manager.importModel('qwen3', source, 'qwen3-official-q8_0'), /大小/)
+    await assert.rejects(f.manager.importModel('hy-mt3-1.8b', source, 'hy-mt3-1.8b-q8_0'), /大小/)
     const state = await f.manager.snapshot()
     assert.equal(state.operation, null)
-    assert.equal(state.models.find(model => model.id === 'qwen3')?.selectedVariant, 'qwen3-q4_k_m')
+    assert.equal(state.models.find(model => model.id === 'hy-mt3-1.8b')?.selectedVariant, 'hy-mt3-1.8b-q4_k_m')
     assert.equal(f.attempts(), 0)
   } finally { await f.cleanup() }
 })
 
 test('imports cannot bypass the base environment prerequisite for either model type', async () => {
   let runtimeAvailable = false
-  const f = await fixture({ runtimeAvailable: () => runtimeAvailable })
+  const f = await fixture({ partialModels: ['kotoba', 'hy-mt2-7b', 'qwen3'], runtimeAvailable: () => runtimeAvailable })
   try {
     const before = await f.manager.snapshot()
     const source = path.join(f.root, 'import.gguf')
@@ -819,7 +906,7 @@ test('imports cannot bypass the base environment prerequisite for either model t
 
 test('purpose bindings keep separate exact translator variants across restart and freeze active subtitle paths', async () => {
   const opened: string[] = []
-  const f = await qwenFixture({ inference: paths => {
+  const f = await qwenFixture({ partialModels: ['hy-mt2-7b'], inference: paths => {
     opened.push(paths.translationModel)
     return { translateText: async () => '译文', close: async () => {} }
   } })
@@ -860,7 +947,7 @@ test('purpose bindings keep separate exact translator variants across restart an
 })
 
 test('atomic purpose saves reject stale drafts and mismatched variants while permitting missing files', async () => {
-  const f = await fixture()
+  const f = await fixture({ partialModels: ['hy-mt2-7b'] })
   try {
     const initial = await f.manager.snapshot()
     const usage = { ...initial.usage, subtitleTranslation: { model: 'hy-mt2-7b' as const, variant: 'hy-mt2-7b-q8_0' } }
@@ -906,7 +993,7 @@ test('current configuration preserves mirror source, directory, weights and purp
 })
 
 test('damaged purpose references never reach the snapshot and explicit recovery preserves valid storage metadata', async () => {
-  const f = await fixture()
+  const f = await fixture({ partialModels: ['qwen3'] })
   try {
     await f.manager.download('qwen3'); await idle(f.manager)
     await f.manager.setDownloadSource('hf-mirror')
@@ -920,7 +1007,7 @@ test('damaged purpose references never reach the snapshot and explicit recovery 
       const state = await restarted.snapshot()
       assert.match(state.configurationError ?? '', /重新保存/)
       assert.equal(state.directory, config.directory); assert.equal(state.downloadSource, 'hf-mirror')
-      assert.deepEqual(state.usage.subtitleTranslation, { model: 'hy-mt2-7b', variant: config.selected['hy-mt2-7b'] })
+      assert.deepEqual(state.usage.subtitleTranslation, { model: 'hy-mt3-7b', variant: config.selected['hy-mt3-7b'] })
       assert.equal(await fs.readFile(configFile, 'utf8'), damaged, 'bad configuration must not be silently overwritten')
       await assert.rejects(restarted.acquireSubtitleRuntime(), /设置损坏/)
       await restarted.setUsage(state.usage, state.revision)
@@ -938,10 +1025,10 @@ test('readiness distinguishes downloaded weights, missing runtime and unsupporte
     let runtimeAvailable = true
     const f = await fixture({ runtimeSupported: () => supported, runtimeAvailable: () => runtimeAvailable })
     try {
-      await f.manager.download('qwen3'); await idle(f.manager)
+      await f.manager.download('hy-mt3-1.8b'); await idle(f.manager)
       runtimeAvailable = false
       await f.manager.detectDevices()
-      const variant = (await f.manager.snapshot()).models.find(model => model.id === 'qwen3')!.variants.find(item => item.id === 'qwen3-q4_k_m')!
+      const variant = (await f.manager.snapshot()).models.find(model => model.id === 'hy-mt3-1.8b')!.variants.find(item => item.id === 'hy-mt3-1.8b-q4_k_m')!
       assert.equal(variant.installed, true)
       assert.equal(variant.ready, false)
       assert.equal(variant.readiness, supported ? 'missing-runtime' : 'unsupported')
@@ -965,4 +1052,36 @@ test('active text translation rejects purpose changes and shared runtime repair 
     resume(); assert.equal(await pending, '译文')
     assert.equal((await f.manager.snapshot()).models.some(model => model.inUse), false)
   } finally { resume(); await f.cleanup() }
+})
+
+test('a saved Kotoba profile can switch to Haas and persist the Haas runtime binding', {
+  skip: !localHaasRuntimeSupported()
+}, async () => {
+  const f = await kotobaFixture()
+  try {
+    const initial = await f.manager.snapshot()
+    assert.equal(initial.usage.subtitleRecognition.model, 'kotoba')
+    await f.manager.download('haas-ja-v1.0'); await idle(f.manager)
+    await f.manager.download('hy-mt3-7b'); await idle(f.manager)
+    const downloaded = await f.manager.snapshot()
+    assert.equal(downloaded.usage.subtitleRecognition.model, 'kotoba')
+    assert.equal(downloaded.models.find(model => model.id === 'haas-ja-v1.0')?.installed, true)
+    assert.equal(await f.manager.subtitleRuntime().installed(), false)
+    await f.manager.setUsage({ ...downloaded.usage, subtitleRecognition: { model: 'haas-ja-v1.0', variant: 'haas-ja-v1.0-q4_k' } })
+    assert.equal(await f.manager.subtitleRuntime().installed(), true)
+    assert.match(f.manager.subtitleRuntime().paths().asrVersion!, /^haas-v1-vad15:/)
+    const release = await f.manager.acquireSubtitleRuntime()
+    try {
+      await assert.rejects(f.manager.setUsage(initial.usage), /正在使用/)
+      await assert.rejects(f.manager.remove('haas-ja-v1.0'), /正在使用/)
+    } finally { release() }
+    await f.manager.close()
+    const reopened = createLocalModelManager(f.root, { installer: f.installer, detectDevices: async () => [], validate: async () => ({ backend: 'cpu' }) })
+    try {
+      assert.equal((await reopened.snapshot()).usage.subtitleRecognition.model, 'haas-ja-v1.0')
+      assert.equal(await reopened.subtitleRuntime().installed(), true)
+      await reopened.setUsage(initial.usage)
+      assert.equal(await reopened.subtitleRuntime().installed(), false)
+    } finally { await reopened.close() }
+  } finally { await f.cleanup() }
 })

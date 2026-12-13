@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { ContinuousWindow } from '../hooks/useContinuousPage'
 import Button from './Button'
+import sticky from './StickySurface.module.css'
 import styles from './ContinuousGrid.module.css'
 import { createBrowseAnchorMemory } from '../listView/browseWindow'
 
@@ -174,6 +175,6 @@ export default function ContinuousGrid<T>({ window: data, renderItem, itemKey, l
       {data.loading && <span role="status">读取中…</span>}
       {!data.loading && !data.error && data.total === 0 && <span role="status">{emptyLabel}</span>}
     </div>
-    {data.error && <div className={styles.error} role="alert">{data.error}<Button size="sm" onClick={data.retry}>重试</Button></div>}
+    {data.error && <div className={`${styles.error} ${sticky.surface}`} role="alert">{data.error}<Button size="sm" onClick={data.retry}>重试</Button></div>}
   </div>
 }

@@ -5,6 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createSubtitleTasks } from './subtitleTasks'
+import type { SubtitleStorage } from './subtitleStorage'
+import { subtitleTaskCommandSchema } from '../playbackSchemas'
 import type { PlaybackSource } from '../playbackSource'
 import type { AiRuntimePaths } from '../../services/localModels/runtimeInstaller'
 import type { createOfflineSubtitleInference } from './offlineInference'
@@ -21,7 +23,7 @@ async function until(predicate: () => boolean): Promise<void> {
   for (let i = 0; i < 300; i++) { if (predicate()) return; await delay(10) }
   assert.fail('subtitle task did not reach expected state')
 }
-async function fixture() {
+async function fixture(storage?: SubtitleStorage) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-subtitle-tasks-'))
   const source: PlaybackSource = { title: 'fixture', target: { libraryId: 1, videoId: 2, resourceId: 3 },
     mode: 'local', locator: path.join(root, 'ABC-123.mp4'), identityKey: 'catalog', revision: '1', resumeKey: 'file-v1', fileIdentity: 'physical-v1' }
@@ -29,7 +31,7 @@ async function fixture() {
   let recognizes = 0, translations = 0, leases = 0, changed = false, failTranslation = false
   let recognizeWait = async (signal: AbortSignal): Promise<void> => { signal.throwIfAborted() }
   const paths = { asrVersion: 'asr1', translationVersion: 'tr1', kotoba: 'kotoba', translationModel: 'translation' } as AiRuntimePaths
-  const dependencies = { root: path.join(root, 'tasks'), cacheRoot: path.join(root, 'old-cache'),
+  const dependencies = { root: path.join(root, 'tasks'), cacheRoot: path.join(root, 'old-cache'), storage,
     resolve: async () => ({ ...source, ...(changed ? { resumeKey: 'new-file' } : {}) }),
     validate: async () => { if (changed) throw new Error('resource changed') },
     runtime: { installed: async () => true, paths: () => paths },
@@ -51,11 +53,253 @@ async function fixture() {
     cleanup: async () => { await jobs.close(); await fs.rm(root, { recursive: true, force: true }) } }
 }
 
+test('single remote STRM generation uses the checkpoint queue and retains results when a saved file is deleted', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-remote-strm-queue-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const source: PlaybackSource = { title: 'STRM', mediaName: 'MOVIE.strm', target: { libraryId: 1, videoId: 2, resourceId: 3 },
+    mode: 'strm', locator: 'https://media.invalid/get?signature=private', identityKey: 'remote', revision: '1', resumeKey: 'strm-v1' }
+  const audioReads: string[] = [], publications: string[] = []
+  let disconnected = false, anchorRevision = 'a'.repeat(64), changeDuringProbe = false
+  let state = ''
+  const tasks = createSubtitleTasks({ root, cacheRoot: path.join(root, 'cache'), resolve: async () => {
+    if (disconnected) throw new Error('服务端已断开')
+    return source
+  }, validate: async () => {},
+    storage: {
+      inspect: async () => ({ files: {}, anchorRevision }),
+      readSaved: async () => [],
+      publishRemote: async (_source, output, anchor, content) => {
+        assert.equal(output, 'bilingual')
+        assert.equal(anchor, 'a'.repeat(64))
+        publications.push(content)
+        return { name: 'MOVIE.zh-ja.ai.ass' }
+      }
+    },
+    runtime: { installed: async () => true, paths: () => ({ asrVersion: 'asr', translationVersion: 'translate' }) as AiRuntimePaths },
+    acquireRuntime: async () => () => {},
+    inference: ((_paths, _work, options) => {
+      assert.equal(options?.strmInput, true)
+      return {
+        probe: async (url: string) => {
+          audioReads.push(url)
+          if (changeDuringProbe) anchorRevision = 'c'.repeat(64)
+          return { index: 1, identity: 'audio' }
+        },
+        recognize: async (url: string, _index: number, start: number, end: number) => {
+          audioReads.push(url)
+          return [{ start, end, japanese: '日本語' }]
+        },
+        translate: async cues => cues.map(cue => ({ ...cue, chinese: '中文' })),
+        close: async () => {}, translateText: async () => ''
+      }
+    }) as typeof createOfflineSubtitleInference
+  })
+  tasks.subscribe(() => { void tasks.snapshot().then(snapshot => { state = snapshot.tasks[0]?.status ?? '' }) })
+  try {
+    tasks.observe(true, null, 0)
+    const start = (audio = 1, current = () => true) => tasks.startForPlayback(source, audio, 4, current)
+    await assert.rejects(start(1, () => false), /播放会话或音轨已变化/)
+    assert.equal((await tasks.snapshot()).tasks.length, 0)
+    const [id, repeated] = await Promise.all([start(), start()])
+    assert.ok(id)
+    assert.equal(repeated, id)
+    await tasks.action(id, 'pause')
+    assert.equal(await start(), id)
+    assert.deepEqual((await tasks.snapshot()).tasks.map(task => [task.id, task.status]), [[id, 'paused']])
+    anchorRevision = 'b'.repeat(64)
+    const changed = await start()
+    assert.ok(changed && changed !== id)
+    changeDuringProbe = true
+    tasks.observe(true, changed, 0)
+    await until(() => tasks.state(changed)?.job.status === 'failed')
+    assert.match(tasks.state(changed)?.job.error ?? '', /STRM 文件已变化/)
+    assert.deepEqual(audioReads.splice(0), [source.locator], 'stop before reading the first interval of the changed resource')
+    changeDuringProbe = false
+    tasks.observe(true, null, 0)
+    await tasks.action(changed, 'remove')
+    anchorRevision = 'a'.repeat(64)
+    assert.deepEqual((await tasks.snapshot()).tasks.map(task => [task.id, task.status]), [[id, 'paused']])
+    await tasks.action(id, 'resume')
+    tasks.observe(false, null, 0)
+    await until(() => state === 'completed')
+    assert.deepEqual(audioReads, [source.locator, source.locator])
+    assert.match(publications[0], /日本語.*中文|中文.*日本語/)
+    await tasks.deleteRemoteFile(source, 'MOVIE.zh-ja.ai.ass', async () => {})
+    assert.equal((await tasks.snapshot()).tasks[0].status, 'awaiting-save')
+    assert.equal(await start(), id)
+    tasks.observe(true, null, 0)
+    const japanese = await tasks.enqueue(source, 2, 4, 'japanese')
+    assert.equal(await start(2), japanese)
+    assert.equal(tasks.state(japanese)?.job.status, 'queued')
+    await tasks.action(japanese, 'remove')
+    tasks.observe(false, null, 0)
+    disconnected = true
+    const filename = path.join(root, 'export.ass')
+    await tasks.action(id, 'retry-save', { filename, replace: true })
+    assert.equal(await fs.readFile(filename, 'utf8'), publications[0])
+    assert.equal((await tasks.snapshot()).tasks[0].status, 'completed')
+  } finally { await tasks.close() }
+  assert.doesNotMatch(await fs.readFile(path.join(root, 'tasks.json'), 'utf8'), /signature|media\.invalid/)
+})
+
+test('resource snapshots isolate identical target IDs across catalog identities', async () => {
+  const f = await fixture()
+  try {
+    f.jobs.observe(true, null, 0)
+    const id = await f.jobs.enqueue(f.source, 1, 15)
+    const original = await f.jobs.snapshot(f.source.target)
+    assert.deepEqual(original.tasks.map(task => task.id), [id])
+    f.changeSource()
+    assert.deepEqual((await f.jobs.snapshot(f.source.target)).tasks, [])
+    assert.deepEqual((await f.jobs.snapshot()).tasks.map(task => task.id), [id])
+  } finally { await f.cleanup() }
+})
+
+test('batch overwrite survives restart and replaces only the selected output after generation succeeds', async () => {
+  const f = await fixture()
+  try {
+    f.jobs.observe(true, null, 0)
+    const dest = subtitleOutputPath(f.source.locator, 'bilingual')
+    const other = subtitleOutputPath(f.source.locator, 'japanese')
+    await fs.writeFile(dest, 'old')
+    await fs.writeFile(other, 'original')
+    const add = (existingPolicy: 'skip' | 'overwrite') =>
+      f.jobs.enqueueBatchItem(f.source, 1, 15, 'bilingual', { title: 'fixture', existingPolicy })
+    assert.equal((await add('skip')).outcome, 'skipped')
+    const { id } = await add('overwrite')
+    assert.ok(id)
+    assert.equal((await add('overwrite')).outcome, 'skipped')
+    await f.restart()
+    f.failTranslation(true)
+    await f.jobs.action(id, 'resume')
+    await until(() => f.jobs.state(id)?.job.status === 'failed' && !f.leases())
+    assert.equal(await fs.readFile(dest, 'utf8'), 'old')
+    await fs.writeFile(dest, 'edited while paused')
+    f.failTranslation(false)
+    await f.jobs.action(id, 'resume')
+    await until(() => f.jobs.state(id)?.job.status === 'completed' && !f.leases())
+    assert.equal(f.jobs.state(id)?.job.saveConflict, undefined)
+    assert.match(await fs.readFile(dest, 'utf8'), /译文/)
+    assert.equal(await fs.readFile(other, 'utf8'), 'original')
+  } finally { await f.cleanup() }
+})
+
+test('batch skip never takes ownership of a subtitle that appears during generation', async () => {
+  const f = await fixture()
+  try {
+    const dest = subtitleOutputPath(f.source.locator, 'japanese')
+    f.waitRecognition(async () => { await fs.writeFile(dest, 'external') })
+    const { id } = await f.jobs.enqueueBatchItem(f.source, 1, 15, 'japanese', { title: 'fixture', existingPolicy: 'skip' })
+    assert.ok(id)
+    await until(() => f.jobs.state(id)?.job.status === 'completed' && !f.leases())
+    await f.restart()
+    const job = f.jobs.state(id)?.job
+    assert.equal(job?.skippedExisting, true)
+    assert.deepEqual(await f.jobs.matchingJobs(f.source), [])
+    assert.equal(job?.saveConflict, undefined)
+    assert.equal(job?.canDeleteOutput, false)
+    await assert.rejects(f.jobs.action(id, 'delete-output'), /没有已保存的字幕/)
+    assert.equal(await fs.readFile(dest, 'utf8'), 'external')
+  } finally { await f.cleanup() }
+})
+
+test('batch overwrite rechecks a file created between output inspection and publication', async t => {
+  const f = await fixture()
+  try {
+    const dest = subtitleOutputPath(f.source.locator, 'japanese')
+    const link = fs.link
+    let raced = false
+    t.mock.method(fs, 'link', async (...args: Parameters<typeof fs.link>) => {
+      if (args[1] === dest) { raced = true; await fs.writeFile(dest, 'external') }
+      return link(...args)
+    })
+    const { id } = await f.jobs.enqueueBatchItem(f.source, 1, 15, 'japanese', { title: 'fixture', existingPolicy: 'overwrite' })
+    assert.ok(id)
+    await until(() => f.jobs.state(id)?.job.status === 'completed' && !f.leases())
+    assert.equal(raced, true)
+    assert.match(await fs.readFile(dest, 'utf8'), /原文/)
+  } finally { await f.cleanup() }
+})
+
+test('batch overwrite never replaces a directory or requests overwrite confirmation for it', async () => {
+  const f = await fixture()
+  try {
+    const dest = subtitleOutputPath(f.source.locator, 'japanese')
+    f.waitRecognition(async () => { await fs.mkdir(dest) })
+    const { id } = await f.jobs.enqueueBatchItem(f.source, 1, 15, 'japanese', { title: 'fixture', existingPolicy: 'overwrite' })
+    assert.ok(id)
+    await until(() => f.jobs.state(id)?.job.status === 'awaiting-save' && !f.leases())
+    assert.equal(f.jobs.state(id)?.job.saveConflict, undefined)
+    assert.match(f.jobs.state(id)?.job.error ?? '', /普通文件/)
+    assert.ok((await fs.stat(dest)).isDirectory())
+  } finally { await f.cleanup() }
+})
+
+test('batch resume honors overwrite if a subtitle appeared after preview and retries only the save on persistent contention', async t => {
+  const f = await fixture()
+  try {
+    f.jobs.observe(true, null, 0)
+    const { id } = await f.jobs.enqueueBatchItem(f.source, 1, 15, 'japanese', { title: 'fixture', existingPolicy: 'skip' })
+    assert.ok(id)
+    await f.jobs.action(id, 'pause')
+    const dest = subtitleOutputPath(f.source.locator, 'japanese')
+    await fs.writeFile(dest, 'external')
+    const resumed = await f.jobs.enqueueBatchItem(f.source, 1, 15, 'japanese', { title: 'fixture', existingPolicy: 'overwrite', resumeId: id })
+    assert.equal(resumed.outcome, 'resumed')
+    const rename = fs.rename
+    let attempts = 0
+    const busy = t.mock.method(fs, 'rename', async (...args: Parameters<typeof fs.rename>) => {
+      if (args[1] === dest) {
+        attempts++
+        throw Object.assign(new Error('changed'), { code: 'ESTALE' })
+      }
+      return rename(...args)
+    })
+    f.jobs.observe(false, null, 0)
+    await until(() => f.jobs.state(id)?.job.status === 'awaiting-save' && !f.leases())
+    assert.equal(attempts, 2)
+    assert.equal(f.jobs.state(id)?.job.saveConflict, undefined)
+    assert.match(f.jobs.state(id)?.job.error ?? '', /重试保存/)
+    assert.equal(await fs.readFile(dest, 'utf8'), 'external')
+    busy.mock.restore()
+    await f.restart()
+    assert.equal(f.jobs.state(id)?.job.saveConflict, undefined)
+    await f.jobs.action(id, 'retry-save')
+    assert.equal(f.jobs.state(id)?.job.status, 'completed')
+    assert.match(await fs.readFile(dest, 'utf8'), /原文/)
+    assert.equal(f.recognizes(), 1)
+  } finally { await f.cleanup() }
+})
+
+test('remote batch overwrite uses the latest subtitle revision and the original media anchor', async () => {
+  const anchorRevision = 'c'.repeat(64), name = 'ABC-123.ja.ai.ass'
+  let current = 'a'.repeat(64)
+  const revisions: Array<string | undefined> = []
+  const f = await fixture({
+    inspect: async () => ({ files: { japanese: { name, revision: current } }, anchorRevision }),
+    readSaved: async () => [],
+    publishRemote: async (_source, output, anchor, body, revision) => {
+      assert.equal(anchor, anchorRevision)
+      assert.equal(output, 'japanese')
+      assert.match(body, /原文/)
+      revisions.push(revision)
+      return { name }
+    }
+  })
+  try {
+    f.waitRecognition(async () => { current = 'b'.repeat(64) })
+    const { id } = await f.jobs.enqueueBatchItem(f.source, 1, 15, 'japanese', { title: 'fixture', existingPolicy: 'overwrite', anchorRevision })
+    assert.ok(id)
+    await until(() => f.jobs.state(id)?.job.status === 'completed' && !f.leases())
+    assert.deepEqual(revisions, ['b'.repeat(64)])
+  } finally { await f.cleanup() }
+})
+
 test('batch joins the device queue exactly once, respects user pauses and never replaces an existing sidecar', async () => {
   const f = await fixture()
   try {
     f.jobs.observe(true, null, 0)
-    const add = (resumeId?: string) => f.jobs.enqueueBatchItem(f.source, 1, 42, 'bilingual', 'ABC-123 · ABC-123.mp4', resumeId)
+    const add = (resumeId?: string) => f.jobs.enqueueBatchItem(f.source, 1, 42, 'bilingual', { title: 'ABC-123 · ABC-123.mp4', resumeId })
     const destination = subtitleOutputPath(f.source.locator, 'bilingual')
     await fs.writeFile(destination, 'user-owned')
     assert.equal((await add()).outcome, 'skipped')
@@ -151,10 +395,10 @@ test('explicit regeneration from a completed job recognizes and translates again
     const revision = (await inspectSubtitleOutput(dest))?.revision
     assert.ok(revision)
     f.jobs.observe(true, null, 0)
-    const add = () => f.jobs.enqueueBatchItem(f.source, 1, 15, 'bilingual', 'fixture', undefined, revision)
+    const add = () => f.jobs.enqueueBatchItem(f.source, 1, 15, 'bilingual', { title: 'fixture', replaceRevision: revision })
     const [first, duplicate] = await Promise.all([add(), add()])
     assert.equal(first.outcome, 'queued'); assert.equal(duplicate.outcome, 'skipped')
-    assert.deepEqual((await f.jobs.snapshot()).tasks.map(job => job.id), [japanese, first.id])
+    assert.deepEqual((await f.jobs.snapshot()).tasks.map(job => job.id), [original, japanese, first.id])
     const id = first.id!
     assert.notEqual(id, original)
     await f.restart()
@@ -163,11 +407,16 @@ test('explicit regeneration from a completed job recognizes and translates again
     await f.jobs.action(id, 'resume')
     await until(() => f.jobs.state(id)?.job.status === 'failed' && f.leases() === 0)
     assert.equal(await fs.readFile(dest, 'utf8'), 'previous edit')
+    assert.equal(f.jobs.state(original)?.job.outputName, path.basename(dest))
     assert.equal(f.recognizes(), 2)
     f.failTranslation(false)
     await f.jobs.action(id, 'resume')
     await until(() => f.jobs.state(id)?.job.status === 'completed')
     assert.match(await fs.readFile(dest, 'utf8'), /译文/)
+    assert.equal(f.jobs.state(original)?.job.outputName, null)
+    const exported = path.join(f.root, 'original.srt')
+    await f.jobs.action(original, 'retry-save', { filename: exported, replace: false, srt: true })
+    assert.match(await fs.readFile(exported, 'utf8'), /原文/)
     assert.equal(f.recognizes(), 2)
     assert.equal(f.translations(), 3)
     await assert.rejects(add(), /覆盖目标已变化/)
@@ -188,6 +437,121 @@ test('replacing from another audio track transfers ownership even when the outpu
     assert.equal(f.jobs.state(old)?.job.outputName, null)
     await assert.rejects(f.jobs.action(old, 'delete-output'), /没有已保存的字幕/)
     assert.equal(await fs.readFile(dest, 'utf8'), previous)
+  } finally { await f.cleanup() }
+})
+
+test('a volume without hard links saves new files exclusively, including when another writer wins the race', async t => {
+  const f = await fixture()
+  try {
+    t.mock.method(fs, 'link', async () => { throw Object.assign(new Error('link unavailable'), { code: 'ENOTSUP' }) })
+    const file = subtitleOutputPath(f.source.locator, 'japanese')
+    const id = await f.jobs.enqueue(f.source, 1, 15, 'japanese')
+    await until(() => f.jobs.state(id)?.job.status === 'completed')
+    assert.match(await fs.readFile(file, 'utf8'), /原文/)
+    const concurrent = subtitleOutputPath(f.source.locator, 'bilingual')
+    await assert.rejects(publishSubtitleFile(concurrent, 'replacement', false, () => fs.writeFile(concurrent, 'user')), { code: 'EEXIST' })
+    assert.equal(await fs.readFile(concurrent, 'utf8'), 'user')
+    assert.ok(!(await fs.readdir(f.root)).some(file => file.endsWith('.tmp')))
+  } finally { await f.cleanup() }
+})
+
+test('unwritable destinations and non-regular files never offer overwrite', async t => {
+  const f = await fixture()
+  try {
+    t.mock.method(fs, 'link', async () => { throw Object.assign(new Error('directory denied'), { code: 'EACCES' }) })
+    const id = await f.jobs.enqueue(f.source, 1, 15, 'japanese')
+    await until(() => f.jobs.state(id)?.job.status === 'awaiting-save' && !f.leases())
+    assert.equal(f.jobs.state(id)?.job.saveConflict, undefined)
+    assert.match(f.jobs.state(id)?.job.error ?? '', /directory denied/)
+    const file = subtitleOutputPath(f.source.locator, 'japanese')
+    await fs.mkdir(file)
+    await assert.rejects(f.jobs.action(id, 'retry-save'), /不是普通文件/)
+    assert.equal(f.jobs.state(id)?.job.saveConflict, undefined)
+    assert.equal((await fs.stat(file)).isDirectory(), true)
+  } finally { await f.cleanup() }
+})
+
+test('a conflicting save survives restart and only replaces the confirmed revision without new inference', async t => {
+  const f = await fixture()
+  try {
+    t.mock.method(fs, 'link', async () => { throw Object.assign(new Error('link unavailable'), { code: 'ENOTSUP' }) })
+    const file = subtitleOutputPath(f.source.locator, 'bilingual')
+    await fs.writeFile(file, 'old')
+    const id = await f.jobs.enqueue(f.source, 1, 15)
+    const state = () => f.jobs.state(id)!.job
+    await until(() => state().status === 'awaiting-save' && !f.leases())
+    const conflict = state().saveConflict
+    assert.ok(conflict)
+    assert.deepEqual(conflict, await inspectSubtitleOutput(file))
+    assert.equal(state().error, null)
+    await f.restart()
+    assert.deepEqual(state().saveConflict, conflict)
+    assert.equal(await fs.readFile(file, 'utf8'), 'old')
+    const command = { action: 'resolve-conflict', id, decision: 'overwrite', revision: conflict.revision }
+    assert.deepEqual(subtitleTaskCommandSchema.parse(command), command)
+    assert.equal(subtitleTaskCommandSchema.safeParse({ ...command, revision: undefined }).success, false)
+    assert.equal(subtitleTaskCommandSchema.safeParse({ ...command, filename: file }).success, false)
+    await fs.writeFile(file, 'edited after confirmation')
+    await f.jobs.resolveConflict(id, 'overwrite', conflict.revision)
+    assert.equal(await fs.readFile(file, 'utf8'), 'edited after confirmation')
+    const latest = state().saveConflict
+    assert.ok(latest && latest.revision !== conflict.revision)
+    assert.match(state().error ?? '', /重新确认/)
+    await assert.rejects(f.jobs.resolveConflict(id, 'overwrite', conflict.revision), /已变化/)
+    await f.jobs.resolveConflict(id, 'overwrite', latest.revision)
+    assert.equal(state().status, 'completed')
+    assert.equal(state().saveConflict, undefined)
+    assert.match(await fs.readFile(file, 'utf8'), /译文/)
+    assert.deepEqual([f.recognizes(), f.translations()], [1, 1])
+    await assert.rejects(f.jobs.resolveConflict(id, 'discard', latest.revision), /已变化/)
+  } finally { await f.cleanup() }
+})
+
+test('legacy link failures detect existing subtitles and discard only deletes this task and its checkpoints', async () => {
+  const f = await fixture()
+  try {
+    const file = subtitleOutputPath(f.source.locator, 'japanese')
+    await fs.writeFile(file, 'keep this')
+    const id = await f.jobs.enqueue(f.source, 1, 15, 'japanese')
+    await until(() => f.jobs.state(id)?.job.status === 'awaiting-save' && !f.leases())
+    await f.restart(async () => {
+      const manifest = path.join(f.root, 'tasks', 'tasks.json')
+      const parsed = JSON.parse(await fs.readFile(manifest, 'utf8'))
+      delete parsed.jobs[0].saveConflict
+      parsed.jobs[0].error = 'ENOTSUP: operation not supported on socket, link'
+      await fs.writeFile(manifest, JSON.stringify(parsed))
+    })
+    const conflict = f.jobs.state(id)?.job.saveConflict
+    assert.ok(conflict)
+    assert.equal(f.jobs.state(id)?.job.error, null)
+    await f.jobs.resolveConflict(id, 'discard', conflict.revision)
+    await f.restart()
+    assert.equal(f.jobs.state(id), null)
+    await assert.rejects(fs.stat(path.join(f.root, 'tasks', id)), { code: 'ENOENT' })
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this')
+  } finally { await f.cleanup() }
+})
+
+test('remote publication races require consent for the newly reported server revision', async () => {
+  const target = { name: 'remote.ja.ai.ass', revision: 'b'.repeat(64) }
+  const revisions: Array<string | undefined> = []
+  const f = await fixture({
+    inspect: async () => ({ files: revisions.length ? { japanese: target } : {}, anchorRevision: 'c'.repeat(64) }),
+    readSaved: async () => [],
+    publishRemote: async (_source, _output, _anchor, _body, revision) => {
+      revisions.push(revision)
+      if (!revision) throw Object.assign(new Error('同名字幕已存在'), { code: 'VERSION_CONFLICT' })
+      return { name: target.name }
+    }
+  })
+  try {
+    const id = await f.jobs.enqueue(f.source, 1, 15, 'japanese')
+    await until(() => f.jobs.state(id)?.job.status === 'awaiting-save')
+    assert.deepEqual(f.jobs.state(id)?.job.saveConflict, target)
+    await f.jobs.resolveConflict(id, 'overwrite', target.revision)
+    assert.deepEqual(revisions, [undefined, target.revision])
+    assert.equal(f.jobs.state(id)?.job.status, 'completed')
+    assert.equal(f.jobs.state(id)?.job.saveConflict, undefined)
   } finally { await f.cleanup() }
 })
 
@@ -235,6 +599,7 @@ test('the player reuses the saved sidecar after clearing task history and restor
   let selected: number | null = 1
   let sessionId = 'reopened'
   let modelsInstalled = false
+  let audio: number | null = null
   const tracks = [{ id: 1, type: 'sub' as const, 'external-filename': undefined as string | undefined }]
   const playback = (): PlaybackSnapshot => ({ sessionId, target: source.target, title: source.title, source: 'local',
     presentation: 'expanded', presentationRevision: 1, seekable: modelsInstalled, duration: modelsInstalled ? 30 : null,
@@ -242,7 +607,7 @@ test('the player reuses the saved sidecar after clearing task history and restor
     subtitleDelay: null, subtitleSize: null, chapters: [], error: null, resumePosition: null, recordingProgress: false, progressError: null,
     info: { videoCodec: null, audioCodec: null, width: null, height: null, hardwareDecoder: null, audioOutput: null, droppedFrames: null },
     tracks: tracks.map(track => ({ ...track, selected: track.id === selected, title: null, language: null, codec: null, channelCountHint: null })) })
-  const native = { selectedAudioStream: () => modelsInstalled ? 1 : null,
+  const native = { selectedAudioStream: () => audio,
     read: () => ({ 'track-list': JSON.stringify(playback().tracks) }) } as NativePlayback
   const discovery = createSubtitleDiscovery({ filename: path.join(f.root, 'selection.json'), native, playback,
     source: () => source, validate: async () => {},
@@ -266,14 +631,20 @@ test('the player reuses the saved sidecar after clearing task history and restor
 
     for (const installed of [false, true]) {
       modelsInstalled = installed
-      const enabled = await display.command(sessionId, { action: 'start' })
+      audio = installed ? 1 : null
+      await display.start(sessionId)
+      const enabled: AiSubtitleSnapshot = display.snapshot()!
       assert.equal(enabled.enabled, true)
       assert.equal(enabled.taskId, undefined)
       assert.deepEqual(enabled.savedSubtitle, { output: 'bilingual', active: true })
       assert.equal(tracks.find(track => track.id === selected)?.['external-filename'], bilingual)
       assert.equal((await f.jobs.snapshot()).tasks.length, 0)
       assert.equal(f.recognizes(), 1)
-      assert.equal((await display.command(sessionId, { action: 'stop' })).enabled, false)
+      if (installed) {
+        audio = null
+        display.tick(playback())
+        assert.equal(display.snapshot()?.enabled, false)
+      } else assert.equal((await display.command(sessionId, { action: 'stop' })).enabled, false)
       assert.equal(selected, 1)
     }
     assert.equal(await fs.readFile(bilingual, 'utf8'), original)
@@ -283,7 +654,8 @@ test('the player reuses the saved sidecar after clearing task history and restor
     await discovery.refresh()
     display.tick(playback())
     assert.equal(display.snapshot()?.sessionId, sessionId)
-    assert.deepEqual((await display.command(sessionId, { action: 'start' })).savedSubtitle, { output: 'japanese', active: true })
+    await display.start(sessionId)
+    assert.deepEqual(display.snapshot()?.savedSubtitle, { output: 'japanese', active: true })
     display.selectionChanged()
     selected = 1
     assert.equal(display.snapshot()?.enabled, false)
@@ -310,6 +682,24 @@ test('a byte-identical existing sidecar stays user-owned and save retry reuses r
     await fs.writeFile(filename, 'user edited')
     await assert.rejects(f.jobs.action(id, 'delete-output'), /外部修改/)
     assert.equal(await fs.readFile(filename, 'utf8'), 'user edited')
+  } finally { await f.cleanup() }
+})
+
+test('deleting a file from the subtitle list preserves its AI task and allows resaving after restart', async () => {
+  const f = await fixture()
+  try {
+    const filename = subtitleOutputPath(f.source.locator, 'japanese')
+    const id = await f.jobs.enqueue(f.source, 1, 15, 'japanese')
+    await until(() => f.jobs.state(id)?.job.status === 'completed' && f.leases() === 0)
+    const original = await fs.readFile(filename, 'utf8')
+    await f.jobs.deleteFile(filename, () => fs.unlink(filename))
+    await assert.rejects(fs.stat(filename), { code: 'ENOENT' })
+    await f.restart()
+    assert.equal(f.jobs.state(id)?.job.status, 'awaiting-save')
+    assert.equal(f.jobs.state(id)?.job.outputName, null)
+    await f.jobs.action(id, 'retry-save')
+    assert.equal(f.recognizes(), 1)
+    assert.equal(await fs.readFile(filename, 'utf8'), original)
   } finally { await f.cleanup() }
 })
 
@@ -409,7 +799,7 @@ test('closing the playback subscriber keeps generation running without late subt
     changed: () => {}, exportFile: async () => {} })
   try {
     f.waitRecognition(async signal => { await delay(30, undefined, { signal }) })
-    await display.command('one', { action: 'start' })
+    await display.start('one')
     const id = display.snapshot()!.taskId!
     await until(() => f.recognizes() === 1)
     playback = null; await display.stop()
@@ -420,24 +810,26 @@ test('closing the playback subscriber keeps generation running without late subt
   } finally { await display.close(); await f.cleanup() }
 })
 
-test('a manual subtitle choice cancels a pending AI attachment without cancelling its queued work', async () => {
+test('a manual subtitle choice cancels a pending AI request before it creates or attaches a task', async () => {
   const f = await fixture()
   let resolve!: () => void
   const blocked = new Promise<void>(done => { resolve = done })
   let entered = false, updates = 0
-  const jobs = { ...f.jobs, enqueue: async (...args: Parameters<typeof f.jobs.enqueue>) => { entered = true; await blocked; return f.jobs.enqueue(...args) } }
+  const jobs = { ...f.jobs, startForPlayback: async (...args: Parameters<typeof f.jobs.startForPlayback>) => {
+    entered = true; await blocked; return f.jobs.startForPlayback(...args)
+  } }
   const playback = { sessionId: 'one', seekable: true, duration: 30, position: 0, phase: 'playing', paused: false, tracks: [] } as unknown as PlaybackSnapshot
   const native = { selectedAudioStream: () => 1, updateGeneratedSubtitle: async () => { updates++ } } as unknown as NativePlayback
   const display = createBackgroundSubtitleDisplay({ jobs, root: f.root, native, playback: () => playback,
     source: () => f.source, base: () => ({ installed: true, phase: 'idle', sessionId: null, enabled: false }) as AiSubtitleSnapshot,
     changed: () => {}, exportFile: async () => {} })
   try {
-    const starting = display.command('one', { action: 'start' })
+    const starting = display.start('one')
     await until(() => entered)
     display.selectionChanged(); resolve(); await starting
     assert.equal(display.snapshot()?.enabled, false)
     assert.equal(updates, 0)
-    assert.equal((await f.jobs.snapshot()).tasks.length, 1)
+    assert.equal((await f.jobs.snapshot()).tasks.length, 0)
   } finally { resolve(); await display.close(); await f.cleanup() }
 })
 
@@ -455,7 +847,7 @@ test('removing an attached paused task clears its display and restores the previ
     changed: () => {}, exportFile: async () => {} })
   try {
     f.waitRecognition(signal => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true })))
-    await display.command('one', { action: 'start' })
+    await display.start('one')
     const id = display.snapshot()!.taskId!
     await until(() => f.recognizes() === 1 && selected)
     await f.jobs.action(id, 'pause')

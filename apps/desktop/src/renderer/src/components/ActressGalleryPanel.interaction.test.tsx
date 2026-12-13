@@ -107,7 +107,7 @@ it('deletes the last photo on a page and refreshes imported photos through the a
   await mount(t)
   await click('下一页');await click('下一页')
   assert.equal(tiles().length,1)
-  await click('删除写真 121');await click('删除')
+  await click('删除写真 121');await click('删除写真')
   assert.equal(entries.length,120)
   assert.equal(tiles().length,60)
   assert.equal(tiles()[0].props['aria-label'],'写真 61')

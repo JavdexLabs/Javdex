@@ -8,9 +8,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ActressProfile, ActressVideoPageQuery } from '@shared/actressTypes'
 import type { ExpectedVersions } from '@shared/protocol/versions'
 import type { ElectronApi } from '../../../preload/index'
-import { navigateBackFromVideoDetail, navigateToActressFromVideoDetail } from '../listView/listNavigation'
+import { getDetailPosterScope } from '../listView/detailPosterScope'
+import { getDetailBackFallback, navigateBackFromVideoDetail, navigateToActressFromVideoDetail } from '../listView/listNavigation'
 
-let metadataResponse: ((id: number) => Promise<ActressProfile>) | null = null
+let metadataResponse: ((id: number) => Promise<ActressProfile | null>) | null = null
 let editResponse: (() => Promise<boolean>) | null = null
 let fail = false
 let hold: (() => Promise<unknown>) | null = null
@@ -57,7 +58,13 @@ let renderer: TestRenderer.ReactTestRenderer | undefined
 let client: QueryClient
 let navigate: NavigateFunction
 let url = ''
-function Nav() { navigate = useNavigate(); url = useLocation().pathname + useLocation().search; return null }
+function Nav() {
+  navigate = useNavigate()
+  const location = useLocation()
+  url = location.pathname + location.search
+  const fallback = getDetailBackFallback(navigate, location, getDetailPosterScope(location.pathname))
+  return <button onClick={fallback}>返回上一级</button>
+}
 function WorkDetail() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -124,6 +131,7 @@ afterEach(async () => { await act(async () => renderer?.unmount()); client?.clea
 
 it('keeps distinct parent and leaf actress identities in an actress-video-actress stack', async () => {
   actorTotals.set(2, 10)
+  metadataResponse = async id => ({ ...metadata(id), display_gallery_count: id === 2 ? 4 : 0 })
   await mount('/actresses/1/1120/actress/2?relatedVideoOffset=60')
   assert.deepEqual([...new Set(metadataCalls)].sort(), [1, 2])
   const initialMetadataCalls = [...metadataCalls]
@@ -134,9 +142,10 @@ it('keeps distinct parent and leaf actress identities in an actress-video-actres
   const parent = panes[0]
   assert.ok(text(parent).includes('Actor-1'))
   assert.ok(text(panes[1]).includes('Actor-2'))
-  const leafBack = panes[1].findAllByType('button').find(node => text(node) === '返回')!
-  assert.ok(leafBack)
-  await act(async () => leafBack.props.onClick())
+  assert.equal(renderer!.root.findAllByProps({ 'data-detail-title': true }).length, 1)
+  assert.match(text(panes[1].findByProps({ 'data-detail-title': true })), /Actor-2共 10 部 · 4 张写真/)
+  assert.ok(panes.every(pane => !pane.findAllByType('button').some(node => text(node) === '返回')))
+  await click('返回上一级')
   assert.equal(url, '/actresses/1/1120?relatedVideoOffset=60')
   assert.equal(renderer!.root.findAllByType('div').filter(node => 'data-detail-pane' in node.props)[0], parent)
   assert.ok(text(parent).includes('Actor-1'))
@@ -148,9 +157,7 @@ it('keeps the leaf works offset when its parent has fewer works and drops only t
   await mount('/actresses/1/1000/actress/2?actressVideoOffset=60')
   assert.ok(calls.some(call => call.id === 2 && call.query.offset === 60))
   assert.equal(url, '/actresses/1/1000/actress/2?actressVideoOffset=60')
-  const panes = renderer!.root.findAllByType('div').filter(node => 'data-detail-pane' in node.props)
-  const back = panes[1].findAllByType('button').find(node => text(node) === '返回')!
-  await act(async () => back.props.onClick())
+  await click('返回上一级')
   assert.equal(url, '/actresses/1/1000')
 })
 
@@ -177,9 +184,7 @@ it('keeps both actor pages when opening a leaf actor work and returning through 
   const leafWorks = renderer!.root.findAllByType(ContinuousGrid).at(-1)!
   await act(async () => leafWorks.props.onAnchor(60))
   assert.equal(url, '/actresses/2/2120/actress/3?q=kept&relatedVideoOffset=120&actressVideoOffset=60')
-  const panes = renderer!.root.findAllByProps({ 'data-detail-pane': true })
-  const back = panes.at(-1)!.findAllByType('button').find(node => text(node) === '返回')!
-  await act(async () => back.props.onClick())
+  await act(async () => navigate(-1))
   assert.equal(url, '/actresses/2/2120?q=kept&relatedVideoOffset=120')
   await click('关闭作品详情')
   assert.equal(url, origin)
@@ -298,4 +303,32 @@ it('does not reuse the prior actor page when an intervening actor request is sti
   assert.equal(renderer!.root.findAllByType(PosterCard).length, 0)
   await act(async () => finishA(page(1, 0)))
   assert.ok(renderer!.root.findAllByType(PosterCard).length > 0 && renderer!.root.findAllByType(PosterCard).length <= 12)
+})
+
+it('retries failed profile reads in place and reserves the missing message for null', async () => {
+  metadataResponse = async () => { throw new Error('profile timeout') }
+  await mount('/actresses/1?q=actor')
+  assert.match(text(renderer!.root), /演员资料读取失败.*profile timeout/)
+  assert.doesNotMatch(text(renderer!.root), /已被删除|未找到该演员/)
+  metadataResponse = async id => metadata(id)
+  await click('重试')
+  assert.equal(url, '/actresses/1?q=actor')
+  assert.match(text(renderer!.root), /Actor-1/)
+  assert.doesNotMatch(text(renderer!.root), /profile timeout/)
+  metadataResponse = async () => null
+  await act(async () => { navigate('/actresses/2') })
+  assert.match(text(renderer!.root), /未找到该演员/)
+  assert.doesNotMatch(text(renderer!.root), /演员资料读取失败/)
+})
+
+it('keeps the gallery selected while expanding and collapsing the profile', async () => {
+  metadataResponse = async id => ({ ...metadata(id), name_en: 'Stage name', height_cm: 168 })
+  await mount()
+  await click('写真')
+  await click('完整资料')
+  assert.match(text(renderer!.root), /基本资料/)
+  assert.equal(text(renderer!.root.findByProps({ role: 'tab', 'aria-selected': true })), '写真')
+  await click('收起资料')
+  assert.doesNotMatch(text(renderer!.root), /基本资料/)
+  assert.match(text(renderer!.root), /导入写真/)
 })

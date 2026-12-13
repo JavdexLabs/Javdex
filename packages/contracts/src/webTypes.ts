@@ -20,6 +20,7 @@ export interface WebAccessStatus {
   error: string | null
 }
 export interface WebVideo {
+  personal?: boolean
   id: number
   code: string
   title: string
@@ -40,6 +41,12 @@ export interface WebBrowse {
   pageSize: number
 }
 export interface WebResource {
+  /** A public resource id identifying a version within this detail response. */
+  versionGroupId: number
+  versionTitle: string
+  versionTags: string[]
+  partNumber: number | null
+  nextPartId: number | null
   id: number
   libraryId: number
   isPrimary: boolean

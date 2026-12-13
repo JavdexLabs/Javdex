@@ -157,7 +157,7 @@ export function grantCatalogPlayback(
     throw structuredError('INVALID_INPUT', '视频记录不存在', { field: 'videoId' })
   }
   const resource = getVideoResourceInLibrary(input.libraryId, input.resourceId)
-  if (!resource || resource.video_id !== input.videoId) {
+  if (!resource || resource.is_missing || resource.video_id !== input.videoId) {
     throw structuredError('INVALID_INPUT', '资源记录不存在', { field: 'resourceId' })
   }
   if (resource.kind !== 'local' || resource.root_id == null) {
@@ -269,6 +269,7 @@ export function inspectPlayStream(
     !library ||
     library.status !== 'active' ||
     !resource ||
+    resource.is_missing ||
     resource.video_id !== grant.videoId ||
     resourceLocatorRevision(resource) !== grant.locatorRevision
   ) {

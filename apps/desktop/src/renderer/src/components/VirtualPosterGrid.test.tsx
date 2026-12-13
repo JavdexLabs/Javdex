@@ -8,11 +8,13 @@ import { FixedSizeGrid } from 'react-window'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ActressCard } from '@shared/cardProjection'
 import type { VideoCard } from '@shared/videoTypes'
+import { DEFAULT_SETTINGS, type SettingsSnapshot } from '@shared/settingsTypes'
 
 Object.defineProperty(globalThis, 'React', { configurable: true, value: React })
 Object.defineProperty(globalThis, 'window', {
   configurable: true,
   value: Object.assign(new EventTarget(), {
+    setTimeout, clearTimeout,
     api: {
       settings: {
         get: async () => ({
@@ -28,10 +30,11 @@ Object.defineProperty(globalThis, 'window', {
   })
 })
 setMaxListeners(0, window)
-Object.defineProperty(globalThis, 'document', { configurable: true, value: {
-  documentElement: {}, activeElement: null, body: { appendChild() {} },
+Object.defineProperty(globalThis, 'document', { configurable: true, value: Object.assign(new EventTarget(), {
+  documentElement: {}, activeElement: null,
+  body: { nodeType: 1, children: [], appendChild() {}, createNodeMock: () => null },
   createElement: () => ({ style: {}, offsetWidth: 100, appendChild() {}, remove() {} })
-} })
+}) })
 Object.defineProperty(globalThis, 'getComputedStyle', { configurable: true, value: () => ({ getPropertyValue: () => '' }) })
 Object.defineProperty(globalThis, 'ResizeObserver', { configurable: true, value: class { observe() {} disconnect() {} } })
 Object.defineProperty(globalThis, 'requestAnimationFrame', { configurable: true, value: () => 0 })
@@ -44,6 +47,66 @@ const viewport = { getBoundingClientRect: () => ({ width: 900, height: 600 }), s
 before(async () => { Grid = (await import('./VirtualPosterGrid')).default })
 afterEach(() => { act(() => renderer?.unmount()); client?.clear() })
 const video = (id: number): VideoCard => ({ id, code: `TEST-${id}`, title: '测试影片', cover_path: null, scraped_status: 1 })
+
+it('syncs saved switches to mounted cards without leaking hidden labels or applying failed saves', async () => {
+  const { DisplayModeProvider } = await import('./DisplayModeContext')
+  const { default: Appearance } = await import('./settings/AppearanceSettingsPanel')
+  const settings: SettingsSnapshot = {
+    ...DEFAULT_SETTINGS, mediaAssetsResolvedPath: '', recoveryNotice: null,
+    llmSecretStorage: { protection: 'unavailable', backend: 'test' }
+  }
+  const film = { ...video(1), default_quality: '4K', resource_kinds: ['local' as const] }
+  client = new QueryClient()
+  let saved = false
+  await act(async () => {
+    renderer = TestRenderer.create(<QueryClientProvider client={client}><MemoryRouter>
+      <DisplayModeProvider>
+        <Appearance tab="theme" settings={settings} appearance={settings} onAppearanceChange={() => {}}
+          onPatchSettings={() => saved} onOpenAvatarBatchDetails={() => {}} scrapeBatchActive={false} />
+        <Grid videos={[film]} />
+      </DisplayModeProvider>
+    </MemoryRouter></QueryClientProvider>, { createNodeMock: () => viewport })
+  })
+  const label = () => renderer!.root.findByProps({ 'data-video-card': true }).props['aria-label']
+  const toggle = async (name: string, checked: boolean) => {
+    const control = renderer!.root.findAllByType('input').find(node => node.props['aria-label'] === name)!
+    await act(async () => control.props.onChange({ target: { checked } }))
+  }
+  assert.equal(label(), 'TEST-1 · 测试影片 · 4K')
+  await toggle('清晰度', false)
+  assert.equal(label(), 'TEST-1 · 测试影片 · 4K')
+  saved = true
+  await toggle('资源类型', true)
+  assert.equal(label(), 'TEST-1 · 测试影片 · 4K · 资源类型：本地')
+  await toggle('清晰度', false)
+  assert.equal(label(), 'TEST-1 · 测试影片 · 资源类型：本地')
+  await toggle('资源类型', false)
+  assert.equal(label(), 'TEST-1 · 测试影片')
+})
+
+it('preserves the local release date and its recorded precision in film cards', async () => {
+  const cases = [
+    ['2024-02-29T23:00:00-08:00', '2024-02-29'],
+    ['2025年3月', '2025-03'],
+    ['2024年2月29日', '2024-02-29'],
+    ['2023', '2023'],
+    ['2025-02-29', null],
+    ['2025日', null],
+    [null, null]
+  ] as const
+  const videos = cases.map(([release_date], index) => ({ ...video(index + 1), release_date }))
+  client = new QueryClient()
+  await act(async () => {
+    renderer = TestRenderer.create(<QueryClientProvider client={client}><MemoryRouter>
+      <Grid videos={videos} />
+    </MemoryRouter></QueryClientProvider>, { createNodeMock: () => viewport })
+  })
+  for (const [index, [, date]] of cases.entries()) {
+    const card = renderer!.root.findByProps({ 'aria-label': `TEST-${index + 1} · 测试影片` })
+    assert.deepEqual(card.findAllByType('time').map(time => time.props.dateTime), date ? [date] : [])
+    assert.equal(card.props['aria-description'], date ? `发行日期 ${date}` : undefined)
+  }
+})
 
 it('resizes film cards while keeping actress cards and columns stable at the same viewport width', async () => {
   const { DisplayModeProvider } = await import('./DisplayModeContext')
@@ -78,8 +141,8 @@ it('resizes film cards while keeping actress cards and columns stable at the sam
 
 it('retains card buttons and open menus through parent updates, count changes and reordering', async () => {
   client = new QueryClient()
-  const render = (videos: VideoCard[], selectedIds = new Set<number>()) => <QueryClientProvider client={client}>
-    <MemoryRouter><Grid videos={videos} builtinActions="all" selectedIds={selectedIds} onDelete={() => {}} /></MemoryRouter>
+  const render = (videos: VideoCard[], selectedIds = new Set<number>(), selectionMode = false) => <QueryClientProvider client={client}>
+    <MemoryRouter><Grid videos={videos} builtinActions="all" selectedIds={selectedIds} selectionMode={selectionMode} onDelete={() => {}} /></MemoryRouter>
   </QueryClientProvider>
   await act(async () => { renderer = TestRenderer.create(render([video(1), video(2)]), { createNodeMock: () => viewport }) })
   const favorite = () => renderer!.root.findAllByType('button').filter(button => button.props['aria-label'] === '加入收藏')
@@ -95,6 +158,10 @@ it('retains card buttons and open menus through parent updates, count changes an
   assert.equal(favorite()[0], original, 'changing inner height must not replace the grid inner component')
   act(() => renderer!.update(render([video(2), video(1)])))
   assert.equal(favorite()[1], original, 'card identity follows the video rather than its grid position')
+  act(() => renderer!.update(render([video(2), video(1)], new Set([1]), true)))
+  assert.equal(favorite().length, 0)
+  act(() => renderer!.update(render([video(2), video(1)])))
+  assert.equal(renderer!.root.findAllByProps({ role: 'menu' }).length, 0, 'return to browsing with the menu dismissed')
 })
 
 it('renders pagination controls in paged mode and slices items by page size', async () => {

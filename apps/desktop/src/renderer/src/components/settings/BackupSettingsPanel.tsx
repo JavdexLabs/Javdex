@@ -304,7 +304,7 @@ export default function BackupSettingsPanel(): JSX.Element {
         {review && job.preview && <label className={styles.acknowledgment}><Checkbox checked={acknowledged} disabled={busy || job.preview.blockers.length > 0} onChange={event => setAcknowledged(event.target.checked)} />我已核对覆盖范围、目录对应和缺失资源，确认替换当前资料库。</label>}
       </div>
     </Modal>}
-    {removing && <Modal title="删除这条操作记录？" size="sm" busy={busy}
+    {removing && <Modal title="删除这条操作记录？" size="sm" layout="short-form" busy={busy}
       onCancel={() => { setRemoving(null); setRemovalPlan(null) }}
       onConfirm={() => removeRecord(removing.id)} danger confirmText={deleteFiles ? '删除记录及备份' : '删除记录'}
       confirmDisabled={!removalPlan || Boolean(deleteFiles && removalPlan.blockedReason)}>

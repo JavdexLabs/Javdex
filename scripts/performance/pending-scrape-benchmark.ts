@@ -24,8 +24,6 @@ it('measures 10k pending summaries against full candidate hydration', () => {
       for(let id=1;id<=10000;id++)insert.run(id,id,JSON.stringify({code:`CANDIDATE-${id}`,summary:'x'.repeat(4096),tags:['one','two']}))
       db.exec(`INSERT INTO media_library_roots(id,library_id,path,normalized_path) VALUES(1,1,'/synthetic','/synthetic');
         INSERT INTO pending_scan_groups(id,library_id,normalized_code) SELECT id,1,'GROUP-'||id FROM videos;
-        INSERT INTO pending_resource_identities(id,library_id,root_id,file_path,normalized_path,source_kind,filename_code,nfo_code)
-          SELECT id,1,1,'/synthetic/'||id,'/synthetic/'||id,'local','FILE-'||id,'NFO-'||id FROM videos;
         INSERT INTO pending_video_scrape_resources(candidate_id,field,position,staged_path,size_bytes)
         SELECT id,'cover',0,'staged/'||id||'.jpg',1000 FROM videos;`)
     })()
@@ -46,9 +44,9 @@ it('measures 10k pending summaries against full candidate hydration', () => {
     measure('detail.selected',()=>getPendingVideoScrapeById(9876),value=>{const item=value as NonNullable<ReturnType<typeof getPendingVideoScrapeById>>;assert.equal(item.videoId,9876);assert.equal(item.sources[0].candidates[0].result.summary!.length,4096)})
     const auditIds=Array.from({length:100},(_,i)=>9901+i)
     measure('existing.ids100',()=>existingPendingVideoScrapeIds(auditIds),value=>assert.deepEqual(value,auditIds))
-    const mixed={groupIds:Array.from({length:34},(_,i)=>9967+i),identityIds:Array.from({length:33},(_,i)=>9968+i),scrapeIds:Array.from({length:33},(_,i)=>9968+i)}
+    const mixed={groupIds:Array.from({length:50},(_,i)=>9951+i),scrapeIds:Array.from({length:50},(_,i)=>9951+i)}
     measure('audit.presence.mixed100',()=>getPendingAuditPresence(1,mixed),value=>assert.deepEqual(value,mixed))
-    const result={count:10000,scanGroups:10000,resourceIdentities:10000,candidatesPerItem:1,summaryCharacters:4096,results,platform:process.platform,arch:process.arch,
+    const result={count:10000,scanGroups:10000,candidatesPerItem:1,summaryCharacters:4096,results,platform:process.platform,arch:process.arch,
       sqliteVersion:db.prepare('SELECT sqlite_version() AS version').get(),
       caveats:['Three sequential local warm samples on synthetic catalog; not p95/Windows/HDD/full renderer IPC.',
         'Times cover repository calls only; assertions and JSON sizing excluded. Bytes are JSON-equivalent payload, not actual IPC allocations.',

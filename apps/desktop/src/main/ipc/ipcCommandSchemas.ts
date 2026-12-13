@@ -1,3 +1,5 @@
+import { playbackPlanSchema } from '@shared/playbackVersions'
+import { APPEARANCE_MODES, CLASSIC_THEMES, GLASS_TONES } from '@shared/desktop/appearance'
 import { backupRequestSchema, desktopBackupFileSchema } from '@shared/protocol/backup'
 import { serverUpdateCommandSchema } from '@shared/serverUpdateTypes'
 import { SCAN_AUDIT_SECTIONS, SCAN_AUDIT_OUTCOMES } from '@shared/scanAuditReadTypes'
@@ -18,7 +20,7 @@ import { playbackTargetSchema, playbackSessionIdSchema, playbackControlSchema, p
 import { batchSubtitlePreviewArgs, batchSubtitleSubmitArgs } from '../player/playbackSchemas'
 import { digestSchema, expectedVersionsSchema } from '@shared/manage/primitives'
 import { localModelVariant } from '../services/localModels/modelCatalog'
-import { LOCAL_MODEL_IDS, LOCAL_TRANSLATION_MODEL_IDS } from '@shared/desktop/localModels'
+import { LOCAL_MODEL_GROUPS, LOCAL_MODEL_IDS, LOCAL_RECOGNITION_MODEL_IDS, LOCAL_TRANSLATION_MODEL_IDS } from '@shared/desktop/localModels'
 import { isManualProxyUrl, NETWORK_PROXY_FEATURES } from '@shared/networkProxy'
 
 const scanAuditSnapshot = z.object({libraryId:positiveSafeInteger,runId:z.string().min(1).max(256),finishedAt:z.string().min(1).max(100)}).strict()
@@ -139,12 +141,6 @@ const pendingScanResolution = z
     primaryResourceIds: z.record(nonEmptyText.max(200), id).optional()
   })
   .strict()
-const pendingResourceIdentityResolution = z
-  .object({
-    expectedRevision: id,
-    choice: z.enum(['filename', 'nfo', 'discard'])
-  })
-  .strict()
 const catalogScope = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('library'), libraryId: positiveSafeInteger }).strict(),
   z
@@ -171,7 +167,8 @@ const videoLinkResourceDraft = z.object(videoLinkResourceFields).strict()
 const videoLinkImport = z
   .object({
     libraryId: id,
-    code: nonEmptyText,
+    code: z.union([nonEmptyText,z.literal('')]),
+    title: text.optional(),
     target: videoResourceImportTarget,
     url: nonEmptyText.optional(),
     kind: z.enum(['direct', 'web', 'magnet', 'ed2k']).optional(),
@@ -241,7 +238,9 @@ const settingsPatch = z
     defaultActressScraper: text.optional(),
     batchDelayMinMs: finiteNumber.nonnegative().optional(),
     batchDelayMaxMs: finiteNumber.nonnegative().optional(),
-    theme: z.enum(['graphite', 'warm', 'slate', 'light']).optional(),
+    theme: z.enum(CLASSIC_THEMES).optional(),
+    appearanceMode: z.enum(APPEARANCE_MODES).optional(),
+    glassTone: z.enum(GLASS_TONES).optional(),
     privacyModeEnabled: z.boolean().optional(),
     privacyModeScopes: z.array(z.enum([
       'covers',
@@ -258,6 +257,12 @@ const settingsPatch = z
     avatarPreserveFullHead: z.boolean().optional(),
     videoDetailUseFirstSampleBackground: z.boolean().optional(),
     actressDetailUseFirstGalleryBackground: z.boolean().optional(),
+    showVideoUnscrapedBadge: z.boolean().optional(),
+    showVideoScrapeIssues: z.boolean().optional(),
+    showVideoEditionBadges: z.boolean().optional(),
+    showVideoQualityBadge: z.boolean().optional(),
+    showVideoVrBadge: z.boolean().optional(),
+    showVideoVersionCount: z.boolean().optional(),
     showVideoResourceTypeBadges: z.boolean().optional(),
     coverDisplayMode: z.enum(['portrait', 'landscape']).optional(),
     coverSizePreset: z.enum(['sm', 'md', 'lg', 'xl']).optional(),
@@ -332,7 +337,8 @@ const modelManagementCommand = z.discriminatedUnion('type', [
     type: z.literal('add-model'),
     connectionId: nonEmptyText,
     modelId: nonEmptyText,
-    name: nonEmptyText
+    name: nonEmptyText,
+    verifiedOutputTokens: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional()
   }).strict(),
   z.object({ type: z.literal('remove-model'), modelRef: nonEmptyText }).strict(),
   z.object({
@@ -472,6 +478,7 @@ export const videoIpcSchemas = {
   [IPC.VIDEO_RESOURCE_CHECK]: z.tuple([nonEmptyText]),
   [IPC.VIDEO_RESOURCE_UPDATE]: z.tuple([id, id, id, videoLinkUpdate]),
   [IPC.VIDEO_RESOURCE_UPDATE_LOCAL_LABEL]: z.tuple([id, id, id, nullableText]),
+  [IPC.VIDEO_ORGANIZE]: z.tuple([playbackPlanSchema, expectedVersionsSchema]),
   [IPC.VIDEO_RESOURCE_SET_PRIMARY]: z.tuple([id, id, id]),
   [IPC.VIDEO_RESOURCE_REMOVE]: z.tuple([
     id,
@@ -749,6 +756,7 @@ export const appIpcSchemas = {
         mode: z.enum(['local', 'remote']).optional(),
         remoteBaseUrl: z.string().max(2048).nullable().optional(),
         playerPath: z.string().max(4096).nullable().optional(),
+        useSystemPlayer: z.boolean().optional(),
         playerPreference: z.enum(['external', 'builtin']).optional(),
         playbackRenderMode: z.enum(['auto', 'gpu', 'cpu']).optional(),
         resumePlayback: z.boolean().optional()
@@ -758,7 +766,6 @@ export const appIpcSchemas = {
   [IPC.THIS_COMPUTER_PROBE]: z.tuple([z.string().min(1).max(2048)]),
   [IPC.THIS_COMPUTER_RESTART]: noArgs,
   [IPC.THIS_COMPUTER_PICK_PLAYER]: z.tuple([z.string().max(4096).nullable()]),
-  [IPC.THIS_COMPUTER_DETECT_PLAYER]: z.tuple([]),
   [IPC.WRITER_CLAIM]: z.tuple([
     z
       .object({
@@ -782,15 +789,15 @@ export const appIpcSchemas = {
       policy: z.object({ mode: z.enum(['auto', 'cpu', 'gpu']), device: z.string().min(1).max(256).optional() }).strict()
     }).strict().refine(value => value.policy.mode !== 'gpu' || !!value.policy.device, { message: '请选择显卡' }),
     z.object({ action: z.literal('detect-devices') }).strict(),
-    z.object({ action: z.literal('prepare-runtime'), group: z.enum(['speech', 'text']), target: z.enum(['auto', 'cpu', 'gpu']) }).strict(),
-    z.object({ action: z.literal('delete-runtime'), group: z.enum(['speech', 'text']), target: z.enum(['cpu', 'gpu']) }).strict(),
+    z.object({ action: z.literal('prepare-runtime'), group: z.enum(LOCAL_MODEL_GROUPS), target: z.enum(['auto', 'cpu', 'gpu']) }).strict(),
+    z.object({ action: z.literal('delete-runtime'), group: z.enum(LOCAL_MODEL_GROUPS), target: z.enum(['cpu', 'gpu']) }).strict(),
     z.object({ action: z.literal('prepare-acceleration'), model: z.enum(LOCAL_MODEL_IDS).optional(), variant: z.string().min(1).max(64).optional() }).strict()
       .refine(value => !value.variant || !!value.model, { message: '请选择需要修复的模型' }),
     z.object({ action: z.literal('translation'), mode: z.enum(['app-default', 'local']) }).strict(),
     z.object({ action: z.literal('download-source'), source: z.enum(['official', 'hf-mirror']) }).strict(),
     z.object({ action: z.literal('translation-model'), model: z.enum(LOCAL_TRANSLATION_MODEL_IDS) }).strict(),
     z.object({ action: z.literal('usage'), expectedRevision: z.string().min(1).max(128).optional(), usage: z.object({
-      subtitleRecognition: z.object({ model: z.literal('kotoba'), variant: z.string().min(1).max(64) }).strict(),
+      subtitleRecognition: z.object({ model: z.enum(LOCAL_RECOGNITION_MODEL_IDS), variant: z.string().min(1).max(64) }).strict(),
       subtitleTranslation: z.object({ model: z.enum(LOCAL_TRANSLATION_MODEL_IDS), variant: z.string().min(1).max(64) }).strict(),
       textTranslation: z.object({ model: z.enum(LOCAL_TRANSLATION_MODEL_IDS), variant: z.string().min(1).max(64), mode: z.enum(['app-default', 'local']) }).strict()
     }).strict() }).strict(),
@@ -858,25 +865,17 @@ export const appIpcSchemas = {
   ]),
   [IPC.PENDING_AUDIT_PRESENCE]: z.tuple([id.max(Number.MAX_SAFE_INTEGER),z.object({
     groupIds:z.array(id.max(Number.MAX_SAFE_INTEGER)).max(100),
-    identityIds:z.array(id.max(Number.MAX_SAFE_INTEGER)).max(100),
     scrapeIds:z.array(id.max(Number.MAX_SAFE_INTEGER)).max(100)
-  }).strict().refine(value => value.groupIds.length + value.identityIds.length + value.scrapeIds.length <= 100)]),
+  }).strict().refine(value => value.groupIds.length + value.scrapeIds.length <= 100)]),
   [IPC.PENDING_SCAN_QUEUE_PAGE]: z.tuple([z.object({
     libraryId:id.max(Number.MAX_SAFE_INTEGER).optional(), limit:z.number().int().min(1).max(100).optional(),
     offset:z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
-    anchor:z.object({kind:z.enum(['group','identity']),id:id.max(Number.MAX_SAFE_INTEGER)}).strict().optional()
+    anchor:z.object({kind:z.literal('group'),id:id.max(Number.MAX_SAFE_INTEGER)}).strict().optional()
   }).strict()]),
   [IPC.PENDING_SCAN_QUEUE_COUNT]: z.tuple([id.max(Number.MAX_SAFE_INTEGER).optional()]),
   [IPC.PENDING_SCAN_GET]: z.tuple([id.max(Number.MAX_SAFE_INTEGER),id.max(Number.MAX_SAFE_INTEGER)]),
-  [IPC.PENDING_RESOURCE_IDENTITY_GET]: z.tuple([id.max(Number.MAX_SAFE_INTEGER),id.max(Number.MAX_SAFE_INTEGER)]),
   [IPC.PENDING_SCAN_LIST]: z.tuple([id]),
   [IPC.PENDING_SCAN_RESOLVE]: z.tuple([id, id, pendingScanResolution]),
-  [IPC.PENDING_RESOURCE_IDENTITY_LIST]: z.tuple([id]),
-  [IPC.PENDING_RESOURCE_IDENTITY_RESOLVE]: z.tuple([
-    id,
-    id,
-    pendingResourceIdentityResolution
-  ]),
   [IPC.PLAYLIST_LIST_PAGE]: z.tuple([z.object({
     kind: z.enum(['builtin', 'custom']).optional(),
     search: z.string().max(500).optional(), limit: z.number().int().min(1).max(100).optional(),
@@ -1052,11 +1051,21 @@ export const appIpcSchemas = {
   [IPC.PLAYBACK_AVAILABILITY]: z.tuple([]),
   [IPC.PLAYBACK_OPEN]: z.tuple([playbackTargetSchema]),
   [IPC.PLAYBACK_SNAPSHOT]: z.tuple([]),
+  [IPC.PLAYBACK_PROBE_RESOLUTION]: z.tuple([z.discriminatedUnion('action', [
+    z.object({ id: z.string().uuid(), action: z.literal('probe'), target: playbackTargetSchema }).strict(),
+    z.object({ id: z.string().uuid(), action: z.literal('cancel') }).strict()
+  ])]),
+  [IPC.PLAYBACK_COVER_FRAME]: z.tuple([z.union([
+    z.object({ id: z.string().uuid(), action: z.literal('open'), target: playbackTargetSchema }).strict(),
+    z.object({ id: z.string().uuid(), action: z.literal('current'), sessionId: playbackSessionIdSchema }).strict(),
+    z.object({ id: z.string().uuid(), action: z.enum(['seek', 'sample']), seconds: z.number().finite().nonnegative().max(1e8) }).strict(),
+    z.object({ id: z.string().uuid(), action: z.enum(['play', 'pause', 'read', 'previous', 'next', 'pin', 'close', 'discard']) }).strict()
+  ])]),
   [IPC.PLAYBACK_CONTROL]: z.tuple([playbackSessionIdSchema, playbackControlSchema]),
   [IPC.PLAYBACK_VIEWPORT]: z.tuple([playbackViewportSchema]),
   [IPC.PLAYBACK_SUBTITLE]: z.tuple([playbackSessionIdSchema]),
   [IPC.PLAYBACK_AI_SUBTITLE_SNAPSHOT]: z.tuple([]),
-  [IPC.SUBTITLE_TASKS_SNAPSHOT]: z.tuple([]),
+  [IPC.SUBTITLE_TASKS_SNAPSHOT]: z.tuple([playbackTargetSchema.optional()]),
   [IPC.SUBTITLE_BATCH_CONTEXT]: z.tuple([]),
   [IPC.SUBTITLE_BATCH_PREVIEW]: batchSubtitlePreviewArgs,
   [IPC.SUBTITLE_BATCH_SUBMIT]: batchSubtitleSubmitArgs,
@@ -1064,6 +1073,7 @@ export const appIpcSchemas = {
   [IPC.SUBTITLE_TASKS_COMMAND]: z.tuple([subtitleTaskCommandSchema]),
   [IPC.SUBTITLE_FILES_LIST]: z.tuple([playbackTargetSchema]),
   [IPC.SUBTITLE_FILES_ADD]: z.tuple([playbackTargetSchema]),
+  [IPC.SUBTITLE_FILES_DELETE]: z.tuple([playbackTargetSchema, digestSchema]),
   [IPC.PLAYBACK_SUBTITLE_REFRESH]: z.tuple([playbackSessionIdSchema]),
   [IPC.PLAYBACK_AI_SUBTITLE_COMMAND]: z.tuple([playbackSessionIdSchema, aiSubtitleCommandSchema]),
   [IPC.PLAYBACK_CLEAR_PROGRESS]: z.tuple([playbackClearProgressSchema]),

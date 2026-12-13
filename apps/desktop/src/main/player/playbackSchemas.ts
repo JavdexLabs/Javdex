@@ -7,8 +7,9 @@ const signature = z.string().regex(/^[a-f0-9]{64}$/)
 export const batchSubtitlePreviewArgs = z.tuple([signature, id, id, id.nullable()])
 export const batchSubtitleSubmitArgs = z.tuple([signature, id, z.enum(['bilingual', 'japanese']), z.array(
   z.object({ videoId: id, resourceId: id, signature, audioIndex: z.number().int().min(0).max(10000),
-    resumeId: z.string().uuid().optional(), replaceRevision: signature.optional() }).strict()
-    .refine(item => !(item.resumeId && item.replaceRevision))
+    resumeId: z.string().uuid().optional(), replaceRevision: signature.optional(),
+    existingPolicy: z.enum(['skip', 'overwrite']).optional() }).strict()
+    .refine(item => !(item.replaceRevision && (item.resumeId || item.existingPolicy)))
 ).min(1).max(16)])
 export const playbackClearProgressSchema = z.discriminatedUnion('scope', [
   z.object({ scope: z.literal('all') }).strict(),
@@ -18,6 +19,7 @@ export const playbackSessionIdSchema = z.string().uuid()
 export const subtitleTaskCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('bulk'), operation: z.enum(subtitleBulkOperations), ids: z.array(z.string().uuid()).min(1).max(MAX_SUBTITLE_TASKS) }).strict(),
   z.object({ action: z.literal('enqueue'), target: playbackTargetSchema, audioIndex: z.number().int().min(0).max(10000), output: z.enum(['bilingual', 'japanese']), replaceRevision: signature.optional() }).strict(),
+  z.object({ action: z.literal('resolve-conflict'), id: z.string().uuid(), decision: z.enum(['overwrite', 'discard']), revision: signature }).strict(),
   z.object({ action: z.enum(['resume', 'pause', 'retry-save', 'save-as', 'export-srt', 'remove', 'delete-output']), id: z.string().uuid() }).strict()
 ])
 export const aiSubtitleCommandSchema = z.discriminatedUnion('action', [
@@ -35,6 +37,8 @@ export const playbackControlSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('subtitle-delay'), seconds: z.number().finite().min(-60).max(60) }).strict(),
   z.object({ kind: z.literal('subtitle-size'), value: z.number().finite().min(10).max(100) }).strict(),
   z.object({ kind: z.literal('presentation'), value: presentation }).strict(),
+  z.object({ kind: z.literal('disc'), resourceId: id }).strict(),
+  z.object({ kind: z.literal('autoAdvance'), enabled: z.boolean() }).strict(),
   z.object({ kind: z.literal('restart') }).strict(),
   z.object({ kind: z.literal('resume'), choice: z.enum(['continue', 'start']) }).strict(),
   z.object({ kind: z.literal('stop') }).strict()

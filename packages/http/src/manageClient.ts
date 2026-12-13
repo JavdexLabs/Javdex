@@ -102,6 +102,9 @@ export class ManageHttpClient {
         signal: options.signal ?? AbortSignal.timeout(this.timeoutMs)
       })
       const json: unknown = await response.json().catch(() => null)
+      if (response.status === 404 && operation.startsWith('subtitles.') && !isStructuredError(json)) {
+        throw structuredError('UNSUPPORTED_CAPABILITY', '请更新服务端业务包以使用完整的字幕管理')
+      }
       throwIfStructured(response.status, json)
       return json
     } catch (error) {

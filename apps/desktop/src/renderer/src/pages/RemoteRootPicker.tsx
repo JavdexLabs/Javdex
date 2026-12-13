@@ -61,12 +61,12 @@ export default function RemoteRootPicker({
   const segments = relativePath ? relativePath.split('/') : []
 
   return (
-    <ConfirmModal title={title} size="md" confirmText={confirmText} busy={busy}
+    <ConfirmModal title={title} size="md" layout="form" confirmText={confirmText} busy={busy}
       confirmDisabled={!available || mountsQuery.isError || !current || browseQuery.isFetching}
       onCancel={onCancel}
       onConfirm={() => current && onAdd({ mountSelectionId: current.mountSelectionId, relativePath: current.relativePath }, current.path)}>
       <div className={styles.remoteRootPicker}>
-        <p className={styles.confirmText}>从服务端已配置的媒体挂载中选择目录。这里显示的是服务端路径，不是当前电脑的文件夹。</p>
+        <p className={styles.confirmText}>请选择服务端媒体挂载中的目录。下方显示服务端路径。</p>
         {mountsQuery.isError ? (
           <div className={styles.remoteRootMessage} role="alert">挂载列表加载失败。<Button size="sm" onClick={() => void mountsQuery.refetch()}>重试</Button></div>
         ) : mountsQuery.isLoading ? (
@@ -92,7 +92,7 @@ export default function RemoteRootPicker({
                     {segments.map((segment, index) => (
                       <span key={`${index}-${segment}`} className={styles.remoteRootBreadcrumbStep}>
                         <ChevronRight size={14} aria-hidden="true" />
-                        <button type="button" className={styles.remoteRootBreadcrumbButton} onClick={() => navigateTo(segments.slice(0, index + 1).join('/'))} disabled={busy}>{segment}</button>
+                        <button type="button" className={styles.remoteRootBreadcrumbButton} title={segment} onClick={() => navigateTo(segments.slice(0, index + 1).join('/'))} disabled={busy}>{segment}</button>
                       </span>
                     ))}
                   </nav>
@@ -102,7 +102,7 @@ export default function RemoteRootPicker({
                     {browseQuery.isLoading || browseQuery.isFetching ? <p className={styles.remoteRootMessage}>正在读取目录…</p> :
                       browseQuery.isError ? <div className={styles.remoteRootMessage} role="alert">目录无法访问。<Button size="sm" onClick={() => void browseQuery.refetch()}>重试</Button></div> :
                       browseQuery.data?.directories.length ? browseQuery.data.directories.map((directory) => (
-                        <button key={directory.relativePath} type="button" className={styles.remoteRootDirectory}
+                        <button key={directory.relativePath} type="button" className={styles.remoteRootDirectory} title={directory.name}
                           onClick={() => navigateTo(directory.relativePath)} disabled={busy}>
                           <Folder size={16} aria-hidden="true" />
                           <span className={styles.remoteRootDirectoryName}>{directory.name}</span>
@@ -116,7 +116,7 @@ export default function RemoteRootPicker({
             </div>
             <div className={styles.remoteRootSelection}>
               <span>将添加</span>
-              <strong title={current?.path ?? ''}>{current?.path ?? '请先选择目录'}</strong>
+              <strong className="copyable-text" title={current?.path ?? ''}>{current?.path ?? '请先选择目录'}</strong>
             </div>
           </>
         )}

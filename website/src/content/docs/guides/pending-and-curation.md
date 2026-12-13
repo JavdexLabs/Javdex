@@ -1,6 +1,6 @@
 ---
 title: 任务中心与待确认处理
-description: 详解任务中心（概览、待确认、扫描、刮削、翻译、字幕）以及四大待确认队列的冲突消解流程。
+description: 详解任务中心（概览、待确认、扫描、刮削、翻译、字幕）以及三类待确认队列的冲突消解流程。
 ---
 
 在影片整理过程中，后台扫描、批量刮削、批量元数据翻译、AI 字幕生成以及各种歧义冲突会并行发生。常规软件往往把这些任务分散在弹窗里，或者遇到冲突时选择“强行覆盖”或“盲目拆分”。
@@ -16,11 +16,11 @@ Javdex 通过侧边栏的 **任务中心（`/tasks`）** 将所有后台任务�
 | 视图页签 | 路由位置 | 职责与核心操作 |
 | :--- | :--- | :--- |
 | **概览** | `/tasks` | 汇总待确认事项、媒体库扫描、批量刮削、批量翻译与本机 AI 字幕的当前计数与快捷入口。 |
-| **待确认** | `/pending` | 收拢所有无法 100% 自动裁决的四大冲突队列（资源归属、NFO 番号冲突、刮削多候选、演员名称冲突），等待人工拍板。 |
+| **待确认** | `/pending` | 处理同番号多资源归属、影片刮削候选和演员名称冲突。 |
 | **扫描** | `/tasks?tab=scan` | 统一记录手动与自动扫描任务；在远程服务端模式下也可查看、取消自动扫描，并展示实际清理数量与失败原因。 |
 | **刮削** | `/tasks?tab=scrape` | 跟踪与控制正在进行的批量刮削批次（刷新页面后仍可继续操作，准确展示暂停／终止等待与断点清除状态）。 |
 | **翻译** | `/tasks?tab=translation` | 管理后台批量元数据翻译与刮削自动翻译任务；支持逐片暂停／继续、对照编辑译文、单字段重译、跨页批量应用与丢弃。详见 [批量元数据翻译](/Javdex/guides/metadata-scraping/#刮削后自动翻译与批量元数据翻译)。 |
-| **字幕** | `/tasks?tab=subtitles` | 管理本机后台 AI 字幕生成队列；支持批量开始、暂停、移除、清空已完成记录（保留已保存的字幕文件），以及处理同名冲突与保存异常。详见 [AI 字幕与本地模型](/Javdex/guides/ai-subtitles-and-models/#本机字幕与后台生成)。 |
+| **字幕** | `/tasks?tab=subtitles` | 管理本机后台 AI 字幕生成队列；支持批量开始、暂停、移除、清空已完成记录（保留已保存的字幕文件），以及处理同名冲突与保存异常。详见 [AI 字幕与本地模型](/Javdex/guides/ai-subtitles-and-models/#后台批量生成)。 |
 
 ---
 
@@ -32,22 +32,19 @@ Javdex 通过侧边栏的 **任务中心（`/tasks`）** 将所有后台任务�
 stateDiagram-v2
   [*] --> 文件扫描或刮削发现歧义
 
-  state "四大待确认队列 (任务中心 → 待确认 /pending)" as PendingCenter {
+  state "三类待确认队列 (任务中心 → 待确认 /pending)" as PendingCenter {
     ScanGroup: 1. 同番号多资源归属 (pending_scan_groups)
-    ResourceIdentity: 2. 文件名 vs NFO 番号冲突 (pending_resource_identities)
-    VideoScrape: 3. 影片刮削多候选对比 (pending_video_scrapes)
-    ActressConflict: 4. 演员全局名称所有权 (pending_actress_scrapes)
+    VideoScrape: 2. 影片刮削多候选对比 (pending_video_scrapes)
+    ActressConflict: 3. 演员全局名称所有权 (pending_actress_scrapes)
   }
 
   文件扫描或刮削发现歧义 --> PendingCenter
 
   ScanGroup --> 合并入已有影片或新建独立影片
-  ResourceIdentity --> 采用文件名番号或采用NFO番号
   VideoScrape --> 字段级对比选定最佳候选
   ActressConflict --> 划定名称所有权或合并重复演员
 
   合并入已有影片或新建独立影片 --> [*]: 写入正式数据库 (library.db)
-  采用文件名番号或采用NFO番号 --> [*]: 写入正式数据库 (library.db)
   字段级对比选定最佳候选 --> [*]: 写入正式数据库 (library.db)
   划定名称所有权或合并重复演员 --> [*]: 写入正式数据库 (library.db)
 ```
@@ -67,20 +64,7 @@ stateDiagram-v2
 
 ---
 
-## 队列二：文件名与本地 NFO 番号冲突 (`pending_resource_identities`)
-
-### 产生原因
-如果开启了“读取本地已有的 NFO”，当扫描器发现视频文件的文件名提取出的番号（如 `IPX-123.mp4`）与同目录同名 NFO 文件内的 `<num>` 或 `<id>` 标签值（如 `IPX-456`）不相同时，系统拒绝胡乱入库，直接记录进 `pending_resource_identities` 表。
-
-### 消解操作
-在待确认面板中会并排展示两项信息：
-- **以文件名为准**：丢弃 NFO 内的冲突番号，使用文件名识别的番号新建影片，并可在后续重新联网刮削。
-- **以本地 NFO 为准**：采用 NFO 内部记录的番号，并立即触发对该 NFO 全文（标题、简介、演职员）的解析入库。
-- **丢弃**：暂时忽略该文件。
-
----
-
-## 队列三：影片刮削多候选与业务身份冲突 (`pending_video_scrapes`)
+## 队列二：影片刮削多候选与业务身份冲突 (`pending_video_scrapes`)
 
 ### 产生原因
 1. **多候选歧义**：从刮削插件返回了多个不同作品的匹配结果（如番号重名或衍生作）。
@@ -93,7 +77,7 @@ stateDiagram-v2
 
 ---
 
-## 队列四：演员名称与别名所有权冲突 (`pending_actress_scrapes`)
+## 队列三：演员名称与别名所有权冲突 (`pending_actress_scrapes`)
 
 ### 产生原因
 Javdex 对演员名称实行严格的**全局唯一所有权（Global Name Ownership）**。当某次刮削为“演员 A”抓取到中文名、英文名或别名，而该名字在库内已经被“演员 B”所拥有或声明占用时，系统会立即阻断静默关联，将下载的头像及写真暂存至 `.pending_actress_scrapes/` 临时目录，并挂起冲突。

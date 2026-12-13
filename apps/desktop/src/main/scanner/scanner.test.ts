@@ -41,8 +41,6 @@ import {
   resolveMediaLibraryRootPath
 } from '@library/db/mediaLibraryRepo'
 import { isPathUnderRoot } from '@library/scan/libraryPathUtils'
-import { listPendingResourceIdentities } from '@library/db/pendingResourceIdentityRepo'
-import { resolvePendingResourceIdentity } from '../services/pendingResourceIdentityService'
 import type {
   LocalNfoScanApplyResult,
   LocalNfoScanService
@@ -814,8 +812,7 @@ describe('scanFolders', () => {
     const existingPath = path.join(root, 'existing.mp4')
     const strmPath = path.join(library, 'STALE-001.strm')
     fs.writeFileSync(existingPath, 'existing')
-    const infoHash = '1234567890abcdef1234567890abcdef12345678'
-    fs.writeFileSync(strmPath, `magnet:?xt=urn:btih:${infoHash}&dn=Old`)
+    fs.writeFileSync(strmPath, 'https://example.test/old.mp4?token=hidden')
     const db = initDatabaseAtPath(path.join(root, 'library.db'))
     const { videoId } = insertTestVideoWithFile(db, {
       code: 'STALE-001',
@@ -831,20 +828,21 @@ describe('scanFolders', () => {
         { resourceId: group.resources[0].id, target: { kind: 'existing' as const, videoId } }
       ]
     }
-    fs.writeFileSync(strmPath, `magnet:?xt=urn:btih:${infoHash}&dn=New`)
+    const newLocator = 'https://example.test/new.mp4?token=hidden'
+    fs.writeFileSync(strmPath, newLocator)
 
     assert.throws(() => resolvePendingScanGroup(group.id, resolution), /已变化.*已刷新/)
     assert.equal(listVideoResources(videoId).length, 1)
     const refreshed = listPendingScanGroups()[0]
-    assert.equal(refreshed.resources[0].targetDisplay, 'Magnet · New')
-    assert.doesNotMatch(JSON.stringify(refreshed), /btih|1234567890abcdef/i)
+    assert.equal(refreshed.resources[0].targetDisplay, 'example.test / new.mp4')
+    assert.doesNotMatch(JSON.stringify(refreshed), /token=hidden/)
 
     const resolved = resolvePendingScanGroup(refreshed.id, resolution)
     assert.equal(resolved.assignedResources, 1)
     assert.equal(listVideoResources(videoId).length, 2)
     assert.equal(
       listVideoResources(videoId).find((resource) => resource.strm_source_path)?.locator,
-      `magnet:?xt=urn:btih:${infoHash}&dn=New`
+      newLocator
     )
   })
 
@@ -888,10 +886,8 @@ describe('scanFolders', () => {
     getDb()
       .prepare('UPDATE video_resources SET display_name = ?, size_bytes = ? WHERE id = ?')
       .run('用户名称', 987654321, original.id)
-    fs.writeFileSync(
-      sourcePath,
-      'magnet:?xt=urn:btih:ABCDEF0123456789ABCDEF0123456789&dn=Changed'
-    )
+    const newLocator = 'https://example.test/watch?id=changed'
+    fs.writeFileSync(sourcePath, newLocator)
 
     const result = await scanFolders([library], undefined, { minImportDurationSeconds: null })
     const updated = listVideoResources(videoId)[0]
@@ -900,8 +896,8 @@ describe('scanFolders', () => {
     assert.equal(updated.id, original.id)
     assert.equal(updated.video_id, original.video_id)
     assert.equal(updated.is_primary, 1)
-    assert.equal(updated.kind, 'magnet')
-    assert.match(updated.locator, /^magnet:/)
+    assert.equal(updated.kind, 'web')
+    assert.equal(updated.locator, newLocator)
     assert.equal(updated.strm_source_path, sourcePath)
     assert.equal(updated.display_name, '用户名称')
     assert.equal(updated.size_bytes, 987654321)
@@ -912,34 +908,38 @@ describe('scanFolders', () => {
     const library = path.join(root, 'library')
     fs.mkdirSync(library, { recursive: true })
     const boundPath = path.join(library, 'KEEP-001.strm')
-    const newInvalidPath = path.join(library, 'BAD-001.strm')
+    const magnetPath = path.join(library, 'BAD-001.strm')
+    const ed2kPath = path.join(library, 'BAD-002.strm')
     fs.writeFileSync(boundPath, 'https://example.test/keep.mp4')
     initDatabaseAtPath(path.join(root, 'library.db'))
     await scanFolders([library], undefined, { minImportDurationSeconds: null })
     const videoId = listVideos({}).items[0].id
     const original = listVideoResources(videoId)[0]
     fs.writeFileSync(boundPath, 'https://example.test/one\nhttps://example.test/two')
-    fs.writeFileSync(newInvalidPath, 'plugin://unsafe/target')
+    fs.writeFileSync(magnetPath, 'magnet:?xt=urn:btih:ABCDEF0123456789ABCDEF0123456789&dn=Example')
+    fs.writeFileSync(ed2kPath, 'ed2k://|file|Example.mp4|1024|ABCDEF0123456789ABCDEF0123456789|/')
 
     const failed = await scanFolders([library], undefined, { minImportDurationSeconds: null })
 
-    assert.equal(failed.failed, 2)
+    assert.equal(failed.failed, 3)
     assert.deepEqual(
       failed.strmFailures.map((failure) => [failure.sourcePath, failure.code]).sort(),
       [
         [boundPath, 'multiple_targets'],
-        [newInvalidPath, 'unsupported_target']
+        [magnetPath, 'unsupported_target'],
+        [ed2kPath, 'unsupported_target']
       ].sort()
     )
     assert.equal(listVideos({}).total, 1)
     assert.equal(listVideoResources(videoId)[0].locator, original.locator)
 
     fs.writeFileSync(boundPath, 'https://example.test/recovered.mp4')
-    fs.writeFileSync(newInvalidPath, 'https://example.test/new.mp4')
+    fs.writeFileSync(magnetPath, 'https://example.test/new.mp4')
+    fs.writeFileSync(ed2kPath, 'http://example.test/another.mp4')
     const recovered = await scanFolders([library], undefined, { minImportDurationSeconds: null })
     assert.equal(recovered.failed, 0)
     assert.equal(recovered.refreshed, 1)
-    assert.equal(recovered.imported, 1)
+    assert.equal(recovered.imported, 2)
   })
 
   it('relocates STRM only when the complete filename and target identify one missing source', async () => {
@@ -1827,42 +1827,6 @@ describe('scanFolders', () => {
     assert.equal(synchronousReads, 0, 'sidecar lookup must reuse the collected directory index')
   })
 
-  for (const sourceKind of ['local', 'strm'] as const) {
-    it(`refreshes a changed ${sourceKind} identity snapshot on rescan before user confirmation`, async () => {
-      const root = makeTempRoot()
-      const library = path.join(root, 'library')
-      fs.mkdirSync(library)
-      const filePath = path.join(library, sourceKind === 'local' ? 'FILE-001.mp4' : 'FILE-001.strm')
-      fs.writeFileSync(filePath, sourceKind === 'local' ? 'video' : 'https://example.test/old.mp4')
-      initDatabaseAtPath(path.join(root, 'library.db'))
-      const service = fakeLocalNfoService({ inspect: () => ({ status: 'found', code: 'NFO-999', warnings: [] }) })
-      const options = { autoImportLocalNfo: true, localNfoService: service, readDurationSeconds: async () => null }
-      await scanFolders([library], undefined, options)
-      const previous = listPendingResourceIdentities(TEST_LIBRARY_ID)[0]
-      assert.ok(previous)
-      const newContent = sourceKind === 'local' ? 'changed video bytes' : 'https://example.test/changed-target.mp4'
-      fs.writeFileSync(filePath, newContent)
-      await assert.rejects(resolvePendingResourceIdentity(TEST_LIBRARY_ID, previous.id, {
-        expectedRevision: previous.revision, choice: 'nfo'
-      }, { nfoService: service }), /重新扫描/u)
-
-      await scanFolders([library], undefined, options)
-      assert.equal(listVideos({}).total, 0, 'rescan must keep the identity decision pending')
-      const refreshed = listPendingResourceIdentities(TEST_LIBRARY_ID)[0]
-      assert.equal(refreshed.id, previous.id)
-      assert.ok(refreshed.revision > previous.revision)
-      const result = await resolvePendingResourceIdentity(TEST_LIBRARY_ID, refreshed.id, {
-        expectedRevision: refreshed.revision, choice: 'nfo'
-      }, { nfoService: service, readDurationSeconds: async () => null })
-      assert.equal(result.status, 'assigned')
-      assert.equal(listPendingResourceIdentities(TEST_LIBRARY_ID).length, 0)
-      if (result.status === 'assigned') {
-        assert.ok(result.videoId)
-        assert.equal(listVideoResources(result.videoId)[0].locator, sourceKind === 'local' ? filePath : newContent)
-      }
-    })
-  }
-
   it('uses NFO identity only for newly discovered resources when automatic import is enabled', async () => {
     const root = makeTempRoot()
     const library = path.join(root, 'library')
@@ -2203,7 +2167,7 @@ describe('scanFolders', () => {
     assert.equal(audit.every((entry) => entry.nfo?.disposition === 'imported'), true)
   })
 
-  it('does not count an existing pending resource identity as a new same-code file', async () => {
+  it('counts a conflicting NFO by filename in ordinary same-code grouping', async () => {
     const root = makeTempRoot()
     const library = path.join(root, 'library')
     fs.mkdirSync(library, { recursive: true })
@@ -2217,12 +2181,6 @@ describe('scanFolders', () => {
           : { status: 'missing', code: null, warnings: [] }
     })
 
-    await scanFolders([library], undefined, {
-      autoImportLocalNfo: true,
-      autoMergeSameCodeResources: false,
-      localNfoService: service,
-      minImportDurationSeconds: null
-    })
     fs.writeFileSync(path.join(library, 'SAME-001-CD2.mp4'), 'second video')
     const second = await scanFolders([library], undefined, {
       autoImportLocalNfo: true,
@@ -2230,11 +2188,9 @@ describe('scanFolders', () => {
       localNfoService: service,
       minImportDurationSeconds: null
     })
-
-    assert.equal(second.imported, 1)
-    assert.equal(second.pendingGroups, 0)
-    assert.equal(listVideos({ search: 'SAME-001' }).total, 1)
-    assert.equal(listPendingResourceIdentities(TEST_LIBRARY_ID).length, 1)
+    assert.equal(second.imported, 0)
+    assert.equal(second.pendingGroups, 1)
+    assert.equal(second.pendingResources, 2)
   })
 
   it('keeps distinct local NFO candidates in the existing confirmation workflow', async () => {
@@ -2285,68 +2241,44 @@ describe('scanFolders', () => {
     assert.equal(audit.every((entry) => entry.nfo?.disposition === 'pending-candidate'), true)
   })
 
-  it('persists a filename/NFO identity conflict without creating formal library records', async () => {
-    const root = makeTempRoot()
-    const library = path.join(root, 'library')
-    fs.mkdirSync(library, { recursive: true })
-    const filePath = path.join(library, 'FILE-001.mp4')
-    fs.writeFileSync(filePath, 'video')
-    initDatabaseAtPath(path.join(root, 'library.db'))
-    const audit: LibraryScanFileAuditEntry[] = []
-
-    const result = await scanFolders([library], undefined, {
-      autoImportLocalNfo: true,
-      localNfoService: fakeLocalNfoService({
-        inspect: () => ({ status: 'found', code: 'NFO-999', warnings: [] })
-      }),
-      minImportDurationSeconds: null,
-      onFileResult: (entry) => audit.push(entry)
+  for (const kind of ['local', 'strm'] as const) {
+    it(`imports a ${kind} resource by filename and ignores its entire conflicting NFO`, async () => {
+      const root = makeTempRoot()
+      const library = path.join(root, 'library')
+      fs.mkdirSync(library)
+      const filePath = path.join(library, kind === 'local' ? 'FILE-001.mp4' : 'FILE-001.strm')
+      const nfoPath = path.join(library, 'FILE-001.nfo')
+      const nfo = '<movie><num>NFO-999</num><title>Wrong title</title></movie>'
+      fs.writeFileSync(nfoPath, nfo)
+      fs.writeFileSync(filePath, kind === 'local' ? 'video' : 'https://example.test/video.mp4?token=secret')
+      initDatabaseAtPath(path.join(root, 'library.db'))
+      const audit: LibraryScanFileAuditEntry[] = []
+      let applies = 0
+      const options = {
+        autoImportLocalNfo: true,
+        localNfoService: fakeLocalNfoService({
+          inspect: () => ({ status: 'found', code: 'NFO-999', warnings: [] }),
+          apply: async () => { applies++; return { disposition: 'none', warnings: [] } }
+        }),
+        minImportDurationSeconds: null,
+        readDurationSeconds: async () => 120,
+        onFileResult: (entry: LibraryScanFileAuditEntry) => audit.push(entry)
+      }
+      const result = await scanFolders([library], undefined, options)
+      assert.equal(result.imported, 1)
+      assert.equal(result.pendingResources, 0)
+      assert.equal(result.failed, 0)
+      assert.equal(audit[0]?.outcome, 'added')
+      assert.deepEqual(audit[0]?.nfo, { disposition: 'warning', warnings: [
+        { code: 'nfo-warning', message: 'NFO 番号不一致，已忽略' }
+      ] })
+      assert.ok(!JSON.stringify(audit).includes('secret'))
+      await scanFolders([library], undefined, options)
+      assert.equal(applies, 0)
+      assert.deepEqual(getDb().prepare('SELECT code FROM videos').pluck().all(), ['FILE-001'])
+      assert.equal(fs.readFileSync(nfoPath, 'utf8'), nfo)
     })
-
-    assert.equal(result.imported, 0)
-    assert.equal(result.pendingResources, 1)
-    assert.equal(listVideos({}).total, 0)
-    assert.equal(
-      (getDb().prepare('SELECT COUNT(*) AS count FROM video_resources').get() as { count: number })
-        .count,
-      0
-    )
-    assert.deepEqual(
-      listPendingResourceIdentities(TEST_LIBRARY_ID).map((identity) => ({
-        displayName: identity.displayName,
-        filenameCode: identity.filenameCode,
-        nfoCode: identity.nfoCode
-      })),
-      [{ displayName: path.basename(filePath), filenameCode: 'FILE-001', nfoCode: 'NFO-999' }]
-    )
-    assert.equal(audit[0]?.outcome, 'pending')
-    assert.equal(audit[0]?.nfo?.disposition, 'identity-conflict')
-  })
-
-  it('persists only a masked STRM target projection for an NFO identity conflict', async () => {
-    const root = makeTempRoot()
-    const library = path.join(root, 'library')
-    fs.mkdirSync(library, { recursive: true })
-    const filePath = path.join(library, 'FILE-001.strm')
-    fs.writeFileSync(filePath, 'https://example.test/video.mp4?token=secret')
-    initDatabaseAtPath(path.join(root, 'library.db'))
-
-    const result = await scanFolders([library], undefined, {
-      autoImportLocalNfo: true,
-      localNfoService: fakeLocalNfoService({
-        inspect: () => ({ status: 'found', code: 'NFO-999', warnings: [] })
-      }),
-      minImportDurationSeconds: null
-    })
-    const [visible] = listPendingResourceIdentities(TEST_LIBRARY_ID)
-
-    assert.equal(result.pendingResources, 1)
-    assert.equal(listVideos({}).total, 0)
-    assert.equal(visible.sourceKind, 'strm')
-    assert.match(visible.targetDisplay ?? '', /example\.test/u)
-    assert.equal(JSON.stringify(visible).includes('token=secret'), false)
-    assert.equal(JSON.stringify(visible).includes(filePath), false)
-  })
+  }
 
   it('keeps a valid filename import when its NFO is invalid and records only a secondary warning', async () => {
     const root = makeTempRoot()

@@ -77,11 +77,6 @@ describe('C1-C7 catalog manage handlers', () => {
         VALUES(1,1,'/one','/one'),(2,2,'/two','/two');
       INSERT INTO pending_scan_groups(id,library_id,normalized_code,updated_at)
         VALUES(1,1,'G-ONE','2026'),(2,2,'G-TWO','2026');
-      INSERT INTO pending_resource_identities(
-        id,library_id,root_id,file_path,normalized_path,source_kind,filename_code,nfo_code,updated_at
-      ) VALUES
-        (1,1,1,'/one/visible.mp4','/one/visible.mp4','local','FILE','NFO','2026'),
-        (2,2,2,'/two/other.mp4','/two/other.mp4','local','OTHER','NFO','2026');
       INSERT INTO videos(id,code) VALUES(11,'VID-011'),(12,'VID-012');
       INSERT INTO pending_video_scrapes(
         id,video_id,selected_fields_json,applicable_fields_json,update_mode,
@@ -95,14 +90,13 @@ describe('C1-C7 catalog manage handlers', () => {
       dispatch('pendingAudit.presence', {
         libraryId: 1,
         groupIds: [1, 2, 99],
-        identityIds: [1, 2],
         scrapeIds: [8, 9, 99]
       }),
-      { groupIds: [1], identityIds: [1], scrapeIds: [8, 9] }
+      { groupIds: [1], scrapeIds: [8, 9] }
     )
 
     try {
-      dispatch('pendingAudit.presence', { libraryId: 9, groupIds: [1], identityIds: [], scrapeIds: [] })
+      dispatch('pendingAudit.presence', { libraryId: 9, groupIds: [1], scrapeIds: [] })
       assert.fail('expected missing library to fail')
     } catch (error) {
       assert.equal(asError(error).code, 'INVALID_INPUT')
@@ -113,19 +107,18 @@ describe('C1-C7 catalog manage handlers', () => {
       libraryId: 1,
       limit: 50,
       offset: 0,
-      anchor: { kind: 'identity', id: 1 }
+      anchor: { kind: 'group', id: 1 }
     }) as { total: number; offset: number; items: Array<{ kind: string; id: number; libraryId: number }> }
-    assert.equal(queued.total, 2)
-    assert.equal(queued.items.length, 2)
+    assert.equal(queued.total, 1)
+    assert.equal(queued.items.length, 1)
     assert.ok(queued.items.every((item) => item.libraryId === 1))
-    assert.ok(queued.items.some((item) => item.kind === 'identity' && item.id === 1))
-    assert.ok(!JSON.stringify(queued).includes('/one/visible.mp4'))
+    assert.ok(queued.items.some((item) => item.kind === 'group' && item.id === 1))
 
     const missingAnchor = dispatch('pendingScan.queuePage', {
       libraryId: 1,
       anchor: { kind: 'group', id: 99 }
     }) as { total: number; offset: number; items: unknown[] }
-    assert.equal(missingAnchor.total, 2)
+    assert.equal(missingAnchor.total, 1)
     assert.equal(missingAnchor.offset, 0)
 
     assert.deepEqual(dispatch('pendingVideoScrapes.existingIds', { scrapeIds: [8, 99, 8] }), [8])

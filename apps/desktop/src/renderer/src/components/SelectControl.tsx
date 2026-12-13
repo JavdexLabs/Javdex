@@ -2,6 +2,7 @@ import {
   Children,
   Fragment,
   isValidElement,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -16,6 +17,9 @@ import {
   type SelectHTMLAttributes
 } from 'react'
 import { createPortal } from 'react-dom'
+import { ChevronDown } from 'lucide-react'
+import { UI_ICON_SM } from './iconDefaults'
+import { ControlSurfaceContext } from './ControlSurfaceContext'
 import styles from './SelectControl.module.css'
 import { useInteractionLayer } from '../interaction/useInteractionLayer'
 
@@ -49,8 +53,9 @@ type SelectControlProps = Omit<
   children: ReactNode
   value: string | number
   displayLabel?: string
-  variant?: 'default' | 'filter'
+  variant?: 'default' | 'filter' | 'inline'
   buttonClassName?: string
+  menuMinWidth?: number
   onChange?: (event: ChangeEvent<HTMLSelectElement>) => void
 }
 
@@ -93,16 +98,23 @@ export default function SelectControl({
   displayLabel,
   variant = 'default',
   buttonClassName,
-  'aria-label': ariaLabel
+  menuMinWidth = 132,
+  'aria-label': ariaLabel,
+  'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy
 }: SelectControlProps): JSX.Element {
+  const controlSurface = useContext(ControlSurfaceContext)
   const buttonRef = useRef<HTMLButtonElement | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
   const listboxId = useId()
+  const valueId = useId()
   const valueText = String(value)
   const options = useMemo(() => collectOptions(children), [children])
   const visibleOptions = options.filter((option) => !option.hidden)
   const selectedOption = options.find((option) => option.value === valueText && !option.hidden)
+  const visibleValue = displayLabel ?? selectedOption?.label ?? visibleOptions[0]?.label ?? ''
+  const describedBy = [ariaDescribedBy, ariaLabel && visibleValue ? valueId : undefined].filter(Boolean).join(' ')
   const selectedIndex = Math.max(
     0,
     visibleOptions.findIndex((option) => option.value === valueText)
@@ -140,7 +152,7 @@ export default function SelectControl({
       const viewportHeight = window.innerHeight
       const edgeGap = 8
       const menuGap = 5
-      const menuWidth = Math.max(rect.width, 132)
+      const menuWidth = Math.min(viewportWidth - edgeGap * 2, Math.max(rect.width, menuMinWidth))
       const left = Math.min(
         Math.max(edgeGap, rect.left),
         Math.max(edgeGap, viewportWidth - menuWidth - edgeGap)
@@ -176,7 +188,7 @@ export default function SelectControl({
       window.removeEventListener('resize', updateMenuPosition)
       window.removeEventListener('scroll', updateMenuPosition, true)
     }
-  }, [open, visibleOptions.length])
+  }, [open, visibleOptions.length, menuMinWidth])
 
   const selectValue = (nextValue: string): void => {
     const option = visibleOptions.find((item) => item.value === nextValue)
@@ -232,19 +244,23 @@ export default function SelectControl({
         ref={buttonRef}
         type="button"
         className={`${styles.button}${buttonClassName ? ` ${buttonClassName}` : ''}`}
+        data-inline={variant === 'inline' || undefined}
         id={id}
         name={name}
         autoFocus={autoFocus}
         disabled={disabled}
         title={title}
         aria-label={ariaLabel}
+        aria-invalid={ariaInvalid}
+        aria-describedby={describedBy || undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
         onClick={() => setOpen((next) => !next)}
         onKeyDown={onKeyDown}
       >
-        <span className={styles.value}>{displayLabel ?? selectedOption?.label ?? visibleOptions[0]?.label ?? ''}</span>
+        <span className={styles.value} id={valueId}>{visibleValue}</span>
+        {variant === 'inline' && <ChevronDown {...UI_ICON_SM} aria-hidden />}
       </button>
       {open && typeof document !== 'undefined'
         ? createPortal(
@@ -253,6 +269,7 @@ export default function SelectControl({
               id={listboxId}
               className={styles.menu}
               data-select-control-menu="true"
+              data-control-surface={controlSurface}
               data-playback-overlay-surface="true"
               data-placement={menuPlacement}
               role="listbox"

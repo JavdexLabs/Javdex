@@ -8,6 +8,8 @@ export interface ThisComputerSettings {
   closeToTray: boolean
   theme: string
   playerPath: string | null
+  /** Local file association preference. A legacy configuration without this field uses its saved path, when present. */
+  useSystemPlayer?: boolean
   playerPreference: 'external' | 'builtin'
   playbackRenderMode?: PlaybackRenderMode
   playbackVolume: number
@@ -22,6 +24,7 @@ export interface ThisComputerSettingsPatch {
   mode?: 'local' | 'remote'
   remoteBaseUrl?: string | null
   playerPath?: string | null
+  useSystemPlayer?: boolean
   playerPreference?: 'external' | 'builtin'
   playbackRenderMode?: PlaybackRenderMode
   resumePlayback?: boolean
@@ -31,10 +34,6 @@ export interface ThisComputerSettingsUpdateResult {
   settings: ThisComputerSettings
   restartRequired: boolean
 }
-
-export type DefaultPlayerDetectionResult =
-  | { status: 'found'; path: string; extension: string }
-  | { status: 'unavailable'; message: string }
 
 export interface RemoteConnectionProbeResult {
   status: 'reachable' | 'notBound' | 'versionMismatch' | 'notReady' | 'unavailable'

@@ -5,15 +5,24 @@
 
 .panel {
   position: absolute;
-  top: calc(100% + 8px);
+  top: calc(100% + var(--detail-menu-gap));
   right: 0;
   z-index: 70;
-  min-width: 178px;
+  min-width: 184px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   padding: 6px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-overlay);
-  background: var(--surface-panel);
+  background: var(--surface-popover, var(--surface-panel));
+  backdrop-filter: var(--material-filter, none);
   box-shadow: var(--shadow-elevated);
+}
+
+.panel[data-placement='top'] {
+  top: auto;
+  bottom: calc(100% + var(--detail-menu-gap));
 }
 
 .item {
@@ -23,7 +32,7 @@
   min-height: var(--control-h-sm);
   padding: 7px 10px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control, var(--radius-sm));
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
@@ -32,18 +41,26 @@
   white-space: nowrap;
 }
 
-.item:hover,
+.item:hover:where(:enabled),
 .item:focus-visible {
-  background: var(--surface-elevated);
-  color: var(--text-primary);
+  background: var(--surface-selected);
+  color: var(--text-accent);
 }
+
+.item:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: -2px;
+}
+
+.item:active:enabled { background: var(--surface-control-hover); }
 
 .danger {
   color: var(--danger);
 }
 
-.danger:hover,
-.danger:focus-visible {
+.danger:hover:where(:enabled),
+.danger:focus-visible,
+.danger:active:enabled {
   background: var(--surface-danger);
   color: var(--danger);
 }

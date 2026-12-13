@@ -15,10 +15,17 @@ export const CARD_PAGE_BYTE_LIMIT = 1024 * 1024
 
 export function toVideoCard(video: VideoCard): VideoCard {
   return {
-    id: video.id, code: video.code, title: video.title, cover_path: video.cover_path,
+    id: video.id, code: video.code, title: video.title, cover_path: video.cover_path, release_date: video.release_date ?? null,
     scraped_status: video.scraped_status, has_pending_scrape: video.has_pending_scrape,
     ...(video.is_favorite === undefined ? {} : { is_favorite: video.is_favorite }),
     ...(video.is_watch_later === undefined ? {} : { is_watch_later: video.is_watch_later }),
+    ...(video.personal === undefined ? {} : { personal: video.personal }),
+    ...(video.original_censorship ? {original_censorship: video.original_censorship} : {}),
+    ...(video.version_count == null ? {} : {version_count: video.version_count}),
+    ...(video.default_projection ? {default_projection: video.default_projection} : {}),
+    ...(video.default_edition ? {default_edition: video.default_edition} : {}),
+    ...(video.default_quality ? { default_quality: video.default_quality } : {}),
+    ...(video.has_other_decensored ? { has_other_decensored: true } : {}),
     resource_kinds: video.resource_kinds?.slice()
   }
 }

@@ -4,6 +4,9 @@ import Database from 'better-sqlite3'
 import { registerReadFunctions } from './database'
 import { migrateDatabase } from './migrations'
 import { createScopedVideoCatalogRepo } from './scopedVideoCatalogRepo'
+import { videoCardsByIds } from './videoRepo'
+import { toScopedVideoCard } from '@shared/cardProjection'
+import { videoCardSchema } from '@shared/catalogDetailSchemas'
 
 function createFixture(verbose?: (sql: string) => void): Database.Database {
   const database = new Database(
@@ -84,6 +87,61 @@ function explainPlan(database: Database.Database, statement: string): string {
 }
 
 describe('scoped video catalog repo', () => {
+  it('filters by the shared uncensored release even when another library still has edition hints', () => {
+    const db = createFixture()
+    try {
+      const repo = createScopedVideoCatalogRepo(db)
+      db.exec(`UPDATE videos SET original_censorship='uncensored' WHERE id=101;
+        UPDATE video_resources SET edition='decensored' WHERE id=1002;`)
+      for (const libraryId of [1, 2]) {
+        const scope = { kind: 'library' as const, libraryId }
+        assert.ok(repo.list(scope, { playback: 'original' }).items.some(row => row.id === 101))
+        assert.ok(!repo.list(scope, { playback: 'decensored' }).items.some(row => row.id === 101))
+      }
+    } finally {
+      db.close()
+    }
+  })
+
+  it('keeps version counts, alternate editions and disc quality inside the library opened by the card', () => {
+    const db = createFixture()
+    try {
+      db.exec(`
+        UPDATE videos SET original_censorship='censored' WHERE id=101;
+        UPDATE video_resources SET version_key='main', edition='original', quality='4K' WHERE id=1001;
+        UPDATE video_resources SET version_key='main', edition='original', projection='vr', part_number=1, quality='1080p' WHERE id=1002;
+        INSERT INTO video_resources (id, library_id, video_id, kind, locator, resource_key, version_key, part_number, quality, edition)
+          VALUES (1003, 2, 101, 'direct', 'https://b.example/2', 'direct:2', 'main', 2, '720p', 'original'),
+                 (1004, 2, 101, 'direct', 'https://b.example/3', 'direct:3', NULL, NULL, '4K', 'decensored');
+      `)
+      const repo = createScopedVideoCatalogRepo(db)
+      const other = repo.list({ kind: 'library', libraryId: 1 }).items[0]
+      assert.equal(other.version_count, 1)
+      assert.equal(other.default_quality, '4K')
+      assert.equal(other.has_other_decensored, undefined)
+      const selected = repo.listByIds({ kind: 'all' }, [101])[0]
+      assert.equal(selected.preferredLibraryId, 2)
+      const compact = () => videoCardSchema.parse(videoCardsByIds([101], db)[0])
+      for (const card of [selected, toScopedVideoCard(selected), compact()]) {
+        assert.equal(card.original_censorship, 'censored')
+        assert.equal(card.version_count, 2)
+        assert.equal(card.default_edition, 'original')
+        assert.equal(card.default_projection, 'vr')
+        assert.equal(card.default_quality, '混合清晰度')
+        assert.equal(card.has_other_decensored, true)
+      }
+      db.exec('UPDATE video_resources SET quality=NULL WHERE id=1003')
+      assert.equal(compact().default_quality, undefined)
+      db.exec("UPDATE video_resources SET quality='1080p' WHERE id=1003")
+      assert.equal(compact().default_quality, '1080p')
+      db.exec('UPDATE library_video_memberships SET is_hidden=1 WHERE library_id=2 AND video_id=101')
+      assert.equal(compact().default_quality, '4K')
+      assert.equal(compact().version_count, 1)
+    } finally {
+      db.close()
+    }
+  })
+
   it('matches a filename code literally within the requested library', () => {
     const database = createFixture()
     try {

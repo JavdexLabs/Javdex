@@ -5,13 +5,17 @@ import { useDesktopSession } from '../desktop/DesktopSessionContext'
 
 const SubtitleTasksDialog = lazy(() => import('./SubtitleTasksDialog'))
 
-export default function SubtitleTasksModal({ target, onClose }: { target?: PlaybackTarget; onClose(): void }): JSX.Element | null {
+export default function SubtitleTasksModal({ target, onClose, onOpenLocalModels }: {
+  target?: PlaybackTarget
+  onClose(): void
+  onOpenLocalModels?: () => void
+}): JSX.Element {
   const libraryId = target?.libraryId, videoId = target?.videoId, resourceId = target?.resourceId
   const stableTarget = useMemo(() => libraryId != null && videoId != null && resourceId != null
     ? { libraryId, videoId, resourceId } : undefined, [libraryId, videoId, resourceId])
   const { session } = useDesktopSession()
-  if (target && session.mode !== 'local') return null
+  const scope = stableTarget ? `${session.mode}:${session.catalogId}:${session.generation}:${libraryId}:${videoId}:${resourceId}` : undefined
   return <Suspense fallback={<span role="status">{target ? '正在打开字幕管理…' : '正在打开字幕任务…'}</span>}>
-    {createPortal(<SubtitleTasksDialog target={stableTarget} onClose={onClose} />, document.body)}
+    {createPortal(<SubtitleTasksDialog key={scope} target={stableTarget} onClose={onClose} onOpenLocalModels={onOpenLocalModels} />, document.body)}
   </Suspense>
 }

@@ -133,6 +133,16 @@ export default function StorageSettingsPanel({
                   </Button>
                 ) : null}
               </div>
+              <div className={styles.footnote}>
+                <span className={styles.footnoteLabel}>覆盖资源</span>
+                <div className={styles.kindList} aria-label="存储覆盖的资源类型">
+                  {assetKinds.map((item) => (
+                    <span key={item} className={styles.kindChip}>
+                      {item}
+                    </span>
+                  ))}
+                </div>
+              </div>
             </section>
 
             <section className={`${styles.panel} ${styles.cryptoPanel}`} aria-label="图片加密存储">
@@ -173,17 +183,6 @@ export default function StorageSettingsPanel({
                 <p>加密图片使用 .enc 后缀与哈希文件名，应用内仍可正常查看；关闭加密后恢复为普通图片。此设置不加密原始视频或备份文件。</p>
               </SettingsDisclosure>
             </section>
-          </div>
-
-          <div className={styles.footnote}>
-            <span className={styles.footnoteLabel}>覆盖资源</span>
-            <div className={styles.kindList} aria-label="存储覆盖的资源类型">
-              {assetKinds.map((item) => (
-                <span key={item} className={styles.kindChip}>
-                  {item}
-                </span>
-              ))}
-            </div>
           </div>
         </SettingsCard>
       ) : null}

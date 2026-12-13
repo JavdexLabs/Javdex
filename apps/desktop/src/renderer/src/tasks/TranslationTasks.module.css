@@ -31,7 +31,8 @@
   padding: var(--form-field-gap);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-overlay);
-  background: var(--surface-panel);
+  background: var(--surface-popover, var(--surface-panel));
+  backdrop-filter: var(--material-filter, none);
   box-shadow: var(--shadow-elevated);
   color: var(--text-primary);
   font-size: 13px;
@@ -82,9 +83,10 @@
   flex-wrap: wrap;
   align-items: center;
   margin-inline-start: auto;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  border: 1px solid var(--border-chrome, var(--border-subtle));
+  border-radius: var(--radius-control, var(--radius-md));
+  background: var(--surface-chrome, var(--surface-panel));
+  box-shadow: var(--shadow-chrome, none);
 }
 
 .bulkActions > button { gap: 6px; }
@@ -110,13 +112,17 @@
 .results {
   width: 100%;
   table-layout: fixed;
+
+  /* Keep the sticky header inside the rounded table without adding a scroll container. */
+  overflow: clip;
   border: 1px solid var(--border-subtle);
   border-spacing: 0;
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-sheet, var(--surface-panel));
+  box-shadow: var(--shadow-sheet, none);
   text-align: start;
   font-size: 13px;
-  color-scheme: dark;
+  color-scheme: var(--table-color-scheme, dark);
 }
 
 :global([data-theme='light']) .results { color-scheme: light; }
@@ -369,4 +375,12 @@
   .cell, .resultCell { padding-inline: var(--form-label-gap); }
   .command { width: var(--control-h-sm); }
   .commandText { display: none; }
+}
+
+.removeActive {
+  margin-inline-start: var(--form-field-gap);
+}
+
+.removeActive:enabled:is(:hover, :focus-visible) {
+  color: var(--text-danger);
 }

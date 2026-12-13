@@ -24,11 +24,13 @@ import { getDb } from '@library/db/database'
 import {
   addMediaLibraryRoot,
   archiveMediaLibrary,
+  confirmMediaLibraryRootRemount,
   createMediaLibrary,
   deleteMediaLibrary,
   deleteMediaLibraryRoot,
   MediaLibraryRepoError,
   previewMediaLibraryDeletion,
+  previewMediaLibraryRootRemount,
   restoreMediaLibrary,
   updateMediaLibrary,
   updateMediaLibraryConfig,
@@ -46,6 +48,8 @@ export interface MediaLibraryServiceDependencies {
   updateConfig: typeof updateMediaLibraryConfig
   addRoot: typeof addMediaLibraryRoot
   updateRoot: typeof updateMediaLibraryRoot
+  previewRootRemount: typeof previewMediaLibraryRootRemount
+  confirmRootRemount: typeof confirmMediaLibraryRootRemount
   removeRoot: typeof deleteMediaLibraryRoot
   cancelRootRemoval: typeof cancelLibraryPathRemoval
   previewRootRemoval: typeof previewLibraryPathRemoval
@@ -69,6 +73,8 @@ export function createMediaLibraryServiceDependencies(
     updateConfig: updateMediaLibraryConfig,
     addRoot: addMediaLibraryRoot,
     updateRoot: updateMediaLibraryRoot,
+    previewRootRemount: previewMediaLibraryRootRemount,
+    confirmRootRemount: confirmMediaLibraryRootRemount,
     removeRoot: deleteMediaLibraryRoot,
     cancelRootRemoval: cancelLibraryPathRemoval,
     previewRootRemoval: previewLibraryPathRemoval,
@@ -105,12 +111,12 @@ function assertRunnableScraper(
 export function createMediaLibraryService(
   dependencies: MediaLibraryServiceDependencies
 ): {
-  create(input: CreateMediaLibraryInput): MediaLibraryDetail
+  create(input: CreateMediaLibraryInput, deviceId?: string): MediaLibraryDetail
   update(input: {
     libraryId: number
     expectedRevision: number
     patch: MediaLibraryPatch
-  }): MediaLibraryDetail
+  }, deviceId?: string): MediaLibraryDetail
   updateConfig(input: {
     libraryId: number
     expectedRevision: number
@@ -123,6 +129,8 @@ export function createMediaLibraryService(
     expectedRevision: number
     patch: MediaLibraryRootPatch
   }): MediaLibraryRoot
+  previewRootRemount: typeof previewMediaLibraryRootRemount
+  confirmRootRemount: typeof confirmMediaLibraryRootRemount
   removeRoot(input: RemoveMediaLibraryRootInput): MediaLibraryRoot
   previewRootRemoval(input: { libraryId: number; rootId: number }): ReturnType<typeof previewLibraryPathRemoval>
   cancelRootRemoval(input: CancelMediaLibraryRootRemovalInput): MediaLibraryRoot
@@ -138,14 +146,14 @@ export function createMediaLibraryService(
   remove(input: Parameters<typeof deleteMediaLibrary>[0]): MediaLibraryDetail
 } {
   return {
-    create(input) {
+    create(input, deviceId) {
       return dependencies.runResourceMaintenance(() => {
         assertRunnableScraper(input.config?.defaultVideoScraper, dependencies)
-        return dependencies.create(input)
+        return dependencies.create(input, deviceId)
       })
     },
-    update(input) {
-      return dependencies.runResourceMaintenance(() => dependencies.update(input))
+    update(input, deviceId) {
+      return dependencies.runResourceMaintenance(() => dependencies.update(input, deviceId))
     },
     updateConfig(input) {
       return dependencies.runResourceMaintenance(() => {
@@ -162,6 +170,10 @@ export function createMediaLibraryService(
     },
     updateRoot(input) {
       return dependencies.runResourceMaintenance(() => dependencies.updateRoot(input))
+    },
+    previewRootRemount: dependencies.previewRootRemount,
+    confirmRootRemount(input) {
+      return dependencies.runResourceMaintenance(() => dependencies.confirmRootRemount(input))
     },
     removeRoot(input) {
       return dependencies.runResourceMaintenance(() => {

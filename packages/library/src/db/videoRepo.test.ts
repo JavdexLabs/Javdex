@@ -6,6 +6,7 @@ import path from 'node:path'
 import { DEFAULT_MEDIA_LIBRARY_ID } from '@shared/mediaLibraryTypes'
 import { buildVideoResourceSourceIdentity } from '@library/videoResourceIdentity'
 import { closeDatabase, getDb, initDatabaseAtPath } from './database'
+import { createMediaLibrary } from './mediaLibraryRepo'
 import { insertTestVideoWithFile } from './testVideoFixtures'
 import { addAlias, upsertActressFromScrape } from './actressRepo'
 import {
@@ -81,6 +82,25 @@ afterEach(() => {
 
 
 describe('videoRepo.scrapeStatus', () => {
+  it('keeps personal edits independent of scrape status and imported metadata', () => {
+    setupDb()
+    const library = createMediaLibrary({ name: '旅行', productionType: 'personal' })
+    const { videoId } = insertTestVideoWithFile(getDb(), {
+      libraryId: library.id, code: '', title: '海边', filePath: '海边.mp4',
+      director: '本地资料', rating: 4, releaseDate: '2025-06'
+    })
+    addManualVideoTag(videoId, '夏天')
+    editVideoRecord(videoId, { title: '海边散步', summary: '夏日' })
+    const video = getVideoDetail(videoId)!
+    assert.equal(video.title, '海边散步')
+    assert.equal(video.summary, '夏日')
+    assert.equal(video.scraped_status, 0)
+    assert.equal(video.director, '本地资料')
+    assert.equal(video.rating, 4)
+    assert.deepEqual(video.tags.map(tag => tag.name), ['夏天'])
+    assert.equal(video.release_date, '2025-06')
+  })
+
   it('does not downgrade an already scraped video when a later scrape fails', () => {
     setupDb()
     const db = getDb()

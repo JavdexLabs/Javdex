@@ -5,7 +5,7 @@ import { app, BrowserWindow, powerMonitor, protocol } from 'electron'
 import { pathToFileURL } from 'node:url'
 import { APP_DISPLAY_NAME } from '@shared/appIdentity'
 import { IPC } from '@shared/ipc-channels'
-import { applyAppIcons, resolveWindowIcon } from './appIcon'
+import { applyDevelopmentDockIcon, resolveWindowIcon } from './appIcon'
 import { startupGraphics } from './bootstrap/startupGraphics'
 import { bindMainWindowPresentation } from './bootstrap/mainWindowPresentation'
 import { StartupPassword } from './bootstrap/startupPassword'
@@ -35,7 +35,8 @@ import { libraryCurator } from './services/libraryCuratorAgent/libraryCurator'
 import { agentMetadataCollection } from './services/agentMetadata/agentMetadataCollection'
 import { resolveMainWindowAssetPaths } from './mainWindowPaths'
 import { bootstrapLegacyMediaLibrary } from './services/legacyMediaLibraryBootstrap'
-import { getSettings, updateSettings } from './settings/settingsStore'
+import { windowChrome } from './desktop/windowChrome'
+import { getSettings, readDesktopPalette, updateSettings } from './settings/settingsStore'
 import { nfoExportTaskController } from './nfo/export/nfoExportTaskController'
 import { bindNfoExportWindowGuard } from './nfo/export/nfoExportWindowGuard'
 import { createDesktopRuntime, type DesktopRuntime } from './bootstrap/createDesktopRuntime'
@@ -46,7 +47,10 @@ import { mediaLibraryService } from './services/mediaLibraryService'
 import { videoMaintenanceService } from './services/videoMaintenanceService'
 import { videoLifecycleService } from './services/videoLifecycleService'
 import { videoQueryService } from './services/videoQueryService'
-import { disposeBuiltinPlayback, stopBuiltinPlayback } from './player/desktopPlayback'
+import { createRemotePersonalCoverQueue } from './application/remotePersonalCovers'
+import { createPersonalCoverQueue } from '@library/catalog/personalCovers'
+import { capturePersonalCover } from './player/personalCoverCapture'
+import { builtinPlaybackBusy, disposeBuiltinPlayback, handlePlaybackWindowClose, stopBuiltinPlayback } from './player/desktopPlayback'
 import { prepareLinuxPlaybackDevice } from './player/linuxPlaybackDevice'
 import { captureInitialLocalModelMode, closeLocalModels } from './services/localModels/desktopLocalModels'
 
@@ -54,7 +58,9 @@ let mainWindow: BrowserWindow | null = null
 let shutdownInProgress = false
 let shutdownReady = false
 let desktopRuntime: DesktopRuntime | null = null
+let personalCovers: ReturnType<typeof createPersonalCoverQueue | typeof createRemotePersonalCoverQueue> | undefined
 let stopMetadataTranslation: (() => void) | undefined
+let ipcHandlers: ReturnType<typeof registerIpcHandlers> | undefined
 let startupTask: Promise<void> | undefined
 let bootstrapStarted = false
 let desktopReady = false
@@ -118,7 +124,7 @@ function createWindow(rendererEntryUrl = resolveRendererEntryUrl()): void {
     height: 880,
     minWidth: 1000,
     minHeight: 640,
-    backgroundColor: '#101014',
+    ...windowChrome(readDesktopPalette()),
     show: false,
     autoHideMenuBar: true,
     title: APP_DISPLAY_NAME,
@@ -157,6 +163,7 @@ function createWindow(rendererEntryUrl = resolveRendererEntryUrl()): void {
   })
   window.on('close', (event) => {
     if (event.defaultPrevented || shutdownInProgress) return
+    if (handlePlaybackWindowClose(event)) return
     if (!getSettings().closeToTray || !hasAppTray()) {
       closing = true
       return
@@ -209,6 +216,7 @@ function registerAssetProtocol(): void {
 if (gotSingleInstanceLock && startupGraphics.canContinue()) {
   startupTask = app.whenReady().then(async () => {
     if (!startupGraphics.canContinue()) return
+    applyDevelopmentDockIcon()
     const password = new StartupPassword(app.getPath('userData'))
     startupPassword = password
     let continueStartup: (() => void) | undefined
@@ -237,7 +245,6 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
     await prepareLinuxPlaybackDevice()
     if (!startupGraphics.canContinue()) return
     captureInitialLocalModelMode()
-    applyAppIcons()
     configureDesktopLibraryRuntime()
     const runtime = await createDesktopRuntime(app.getPath('userData'), app.getVersion(), {
       local: {
@@ -312,7 +319,15 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
       appEventAdapter.send(mainWindow?.webContents, IPC.METADATA_TRANSLATION_APPLIED, null)
     })
     stopMetadataTranslation = translation.close
-    registerIpcHandlers(
+    const coverHost = {
+      busy: builtinPlaybackBusy,
+      capture: capturePersonalCover,
+      changed: (id: number) => appEventAdapter.send(mainWindow?.webContents, IPC.PERSONAL_COVERS_CHANGED, id)
+    }
+    personalCovers = runtime.mode === 'local'
+      ? createPersonalCoverQueue(coverHost)
+      : createRemotePersonalCoverQueue(runtime.backend, coverHost)
+    ipcHandlers = registerIpcHandlers(
       () => mainWindow,
       (url) => isSameRendererLocation(url, rendererEntryUrl),
       {
@@ -337,10 +352,13 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
         mediaLibraryDesktop:
           runtime.mode === 'local'
             ? {
+                personalCovers: personalCovers?.command,
+                previewRootRemount: mediaLibraryService.previewRootRemount,
+                confirmRootRemount: mediaLibraryService.confirmRootRemount,
                 previewRootMigration: (input) => mediaLibraryService.previewRootMigration(input),
                 migrateRoot: (input) => mediaLibraryService.migrateRoot(input)
               }
-            : undefined
+            : { personalCovers: personalCovers.command }
       }
     )
     appCommandAdapter.register(IPC.SETTINGS_STARTUP_PASSWORD, command => password.settings(command))
@@ -388,7 +406,9 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
       let readerTerminationFailed = false
       return Promise.allSettled([
         playbackDisposal,
+        ipcHandlers?.stopPlaylistImport(),
         closeLocalModels(),
+        personalCovers?.stop(),
         scanCoordinator.stopAndDrain(),
         catalogReadService.dispose().catch((error: unknown) => {
           readerTerminationFailed = true

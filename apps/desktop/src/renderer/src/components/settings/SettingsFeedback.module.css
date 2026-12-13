@@ -13,7 +13,7 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--text-muted);
-  font-size: var(--settings-fs-secondary);
+  font-size: var(--settings-fs-secondary, 12px);
 }
 
 .text[data-error='true'] {
@@ -37,6 +37,6 @@
   border-radius: var(--radius-sm);
   background: var(--surface-elevated);
   color: var(--text-secondary);
-  font-size: var(--settings-fs-secondary);
+  font-size: var(--settings-fs-secondary, 12px);
   scrollbar-gutter: stable;
 }

@@ -80,6 +80,7 @@ export default function PendingScanPane({
   const newGroupKeys = Array.from({ length: group.resources.length }, (_, index) => String(index + 1))
   const assigned = group.resources.filter((resource) => assignments[resource.id]).length
   const summary = summarizePendingScanAssignments(group.resources, assignments, primaryByGroup)
+  const newVideoCount = summary.filter(({ key }) => pendingScanTargetFromValue(key)?.kind === 'new').length
 
   const resolve = async (): Promise<void> => {
     if (!complete || busy) return
@@ -106,7 +107,7 @@ export default function PendingScanPane({
     <PendingWorkspace
       eyebrow={`扫描资源 · ${libraryName ?? `媒体库 #${group.libraryId}`}`}
       title={`${group.normalizedCode} · 确认资源归属`}
-      description={`同一番号下有 ${group.resources.length} 份资源需要确认，请选择各自所属的影片。`}
+      description={`同一番号下共 ${group.resources.length} 份资源`}
       status={complete ? '可确认' : '待确认'}
       statusTone={complete ? 'ok' : 'waiting'}
       confirm={
@@ -116,7 +117,9 @@ export default function PendingScanPane({
               ? `${group.resources.length} 条资源将归入 ${summary.length} 部影片`
               : `还有 ${group.resources.length - assigned} 条资源未分配`
           }
-          scope="将资源添加到所选影片，源文件保留在原位置"
+          scope={complete
+            ? `新建 ${newVideoCount} 部，归入 ${summary.length - newVideoCount} 部现有影片。源文件保留在原位置。`
+            : '分配后可核对新建影片、现有归属与主资源。'}
         >
           <Button variant="primary" disabled={!complete || busy} onClick={() => void resolve()}>
             {busy ? '提交中…' : '确认全部分配'}
@@ -156,19 +159,20 @@ export default function PendingScanPane({
                   )}
                   <div className={styles.copy}>
                     <div className={styles.titleRow}>
-                      <strong className="copyable-text">{pendingResourceDisplayName(resource)}</strong>
+                      <strong className="copyable-text" title={pendingResourceDisplayName(resource)}>{pendingResourceDisplayName(resource)}</strong>
                       {isStrm ? (
                         <span className={styles.kind}>
                           {targetKindLabel ? `STRM · ${targetKindLabel}` : 'STRM'}
                         </span>
                       ) : null}
                     </div>
-                    <span className={`copyable-text ${styles.path}`}>{resource.filePath}</span>
-                    {isStrm && resource.targetDisplay ? (
-                      <span className={`copyable-text ${styles.targetDisplay}`}>
-                        {resource.targetDisplay}
-                      </span>
-                    ) : null}
+                    <details className={styles.path}>
+                      <summary title={resource.filePath}>文件路径</summary>
+                      <span className="copyable-text">{resource.filePath}</span>
+                      {isStrm && resource.targetDisplay && (
+                        <span className="copyable-text">目标 · {resource.targetDisplay}</span>
+                      )}
+                    </details>
                     <small className={styles.facts}>
                       {isStrm ? '链接资源' : formatDuration(resource.durationSeconds)} ·{' '}
                       {resource.sizeBytes == null ? '大小未知' : formatBytes(resource.sizeBytes)}

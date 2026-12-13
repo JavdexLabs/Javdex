@@ -84,15 +84,15 @@ test('login form parts retain native labels, checkbox changes, alerts and submit
 
 test('Web brand keeps its native link and login display without adding a wrapper', () => {
   let renderer: TestRenderer.ReactTestRenderer
-  act(() => { renderer = TestRenderer.create(<WebBrand href="/browse" description="本地媒体库" />) })
+  act(() => { renderer = TestRenderer.create(<WebBrand href="/browse" />) })
   try {
     assert.equal(renderer!.root.findByType('a').props.href, '/browse')
-    assert.equal(renderer!.root.findByType('span').children[0], '本地媒体库')
-    assert.equal(renderer!.root.findByType('img').props.alt, '')
+    assert.equal(renderer!.root.findByType('a').props['aria-label'], 'Javdex')
+    assert.deepEqual(renderer!.root.findAllByType('span').map(span => span.children[0]), ['Jav', 'dex'])
     assert.equal(renderer!.root.findAllByType('div').length, 0)
     act(() => { renderer!.update(<WebBrand className="login-brand" />) })
     assert.equal(renderer!.root.findAllByType('a').length, 0)
-    assert.equal(renderer!.root.findAllByType('span').length, 0)
+    assert.deepEqual(renderer!.root.findAllByType('span').map(span => span.children[0]), ['Jav', 'dex'])
     assert.match(renderer!.root.findByType('div').props.className, /login-brand/)
   } finally { act(() => renderer!.unmount()) }
 })

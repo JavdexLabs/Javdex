@@ -83,7 +83,7 @@ export function useContinuousPage<P extends ContinuousPage<unknown>>(scope: stri
     if (previous.key === key && state.known && state.total < previous.total && [...snapshotRef.current.pages.values()].some(page => page.total !== undefined)) setVersion(value => value + 1)
   }, [key, state.known, state.total])
   const reload = useCallback(() => {
-    setSnapshot(old => ({ ...old, exact: false }))
+    setSnapshot(old => ({ ...old, exact: false, errors: old.known ? old.errors : new Map() }))
     setVersion(value => value + 1)
   }, [])
   const items = useMemo(() => [...state.pages].sort(([a], [b]) => a - b).flatMap(([, page]) => page.items as T[]), [state.pages])

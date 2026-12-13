@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { CheckCircle2, ChevronRight, Clock3, Info, XCircle } from 'lucide-react'
+import disclosureRow from '../DisclosureRow.module.css'
 import styles from './ModelTestFeedback.module.css'
 
 /** Model-local test status and raw response, without a second dialog. */
@@ -37,7 +38,7 @@ export default function ModelTestFeedback({ busy, dirty, result }: {
         const nextOpen = event.currentTarget.open
         setOpen(nextOpen)
       }}>
-      <summary className={styles.statusRow} data-interactive aria-label={`${title}，${open ? '收起' : '展开'}${detailLabel}`}>
+      <summary className={`${disclosureRow.trigger} ${styles.statusRow}`} aria-label={`${title}，${open ? '收起' : '展开'}${detailLabel}`}>
         {content}
       </summary>
       <div className={styles.response}>

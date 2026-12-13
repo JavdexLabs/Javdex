@@ -67,7 +67,7 @@ export function isResourceEntry(value: unknown): value is LibraryScanResourceAud
     isRecord(value) &&
     Number.isInteger(value.resourceId) &&
     Number.isInteger(value.videoId) &&
-    hasText(value.videoCode) &&
+    (hasText(value.videoCode) || (value.personal === true && value.videoCode === '')) &&
     (value.sourcePath === null || hasText(value.sourcePath))
   )
 }

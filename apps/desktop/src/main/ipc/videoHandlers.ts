@@ -4,7 +4,8 @@ import type { CatalogBackend } from '../application/catalogBackend'
 import { ipcMutation, ipcVideoMutation } from '../application/mutationContext'
 import { structuredError } from '@shared/protocol/errors'
 import type { VideoResourceLinkCheckResult } from '@shared/videoTypes'
-import { uploadCatalogImageSource } from '../application/remoteCatalogImage'
+import { discardCoverDraft, readCoverDraft } from '../player/coverDrafts'
+import { uploadCatalogImage, uploadCatalogImageSource } from '../application/remoteCatalogImage'
 import { createTypedIpcAdapter } from './typedIpcAdapter'
 import { videoIpcSchemas } from './ipcCommandSchemas'
 
@@ -29,6 +30,25 @@ export function registerVideoHandlers(
     backend.videos.edit({ videoId: id, fields }, await ipcVideoMutation(backend, id))
   )
   adapter.register(IPC.VIDEO_EDIT, async (id, input, expectedVersions) => {
+    if (input.coverFrameId !== undefined) {
+      const { coverFrameId, ...fields } = input
+      if (!coverFrameId || fields.coverSourcePath || fields.removeCover || 'cover' in fields) throw new Error('封面来源冲突')
+      const bytes = await readCoverDraft(backend, coverFrameId, id, expectedVersions.V)
+      const context = await ipcVideoMutation(backend, id, expectedVersions)
+      let ok: boolean
+      if (backend.mode === 'remote') {
+        const cover = await uploadCatalogImage(backend, 'videoCover', bytes)
+        await readCoverDraft(backend, coverFrameId, id, expectedVersions.V)
+        ok = await backend.videos.edit({ videoId: id, fields: { ...fields, cover } }, context)
+      } else ok = await backend.videos.edit({ videoId: id, fields }, context, bytes)
+      if (ok) discardCoverDraft(backend, coverFrameId)
+      return ok
+    }
+    if (input.removeCover) {
+      const { removeCover: _remove, coverSourcePath: _source, ...fields } = input
+      return backend.videos.edit({ videoId: id, fields: { ...fields, cover: { kind: 'clear' } } },
+        await ipcVideoMutation(backend, id, expectedVersions))
+    }
     if (backend.mode !== 'remote' || !input.coverSourcePath) {
       return backend.videos.edit({ videoId: id, fields: input }, await ipcVideoMutation(backend, id, expectedVersions))
     }
@@ -133,6 +153,9 @@ export function registerVideoHandlers(
         { libraryId, videoId, resourceId, label },
         await ipcVideoMutation(backend, videoId)
       )
+  )
+  adapter.register(IPC.VIDEO_ORGANIZE, async (plan, expectedVersions) =>
+    backend.videos.organize(plan, ipcMutation(undefined, expectedVersions))
   )
   adapter.register(
     IPC.VIDEO_RESOURCE_SET_PRIMARY,

@@ -56,6 +56,7 @@ export function normalizeOptionalVideoCode(rawCode: string): string | null {
 }
 
 export function buildVideoResourceImportInput(input: {
+  personal?: boolean
   code: string
   url: string
   kind: VideoResourceKindSelection
@@ -69,7 +70,7 @@ export function buildVideoResourceImportInput(input: {
   displayName: string | null
   sizeBytes: number | null
 } {
-  const code = normalizeVideoCode(input.code)
+  const code = input.personal ? '' : normalizeVideoCode(input.code)
   const normalized = normalizeExternalVideoResource(
     input.url,
     input.kind === 'auto' ? undefined : input.kind
@@ -104,6 +105,7 @@ export function buildPlaybackResourceFields(
 }
 
 export function buildVideoManualImportInput(input: {
+  personal?: boolean
   code: string
   resources?: readonly VideoResourceDraft[]
   url?: string
@@ -129,7 +131,7 @@ export function buildVideoManualImportInput(input: {
     .map((link) => ({ label: link.label.trim(), url: link.url.trim() }))
     .filter((link) => link.url)
   return {
-    code: normalizeVideoCode(input.code),
+    ...(input.personal ? { title: input.code.trim(), code: '' } : { code: normalizeVideoCode(input.code) }),
     ...(resources.length ? { resources } : {}),
     ...(links.length ? { links } : {})
   }

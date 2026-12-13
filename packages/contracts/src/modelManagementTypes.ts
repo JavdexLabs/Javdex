@@ -7,6 +7,7 @@ import type { LlmApiKeyAction, LlmProviderProtocol } from './llmProviders'
 export type ModelWorkloadId = 'app-default' | 'plugin-developer' | 'library-curator'
 export type ModelCandidateKind = 'chat' | 'embedding'
 export const MODEL_MANAGEMENT_SCHEMA_VERSION = 4 as const
+export const DEFAULT_MODEL_CONTEXT_TOKENS = 256_000
 
 export interface ManagedModelConnection {
   id: string
@@ -149,7 +150,7 @@ export type ModelManagementCommand =
     }
   | { type: 'save-connection'; connection: SaveModelConnectionInput }
   | { type: 'remove-connection'; connectionId: string }
-  | { type: 'add-model'; connectionId: string; modelId: string; name: string }
+  | { type: 'add-model'; connectionId: string; modelId: string; name: string; verifiedOutputTokens?: number }
   | { type: 'remove-model'; modelRef: string }
   | { type: 'set-model-override'; modelRef: string; patch: ManualModelOverrides }
   | { type: 'reset-model-override'; modelRef: string }
@@ -182,6 +183,7 @@ export interface ModelCandidate {
   id: string
   name: string
   kind: ModelCandidateKind
+  verifiedOutputTokens?: number
 }
 
 export interface ModelTestResult {

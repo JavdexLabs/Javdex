@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Location, NavigateFunction } from 'react-router-dom'
+import { parseVideoDetailRouteContext } from './videoDetailContext'
 import {
   actressDetailPath,
   actressVideoActressPath,
@@ -20,7 +21,9 @@ import {
   seriesVideoDetailPath
 } from './facetRoutes'
 import { libraryVideoActressPath, libraryVideoDetailPath, parseLibraryVideoPath } from './libraryRoutes'
+import { getDetailPosterScope } from './detailPosterScope'
 import {
+  getDetailBackFallback,
   navigateToActressDetail,
   navigateToActressList,
   navigateToActressFromVideoDetail,
@@ -486,6 +489,54 @@ describe('primary navigation memory', () => {
 })
 
 describe('navigation helpers', () => {
+  it('replaces a directly opened video with its parent when the window has no back history', () => {
+    const calls: unknown[] = []
+    const navigate = ((...args: unknown[]) => { calls.push(args) }) as NavigateFunction
+    const direct: Location = { pathname: '/search/video/9', search: '?q=hero&lib=7', state: null, hash: '', key: 'default' }
+    navigateBackFromVideoDetail(navigate, direct, undefined, { replace: true })
+    navigateBackFromVideoDetail(navigate, {
+      ...direct, pathname: '/actresses/4/9', search: '?relatedVideoOffset=60', state: { actressWorkBack: true }
+    }, undefined, { replace: true })
+    assert.deepEqual(calls, [
+      [{ pathname: '/search', search: 'q=hero' }, { replace: true }],
+      [{ pathname: '/actresses/4', search: 'relatedVideoOffset=60' }, { replace: true }]
+    ])
+  })
+
+  it('returns directly opened details one level at a time and keeps only parent state', () => {
+    const cases = [
+      ['/actresses/4', '?q=hero&relatedVideoOffset=60', '/actresses', 'q=hero'],
+      ['/playlists/0', '?q=hero&playlistOffset=60&resources=web&relatedVideoOffset=120', '/playlists', 'q=hero&playlistOffset=60'],
+      ['/facet/director/d/5', '?q=hero&relatedVideoOffset=60', '/facet/director', 'q=hero'],
+      ['/facet/maker/o/7', '?facetOffset=60&relatedVideoOffset=120', '/facet/maker', 'facetOffset=60'],
+      ['/facet/publisher/o/8', '?q=hero&dir=asc', '/facet/publisher', 'q=hero&dir=asc'],
+      ['/facet/series/s/9', '?q=hero&releaseDir=asc&relatedVideoOffset=60', '/facet/series', 'q=hero'],
+      ['/actresses/4/9/actress/7', '?relatedVideoOffset=60&actressVideoOffset=120', '/actresses/4/9', 'relatedVideoOffset=60'],
+      ['/playlists/4/9', '?resources=web', '/playlists/4', 'resources=web'],
+      ['/pending/actress/7', '?q=hero&actressVideoOffset=60', '/pending', 'q=hero']
+    ]
+    for (const [pathname, search, parent, expected] of cases) {
+      const calls: unknown[] = []
+      const navigate = ((to: string | Partial<Location>, options?: { replace?: boolean }) => {
+        assert.ok(typeof to === 'object')
+        calls.push([to.pathname, new URLSearchParams(to.search).toString(), options])
+      }) as NavigateFunction
+      const location = { pathname, search, state: { actressWorkBack: true }, hash: '', key: 'default' }
+      const fallback = getDetailBackFallback(navigate, location, getDetailPosterScope(pathname))
+      assert.ok(fallback, pathname)
+      fallback()
+      assert.deepEqual(calls, [[parent, expected, { replace: true }]], pathname)
+    }
+  })
+
+  it('leaves back disabled on directly opened lists', () => {
+    const navigate = (() => assert.fail('a list has no detail parent')) as NavigateFunction
+    for (const pathname of ['/actresses', '/playlists', '/facet/director', '/facet/maker', '/facet/publisher', '/facet/series']) {
+      const location = { pathname, search: '', state: null, hash: '', key: 'default' }
+      assert.equal(getDetailBackFallback(navigate, location, getDetailPosterScope(pathname)), undefined)
+    }
+  })
+
   it('removes playlist-detail resource filters when returning to the playlist list', () => {
     const destinations: unknown[] = []
     const navigate = ((to: unknown) => {
@@ -738,6 +789,29 @@ describe('navigation helpers', () => {
     ])
   })
 
+  it('keeps scan detail navigation scoped to its library, including the back fallback', () => {
+    const destinations: unknown[] = []
+    const navigate = ((to: unknown) => { destinations.push(to) }) as NavigateFunction
+    const scan = { pathname: '/tasks', search: '?tab=scan&library=2', hash: '', state: null, key: 'scan' }
+    const video = { ...scan, pathname: '/tasks/scan/2/video/42', search: '' }
+    const actress = { ...video, pathname: '/tasks/scan/2/video/42/actress/9' }
+    assert.deepEqual(parseVideoDetailRouteContext(video.pathname, new URLSearchParams('lib=8')), {
+      source: 'scan-task', libraryId: 2, libraryIdSource: 'path', videoId: 42, listPath: '/tasks?tab=scan&library=2'
+    })
+    assert.equal(primaryListRoot(actress.pathname), '/tasks')
+    assert.equal(getDetailPosterScope(video.pathname), 'video:42')
+    assert.equal(getDetailPosterScope(actress.pathname), 'actress:9')
+    assert.equal(getDetailPosterScope('/tasks/scan/0/video/42'), null)
+    assert.equal(getDetailPosterScope('/tasks/scan/2/video/42/actress/0'), null)
+    navigateToVideoDetail(navigate, scan, 42)
+    navigateToActressFromVideoDetail(navigate, video, 42, 9)
+    navigateBackFromActressDetail(navigate, actress)
+    getDetailBackFallback(navigate, video, getDetailPosterScope(video.pathname))?.()
+    assert.deepEqual(destinations, [
+      video.pathname, actress.pathname, { pathname: video.pathname, search: '' }, '/tasks?tab=scan&library=2'
+    ])
+  })
+
   it('keeps video and actress navigation inside the pending workbench stack', () => {
     const destinations: unknown[] = []
     const navigate = ((to: unknown) => {
@@ -798,6 +872,12 @@ describe('settings route contract', () => {
     assert.equal(settingsPath('network'), '/settings/network/web')
     assert.equal(settingsPath('network', 'web'), '/settings/network/web')
     assert.equal(resolveSettingsRoute('/settings/network/web').tab, 'web')
+    assert.equal(settingsPath('appearance'), '/settings/appearance/theme')
+    for (const [group, tab] of [['appearance', 'avatar'], ['appearance', 'privacy'], ['storage', 'player']] as const) {
+      const route = settingsPath(group, tab)
+      assert.equal(route, `/settings/${group}/${tab}`)
+      assert.equal(resolveSettingsRoute(route).tab, tab)
+    }
     assert.equal(settingsPath('storage'), '/settings/storage/mode')
     assert.equal(settingsPath('network', 'mode'), '/settings/storage/mode')
     assert.deepEqual(resolveSettingsRoute('/settings/network/mode'), {

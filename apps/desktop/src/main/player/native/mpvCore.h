@@ -23,6 +23,7 @@
 #include "generatedSubtitles.h"
 #include "renderConfig.h"
 #include "colorPipeline.h"
+#include "coverFrame.h"
 
 namespace javdex {
 #ifndef JAVDEX_STANDALONE_PLAYBACK
@@ -110,6 +111,11 @@ inline bool optionalSubtitleCommand(const std::vector<std::string> &values) {
 }
 
 class MpvCore {
+    // User-initiated screenshots have a separate async reply namespace. A
+    // failure must never count as a player error or trigger GPU recovery.
+    static constexpr uint64_t coverMask=uint64_t(1)<<63;
+    uint32_t coverId=0;
+    javdex_cover::Bytes cover;
     mpv_handle *handle = nullptr;
     mpv_render_context *renderer = nullptr;
     bool pauseRequested = true;
@@ -303,7 +309,7 @@ public:
         error = mpv_render_context_create(&renderer, handle, config.cpu ? software : params);
         if (error < 0) throw std::runtime_error(std::string(config.cpu ? "CPU render context: " : "OpenGL render context: ") + mpv_error_string(error));
         const char *numbers[] = {"time-pos", "duration", "volume", "speed", "width", "height", "audio-pts", "frame-drop-count", "sub-delay", "sub-font-size"};
-        const char *strings[] = {"hwdec-current", "video-codec", "audio-codec", "audio-device", "current-ao", "sid", "aid"};
+        const char *strings[] = {"video-dec-params/gamma", "hwdec-current", "video-codec", "audio-codec", "audio-device", "current-ao", "sid", "aid"};
         const char *flags[] = {"pause", "mute", "eof-reached", "core-idle", "seekable", "seeking", "paused-for-cache"};
         for (const char *name : numbers) mpv_observe_property(handle, 0, name, MPV_FORMAT_DOUBLE);
         for (const char *name : strings) mpv_observe_property(handle, 0, name, MPV_FORMAT_STRING);
@@ -315,6 +321,7 @@ public:
         mpv_render_context_set_update_callback(renderer, request, this);
     }
     void shutdown() {
+        coverId=0; cover.clear();
         renderWakeup.store(nullptr);
         if (handle) mpv_set_wakeup_callback(handle, nullptr, nullptr);
         if (renderer) { mpv_render_context_set_update_callback(renderer, nullptr, nullptr); mpv_render_context_free(renderer); renderer = nullptr; }
@@ -365,6 +372,16 @@ public:
     void command(const std::vector<std::string> &values, bool generatedSubtitle = false) {
         if (!alive()) throw std::runtime_error("No native playback session");
         if (values.empty() || values.size() > 8) throw std::runtime_error("Invalid command length");
+        if (values.size()==2 && values[0]=="javdex-cover") {
+            const auto id=static_cast<uint32_t>(std::stoul(values[1]));
+            const auto gamma=observed.find("video-dec-params/gamma");
+            const char *screenshot[]={"screenshot-raw","video","rgba",nullptr};
+            if (gamma==observed.end() || gamma->second.text.empty() || gamma->second.text=="pq" ||
+                gamma->second.text=="hlg" || mpv_command_async(handle,coverMask | id,screenshot)<0) {
+                cover.clear(); coverId=id;
+            }
+            return;
+        }
         std::vector<const char *> args;
         for (const auto &value : values) args.push_back(value.c_str());
         args.push_back(nullptr);
@@ -457,6 +474,12 @@ public:
                 const auto *property = static_cast<mpv_event_property *>(event.data);
                 if (property && property->format == MPV_FORMAT_NODE && property->data) observeColor(*static_cast<mpv_node *>(property->data));
             }
+            return;
+        }
+        if (event.event_id==MPV_EVENT_COMMAND_REPLY && (event.reply_userdata & coverMask)) {
+            coverId=static_cast<uint32_t>(event.reply_userdata);
+            const auto *command=static_cast<const mpv_event_command *>(event.data);
+            cover=event.error<0 || !command ? javdex_cover::Bytes{} : javdex_cover::copyFrame(command->result);
             return;
         }
         if (event.event_id == MPV_EVENT_COMMAND_REPLY && event.reply_userdata == 3) {
@@ -576,6 +599,15 @@ public:
     std::string stateJson() {
         drainEvents();
         std::string result = std::string("{\"alive\":") + (alive() ? "true" : "false");
+        if (coverId) {
+            // Linux has a private newline-delimited JSON pipe. Only the one
+            // response carrying a requested frame may exceed the state limit.
+            result+=",\"coverId\":"+std::to_string(coverId)+",\"coverPixels\":\"";
+            const char digits[]="0123456789abcdef";
+            result.reserve(result.size()+2*cover.size());
+            for (auto byte:cover) { result+=digits[byte>>4]; result+=digits[byte&15]; }
+            result+='"'; coverId=0; javdex_cover::Bytes().swap(cover);
+        }
         auto number = [&](const char *key, double value) {
             std::ostringstream text; text.imbue(std::locale::classic()); text << std::setprecision(17) << value;
             result += ',' + jsonString(key) + ':' + (std::isfinite(value) ? text.str() : "null");
@@ -620,6 +652,13 @@ public:
             if (value.format == MPV_FORMAT_DOUBLE) setNumber(env, result, key.c_str(), value.number);
             if (value.format == MPV_FORMAT_FLAG) setFlag(env, result, key.c_str(), value.number != 0);
             if (value.format == MPV_FORMAT_STRING || value.format == MPV_FORMAT_NODE) setString(env, result, key.c_str(), value.text);
+        }
+        if (drain && coverId) {
+            setNumber(env,result,"coverId",coverId);
+            napi_value bytes;
+            if (!cover.empty() && napi_create_buffer_copy(env,cover.size(),cover.data(),nullptr,&bytes)==napi_ok)
+                napi_set_named_property(env,result,"coverPixels",bytes);
+            coverId=0; javdex_cover::Bytes().swap(cover);
         }
         if (decoderDeviceKnown) {
             setNumber(env, result, "decoderVendorId", decoderVendor); setNumber(env, result, "decoderDeviceId", decoderDevice);

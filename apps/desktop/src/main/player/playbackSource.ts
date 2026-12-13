@@ -1,25 +1,33 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createAuthorizedMediaLibraryRootFileInspector, MediaLibraryRootFileMissingError, MediaLibraryRootFileAccessError } from '@library/scan/mediaLibraryRootFileGuard'
+import { resolveCanonicalMediaPath } from '@library/mediaLibraryRootPath'
 import { resourceLocatorRevision } from '@library/catalog/catalogPlay'
-import type { PlaybackTarget } from '@shared/desktop/playback'
+import { canPlayBuiltinResource, canProbeResolution, playbackDiscs, type PlaybackSnapshot, type PlaybackTarget } from '@shared/desktop/playback'
 import type { CatalogBackend } from '../application/catalogBackend'
 import { playbackResumeKey } from './playbackResumeStore'
 import type { VideoResource } from '@shared/videoTypes'
+import { isHttpStrmResource } from '@shared/videoResourceLinks'
 import { PlaybackFailure } from './playbackFailure'
+import { playbackStreamUrl } from './strmPlayback'
 
 export interface PlaybackSource {
   target: PlaybackTarget
   title: string
-  mode: 'local' | 'remote'
+  mode: PlaybackSnapshot['source']
   /** Main-only; never spread this object into IPC state. */
   locator: string
   identityKey: string
   revision: string
   /** Stable device progress key; deliberately excludes writer epoch and session generation. */
   resumeKey: string
+  /** Name from the catalog, never derived from a stream URL. */
+  mediaName?: string
+  disc?: { version: string; number: number }
   /** Main-only physical file identity; rechecked even for manually imported files. */
   fileIdentity?: string
+  /** Physical revision from the catalog host, never exposed to the renderer. */
+  coverFileRevision?: string | null
 }
 export function playbackCatalogKey(backend: CatalogBackend): string {
   const session = backend.session()
@@ -43,7 +51,7 @@ export function createPlaybackSourceResolver(backend: CatalogBackend) {
     } else {
       // An explicit manual import already authorized this catalog locator. Never accept a renderer path.
       try {
-        locator = fs.realpathSync.native(resource.locator)
+        locator = resolveCanonicalMediaPath(resource.locator).realPath
         stat = fs.statSync(locator)
         if (!stat.isFile()) throw new PlaybackFailure('file')
       } catch (error) {
@@ -54,27 +62,49 @@ export function createPlaybackSourceResolver(backend: CatalogBackend) {
     }
     return { locator, fileIdentity: JSON.stringify([locator, stat.dev, stat.ino, stat.size, stat.mtimeMs]) }
   }
-  const inspect = async (target: PlaybackTarget) => {
+  const inspect = async (target: PlaybackTarget, purpose: 'media' | 'metadata' | 'resolution', checkCover = false) => {
     const identityKey = playbackCatalogKey(backend)
     if (backend.session().state !== 'available') throw new PlaybackFailure(backend.session().state === 'authInvalid' ? 'authorization' : 'connection')
     const library = await backend.libraries.get({ libraryId: target.libraryId })
     if (!library || library.status !== 'active') throw new PlaybackFailure('library')
-    const resource = await backend.queries.getResource(target)
-    if (!resource || resource.video_id !== target.videoId || resource.library_id !== target.libraryId) {
+    const resource = await backend.queries.getResource(checkCover && library.productionType === 'personal'
+      ? { ...target, includeFileRevision: true } : target)
+    if (!resource || resource.is_missing || resource.id !== target.resourceId || resource.video_id !== target.videoId || resource.library_id !== target.libraryId) {
       throw new PlaybackFailure('resource')
     }
-    if (resource.kind !== 'local') throw new PlaybackFailure('unsupported')
+    // Plain direct URLs have no catalog directory for sidecar files. Ordinary web pages remain probe-only.
+    const supported = purpose === 'resolution' ? canProbeResolution(resource)
+      : purpose === 'metadata' ? resource.kind === 'local' || isHttpStrmResource(resource)
+        : canPlayBuiltinResource(resource)
+    if (!supported) {
+      throw new PlaybackFailure('unsupported')
+    }
     if (identityKey !== playbackCatalogKey(backend)) throw new PlaybackFailure('identity')
-    return { resource, identityKey }
+    const stream = resource.kind === 'local' ? null : isHttpStrmResource(resource) ? 'strm' as const : 'direct' as const
+    return { resource, identityKey, stream }
   }
   return {
-    async resolve(target: PlaybackTarget): Promise<PlaybackSource> {
-      const { resource, identityKey } = await inspect(target)
+    async discs(source: PlaybackSource) {
+      const { libraryId, videoId, resourceId } = source.target
+      const detail = await backend.queries.getVideo({ scope: { kind: 'library', libraryId }, videoId })
+      const current = detail?.resources.find(r => r.id === resourceId)
+      if (!detail || detail.activeLibraryId !== libraryId || source.identityKey !== playbackCatalogKey(backend)
+        || !source.disc || current?.version_key !== source.disc.version || current.part_number !== source.disc.number) {
+        throw new PlaybackFailure('identity')
+      }
+      return playbackDiscs(detail.resources, source.target)
+    },
+    async resolve(target: PlaybackTarget, purpose: 'media' | 'metadata' | 'resolution' = 'media', onReadError?: () => void): Promise<PlaybackSource> {
+      const { resource, identityKey, stream } = await inspect(target, purpose, purpose === 'media')
       const revision = resource.locatorRevision ?? resourceLocatorRevision(resource)
       let locator: string
       let fileIdentity: string | undefined
-      if (backend.mode === 'remote') {
-        const grant = await backend.assets.grantPlayback({ ...target, locatorRevision: revision }, { sessionBound: true })
+      if (stream) {
+        locator = playbackStreamUrl(resource.locator, stream)
+      } else if (backend.mode === 'remote' && purpose === 'metadata') {
+        locator = ''
+      } else if (backend.mode === 'remote') {
+        const grant = await backend.assets.grantPlayback({ ...target, locatorRevision: revision }, { sessionBound: true, ...(onReadError && { onReadError }) })
         let url: URL
         try {
           url = new URL(grant.playbackHandle)
@@ -91,19 +121,30 @@ export function createPlaybackSourceResolver(backend: CatalogBackend) {
         locator = checked.locator; fileIdentity = checked.fileIdentity
       }
       if (identityKey !== playbackCatalogKey(backend)) throw new PlaybackFailure('identity')
-      return { target, title: resource.display_name || '影片播放', mode: backend.mode, locator, identityKey, revision,
+      const mediaName = (stream ? resource.strm_source_path : resource.locator)?.split(/[/\\]/).at(-1)
+      return { target, title: resource.display_name || '影片播放', mode: stream ?? backend.mode, locator, identityKey, revision, mediaName,
+        coverFileRevision: resource.fileRevision,
+        ...(resource.version_key && resource.part_number ? { disc: { version: resource.version_key, number: resource.part_number } } : {}),
         resumeKey: playbackResumeKey(backend.identity, target.resourceId, fileIdentity ? JSON.stringify([revision, fileIdentity]) : revision), fileIdentity }
     },
     release(source: PlaybackSource): void {
-      if (source.mode === 'remote') backend.releasePlayback?.(source.locator)
+      if (source.mode === 'remote' && source.locator) backend.releasePlayback?.(source.locator)
     },
-    async validate(source: PlaybackSource): Promise<void> {
-      const { resource, identityKey } = await inspect(source.target)
-      if (identityKey !== source.identityKey || (resource.locatorRevision ?? resourceLocatorRevision(resource)) !== source.revision) {
+    async validate(source: PlaybackSource, purpose: 'media' | 'resolution' | 'cover' = 'media'): Promise<void> {
+      const { resource, identityKey, stream } = await inspect(source.target, purpose === 'cover' ? 'media' : purpose, purpose === 'cover')
+      if (identityKey !== source.identityKey || (stream ?? backend.mode) !== source.mode ||
+        (resource.locatorRevision ?? resourceLocatorRevision(resource)) !== source.revision) {
         throw new PlaybackFailure('identity')
       }
-      if (backend.mode === 'local' && inspectFile(resource).fileIdentity !== source.fileIdentity) {
+      if (stream && playbackStreamUrl(resource.locator, stream) !== source.locator) {
         throw new PlaybackFailure('identity')
+      }
+      if (source.mode === 'local' && inspectFile(resource).fileIdentity !== source.fileIdentity) {
+        throw new PlaybackFailure('identity')
+      }
+      if (purpose === 'cover' && (source.mode === 'strm' || source.mode === 'remote') &&
+        (!source.coverFileRevision || source.coverFileRevision !== resource.fileRevision)) {
+        throw new Error('视频文件或 STRM 来源已变化或不可用，请重新扫描后选帧')
       }
     }
   }

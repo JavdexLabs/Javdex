@@ -90,7 +90,7 @@
   align-items: center;
   color: var(--text-primary);
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
@@ -121,24 +121,23 @@
 
 .progressTrack {
   overflow: hidden;
-  height: 5px;
-  border-radius: 999px;
-  background: var(--surface-control);
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border-subtle));
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-progress-track);
 }
 
 .progressTrack > span {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--accent);
+  background: var(--text-accent);
   transition: width var(--motion-med);
 }
 
 .progressPct {
   color: var(--text-accent);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }

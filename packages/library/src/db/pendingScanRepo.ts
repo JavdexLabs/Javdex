@@ -1,3 +1,4 @@
+import { inferPlaybackVersions } from './playbackVersions'
 import type Database from 'better-sqlite3'
 import type {
   PendingScanGroup,
@@ -821,6 +822,7 @@ export function resolvePendingScanGroup(
             .run(fallback.id, libraryId, videoId)
         }
       }
+      inferPlaybackVersions(database, libraryId, videoId)
     }
 
     const deleted = database

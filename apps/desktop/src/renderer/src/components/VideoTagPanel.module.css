@@ -231,21 +231,9 @@ button.scraped:focus-visible {
   color: var(--text-accent);
 }
 
-.modal.modal {
+.modalBody {
   display: flex;
   flex-direction: column;
-  width: min(480px, calc(100vw - 40px));
-  max-height: min(560px, calc(100vh - 48px));
-  padding: 20px 22px;
-  overflow: hidden;
-}
-
-.modal .modalBody {
-  display: flex;
-  flex-direction: column;
-  margin-bottom: 0;
-  padding-inline-end: var(--focus-ring-space);
-  overflow: hidden;
 }
 
 .modalContent {

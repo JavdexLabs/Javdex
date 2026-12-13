@@ -61,13 +61,24 @@ export function createAiSubtitleController(deps: Dependencies) {
   let displayError: string | null = null
   let renderRevision = 0
   let intent = 0
+  let starting: { id: string } | null = null
+  let nextDisc: { id: string; error: string | null } | null = null
   let runtimeRevision = 0, closed = false
   let nativeErrors = 0
   const state: AiSubtitleSnapshot = { sessionId: null, supported: localModelRuntimeSupported(), installed: false,
     enabled: false, phase: 'idle', activeStart: null, recognizedSeconds: 0, translatedSeconds: 0,
     recognizedUntil: null, translatedUntil: null, duration: null, display: 'bilingual', fontSize: 42, error: null }
-  const background = deps.background ? createBackgroundSubtitleDisplay({ ...deps, jobs: deps.background, base: () => structuredClone(state) }) : null
-  const snapshot = (): AiSubtitleSnapshot => background?.snapshot() ?? structuredClone(state)
+  const background = deps.background ? createBackgroundSubtitleDisplay({ ...deps, jobs: deps.background,
+    base: () => structuredClone(state), changed: () => publish() }) : null
+  const snapshot = (): AiSubtitleSnapshot => {
+    const id = deps.playback()?.sessionId
+    if (state.enabled && state.sessionId === id) return structuredClone(state)
+    const value = background?.snapshot() ?? structuredClone(state)
+    if (!nextDisc || nextDisc.id !== id || value.enabled) return value
+    // Only the switch follows a disc change. The previous track, task and timeline belong to the old file.
+    return { ...value, sessionId: id, enabled: true, phase: nextDisc.error ? 'error' : 'preparing', error: nextDisc.error,
+      activeStart: null, recognizedSeconds: 0, translatedSeconds: 0, recognizedUntil: null, translatedUntil: null, duration: null }
+  }
   const publish = (): void => deps.changed(snapshot())
   const markDisplayFailure = (stage: string, error?: unknown): void => {
     displayError = '字幕显示更新失败；播放不受影响，可重试字幕显示'
@@ -190,6 +201,7 @@ export function createAiSubtitleController(deps: Dependencies) {
     log.clear(); logSession = id
     log.write('开始 AI 字幕', { audioIndex: selected, translationModel: runtimePaths.translationModelId ?? 'qwen3' })
     const engine = (deps.inference ?? createOfflineSubtitleInference)(runtimePaths, workRoot, {
+      strmInput: source.mode === 'strm' || source.mode === 'direct',
       log: (stage, value) => { if (task === generation && !generation.signal.aborted) log.write(stage, value) }
     })
     inference = engine
@@ -235,21 +247,81 @@ export function createAiSubtitleController(deps: Dependencies) {
       }
     }
   }
+  async function enable(id: string): Promise<void> {
+    if (state.enabled && state.sessionId === id) return
+    const attempt = { id }
+    starting = attempt
+    try {
+      deps.savedFiles?.suppressSelection?.()
+      // A direct URL has no backing file for a durable subtitle job.
+      if (!background || deps.playback()?.source === 'direct') return await start(id)
+      const request = ++intent
+      await initialization
+      if (request !== intent || closed || deps.playback()?.sessionId !== id) return
+      const handled = await background.start(id)
+      if (!handled && request === intent && !closed && deps.playback()?.sessionId === id) await start(id)
+    } finally {
+      if (starting === attempt) starting = null
+    }
+  }
+  async function endSession(nextDiscSessionId?: string): Promise<void> {
+    const id = deps.playback()?.sessionId
+    nextDisc = nextDiscSessionId && id && (starting?.id === id || snapshot().enabled)
+      ? { id: nextDiscSessionId, error: null } : null
+    starting = null
+    await Promise.all([background?.stop(), stop()])
+  }
+  async function resumeOnDisc(disc: NonNullable<typeof nextDisc>): Promise<void> {
+    try {
+      await enable(disc.id)
+      if (nextDisc !== disc) return
+      // An audio track change can invalidate a lookup. Wait for the new selection on the next tick.
+      if (background?.ownsSession(disc.id) || state.enabled && state.sessionId === disc.id) nextDisc = null
+    } catch (error) {
+      if (nextDisc !== disc) return
+      disc.error = error instanceof Error && error.message || '无法开启当前分盘的 AI 字幕'
+      publish()
+    }
+  }
   return {
     snapshot,
-    selectionChanged: () => background?.selectionChanged(),
-    stop: async () => { await background?.stop(); await stop() },
+    selectionChanged: () => {
+      const pending = nextDisc
+      nextDisc = null; starting = null
+      if (!state.enabled) intent++
+      background?.selectionChanged()
+      if (pending) publish()
+    },
+    fileRemoved: (filename: string, jobs: string[]) => background?.fileRemoved(filename, jobs),
+    stop: endSession,
     async command(id: string, command: AiSubtitleCommand): Promise<AiSubtitleSnapshot> {
       current(id)
-      if (background && deps.source(id).mode === 'local') return background.command(id, command)
+      if (command.action === 'stop') {
+        await endSession()
+        return snapshot()
+      }
+      if (nextDisc?.id === id && (command.action === 'start' || command.action === 'retry')) {
+        nextDisc.error = null
+        publish()
+        return snapshot()
+      }
+      if (command.action === 'start') {
+        await enable(id)
+        return snapshot()
+      }
+      if (command.action === 'retry') deps.savedFiles?.suppressSelection?.()
+      if (background && (background.ownsSession(id) || logSession !== id)) {
+        if (command.action === 'display') state.display = command.value
+        if (command.action === 'font-size') state.fontSize = command.value
+        await background.command(id, command)
+        return snapshot()
+      }
       await initialization; current(id)
       if (command.action === 'view-log') {
         if (!deps.openLog) throw new Error('当前环境不支持查看日志')
         if (logSession !== id) { log.clear(); logSession = id }
         await deps.openLog(log.html())
-      } else if (command.action === 'start') { if (!state.enabled || state.sessionId !== id) await start(id) }
-      else if (command.action === 'stop') await stop()
-      else if (command.action === 'retry') {
+      } else if (command.action === 'retry') {
         if (scheduler && state.sessionId === id) { renderRevision++; displayError = null; state.error = null; document = ''; firstSelection = true; nativeErrors = deps.native.generatedSubtitleCommandErrors?.() ?? 0; render(); scheduler.retry() }
         else await start(id)
       } else if (command.action === 'display') { state.display = command.value; render(); publish() }
@@ -271,6 +343,10 @@ export function createAiSubtitleController(deps: Dependencies) {
     },
     tick(playback: PlaybackSnapshot | null): void {
       background?.tick(playback, state.enabled && state.sessionId === playback?.sessionId)
+      if (!closed && nextDisc && !starting && !nextDisc.error && playback?.sessionId === nextDisc.id
+        && (playback.phase === 'playing' || playback.phase === 'paused') && !playback.seeking && playback.resumePosition == null) {
+        void resumeOnDisc(nextDisc)
+      }
       if (closed || !state.enabled) return
       if (!playback || playback.sessionId !== state.sessionId || playback.phase === 'error') { void stop(); return }
       const selected = deps.native.selectedAudioStream?.()
@@ -284,6 +360,6 @@ export function createAiSubtitleController(deps: Dependencies) {
       if (errors > nativeErrors && !displayError) markDisplayFailure('native-overlay')
       nativeErrors = errors
     },
-    async close(): Promise<void> { closed = true; runtimeRevision++; unsubscribe?.(); await background?.close(); await stop(); await clearing }
+    async close(): Promise<void> { closed = true; nextDisc = null; runtimeRevision++; unsubscribe?.(); await background?.close(); await stop(); await clearing }
   }
 }

@@ -1,3 +1,4 @@
+import { personalCoversEnabled, setPersonalCovers } from './personalCoverSettings'
 import { createHash } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import {
@@ -5,6 +6,7 @@ import {
   LEGACY_CLEANUP_WAITING_ERROR
 } from '@shared/legacyLibraryCleanup'
 import {
+  DEFAULT_AUTO_PERSONAL_COVER,
   DEFAULT_MEDIA_LIBRARY_CONFIG,
   DEFAULT_MEDIA_LIBRARY_ID,
   MEDIA_LIBRARY_COLORS,
@@ -12,6 +14,7 @@ import {
   MEDIA_LIBRARY_ICONS,
   MEDIA_LIBRARY_ROOT_EDITABLE_STATES,
   MEDIA_LIBRARY_SORT_DIRECTIONS,
+  type ConfirmMediaLibraryRootRemountInput,
   type CreateMediaLibraryInput,
   type CreateMediaLibraryRootInput,
   type MediaLibrary,
@@ -27,6 +30,7 @@ import {
   type MediaLibraryRootConflict,
   type MediaLibraryRootEditableState,
   type MediaLibraryRootPatch,
+  type MediaLibraryRootRemountPreview,
   type MediaLibraryRootState,
   type MediaLibraryScanSnapshot,
   type MediaLibraryStatus,
@@ -34,6 +38,7 @@ import {
 } from '@shared/mediaLibraryTypes'
 import {
   mediaLibraryRootIdentitiesOverlap,
+  probeMediaLibraryRootMount,
   resolveMediaLibraryRootIdentity,
   type ResolvedMediaLibraryRootPath
 } from '@library/mediaLibraryRootPath'
@@ -48,6 +53,7 @@ interface MediaLibraryRow {
   color: MediaLibrary['color']
   position: number
   status: MediaLibraryStatus
+  production_type: 'studio' | 'personal'
   is_default: 0 | 1
   revision: number
   created_at: string
@@ -92,6 +98,7 @@ interface MediaLibrarySummaryRow {
   color: MediaLibrary['color']
   position: number
   status: MediaLibraryStatus
+  production_type: 'studio' | 'personal'
   is_default: 0 | 1
   library_revision: number
   created_at: string
@@ -150,6 +157,7 @@ const SUMMARY_SELECT_SQL = `
     library.color,
     library.position,
     library.status,
+    library.production_type,
     library.is_default,
     library.revision AS library_revision,
     library.created_at,
@@ -183,10 +191,7 @@ const SUMMARY_SELECT_SQL = `
       AS pending_cleanup_job_count,
     (SELECT COUNT(*)
        FROM pending_scan_groups pending_group
-      WHERE pending_group.library_id = library.id) +
-    (SELECT COUNT(*)
-       FROM pending_resource_identities pending_identity
-      WHERE pending_identity.library_id = library.id)
+      WHERE pending_group.library_id = library.id)
       AS pending_scan_group_count,
     COALESCE((SELECT CASE WHEN scan.last_finished_at IS NULL THEN 0
       ELSE scan.revision - (scan.active_run_id IS NOT NULL) END
@@ -363,6 +368,7 @@ export function resolveMediaLibraryRootPath(
   }
 }
 
+// Desktop-only opt-in. Keep this out of the server's scan configuration.
 function hydrateLibrary(row: MediaLibraryRow): MediaLibrary {
   return {
     id: row.id,
@@ -371,6 +377,7 @@ function hydrateLibrary(row: MediaLibraryRow): MediaLibrary {
     color: row.color,
     position: row.position,
     status: row.status,
+    productionType: row.production_type,
     isDefault: Boolean(row.is_default),
     revision: row.revision,
     createdAt: row.created_at,
@@ -421,6 +428,7 @@ function hydrateSummary(row: MediaLibrarySummaryRow): MediaLibrarySummary {
     color: row.color,
     position: row.position,
     status: row.status,
+    productionType: row.production_type,
     isDefault: Boolean(row.is_default),
     revision: row.library_revision,
     createdAt: row.created_at,
@@ -553,8 +561,6 @@ function assertRootPathHasNoOwnedData(
            WHERE library_id = @libraryId AND root_id = @rootId) AS resource_count,
          (SELECT COUNT(*) FROM pending_scan_resources
            WHERE library_id = @libraryId AND root_id = @rootId) AS pending_resource_count,
-         (SELECT COUNT(*) FROM pending_resource_identities
-           WHERE library_id = @libraryId AND root_id = @rootId) AS pending_identity_count,
          (SELECT COUNT(*) FROM library_unrecognized_files
            WHERE library_id = @libraryId AND root_id = @rootId) AS unrecognized_file_count,
          (SELECT COUNT(*) FROM library_root_cleanup_jobs
@@ -563,14 +569,12 @@ function assertRootPathHasNoOwnedData(
     .get({ libraryId, rootId }) as {
     resource_count: number
     pending_resource_count: number
-    pending_identity_count: number
     unrecognized_file_count: number
     cleanup_job_count: number
   }
   if (
     owned.resource_count > 0 ||
     owned.pending_resource_count > 0 ||
-    owned.pending_identity_count > 0 ||
     owned.unrecognized_file_count > 0 ||
     owned.cleanup_job_count > 0
   ) {
@@ -592,8 +596,6 @@ function rootHasContinuityOwnedData(
          EXISTS(SELECT 1 FROM video_resources
            WHERE library_id = @libraryId AND root_id = @rootId) OR
          EXISTS(SELECT 1 FROM pending_scan_resources
-           WHERE library_id = @libraryId AND root_id = @rootId) OR
-         EXISTS(SELECT 1 FROM pending_resource_identities
            WHERE library_id = @libraryId AND root_id = @rootId) OR
          EXISTS(SELECT 1 FROM library_unrecognized_files
            WHERE library_id = @libraryId AND root_id = @rootId)
@@ -964,6 +966,9 @@ export function getMediaLibraryDetail(libraryId: number): MediaLibraryDetail | n
     .get({ ...LEGACY_CLEANUP_QUERY_PARAMETERS, libraryId }) as MediaLibrarySummaryRow | undefined
   if (!row) return null
   return {
+    ...(row.production_type === 'personal' ? {
+      autoPersonalCover: personalCoversEnabled(libraryId)
+    } : {}),
     ...hydrateSummary(row),
     roots: (
       database
@@ -975,14 +980,26 @@ export function getMediaLibraryDetail(libraryId: number): MediaLibraryDetail | n
   }
 }
 
-export function createMediaLibrary(input: CreateMediaLibraryInput): MediaLibraryDetail {
+function personalDefaults(config: MediaLibraryConfigValues): MediaLibraryConfigValues {
+  return {
+    ...config, useFilenameAsCode: false, autoMergeSameCodeResources: false,
+    removeResourceLessMemberships: false, defaultVideoScraper: null,
+    defaultSortBy: config.defaultSortBy === 'code' ? 'add_time' : config.defaultSortBy
+  }
+}
+
+export function createMediaLibrary(input: CreateMediaLibraryInput, deviceId?: string): MediaLibraryDetail {
   const database = getDb()
   const name = normalizeLibraryName(input.name)
   const icon = input.icon ?? 'library'
   const color = input.color ?? 'slate'
   if (!includesValue(MEDIA_LIBRARY_ICONS, icon)) validationError('媒体库图标无效。')
   if (!includesValue(MEDIA_LIBRARY_COLORS, color)) validationError('媒体库颜色无效。')
-  const config = normalizeConfigValues(input.config)
+  const production = input.productionType ?? 'studio'
+  if (production !== 'personal' && production !== 'studio') validationError('媒体库类型无效。')
+  const config = production === 'personal'
+    ? personalDefaults(normalizeConfigValues({ minImportDurationMinutes: 0, ...input.config }))
+    : normalizeConfigValues(input.config)
   const preparedRoots = (input.roots ?? []).map((root, index): PreparedRoot => {
     const state = root.state ?? 'active'
     assertEditableRootState(state)
@@ -1008,6 +1025,11 @@ export function createMediaLibrary(input: CreateMediaLibraryInput): MediaLibrary
       )
       .run(name, icon, color, position, timestamp, timestamp)
     const id = Number(info.lastInsertRowid)
+    database.prepare('UPDATE media_libraries SET production_type=? WHERE id=?')
+      .run(production, id)
+    if (production === 'personal' && (input.autoPersonalCover ?? DEFAULT_AUTO_PERSONAL_COVER)) {
+      setPersonalCovers(database, id, true, deviceId)
+    }
     insertConfig(database, id, config)
     for (const root of preparedRoots) {
       if (includesValue(MANAGED_ROOT_STATES, root.state)) assertRootAvailable(database, root)
@@ -1025,7 +1047,7 @@ export function updateMediaLibrary(input: {
   libraryId: number
   expectedRevision: number
   patch: MediaLibraryPatch
-}): MediaLibraryDetail {
+}, deviceId?: string): MediaLibraryDetail {
   const database = getDb()
   const updates: string[] = []
   const parameters: Record<string, unknown> = {
@@ -1059,12 +1081,32 @@ export function updateMediaLibrary(input: {
       input.expectedRevision
     )
     requireActiveLibrary(current)
-    if (updates.length === 0) return
+    const type = input.patch.productionType ?? current.production_type
+    if (type !== 'personal' && type !== 'studio') validationError('媒体库类型无效。')
+    if (type !== current.production_type) {
+      const counts = readMediaLibraryDeletionCounts(database,input.libraryId)
+      if (counts.membership_count || counts.resource_count || counts.pending_scan_group_count ||
+          counts.pending_scan_resource_count || counts.unrecognized_file_count || counts.active_scan_run_count ||
+          counts.active_cleanup_job_count) {
+        validationError('仅没有影片、资源、扫描待办或运行任务的空库可以切换类型。')
+      }
+      updates.push('production_type = @production')
+      parameters.production = type
+      database.prepare(`UPDATE media_library_configs SET min_import_duration_minutes=?, use_filename_as_code=0,
+        auto_merge_same_code_resources=?,auto_import_local_nfo=1,remove_resource_less_memberships=0,
+        default_video_scraper=NULL,default_sort_by=CASE WHEN default_sort_by='code' THEN 'add_time' ELSE default_sort_by END,
+        revision=revision+1 WHERE library_id=?`).run(type === 'personal' ? 0 : 30, type === 'personal' ? 0 : 1, input.libraryId)
+    }
+    if (type !== current.production_type || input.patch.autoPersonalCover !== undefined) {
+      const enabled = type === 'personal' && (input.patch.autoPersonalCover ?? DEFAULT_AUTO_PERSONAL_COVER)
+      setPersonalCovers(database, input.libraryId, enabled, deviceId)
+    }
+    if (updates.length === 0 && input.patch.autoPersonalCover === undefined) return
     parameters.updatedAt = nowIso()
     const info = database
       .prepare(
         `UPDATE media_libraries
-            SET ${updates.join(', ')}, revision = revision + 1, updated_at = @updatedAt
+            SET ${[...updates, 'revision = revision + 1', 'updated_at = @updatedAt'].join(', ')}
           WHERE id = @libraryId AND revision = @expectedRevision`
       )
       .run(parameters)
@@ -1127,6 +1169,7 @@ export function updateMediaLibraryConfig(input: {
       includeInHomeDiscovery:
         patch.includeInHomeDiscovery ?? Boolean(currentRow.include_in_home_discovery)
     }
+    if (library.production_type === 'personal') Object.assign(next, personalDefaults(next))
     const info = database
       .prepare(
         `UPDATE media_library_configs
@@ -1309,6 +1352,104 @@ export function bindOnlineMediaLibraryRootIdentities(input: {
   return { boundRootIds, revision: input.expectedRevision + 1 }
 }
 
+// Reconfirming a mount is deliberately separate from editing a root or scanning it.
+// A path match alone must never transfer the previous directory's records.
+function remountPreview(
+  database: Database.Database,
+  library: MediaLibraryRow,
+  root: MediaLibraryRootRow,
+  current: ResolvedMediaLibraryRootPath
+): MediaLibraryRootRemountPreview | null {
+  if (
+    library.status !== 'active' || (root.state !== 'active' && root.state !== 'disabled') ||
+    !root.real_path || !root.normalized_real_path ||
+    current.path !== root.path || current.normalizedPath !== root.normalized_path ||
+    current.realPath !== root.real_path || current.normalizedRealPath !== root.normalized_real_path ||
+    !root.inode || !/^[1-9]\d*$/.test(root.inode) || current.inode !== root.inode ||
+    !root.device_id || !/^[1-9]\d*$/.test(root.device_id) ||
+    !current.deviceId || !/^[1-9]\d*$/.test(current.deviceId) || current.deviceId === root.device_id
+  ) return null
+
+  // Legacy removal jobs can still be waiting on a disabled root.
+  const waiting = database.prepare(
+    `SELECT 1 FROM library_root_cleanup_jobs
+      WHERE library_id = @libraryId AND root_id = @rootId AND (
+        state IN ('pending', 'running') OR
+        (state = 'failed' AND id LIKE @legacyCleanupJobIdPattern AND last_error = @legacyCleanupWaitingError)
+      )`
+  ).get({ libraryId: library.id, rootId: root.id, ...LEGACY_CLEANUP_QUERY_PARAMETERS })
+  if (waiting) return null
+
+  // Resource ownership can change independently of the library revision.
+  const digest = createHash('sha256').update(JSON.stringify([library.revision, root, current.deviceId]))
+  function countAndHash(sql: string): number {
+    let count = 0
+    for (const row of database.prepare(sql).iterate(root.library_id, root.id)) {
+      digest.update(JSON.stringify(row))
+      count++
+    }
+    return count
+  }
+  const resourceCount = countAndHash(
+    'SELECT id, video_id, locator, strm_source_path FROM video_resources WHERE library_id = ? AND root_id = ? ORDER BY id'
+  )
+  const pendingScanResourceCount = countAndHash(
+    'SELECT id, group_id, file_path FROM pending_scan_resources WHERE library_id = ? AND root_id = ? ORDER BY id'
+  )
+  const unrecognizedFileCount = countAndHash(
+    'SELECT normalized_path FROM library_unrecognized_files WHERE library_id = ? AND root_id = ? ORDER BY normalized_path'
+  )
+  return {
+    libraryId: library.id, rootId: root.id, libraryRevision: library.revision,
+    impactRevision: digest.digest('hex'), path: root.path,
+    previousDeviceId: root.device_id, currentDeviceId: current.deviceId,
+    resourceCount, pendingScanResourceCount, unrecognizedFileCount
+  }
+}
+
+export async function previewMediaLibraryRootRemount(input: {
+  libraryId: number
+  rootId: number
+}): Promise<MediaLibraryRootRemountPreview | null> {
+  const database = getDb()
+  const root = requireRootRow(database, input.libraryId, input.rootId)
+  if ((root.state !== 'active' && root.state !== 'disabled') || !root.device_id || !root.inode) return null
+  const current = await probeMediaLibraryRootMount(root.path)
+  if (!current || !database.open || current.deviceId === root.device_id) return null
+  return database.transaction(() => remountPreview(
+    database,
+    requireLibraryRow(database, input.libraryId),
+    requireRootRow(database, input.libraryId, input.rootId),
+    current
+  ))()
+}
+
+export function confirmMediaLibraryRootRemount(input: ConfirmMediaLibraryRootRemountInput): MediaLibraryRoot {
+  const database = getDb()
+  return database.transaction(() => {
+    const { libraryId, rootId, expectedRevision } = input
+    const library = requireExpectedLibraryRevision(database, libraryId, expectedRevision)
+    requireActiveLibrary(library)
+    const root = requireRootRow(database, libraryId, rootId)
+    assertRootAllowsOrdinaryEdit(root)
+    if (database.prepare(`SELECT 1 FROM library_scan_runs
+        WHERE library_id = ? AND status IN ('queued', 'running')`).get(libraryId)) {
+      throw new MediaLibraryRepoError('LIBRARY_BUSY', '媒体库正在扫描，请在扫描结束后重新确认挂载。')
+    }
+    const current = resolveMediaLibraryRootPath(root.path)
+    const preview = remountPreview(database, library, root, current)
+    if (!preview || preview.impactRevision !== input.expectedImpactRevision) {
+      throw new MediaLibraryRepoError('REVISION_CONFLICT', '挂载或关联记录已变化，请核对来源目录后重新确认。')
+    }
+    assertRootAvailable(database, current, rootId)
+    const timestamp = nowIso()
+    database.prepare(`UPDATE media_library_roots SET device_id = ?, state = 'active', updated_at = ?
+      WHERE library_id = ? AND id = ?`).run(current.deviceId, timestamp, libraryId, rootId)
+    bumpLibraryRevision(database, libraryId, expectedRevision, timestamp)
+    return hydrateRoot(requireRootRow(database, libraryId, rootId))
+  }).immediate()
+}
+
 export function updateMediaLibraryRoot(input: {
   libraryId: number
   rootId: number
@@ -1413,8 +1554,6 @@ export function deleteMediaLibraryRoot(input: {
                WHERE library_id = @libraryId AND root_id = @rootId) +
              (SELECT COUNT(*) FROM pending_scan_resources
                WHERE library_id = @libraryId AND root_id = @rootId) +
-             (SELECT COUNT(*) FROM pending_resource_identities
-               WHERE library_id = @libraryId AND root_id = @rootId) +
              (SELECT COUNT(*) FROM library_unrecognized_files
                WHERE library_id = @libraryId AND root_id = @rootId) +
              (SELECT COUNT(*) FROM library_root_cleanup_jobs
@@ -1491,11 +1630,9 @@ function readMediaLibraryDeletionCounts(
                WHERE other.video_id = membership.video_id
                  AND other.library_id <> @libraryId
             )) AS exclusive_video_count,
-        (SELECT COUNT(*) FROM pending_scan_groups WHERE library_id = @libraryId) +
-        (SELECT COUNT(*) FROM pending_resource_identities WHERE library_id = @libraryId)
+        (SELECT COUNT(*) FROM pending_scan_groups WHERE library_id = @libraryId)
           AS pending_scan_group_count,
-        (SELECT COUNT(*) FROM pending_scan_resources WHERE library_id = @libraryId) +
-        (SELECT COUNT(*) FROM pending_resource_identities WHERE library_id = @libraryId)
+        (SELECT COUNT(*) FROM pending_scan_resources WHERE library_id = @libraryId)
           AS pending_scan_resource_count,
         (SELECT COUNT(*) FROM library_scan_runs WHERE library_id = @libraryId)
           AS scan_run_count,
@@ -1558,11 +1695,6 @@ function readMediaLibraryDeletionImpactRevision(
     pendingScanResources: database
       .prepare(
         'SELECT * FROM pending_scan_resources WHERE library_id = @libraryId ORDER BY id'
-      )
-      .all(params),
-    pendingResourceIdentities: database
-      .prepare(
-        'SELECT * FROM pending_resource_identities WHERE library_id = @libraryId ORDER BY id'
       )
       .all(params),
     scanRuns: database
@@ -1848,9 +1980,7 @@ export function deleteMediaLibrary(input: {
       database
         .prepare('DELETE FROM pending_scan_resources WHERE library_id = ?')
         .run(input.libraryId)
-      database
-        .prepare('DELETE FROM pending_resource_identities WHERE library_id = ?')
-        .run(input.libraryId)
+      setPersonalCovers(database, input.libraryId, false)
       database.prepare('DELETE FROM video_resources WHERE library_id = ?').run(input.libraryId)
       database
         .prepare('DELETE FROM library_unrecognized_files WHERE library_id = ?')
@@ -1902,6 +2032,7 @@ export function readMediaLibraryScanSnapshot(libraryId: number): MediaLibrarySca
       libraryId,
       libraryRevision: library.revision,
       configRevision: config.revision,
+      productionType: library.production_type,
       capturedAt: nowIso(),
       config: Object.freeze(config),
       roots: Object.freeze(roots)

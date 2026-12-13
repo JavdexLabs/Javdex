@@ -5,7 +5,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { closeDatabase, getDb, initDatabaseAtPath } from './database'
 import type { VideoResourceFilter } from '@shared/videoTypes'
+import { toVideoCard } from '@shared/cardProjection'
+import { playlistVideosPageSchema } from '@shared/playlistSchemas'
+import { createMediaLibrary } from './mediaLibraryRepo'
 import { insertTestVideoWithFile } from './testVideoFixtures'
+import { videoCardsByIds } from './videoRepo'
 import {
   addVideoToPlaylist,
   createPlaylistRecord,
@@ -29,7 +33,8 @@ it('creates stable default lists, defaults auto-removal off and orders watch lat
   assert.equal(queue.remove_after_play, 0)
   addVideoToPlaylist({ playlistId: queue.id, videoId: 2 })
   addVideoToPlaylist({ playlistId: queue.id, videoId: 1 })
-  assert.deepEqual(listPlaylistVideoPage(queue.id, { sortBy: 'release_date', sortDir: 'desc' })!.videos.map(v => v.id), [2, 1])
+  const page = listPlaylistVideoPage(queue.id, { sortBy: 'release_date', sortDir: 'desc' })!
+  assert.deepEqual(page.videos.map(v => [v.id, v.release_date]), [[2, '2024-04-01'], [1, '2024-03-01']])
   updatePlaylistRecord(queue.id, { name: 'rename', removeAfterPlay: true })
   assert.equal(getPlaylistMetadata(queue.id)!.remove_after_play, 1)
   assert.equal(getPlaylistMetadata(queue.id)!.name, '稍后观看')
@@ -71,6 +76,29 @@ afterEach(() => {
 })
 
 describe('playlistRepo', () => {
+  it('preserves personal and studio identities in mixed favorites and recent playback cards', () => {
+    setupDb()
+    const db = getDb()
+    const library = createMediaLibrary({ name: '旅行', productionType: 'personal' })
+    const { videoId: personalId } = insertTestVideoWithFile(db, {
+      libraryId: library.id, code: '', title: '海边', filePath: '海边.mp4'
+    })
+    const { videoId: studioId } = insertTestVideoWithFile(db, { code: 'TEST-003', filePath: 'c.mp4' })
+    const favorites = listPlaylists().find(p => p.system_kind === 'favorites')!
+    const ids = [personalId, studioId]
+    for (const videoId of ids) addVideoToPlaylist({ playlistId: favorites.id, videoId })
+
+    const page = playlistVideosPageSchema.parse(listPlaylistVideoPage(favorites.id))
+    for (const cards of [page.videos, getPlaylistDetail(favorites.id)!.videos, videoCardsByIds(ids)]) {
+      const personal = cards.find(v => v.id === personalId)
+      const studio = cards.find(v => v.id === studioId)
+      assert.equal(personal?.personal, true)
+      assert.equal(studio?.personal, false)
+      assert.equal(personal.scraped_status, 0)
+      assert.equal(studio.scraped_status, 0)
+    }
+  })
+
   it('paginates and filters identically to the full playlist without losing zero-resource rows', () => {
     setupDb()
     const db = getDb()
@@ -96,10 +124,7 @@ describe('playlistRepo', () => {
             assert.ok(page.videos.length <= 1)
             actual.push(...page.videos)
           }
-          assert.deepEqual(actual, filtered.map(({ id, code, title, cover_path, scraped_status,
-            has_pending_scrape, resource_kinds, is_favorite, is_watch_later }) => ({
-            id, code, title, cover_path, scraped_status, has_pending_scrape, resource_kinds, is_favorite, is_watch_later
-          })))
+          assert.deepEqual(actual, filtered.map(toVideoCard))
         }
       }
     }

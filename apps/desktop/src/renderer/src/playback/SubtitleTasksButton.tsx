@@ -1,15 +1,17 @@
 import { useState } from 'react'
 import type { PlaybackTarget } from '@shared/desktop/playback'
 import Button from '../components/Button'
-import { useDesktopSession } from '../desktop/DesktopSessionContext'
 import SubtitleTasksModal from './SubtitleTasksModal'
 
-export default function SubtitleTasksButton({ target, label = '字幕任务' }: { target?: PlaybackTarget; label?: string }): JSX.Element | null {
+export default function SubtitleTasksButton({ target, label = '字幕任务', onOpenLocalModels }: {
+  target?: PlaybackTarget
+  label?: string
+  onOpenLocalModels?: () => void
+}): JSX.Element {
   const [open, setOpen] = useState(false)
-  const { session } = useDesktopSession()
-  if (target && session.mode !== 'local') return null
   return <>
-    <Button size="sm" onClick={() => setOpen(true)}>{label}</Button>
-    {open && <SubtitleTasksModal target={target} onClose={() => setOpen(false)} />}
+    <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>{label}</Button>
+    {open && <SubtitleTasksModal target={target} onClose={() => setOpen(false)}
+      onOpenLocalModels={onOpenLocalModels && (() => { setOpen(false); onOpenLocalModels() })} />}
   </>
 }

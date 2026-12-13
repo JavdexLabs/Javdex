@@ -22,6 +22,7 @@ export const DEFAULT_THIS_COMPUTER_SETTINGS: ThisComputerSettings = {
 function normalized(value: Partial<ThisComputerSettings>): ThisComputerSettings {
   const renderMode = value.playbackRenderMode
   const mode = value.mode === 'remote' ? 'remote' : 'local'
+  const playerPath = typeof value.playerPath === 'string' ? value.playerPath.trim() || null : null
   const remoteBaseUrl =
     typeof value.remoteBaseUrl === 'string' && value.remoteBaseUrl.trim()
       ? value.remoteBaseUrl.trim()
@@ -31,8 +32,8 @@ function normalized(value: Partial<ThisComputerSettings>): ThisComputerSettings 
     remoteBaseUrl,
     closeToTray: value.closeToTray === true,
     theme: typeof value.theme === 'string' && value.theme.trim() ? value.theme.trim() : 'graphite',
-    playerPath:
-      typeof value.playerPath === 'string' && value.playerPath.trim() ? value.playerPath.trim() : null,
+    playerPath,
+    ...(typeof value.useSystemPlayer === 'boolean' ? { useSystemPlayer: value.useSystemPlayer } : {}),
     playerPreference: value.playerPreference === 'external' ? 'external' : 'builtin',
     playbackRenderMode: renderMode === 'gpu' || renderMode === 'cpu' ? renderMode : 'auto',
     playbackVolume: typeof value.playbackVolume === 'number' && Number.isFinite(value.playbackVolume)

@@ -13,7 +13,7 @@
   align-items: center;
   gap: var(--form-label-gap);
   margin: 0;
-  color: var(--warn);
+  color: var(--text-warning);
 }
 
 .status[data-active] {

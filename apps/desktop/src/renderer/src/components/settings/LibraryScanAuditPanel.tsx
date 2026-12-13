@@ -1,19 +1,20 @@
-import TextInput from '../TextInput'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FixedSizeList, type ListChildComponentProps } from 'react-window'
 import type {
   LibraryScanFileAuditEntry,
-  LibraryScanMetricKey,
   LibraryScanSummary
 } from '@shared/libraryTypes'
 import type { ViewItem } from '@shared/scanAuditView'
 import type { ScanAuditViewQuery } from '@shared/scanAuditReadTypes'
+import { Copy, FolderOpen, CheckCircle2, FileSearch, ChevronLeft, ChevronRight } from 'lucide-react'
+import { useElementSize } from '../../hooks/useElementSize'
 import { useScanAuditViewPage } from '../../hooks/useScanAuditViewPage'
-import { Copy, FolderOpen, AlertTriangle, CheckCircle2, RefreshCw, FileText, Trash2 } from 'lucide-react'
+import SearchInput from '../SearchInput'
+import EmptyState from '../EmptyState'
 import Button from '../Button'
 import IconButton from '../IconButton'
 import SelectControl from '../SelectControl'
-import { SettingsEmptyPanel, SettingsStatusPill } from './SettingsPrimitives'
+import { UI_ICON, UI_ICON_MD } from '../iconDefaults'
 import UnrecognizedRow from './UnrecognizedRow'
 import { api } from '../../api'
 import { usePendingAuditPresence } from '../../hooks/usePendingAuditPresence'
@@ -61,6 +62,32 @@ function getOutcomeClass(outcome?: LibraryScanFileAuditEntry['outcome']): string
   }
 }
 
+export function ScanPathActions({ libraryId, path }: { libraryId: number; path: string }): JSX.Element {
+  const toast = useToast()
+  const { capabilities } = useDesktopSession()
+
+  const copyPath = async (): Promise<void> => {
+    await navigator.clipboard.writeText(path)
+    toast.show('路径已复制', 'success')
+  }
+
+  const reveal = async (): Promise<void> => {
+    const result = await api.scan.revealAuditFile(libraryId, path)
+    if (!result.ok) {
+      toast.show(result.fileMissing ? '文件已不存在' : result.error || '无法打开目录', 'error')
+    }
+  }
+
+  return (
+    <>
+      <IconButton size="sm" icon={<Copy {...UI_ICON_MD} />} label="复制完整路径" onClick={() => void copyPath()} />
+      {capabilities.revealLocalFile.allowed && (
+        <IconButton size="sm" icon={<FolderOpen {...UI_ICON_MD} />} label="在文件夹中显示" onClick={() => void reveal()} />
+      )}
+    </>
+  )
+}
+
 function AuditRowContent({
   libraryId,
   item,
@@ -78,9 +105,6 @@ function AuditRowContent({
   onOpenPending: (target: PendingItemKey) => void
   onResolvedUnrecognized: (path: string) => void
 }): JSX.Element {
-  const toast = useToast()
-  const { capabilities } = useDesktopSession()
-
   if (item.isUnrecognizedPending && item.path && item.rootId) {
     return (
       <div
@@ -99,21 +123,9 @@ function AuditRowContent({
     )
   }
 
-  const copyPath = async (): Promise<void> => {
-    if (!item.path) return
-    await navigator.clipboard.writeText(item.path)
-    toast.show('路径已复制', 'success')
-  }
-
-  const reveal = async (): Promise<void> => {
-    if (!item.path) return
-    const result = await api.scan.revealAuditFile(libraryId, item.path)
-    if (!result.ok) {
-      toast.show(result.fileMissing ? '文件已不存在' : result.error || '无法打开目录', 'error')
-    }
-  }
-
   const isSkipped = isCompactAuditRow(activeTab, item.outcome)
+  const directory = !isSkipped && item.outcome && item.path?.endsWith(item.title)
+    ? item.path.slice(0, -item.title.length) : ''
 
   return (
     <div
@@ -130,7 +142,7 @@ function AuditRowContent({
                 {OUTCOME_LABEL[item.outcome]}
               </span>
             ) : null}
-            <strong className={styles.rowTitle} title={item.title}>
+            <strong className={styles.rowTitle} title={item.path ?? item.title}>
               {item.title}
             </strong>
             {item.status ? (
@@ -141,9 +153,10 @@ function AuditRowContent({
               </span>
             ) : null}
           </div>
-          <span className={styles.rowSubtitle} title={item.detail}>
-            {item.detail}
-          </span>
+          <div className={styles.rowSubtitle}>
+            <span className={styles.reason} title={item.detail}>{item.detail}</span>
+            {directory && <span className={styles.directory} title={item.path}>{directory}</span>}
+          </div>
         </div>
         <div className={styles.rowActions}>
           {activeTab === 'all' && item.requiresAttention ? (
@@ -151,7 +164,7 @@ function AuditRowContent({
               处理
             </Button>
           ) : item.videoId ? (
-            <Button type="button" size="sm" data-video-id={item.videoId}>
+            <Button variant="ghost" size="sm" data-video-id={item.videoId}>
               查看影片
             </Button>
           ) : null}
@@ -164,26 +177,7 @@ function AuditRowContent({
               处理待办
             </Button>
           ) : null}
-          {item.path ? (
-            <>
-              <IconButton
-                size="sm"
-                className={styles.rowIconButton}
-                icon={<Copy size={13} aria-hidden />}
-                label="复制完整路径"
-                onClick={() => void copyPath()}
-              />
-              {capabilities.revealLocalFile.allowed ? (
-                <IconButton
-                  size="sm"
-                  className={styles.rowIconButton}
-                  icon={<FolderOpen size={13} aria-hidden />}
-                  label="在文件夹中显示"
-                  onClick={() => void reveal()}
-                />
-              ) : null}
-            </>
-          ) : null}
+          {item.path && <ScanPathActions libraryId={libraryId} path={item.path} />}
         </div>
       </div>
     </div>
@@ -217,8 +211,7 @@ function AuditRow({
 
 export default function LibraryScanAuditPanel({
   summary,
-  selected,
-  onSelect,
+  initialTab = 'failed',
   onOpenVideo,
   onOpenPending,
   onRefreshHistory,
@@ -227,12 +220,12 @@ export default function LibraryScanAuditPanel({
   summary: LibraryScanSummary
   onRefreshHistory: () => Promise<void>
   revision: number
-  selected: LibraryScanMetricKey | null
-  onSelect: (key: LibraryScanMetricKey | null) => void
+  initialTab?: 'all' | 'failed'
   onOpenVideo: (videoId: number) => void
   onOpenPending: (target: PendingItemKey) => void
 }): JSX.Element {
-  const [activeTab, setActiveTab] = useState<ScanAuditTab>('failed')
+  const [activeTab, setActiveTab] = useState<ScanAuditTab>(initialTab)
+  const viewport = useElementSize<HTMLDivElement>()
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [outcome, setOutcome] = useState<LibraryScanFileAuditEntry['outcome'] | 'all'>('all')
@@ -245,35 +238,14 @@ export default function LibraryScanAuditPanel({
   const totalChanges =
     summary.resourcesRemoved + summary.primaryResourcesPromoted + summary.videosDeleted
 
-  // Sync external selected metric key to corresponding tab if changed
   useEffect(() => {
-    if (!selected) return
-    if (selected === 'failedFiles' || selected === 'pendingScanGroups' || selected === 'pendingScanResources') {
-      setActiveTab('failed')
-    } else if (selected === 'scannedFiles') {
-      setActiveTab('all')
-    } else if (selected === 'resourcesAdded' || selected === 'resourcesUpdated') {
-      setActiveTab('added_updated')
-    } else if (selected === 'skippedFiles') {
-      setActiveTab('skipped')
-    } else if (
-      selected === 'resourcesRemoved' ||
-      selected === 'primaryResourcesPromoted' ||
-      selected === 'videosDeleted'
-    ) {
-      setActiveTab('changes')
-    }
-  }, [selected])
-
-  useEffect(() => {
-    setActiveTab('failed')
+    setActiveTab(initialTab)
     setPageState({ scope: '', offset: 0 })
     setSearch('')
     setDebouncedSearch('')
     setOutcome('all')
     setChangesFilter('all')
-    onSelect('failedFiles')
-  }, [onSelect, summary.libraryId, summary.runId])
+  }, [initialTab, summary.libraryId, summary.runId])
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 200)
@@ -303,12 +275,11 @@ export default function LibraryScanAuditPanel({
       ? { scope: pageScope, offset: page?.offset ?? 0 } : previous)
     void retry()
   }, [currentPage, pageScope, page?.offset, retry])
-  const targets = {groupIds:[] as number[],identityIds:[] as number[],scrapeIds:[] as number[]}
+  const targets = {groupIds:[] as number[],scrapeIds:[] as number[]}
   for (const item of pageItems) {
     const target=item.pendingTarget
     if (!target) continue
     if (target.domain==='scrape') targets.scrapeIds.push(Number(target.id))
-    else if (target.id.startsWith('identity-')) targets.identityIds.push(Number(target.id.slice('identity-'.length)))
     else targets.groupIds.push(Number(target.id))
   }
   const presence = usePendingAuditPresence(summary.libraryId, targets, `${pageScope}:${revision}:${request.key}`)
@@ -346,11 +317,6 @@ export default function LibraryScanAuditPanel({
   const handleTabChange = (tab: ScanAuditTab): void => {
     resetPage()
     setActiveTab(tab)
-    if (tab === 'failed') onSelect('failedFiles')
-    else if (tab === 'all') onSelect('scannedFiles')
-    else if (tab === 'added_updated') onSelect('resourcesAdded')
-    else if (tab === 'skipped') onSelect('skippedFiles')
-    else if (tab === 'changes') onSelect('resourcesRemoved')
   }
 
   const handleOpenAttention = (item: ViewItem): void => {
@@ -367,218 +333,147 @@ export default function LibraryScanAuditPanel({
     })
   }
 
+  const tabs = [
+    ['all', '全部文件', summary.scannedFiles],
+    ['failed', '异常与待办', totalFailed],
+    ['added_updated', '新增与更新', totalAddedUpdated],
+    ['skipped', '已跳过', summary.skippedFiles],
+    ['changes', '资源清理', totalChanges]
+  ] as const
+  const cleanup = [
+    ['all', '全部', totalChanges],
+    ['removed', '移除资源', summary.resourcesRemoved],
+    ['promoted', '提升主资源', summary.primaryResourcesPromoted],
+    ['deleted', '移出无资源成员', summary.videosDeleted]
+  ] as const
+
   return (
     <div className={styles.root}>
-      {/* 结构化 Tab 导航 */}
       <nav className={styles.tabsNav} aria-label="扫描审计分类">
-        <button
-          type="button"
-          className={`${styles.tabBtn}${activeTab === 'failed' ? ` ${styles.tabBtnActive}` : ''}`}
-          onClick={() => handleTabChange('failed')}
-        >
-          <AlertTriangle size={13} aria-hidden />
-          <span>异常与待办</span>
-          <span
-            className={`${styles.tabBadge}${(totalFailed ?? 0) > 0 ? ` ${styles.tabBadgeWarning}` : ''}`}
-          >
-            {totalFailed ?? '…'}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className={`${styles.tabBtn}${activeTab === 'all' ? ` ${styles.tabBtnActive}` : ''}`}
-          onClick={() => handleTabChange('all')}
-        >
-          <FileText size={13} aria-hidden />
-          <span>全部文件</span>
-          <span className={styles.tabBadge}>{summary.scannedFiles}</span>
-        </button>
-
-        <button
-          type="button"
-          className={`${styles.tabBtn}${activeTab === 'added_updated' ? ` ${styles.tabBtnActive}` : ''}`}
-          onClick={() => handleTabChange('added_updated')}
-        >
-          <CheckCircle2 size={13} aria-hidden />
-          <span>新增与更新</span>
-          <span className={styles.tabBadge}>{totalAddedUpdated}</span>
-        </button>
-
-        <button
-          type="button"
-          className={`${styles.tabBtn}${activeTab === 'skipped' ? ` ${styles.tabBtnActive}` : ''}`}
-          onClick={() => handleTabChange('skipped')}
-        >
-          <RefreshCw size={13} aria-hidden />
-          <span>已跳过</span>
-          <span className={styles.tabBadge}>{summary.skippedFiles}</span>
-        </button>
-
-        <button
-          type="button"
-          className={`${styles.tabBtn}${activeTab === 'changes' ? ` ${styles.tabBtnActive}` : ''}`}
-          onClick={() => handleTabChange('changes')}
-        >
-          <Trash2 size={13} aria-hidden />
-          <span>资源清理</span>
-          <span className={styles.tabBadge}>{totalChanges}</span>
-        </button>
+        {tabs.map(([key, label, count]) => (
+          <button key={key} type="button" aria-pressed={activeTab === key}
+            className={`${styles.tabBtn}${activeTab === key ? ` ${styles.tabBtnActive}` : ''}`}
+            onClick={() => handleTabChange(key)}>
+            <span>{label}</span>
+            <span className={styles.tabBadge} data-warning={key === 'failed' && !!count}>{count?.toLocaleString('zh-CN') ?? '…'}</span>
+          </button>
+        ))}
       </nav>
-
-      {/* 详情明细卡片 */}
       <section className={styles.detail} aria-label="扫描审计明细">
-        <div className={styles.detailHead}>
-          <div>
-            <strong className={styles.detailTitle}>
-              {activeTab === 'failed' && '异常与待办清单'}
-              {activeTab === 'all' && '全部已扫描文件'}
-              {activeTab === 'added_updated' && '本次新增与更新的资源'}
-              {activeTab === 'skipped' && '已跳过处理的文件'}
-              {activeTab === 'changes' && '资源移除、提升与移出记录'}
-            </strong>
-            <span className={styles.detailDesc}>
-              {activeTab === 'failed' && '包含无法识别、STRM 解析失败、处理失败及待确认归属项。'}
-              {activeTab === 'all' && '包含本次扫描涉及的所有文件及最终处理结果。'}
-              {activeTab === 'added_updated' && '已成功新建影片或挂载到已有影片的资源。'}
-              {activeTab === 'skipped' && '未发生变更、低于最短时长限制或重复的文件。'}
-              {activeTab === 'changes' && '源文件缺失清理、主资源替补提升及无资源成员移出。'}
+        <div className={styles.toolbar}>
+          {activeTab === 'all' ? (
+            <div className={styles.filters}>
+              <SearchInput variant="toolbar" fullWidth value={search} maxLength={500}
+                onChange={event => { resetPage(); setSearch(event.target.value) }}
+                placeholder="搜索番号、文件或路径" aria-label="搜索扫描明细" />
+              <SelectControl value={outcome} aria-label="筛选扫描结果"
+                onChange={event => { resetPage(); setOutcome(event.target.value as typeof outcome) }}>
+                <option value="all">全部结果</option>
+                {Object.entries(OUTCOME_LABEL).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </SelectControl>
+            </div>
+          ) : activeTab === 'changes' ? (
+            <div className={styles.subFilters}>
+              {cleanup.map(([key, label, count]) => (
+                <button key={key} type="button" className={styles.subFilterChip} aria-pressed={changesFilter === key}
+                  onClick={() => { resetPage(); setChangesFilter(key) }}>
+                  {label} ({count})
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className={styles.description}>
+              {activeTab === 'failed' && '无法识别、解析失败、处理失败及待确认归属的文件'}
+              {activeTab === 'added_updated' && '本次新增或更新的影片资源'}
+              {activeTab === 'skipped' && '未变更、时长不足或重复的文件'}
             </span>
+          )}
+          <div className={styles.pageInfo}>
+            <span>{total?.toLocaleString('zh-CN') ?? '…'} 项</span>
+            {total !== undefined && total > 100 && (
+              <nav aria-label="扫描审计分页" className={styles.pagination}>
+                <Button variant="ghost" size="sm" disabled={pageIndex === 0} onClick={() => setPage(pageIndex - 1)}>
+                  <ChevronLeft {...UI_ICON_MD} />上一页
+                </Button>
+                <span>{pageIndex + 1} / {Math.ceil(total / 100)}</span>
+                <Button variant="ghost" size="sm" disabled={(pageIndex + 1) * 100 >= total} onClick={() => setPage(pageIndex + 1)}>
+                  下一页<ChevronRight {...UI_ICON_MD} />
+                </Button>
+              </nav>
+            )}
           </div>
-          <SettingsStatusPill status="muted">{total ?? '…'} 项</SettingsStatusPill>
         </div>
-
-        {presence.state === 'error' ? <div role="status" className={styles.subFilters}>
+        {presence.state === 'error' && <div role="status" className={styles.subFilters}>
           <span>待办状态读取失败</span><Button size="sm" onClick={presence.retry}>重试状态</Button>
-        </div> : null}
-        {total !== undefined && total > 100 ? <nav aria-label="扫描审计分页" className={styles.subFilters}>
-          <Button size="sm" disabled={pageIndex === 0} onClick={() => setPage(pageIndex-1)}>上一页</Button>
-          <span>{pageIndex+1} / {Math.ceil(total/100)}</span>
-          <Button size="sm" disabled={(pageIndex+1)*100 >= total} onClick={() => setPage(pageIndex+1)}>下一页</Button>
-        </nav> : null}
-
-        {/* 资源清理分类下的子标签 */}
-        {activeTab === 'changes' ? (
-          <div className={styles.subFilters}>
-            <button
-              type="button"
-              className={`${styles.subFilterChip}${changesFilter === 'all' ? ` ${styles.subFilterChipActive}` : ''}`}
-              onClick={() => { resetPage(); setChangesFilter('all') }}
-            >
-              全部 ({totalChanges})
-            </button>
-            <button
-              type="button"
-              className={`${styles.subFilterChip}${changesFilter === 'removed' ? ` ${styles.subFilterChipActive}` : ''}`}
-              onClick={() => { resetPage(); setChangesFilter('removed') }}
-            >
-              移除资源 ({summary.resourcesRemoved})
-            </button>
-            <button
-              type="button"
-              className={`${styles.subFilterChip}${changesFilter === 'promoted' ? ` ${styles.subFilterChipActive}` : ''}`}
-              onClick={() => { resetPage(); setChangesFilter('promoted') }}
-            >
-              提升主资源 ({summary.primaryResourcesPromoted})
-            </button>
-            <button
-              type="button"
-              className={`${styles.subFilterChip}${changesFilter === 'deleted' ? ` ${styles.subFilterChipActive}` : ''}`}
-              onClick={() => { resetPage(); setChangesFilter('deleted') }}
-            >
-              移出无资源成员 ({summary.videosDeleted})
-            </button>
-          </div>
-        ) : null}
-
-        <>
-            {activeTab === 'all' ? (
-              <div className={styles.toolbar}>
-                <TextInput
-                  density="workspace"
-                  value={search}
-                  maxLength={500}
-                  onChange={(event) => { resetPage(); setSearch(event.target.value) }}
-                  placeholder="搜索番号、文件名或路径…"
-                  aria-label="搜索扫描明细"
-                />
-                <SelectControl
-                  value={outcome}
-                  onChange={(event) => { resetPage(); setOutcome(event.target.value as typeof outcome) }}
-                  aria-label="筛选扫描结果"
+        </div>}
+        {loading ? (
+          <EmptyState variant="compact" loading title="正在读取扫描明细…" />
+        ) : error ? (
+          <EmptyState variant="compact" title={<span role="alert">扫描明细读取失败：{error}</span>}>
+            <Button onClick={() => void retry()}>重试</Button>
+          </EmptyState>
+        ) : pageItems.length > 0 ? (
+          <div
+            ref={listContainerRef}
+            className={styles.list}
+            onClick={(event) => {
+              const target = (event.target as HTMLElement).closest<HTMLElement>(
+                '[data-video-id]'
+              )
+              if (!target) return
+              const videoId = Number(target.dataset.videoId)
+              if (Number.isInteger(videoId) && videoId > 0) onOpenVideo(videoId)
+            }}
+          >
+            {shouldVirtualize ? (
+              <div ref={viewport.ref} className={styles.virtualViewport}>
+                <FixedSizeList
+                  ref={virtualListRef}
+                  className={styles.virtualList}
+                  height={viewport.height || 480}
+                  width="100%"
+                  itemCount={displayedItems.length}
+                  itemSize={rowHeight}
+                  itemData={{
+                    libraryId: summary.libraryId,
+                    items: displayedItems,
+                    activeTab,
+                    onOpenAttention: handleOpenAttention,
+                    onOpenPending,
+                    onResolvedUnrecognized: handleResolvedUnrecognized
+                  }}
                 >
-                  <option value="all">全部结果</option>
-                  {Object.entries(OUTCOME_LABEL).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </SelectControl>
+                  {AuditRow}
+                </FixedSizeList>
               </div>
-            ) : null}
-
-            {loading ? (
-              <SettingsEmptyPanel variant="compact">正在读取扫描明细…</SettingsEmptyPanel>
-            ) : error ? (
-              <SettingsEmptyPanel variant="compact">
-                <span role="alert">扫描明细读取失败：{error}</span>
-                <Button onClick={() => void retry()}>重试</Button>
-              </SettingsEmptyPanel>
-            ) : pageItems.length > 0 ? (
-              <div
-                ref={listContainerRef}
-                className={styles.list}
-                onClick={(event) => {
-                  const target = (event.target as HTMLElement).closest<HTMLElement>(
-                    '[data-video-id]'
-                  )
-                  if (!target) return
-                  const videoId = Number(target.dataset.videoId)
-                  if (Number.isInteger(videoId) && videoId > 0) onOpenVideo(videoId)
-                }}
-              >
-                {shouldVirtualize ? (
-                  <FixedSizeList
-                    ref={virtualListRef}
-                    className={styles.virtualList}
-                    height={Math.min(480, displayedItems.length * rowHeight)}
-                    width="100%"
-                    itemCount={displayedItems.length}
-                    itemSize={rowHeight}
-                    itemData={{
-                      libraryId: summary.libraryId,
-                      items: displayedItems,
-                      activeTab,
-                      onOpenAttention: handleOpenAttention,
-                      onOpenPending,
-                      onResolvedUnrecognized: handleResolvedUnrecognized
-                    }}
-                  >
-                    {AuditRow}
-                  </FixedSizeList>
-                ) : (
-                  displayedItems.map((item) => (
-                    <AuditRowContent
-                      key={item.key}
-                      libraryId={summary.libraryId}
-                      item={item}
-                      activeTab={activeTab}
-                      onOpenAttention={handleOpenAttention}
-                      onOpenPending={onOpenPending}
-                      onResolvedUnrecognized={handleResolvedUnrecognized}
-                    />
-                  ))
-                )}
-              </div>
-            ) : page?.auditAvailable ? (
-              <SettingsEmptyPanel variant="compact">没有符合条件的明细</SettingsEmptyPanel>
-            ) : null}
-            {!loading && !error && page?.auditAvailable === false ? (
-              <SettingsEmptyPanel variant="compact">
-                此扫描仅保留了摘要，下一次扫描后会生成完整明细。
-              </SettingsEmptyPanel>
-            ) : null}
-          </>
+            ) : (
+              displayedItems.map((item) => (
+                <AuditRowContent
+                  key={item.key}
+                  libraryId={summary.libraryId}
+                  item={item}
+                  activeTab={activeTab}
+                  onOpenAttention={handleOpenAttention}
+                  onOpenPending={onOpenPending}
+                  onResolvedUnrecognized={handleResolvedUnrecognized}
+                />
+              ))
+            )}
+          </div>
+        ) : page?.auditAvailable ? (
+          <EmptyState variant="compact"
+            icon={activeTab === 'failed' ? <CheckCircle2 {...UI_ICON} /> : <FileSearch {...UI_ICON} />}
+            title={activeTab === 'failed' ? '没有异常或待办' : '没有符合条件的明细'}>
+            {activeTab === 'all' && (search || outcome !== 'all') && (
+              <Button size="sm" onClick={() => { resetPage(); setSearch(''); setOutcome('all') }}>清除筛选</Button>
+            )}
+          </EmptyState>
+        ) : null}
+        {!loading && !error && page?.auditAvailable === false && (
+          <EmptyState variant="compact" title="此扫描仅保留了摘要，下一次扫描后会生成完整明细。" />
+        )}
       </section>
     </div>
   )

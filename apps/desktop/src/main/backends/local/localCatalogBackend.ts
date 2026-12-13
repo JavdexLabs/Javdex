@@ -1,3 +1,4 @@
+import { organizeVideo } from '@library/catalog/playbackOrganization'
 import { createLocalBackup } from './localBackup'
 import { applyDesktopManagedDraft, findReadyDesktopManagedDraft, discardDesktopManagedDraft } from '../../services/agentMetadata/desktopDraftStore'
 import {
@@ -16,6 +17,7 @@ import { resolveCatalogScrapeFields } from '@library/catalog/catalogScrapeFields
 import { createCatalogVideoCommands, listTranslationTargets } from '@library/catalog/catalogVideoCommands'
 import { videoCardsByIds } from '@library/db/videoRepo'
 import { getDb } from '@library/db/database'
+import { assertExpectedVideoVersion } from '@library/catalog/catalogVideoVersion'
 import { recordActressScrapeFailure } from '@library/db/actressRepo'
 import {
   PendingScanRepoError,
@@ -24,20 +26,9 @@ import {
   resolvePendingScanGroup
 } from '@library/db/pendingScanRepo'
 import { pagePendingScanQueue, countPendingScanQueue } from '@library/db/pendingScanQueueRepo'
-import {
-  getPendingResourceIdentity,
-  listPendingResourceIdentities
-} from '@library/db/pendingResourceIdentityRepo'
 import { getPendingAuditPresence } from '@library/db/pendingAuditRepo'
 import { selectAccessibleFallbackPrimaryResourceId } from '@library/scan/accessiblePrimaryResource'
-import {
-  applyPreparedPendingResourceIdentityResolution,
-  finishPreparedPendingResourceIdentityResolution,
-  preparePendingResourceIdentityResolution
-} from '@library/scan/pendingResourceIdentityService'
 import type {
-  PendingResourceIdentityChoice,
-  PendingResourceIdentityResolutionResult,
   PendingScanGroupResolution
 } from '@shared/libraryTypes'
 import { CURRENT_SCHEMA_VERSION } from '@library/db/migrations'
@@ -46,7 +37,6 @@ import { ensureCatalogIdentity } from '@library/catalog/catalogIdentity'
 import {
   acceptCatalogTask,
   commitCatalogMutation,
-  readCatalogMutation,
   readOperationReceipt
 } from '@library/catalog/catalogOperations'
 import {
@@ -67,6 +57,7 @@ import {
 } from '@library/db/pendingVideoScrapeRepo'
 import { mediaAssetStore } from '@library/mediaAssetStore'
 import { resourceLocatorRevision } from '@library/catalog/catalogPlay'
+import { managedMediaRevision } from '@library/scan/managedMediaAnchor'
 import { listCatalogVideoSources } from '@library/catalog/catalogVideoSources'
 import {
   enqueueLibraryScan,
@@ -300,7 +291,11 @@ export function createLocalCatalogBackend(
     async getResource(input) {
       const resource = queries.getResource(input.libraryId, input.videoId, input.resourceId)
       if (!resource) return null
-      return { ...resource, locatorRevision: resourceLocatorRevision(resource) }
+      return {
+        ...resource,
+        locatorRevision: resourceLocatorRevision(resource),
+        ...(input.includeFileRevision && { fileRevision: managedMediaRevision(resource) })
+      }
     },
     async listTags() {
       return tagQueryService.list()
@@ -323,8 +318,8 @@ export function createLocalCatalogBackend(
   }
 
   const videoCommands: CatalogVideoCommands = {
-    async edit(input, ctx) {
-      return writes.edit(input, { ...ctx, writerEpoch: 0 }).data.ok
+    async edit(input, ctx, localCover) {
+      return writes.edit(input, { ...ctx, writerEpoch: 0 }, localCover).data.ok
     },
     async applyTranslation(input, ctx) {
       if (input.catalogId !== identity.catalogId || input.serverId !== null) {
@@ -406,6 +401,13 @@ export function createLocalCatalogBackend(
         input.resourceId,
         input.label
       )
+    },
+    async organize(input, ctx) {
+      const db = getDb()
+      return db.transaction(() => {
+        assertExpectedVideoVersion(input.videoId, ctx.expectedVersions, ctx.operationId, db)
+        return organizeVideo(input)
+      })()
     },
     async setPrimaryResource(input) {
       return videos.setPrimaryResource(input.libraryId, input.videoId, input.resourceId)
@@ -870,6 +872,8 @@ export function createLocalCatalogBackend(
     async browseMount() {
       throw structuredError('UNSUPPORTED_CAPABILITY', '本地目录使用本机文件选择器')
     },
+    async coverTargets() { throw structuredError('UNSUPPORTED_CAPABILITY', '本地库使用本机补图队列') },
+    async fillCover() { throw structuredError('UNSUPPORTED_CAPABILITY', '本地库使用本机补图队列') },
     async create(input) {
       return libraries.create(input as CreateMediaLibraryInput)
     },
@@ -886,6 +890,8 @@ export function createLocalCatalogBackend(
         expectedRevision: (input as { expectedRevision?: number }).expectedRevision ?? 0,
         patch: {
           name: input.name,
+          productionType: input.productionType,
+          autoPersonalCover: input.autoPersonalCover,
           icon: input.icon as CreateMediaLibraryInput['icon'],
           color: input.color as CreateMediaLibraryInput['color'],
           position: input.position
@@ -1028,34 +1034,14 @@ export function createLocalCatalogBackend(
     async countPendingScanQueue(input) {
       return countPendingScanQueue(input.libraryId)
     },
-    async getPendingResourceIdentity(input) {
-      const local = input as { libraryId?: number; identityId: number }
-      const libraryId =
-        local.libraryId ??
-        (
-          getDb()
-            .prepare('SELECT library_id FROM pending_resource_identities WHERE id = ?')
-            .get(local.identityId) as { library_id: number } | undefined
-        )?.library_id
-      if (libraryId == null) return null
-      return getPendingResourceIdentity(libraryId, local.identityId)
-    },
-    async listPendingResourceIdentities(input) {
-      if (input.libraryId) return listPendingResourceIdentities(input.libraryId)
-      return listMediaLibraries({ includeArchived: true }).flatMap((library) =>
-        listPendingResourceIdentities(library.id)
-      )
-    },
     async pendingAuditPresence(input) {
       const local = input as {
         libraryId: number
         groupIds: number[]
-        identityIds: number[]
         scrapeIds: number[]
       }
       return getPendingAuditPresence(local.libraryId, {
         groupIds: local.groupIds,
-        identityIds: local.identityIds,
         scrapeIds: local.scrapeIds
       })
     },
@@ -1133,62 +1119,6 @@ export function createLocalCatalogBackend(
         throw error
       }
     },
-    resolveResourceIdentity: async (input, ctx) => {
-      const local = input as {
-        libraryId?: number
-        identityId: number
-        choice: PendingResourceIdentityChoice
-        expectedRevision?: number
-      }
-      const libraryId =
-        local.libraryId ??
-        (
-          getDb()
-            .prepare('SELECT library_id FROM pending_resource_identities WHERE id = ?')
-            .get(local.identityId) as { library_id: number } | undefined
-        )?.library_id
-      if (libraryId == null) throw structuredError('INVALID_INPUT', '资源身份待办不存在')
-      const expectedRevision = local.expectedRevision ?? ctx.expectedVersions.Q?.revision
-      if (expectedRevision == null) {
-        throw structuredError('INVALID_INPUT', '资源身份待办需要 Q 版本')
-      }
-      const request = {
-        operationId: ctx.operationId,
-        operation: 'pendingResourceIdentity.resolve',
-        expectedVersions: ctx.expectedVersions,
-        input,
-        writerEpoch: 0
-      } as const
-      const duplicate = readCatalogMutation<PendingResourceIdentityResolutionResult>(request)
-      if (duplicate) return duplicate.data
-
-      return maintenanceTaskGate.run('resource-maintenance', async () => {
-        const prepared = await preparePendingResourceIdentityResolution(libraryId, local.identityId, {
-          expectedRevision,
-          choice: local.choice
-        })
-        const committed = commitCatalogMutation(request, () => {
-          const assignment = applyPreparedPendingResourceIdentityResolution(prepared)
-          return {
-            ...assignment,
-            warnings: prepared.choice === 'discard' ? [] : prepared.inspection.warnings
-          }
-        })
-        if (committed.outcome === 'duplicate') return committed.data
-
-        const committedData = committed.data
-        const assignment = committedData.status === 'assigned'
-          ? committedData.videoId == null
-            ? (() => { throw new Error('资源归属提交结果缺少影片编号。') })()
-            : { status: 'assigned' as const, videoId: committedData.videoId }
-          : committedData.status === 'pending'
-            ? committedData.pendingGroupId == null
-              ? (() => { throw new Error('资源归属提交结果缺少待确认组编号。') })()
-              : { status: 'pending' as const, pendingGroupId: committedData.pendingGroupId }
-            : { status: 'discarded' as const }
-        return finishPreparedPendingResourceIdentityResolution(prepared, assignment)
-      })
-    }
   }
 
   return {
@@ -1423,7 +1353,8 @@ export function createLocalCatalogBackend(
       }
     },
     assets: {
-      ...unsupportedSlice(['createUpload', 'inspectUpload', 'putUpload', 'grantPlayback']),
+      ...unsupportedSlice(['createUpload', 'inspectUpload', 'putUpload', 'grantPlayback', 'inspectSubtitles', 'readSubtitle', 'publishSubtitle',
+        'listSubtitleFiles', 'readSubtitleFile', 'attachSubtitleFile', 'deleteSubtitleFile']),
       async readImage(input, ctx) {
         return mediaAssetStore.readForServeAsync(input.relPath, ctx?.signal, input.size)
       }

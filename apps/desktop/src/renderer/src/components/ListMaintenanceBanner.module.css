@@ -4,7 +4,7 @@
   justify-content: space-between;
   width: 100%;
   margin-top: 10px;
-  padding: 8px 12px;
+  padding: 4px 10px;
   border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border-subtle));
   border-left: 3px solid var(--accent);
   border-radius: var(--radius-md);
@@ -13,21 +13,51 @@
 }
 
 .copy {
-  display: grid;
+  display: flex;
+  align-items: baseline;
   min-width: 0;
-  gap: 2px;
+  gap: 10px;
 }
 
 .copy strong {
+  flex-shrink: 0;
   color: var(--text-primary);
   font-size: 12px;
   font-weight: 600;
 }
 
 .copy span {
+  display: var(--notice-detail-display, inline);
   color: var(--text-secondary);
   font-size: 11px;
   line-height: 1.45;
+}
+
+.root[data-inline] {
+  --notice-mark: '';
+
+  margin-top: var(--form-label-gap);
+  padding: var(--form-label-gap) 0 0;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+}
+
+.copy::before {
+  content: var(--notice-mark, none);
+  align-self: center;
+  flex: none;
+  width: 3px;
+  height: 16px;
+  border-radius: var(--radius-nav);
+  background: var(--text-accent);
+}
+
+@container list-toolbar (width < 960px) {
+  .root[data-inline]:not([data-busy]) {
+    --notice-detail-display: none;
+  }
 }
 
 .actions {

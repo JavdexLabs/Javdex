@@ -9,6 +9,7 @@ import { _electron as electron } from 'playwright-core'
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-tray-'))
 const env = { ...process.env, JAVDEX_TEST_USER_DATA: userData }
 delete env.ELECTRON_RUN_AS_NODE
+delete env.ELECTRON_RENDERER_URL
 const reservation = net.createServer()
 await new Promise(resolve => reservation.listen(0, '127.0.0.1', resolve))
 const port = reservation.address().port
@@ -21,6 +22,20 @@ try {
   await page.waitForFunction(() => Boolean(window.api?.settings))
   assert.equal((await page.evaluate(() => window.api.settings.get())).closeToTray, false)
   await application.evaluate(({ Tray }) => {
+    if (process.platform === 'darwin') {
+      const setToolTip = Tray.prototype.setToolTip
+      Tray.prototype.setToolTip = function (text) {
+        globalThis.trayForTest = this
+        globalThis.trayMenuForTest = null
+        globalThis.trayPopupCount = 0
+        return setToolTip.call(this, text)
+      }
+      // Capture explicit menu requests without blocking the test in the native menu loop.
+      Tray.prototype.popUpContextMenu = function (menu) {
+        globalThis.trayMenuForTest = menu
+        globalThis.trayPopupCount++
+      }
+    }
     const original = Tray.prototype.setContextMenu
     Tray.prototype.setContextMenu = function (menu) {
       globalThis.trayForTest = this
@@ -28,7 +43,7 @@ try {
       return original.call(this, menu)
     }
   })
-  await page.evaluate(() => { window.location.hash = '/settings/appearance/theme' })
+  await page.evaluate(() => { window.location.hash = '/settings/appearance/privacy' })
   const toggle = page.getByRole('switch', { name: '关闭窗口后最小化到系统托盘' })
   await toggle.click()
   await page.waitForFunction(async () => (await window.api.settings.get()).closeToTray)
@@ -41,6 +56,17 @@ try {
   })
   assert.deepEqual(hidden, { destroyed: false, visible: false, trayAlive: true })
   assert.equal((await fetch(base + '/api/session')).status, 401)
+  if (process.platform === 'darwin') {
+    // An attached menu would also open on left click, even without a popUpContextMenu call.
+    assert.equal(await application.evaluate(() => globalThis.trayMenuForTest === null), true)
+    for (const [event, ctrlKey, expected] of [['right-click', false, 1], ['click', true, 2]]) {
+      const result = await application.evaluate(({ BrowserWindow }, { event, ctrlKey }) => {
+        globalThis.trayForTest.emit(event, { ctrlKey })
+        return { menus: globalThis.trayPopupCount, visible: BrowserWindow.getAllWindows()[0].isVisible() }
+      }, { event, ctrlKey })
+      assert.deepEqual(result, { menus: expected, visible: false })
+    }
+  }
   await application.evaluate(() => globalThis.trayMenuForTest.items.find(item => item.label === '打开主窗口').click())
   assert.equal(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), true)
   // Disabling a tray while hidden must restore the window before removing its recovery entry.
@@ -50,8 +76,12 @@ try {
   assert.equal(await application.evaluate(() => globalThis.trayForTest.isDestroyed()), true)
   await page.evaluate(() => window.api.settings.update({ closeToTray: true }))
   await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
-  await application.evaluate(() => globalThis.trayForTest.emit('click'))
+  await application.evaluate(() => globalThis.trayForTest.emit('click', { ctrlKey: false }))
   assert.equal(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), true)
+  if (process.platform === 'darwin') {
+    assert.equal(await application.evaluate(() => globalThis.trayPopupCount), 0)
+    await application.evaluate(() => globalThis.trayForTest.emit('right-click', {}))
+  }
   const exited = application.waitForEvent('close')
   await application.evaluate(() => { globalThis.trayMenuForTest.items.find(item => item.label === '退出 Javdex').click() })
   await exited
@@ -67,7 +97,7 @@ try {
     return !window.isDestroyed() && !window.isVisible()
   })
   assert.equal(retained, true)
-  console.log('Tray toggle, hide on close, menu restore, click restore, disable recovery, explicit quit and restart persistence PASS')
+  console.log('Tray toggle, hide on close, menu restore, click routing, disable recovery, explicit quit and restart persistence PASS')
 } finally {
   await application?.close()
   fs.rmSync(userData, { recursive: true, force: true })

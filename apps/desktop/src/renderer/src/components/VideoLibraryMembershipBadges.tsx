@@ -1,4 +1,5 @@
 import type { MediaLibraryBadge } from '@shared/catalogTypes'
+import SelectControl from './SelectControl'
 import styles from './VideoLibraryMembershipBadges.module.css'
 import { mediaLibraryIdentityStyle } from './mediaLibraryIdentity'
 
@@ -8,7 +9,7 @@ export interface VideoLibraryMembershipBadgesProps {
   onSelectLibrary: (libraryId: number) => void
 }
 
-/** Switch between the libraries containing this video. */
+/** Keep the active resource scope visible without growing the title bar for extra memberships. */
 export default function VideoLibraryMembershipBadges({
   activeLibraryId,
   libraries,
@@ -18,40 +19,38 @@ export default function VideoLibraryMembershipBadges({
 
   const active = libraries.find((library) => library.libraryId === activeLibraryId)
   const others = libraries.filter((library) => library.libraryId !== activeLibraryId)
-  const ordered = active ? [active, ...others] : libraries
   const activeName = active?.name ?? '未知'
-  const otherNames = others.map((library) => library.name)
-  const summary =
-    otherNames.length > 0
-      ? `当前媒体库：${activeName}；其它媒体库：${otherNames.join('、')}`
-      : `当前媒体库：${activeName}`
+  const summary = others.length
+    ? `当前媒体库：${activeName}；其它媒体库：${others.map(library => library.name).join('、')}`
+    : `当前媒体库：${activeName}`
 
   return (
-    <div className={styles.root} aria-label={summary}>
-      <span className={styles.label} aria-hidden>
-        媒体库
-      </span>
-      {ordered.map((library) => {
-        const current = library.libraryId === activeLibraryId
-        return (
-          <button
-            type="button"
-            onClick={() => {
-              if (!current) onSelectLibrary(library.libraryId)
-            }}
-            aria-pressed={current}
-            className={styles.badge}
-            data-current={current || undefined}
-            data-library-id={library.libraryId}
-            key={library.libraryId}
-            title={current ? `${library.name}（当前资源）` : library.name}
-          >
-            <span className={styles.dot} style={mediaLibraryIdentityStyle(library.color)} />
-            <span className={styles.name}>{library.name}</span>
-            {current ? <span className={styles.current}>当前</span> : null}
-          </button>
-        )
-      })}
+    <div
+      className={styles.root}
+      style={active && mediaLibraryIdentityStyle(active.color)}
+      role="group"
+      aria-label={summary}
+    >
+      {others.length === 0 ? (
+        <span className={styles.name} title={summary}>{activeName}</span>
+      ) : (
+        <SelectControl
+          aria-label="切换影片媒体库"
+          title={`当前媒体库：${activeName}，点击切换`}
+          value={activeLibraryId}
+          displayLabel={activeName}
+          buttonClassName={styles.switcher}
+          menuMinWidth={240}
+          onChange={event => {
+            const id = Number(event.target.value)
+            if (id !== activeLibraryId) onSelectLibrary(id)
+          }}
+        >
+          {(active ? [active, ...others] : others).map(library => (
+            <option key={library.libraryId} value={library.libraryId}>{library.name}</option>
+          ))}
+        </SelectControl>
+      )}
     </div>
   )
 }

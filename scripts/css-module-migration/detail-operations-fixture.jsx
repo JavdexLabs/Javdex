@@ -10,7 +10,8 @@ const longPath = '/fixture/影片资料/很长的资源目录/用于检查路径
 
 function resource(id, kind, primary, strm = false) {
   return { id, video_id: 1, library_id: 3, root_id: kind === 'local' || strm ? 1 : null,
-    kind, display_name: `测试资源 ${id}`, display_locator: kind === 'local' ? longPath : 'https://cdn.example/ABC-123.mp4',
+    kind, display_name: primary && kind === 'local' ? '现场演出双机位幕后访谈完整版与制作特辑.mp4' : `测试资源 ${id}`,
+    display_locator: kind === 'local' ? longPath : 'https://cdn.example/ABC-123.mp4',
     locator: kind === 'local' ? longPath : 'https://cdn.example/ABC-123.mp4',
     strm_source_path: strm ? longPath.replace('.mp4', '.strm') : null,
     is_primary: primary ? 1 : 0, size_bytes: 2147483648, duration_seconds: 7200,

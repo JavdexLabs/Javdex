@@ -159,9 +159,9 @@ function scanQueueItem(
 ): PendingQueueItem {
   const libraryName = libraryNames?.get(item.libraryId) ?? `媒体库 #${item.libraryId}`
   return {
-    key: pendingItemKey('scan', item.kind === 'group' ? item.id : `identity-${item.id}`),
+    key: pendingItemKey('scan', item.id),
     title: item.label,
-    meta: `${libraryName} · ${item.kind === 'group' ? `${item.resourceCount} 条资源` : item.displayName}`,
+    meta: `${libraryName} · ${item.resourceCount} 条资源`,
     coverPath: null,
     ready: false
   }

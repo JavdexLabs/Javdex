@@ -2,7 +2,6 @@
   --classification-image-preview-w: 148px;
   --classification-image-preview-w-compact: 96px;
   --classification-image-source-h: 164px;
-  --classification-image-pad: 16px;
   --classification-image-gap: 18px;
   --classification-image-section-gap: 14px;
   --classification-image-control-gap: 6px;
@@ -19,10 +18,8 @@
     ) auto;
   align-items: center;
   gap: var(--classification-image-section-gap);
-  padding: var(--classification-image-pad);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  padding-bottom: var(--classification-image-gap);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .current p {

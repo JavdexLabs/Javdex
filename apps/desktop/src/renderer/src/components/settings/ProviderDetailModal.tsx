@@ -88,6 +88,7 @@ export default function ProviderDetailModal({
   const [saving, setSaving] = useState(false)
   const [showKey, setShowKey] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [validationError, setValidationError] = useState<string | null>(null)
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; detail: string }>>({})
   const [expandedModelId, setExpandedModelId] = useState<string | null>(null)
   const [dirtyModelRefs, setDirtyModelRefs] = useState<Set<string>>(() => new Set())
@@ -121,6 +122,7 @@ export default function ProviderDetailModal({
   })
   const reset = (): void => {
     setSaveError(null)
+    setValidationError(null)
     const saved = JSON.parse(initial.current) as {
       name: string
       protocol: LlmProviderProtocol
@@ -135,21 +137,22 @@ export default function ProviderDetailModal({
 
   const saveConnection = async (): Promise<boolean> => {
     if (operationBusy || operationLock.current) return false
+    setSaveError(null)
     if (!name.trim() || !baseUrl.trim()) {
-      setSaveError('请填写名称和完整的服务地址。')
+      setValidationError('请填写名称和完整的服务地址。')
       return false
     }
     try {
       if (!['http:', 'https:'].includes(new URL(baseUrl.trim()).protocol)) throw new Error()
     } catch {
-      setSaveError('服务地址需要以 http:// 或 https:// 开头。')
+      setValidationError('服务地址需要以 http:// 或 https:// 开头。')
       return false
     }
     if (apiKeyAction === 'replace' && !apiKey.trim()) {
-      setSaveError('替换密钥时，请输入新的 API Key。')
+      setValidationError('替换密钥时，请输入新的 API Key。')
       return false
     }
-    setSaveError(null)
+    setValidationError(null)
     setSaving(true)
     operationLock.current = true
     try {
@@ -240,7 +243,10 @@ export default function ProviderDetailModal({
     }
   }
 
-  const addModel = async (modelId: string, modelName: string, manual = false): Promise<boolean> => {
+  const addModel = async (
+    { id: modelId, name: modelName, verifiedOutputTokens }: Omit<ModelCandidate, 'kind'>,
+    manual = false
+  ): Promise<boolean> => {
     if (!connection || dirty || operationBusy || operationLock.current || !modelId || addedIds.has(modelId)) return false
     operationLock.current = true
     setAddingModelId(modelId)
@@ -253,7 +259,8 @@ export default function ProviderDetailModal({
           type: 'add-model',
           connectionId: connection.id,
           modelId,
-          name: modelName || modelId
+          name: modelName || modelId,
+          ...(verifiedOutputTokens !== undefined ? { verifiedOutputTokens } : {})
         },
         '模型已添加',
         { onError: message => { failure = message }, notifySuccess: false }
@@ -288,14 +295,19 @@ export default function ProviderDetailModal({
     if (tab === 'discover' && discovered === null && !queryError) void discover()
   }
 
+  const creating = !connection
   return (
     <>
       <Modal
         title={connection ? connection.name : '添加提供商'}
-        size="xl"
-        className={styles.dialog}
-        hint="配置服务连接并管理可用模型；模型用途在“功能”中选择。"
-        hideActions
+        size={creating ? 'lg' : 'xl'}
+        layout={creating ? 'compact-form' : 'content'}
+        className={creating ? styles.createDialog : styles.dialog}
+        hint={creating ? '保存服务连接后，即可添加模型。' : '配置服务连接并管理可用模型；模型用途在“功能”中选择。'}
+        hideActions={!creating}
+        confirmText="保存连接"
+        confirmDisabled={!dirty}
+        onConfirm={creating ? saveConnection : undefined}
         onCancel={() => requestClose(onClose)}
         busy={operationBusy}
         bodyOverflow="hidden"
@@ -303,12 +315,12 @@ export default function ProviderDetailModal({
       >
         <div className={styles.modalStack}>
           <section className={styles.modalSection}>
-            <header className={styles.modalSectionHeader}>
+            {!creating && <header className={styles.modalSectionHeader}>
               <h4 className={styles.sectionTitle}>连接配置</h4>
               <span className={styles.connectionStatus} data-ready={connection?.status === 'ready'}>
                 {connection?.status === 'ready' ? '已就绪' : '尚未就绪'}
               </span>
-            </header>
+            </header>}
             <fieldset className={styles.gridTwo} ref={setConnectionLock} aria-busy={operationBusy || undefined} aria-label="提供商连接">
               <label className={styles.field}>
                 <span>名称</span>
@@ -362,6 +374,7 @@ export default function ProviderDetailModal({
                 </SelectControl>
               </label>
             </fieldset>
+            {validationError && <div className={styles.validationError} role="alert">{validationError}</div>}
             <details className={styles.advancedConnection}>
               <summary className={styles.advancedConnectionSummary}>高级连接选项</summary>
               <fieldset className={`${styles.gridTwo} ${styles.advancedConnectionFields}`} ref={setConnectionLock} aria-busy={operationBusy || undefined} aria-label="高级连接选项">
@@ -376,16 +389,10 @@ export default function ProviderDetailModal({
                 </label>
               </fieldset>
             </details>
-            <SettingsFormActions
-              dirty={dirty}
-              idleLabel={connection ? '已保存' : '尚未配置'}
-              error={saveError}
-              saving={saving}
-              disabled={operationBusy}
-              saveLabel="保存连接"
-              onSave={() => void saveConnection()}
-              onCancel={reset}
-            />
+            {creating ? saveError && <SettingsFeedback message="连接未保存，可修正后重试。" error detail={saveError} detailPresentation="inline" /> : (
+              <SettingsFormActions dirty={dirty} error={saveError} saving={saving} disabled={operationBusy}
+                saveLabel="保存连接" onSave={() => void saveConnection()} onCancel={reset} />
+            )}
           </section>
 
           {connection ? (
@@ -507,7 +514,7 @@ export default function ProviderDetailModal({
                 hidden={activeModelTab !== 'manual'}>
               <form className={styles.manualModel} onSubmit={event => {
                 event.preventDefault()
-                void addModel(manualModelId.trim(), manualModelName.trim(), true)
+                void addModel({ id: manualModelId.trim(), name: manualModelName.trim() }, true)
               }}>
                 <label className={styles.field}>
                   <span>模型 ID <small className={styles.metaText}>必填</small></span>
@@ -595,7 +602,7 @@ export default function ProviderDetailModal({
                       {added ? <span className={styles.addedState}><Check size={14} aria-hidden="true" />已添加</span>
                         : <Button size="sm" variant="primary" busy={addingModelId === candidate.id}
                             disabled={candidate.kind !== 'chat' || dirty || operationBusy}
-                            onClick={() => void addModel(candidate.id, candidate.name)}>添加</Button>}
+                            onClick={() => void addModel(candidate)}>添加</Button>}
                     </div>
                   )})}
                   {discovered !== null && candidates.length === 0 ? <div className={styles.empty}>
@@ -640,14 +647,14 @@ export default function ProviderDetailModal({
             </section>
           ) : null}
         </div>
-        <footer className={styles.dialogFooter}>
+        {!creating && <footer className={styles.dialogFooter}>
           <span className={styles.metaText}>用途绑定不会因添加模型而改变。</span>
-          <Button size="sm" disabled={operationBusy} onClick={() => requestClose(onClose)}>关闭</Button>
-        </footer>
+        </footer>}
       </Modal>
       {confirmDelete ? (
         <ConfirmModal
           title="删除提供商"
+          size="sm"
           confirmText="删除提供商"
           danger
           busy={busy || saving}
@@ -666,9 +673,16 @@ export default function ProviderDetailModal({
             })
           }}
         >
-          <p>
-            将删除“{connection?.name}”及连接配置。仍被用途引用时无法删除，请先更换对应用途的模型。
-          </p>
+          <p>将删除「{connection?.name}」及连接配置。{models.length > 0 ? `同时移除以下 ${models.length} 个模型。` : ''}</p>
+          {models.length > 0 && (
+            <ul className={styles.affectedModels} aria-label="受影响的模型" tabIndex={0}>
+              {models.map(model => <li key={model.id}>
+                {model.name}{referencedModelRefs.has(model.id) ? ' · 使用中' : ''}
+              </li>)}
+            </ul>
+          )}
+          <p>{connection && referencedConnectionIds.has(connection.id)
+            ? '仍有用途引用这些模型，请先在“功能”中更换模型。' : '当前没有功能使用此提供商。'}</p>
         </ConfirmModal>
       ) : null}
       {confirmModelRef ? (

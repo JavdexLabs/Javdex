@@ -35,11 +35,15 @@ export function writePlaylistImport(input: PlaylistImportWriteInput, database: D
       .get(playlistId) as { n: number }).n
     const entries = input.entries.map(entry => {
       const created = entry.kind === 'create'
+      const personalTarget = database.prepare("SELECT 1 FROM media_libraries WHERE id=? AND production_type='personal'").get(input.libraryId)
+      if (created && personalTarget) throw new Error('个人拍摄库不能由清单创建无资源影片')
       const videoId = entry.kind === 'existing' ? entry.videoId : Number(database.prepare(
         'INSERT INTO videos (code, title, scraped_status) VALUES (?, ?, 0)'
       ).run(entry.code, entry.title).lastInsertRowid)
       if (!database.prepare('SELECT 1 FROM videos WHERE id = ?').get(videoId)) throw new Error('MATCH_SNAPSHOT_STALE')
-      const membershipAdded = (created || input.reusedMembership === 'ensure-target') && ensureVideoMembership({
+      const membershipAdded = (created || (!personalTarget && input.reusedMembership === 'ensure-target' &&
+        !database.prepare(`SELECT 1 FROM library_video_memberships m JOIN media_libraries l ON m.library_id=l.id
+          WHERE m.video_id=? AND l.production_type='personal'`).get(videoId))) && ensureVideoMembership({
         libraryId: input.libraryId, videoId, addedVia: 'manual'
       }, database)
       const relatedLinksAdded = appendRelatedLinks(database, 'video_links', 'video_id', videoId, entry.links ?? [])

@@ -4,29 +4,17 @@
   gap: 12px;
 }
 
-.root progress {
-  width: 100%;
-  height: 8px;
-  accent-color: var(--text-accent);
-}
-
-.meta,
 .stats {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.stats {
-  justify-content: flex-start;
   flex-wrap: wrap;
-  color: var(--text-primary);
+  gap: var(--form-field-gap);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .hint {
+  display: flex;
+  min-width: 0;
   margin: 0;
   color: var(--text-secondary);
   font-size: 12px;

@@ -4,9 +4,11 @@ import { ChevronRight, Minus, Plus } from 'lucide-react'
 import type { SettingsGroup, SettingsTab, SettingsTabItem } from '../../settings/settingsRoutes'
 import { settingsTabDomId, settingsTabPanelDomId } from '../../settings/settingsRoutes'
 import EmptyState from '../EmptyState'
+import disclosureRow from '../DisclosureRow.module.css'
 import { AppFormField } from '../FormPrimitives'
 import { UI_ICON_SM } from '../iconDefaults'
 import Switch from '../Switch'
+import sticky from '../StickySurface.module.css'
 import styles from './SettingsPrimitives.module.css'
 import { SettingsSaveDetailsScope, SettingsSaveDetailsSlot } from './SettingsSaveDetailsScope'
 
@@ -75,7 +77,7 @@ export function SettingsCardHeader({
   className?: string
 }): JSX.Element {
   return (
-    <div className={`${styles.cardHead}${className ? ` ${className}` : ''}`}>
+    <div className={`${styles.cardHead} ${sticky.surface}${className ? ` ${className}` : ''}`}>
       <div className={styles.cardHeadCopy}>
         {title ? <h3>{title}</h3> : null}
         {hint ? <p className={styles.cardHint}>{hint}</p> : null}
@@ -241,14 +243,16 @@ export function SettingsRow({ title, description, children }: {
 }
 
 /** Read-only configuration is text, never a disabled form control. */
-export function SettingsValueRow({ label, value, actions }: {
+export function SettingsValueRow({ label, value, actions, fieldClassName }: {
   label: ReactNode
   value: ReactNode
   actions?: ReactNode
+  /** Match a neighbouring form field's stacked label and spacing. */
+  fieldClassName?: string
 }): JSX.Element {
   return (
-    <div className={styles.valueRow}>
-      <span className={styles.valueLabel}>{label}</span>
+    <div className={fieldClassName ?? styles.valueRow}>
+      <span className={fieldClassName ? undefined : styles.valueLabel}>{label}</span>
       <div className={styles.valueContent}>{value}</div>
       {actions ? <div className={styles.valueActions}>{actions}</div> : null}
     </div>
@@ -264,7 +268,10 @@ export function SettingsDisclosure({ title, children, defaultOpen = false, class
 }): JSX.Element {
   return (
     <details className={`${styles.disclosure}${className ? ` ${className}` : ''}`} open={defaultOpen || undefined}>
-      <summary className={styles.disclosureSummary}><ChevronRight className={styles.disclosureChevron} {...UI_ICON_SM} aria-hidden /><span>{title}</span></summary>
+      <summary className={`${disclosureRow.trigger} ${styles.disclosureSummary}`}>
+        <ChevronRight className={styles.disclosureChevron} {...UI_ICON_SM} aria-hidden />
+        <span>{title}</span>
+      </summary>
       <div className={styles.disclosureBody}>{children}</div>
     </details>
   )

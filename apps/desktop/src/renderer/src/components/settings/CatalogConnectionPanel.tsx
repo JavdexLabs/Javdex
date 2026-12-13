@@ -4,14 +4,12 @@ import { Link } from 'react-router-dom'
 import type { RemoteConnectionProbeResult, ThisComputerSettings } from '@shared/desktop/settings'
 import type { DesktopSessionState } from '@shared/desktop/session'
 import type { ServerConnectionSummary } from '@shared/serverUpdateTypes'
-import { CheckCircle2, Circle, FolderOpen, Info, LoaderCircle, Monitor, RotateCw, Server } from 'lucide-react'
+import { CheckCircle2, Circle, Info, Monitor, RotateCw, Server } from 'lucide-react'
 import { api } from '../../api'
 import { useDesktopSession } from '../../desktop/DesktopSessionContext'
 import Button from '../Button'
-import SettingsSwitchRow from '../SettingsSwitchRow'
 import Modal from '../Modal'
 import { UI_ICON, UI_ICON_SM } from '../iconDefaults'
-import { SegmentedControl, SegmentedOption } from '../SegmentedControl'
 import { SettingsCard } from './SettingsPrimitives'
 import SettingsFeedback from './SettingsFeedback'
 import SettingsFormActions from './SettingsFormActions'
@@ -47,11 +45,6 @@ const SESSION_STATES: Record<DesktopSessionState, { label: string; tone: string 
 
 export default function CatalogConnectionPanel(): JSX.Element {
   const { session, reconnect } = useDesktopSession()
-  const playerHintId = useId()
-  const playerModeHintId = useId()
-  const renderModeHintId = useId()
-  const playerProgramHintId = useId()
-  const playerPathId = useId()
   const serverAddressId = useId()
   const connectionFeedbackId = useId()
   const [savedSettings, setSavedSettings] = useState<ThisComputerSettings | null>(null)
@@ -75,11 +68,6 @@ export default function CatalogConnectionPanel(): JSX.Element {
     remoteBaseUrl: savedSettings?.remoteBaseUrl ?? ''
   }
   const form = useSettingsDraft(saved)
-  const playerForm = useSettingsDraft({ playerPath: savedSettings?.playerPath ?? '', playerPreference: savedSettings?.playerPreference ?? 'builtin', playbackRenderMode: savedSettings?.playbackRenderMode ?? 'auto', resumePlayback: savedSettings?.resumePlayback ?? true })
-  const externalPlayer = playerForm.draft.playerPreference === 'external'
-  const missingPlayerPath = externalPlayer && !playerForm.draft.playerPath.trim()
-  const [clearProgress, setClearProgress] = useState(false)
-  const [savingPlayer, setSavingPlayer] = useState(false)
   const [restarting, setRestarting] = useState(false)
   const [restartError, setRestartError] = useState<string | null>(null)
   const [probing, setProbing] = useState(false)
@@ -88,10 +76,6 @@ export default function CatalogConnectionPanel(): JSX.Element {
   const [error, setError] = useState<string | null>(null)
   const [sessionError, setSessionError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const [pickingPlayer, setPickingPlayer] = useState(false)
-  const [detectingPlayer, setDetectingPlayer] = useState(false)
-  const [playerDetectionHint, setPlayerDetectionHint] = useState<string | null>(null)
-  const [pickerError, setPickerError] = useState<string | null>(null)
   const [sessionBusy, setSessionBusy] = useState(false)
   const pendingModeChange = savedSettings !== null && savedSettings.mode !== session.mode
   const pendingUrlChange = savedSettings?.mode === 'remote' && session.mode === 'remote' &&
@@ -249,37 +233,6 @@ export default function CatalogConnectionPanel(): JSX.Element {
       setRestarting(false)
     }
   }
-  const choosePlayer = async (): Promise<void> => {
-    setPickingPlayer(true)
-    setPickerError(null)
-    setPlayerDetectionHint(null)
-    try {
-      const selected = await api.thisComputer.pickPlayer(playerForm.draft.playerPath.trim() || null)
-      if (selected) playerForm.setDraft(current => ({ ...current, playerPath: selected }))
-    } catch (reason) {
-      setPickerError((reason as Error).message)
-    } finally {
-      setPickingPlayer(false)
-    }
-  }
-  const detectPlayer = async (): Promise<void> => {
-    setDetectingPlayer(true)
-    setPickerError(null)
-    setPlayerDetectionHint(null)
-    try {
-      const result = await api.thisComputer.detectPlayer()
-      if (result.status === 'found') {
-        playerForm.setDraft(current => ({ ...current, playerPath: result.path }))
-        setPlayerDetectionHint(`已选择系统的 ${result.extension} 默认播放器，保存后生效。`)
-      } else {
-        setPickerError(result.message)
-      }
-    } catch {
-      setPickerError('无法读取系统默认播放器，请重试或点击“选择程序”。')
-    } finally {
-      setDetectingPlayer(false)
-    }
-  }
   const save = async (): Promise<boolean> => {
     const submitted = { ...form.draft }
     setSaving(true)
@@ -302,32 +255,6 @@ export default function CatalogConnectionPanel(): JSX.Element {
       setSaving(false)
     }
   }
-  const savePlayer = async (): Promise<boolean> => {
-    const submitted = { ...playerForm.draft }
-    if (submitted.playerPreference === 'external' && !submitted.playerPath.trim()) {
-      setPickerError('请选择或输入外部播放器的程序路径后再保存。')
-      return false
-    }
-    setSavingPlayer(true)
-    setPickerError(null)
-    try {
-      const result = await api.thisComputer.update({ playerPath: submitted.playerPath.trim() || null, playerPreference: submitted.playerPreference, playbackRenderMode: submitted.playbackRenderMode, resumePlayback: submitted.resumePlayback })
-      setSavedSettings(result.settings)
-      playerForm.accept({ playerPath: result.settings.playerPath ?? '', playerPreference: result.settings.playerPreference ?? 'builtin', playbackRenderMode: result.settings.playbackRenderMode ?? 'auto', resumePlayback: result.settings.resumePlayback ?? true }, submitted)
-      setPlayerDetectionHint(null)
-      return true
-    } catch (reason) {
-      setPickerError((reason as Error).message)
-      return false
-    } finally {
-      setSavingPlayer(false)
-    }
-  }
-  const resetPlayer = (): void => {
-    playerForm.reset()
-    setPickerError(null)
-    setPlayerDetectionHint(null)
-  }
   const resetConnection = (): void => {
     form.reset()
     setError(null)
@@ -335,11 +262,6 @@ export default function CatalogConnectionPanel(): JSX.Element {
     setProbing(false)
     setProbeResult(null)
   }
-  useSettingsFormGuard({
-    label: '播放器', dirty: playerForm.dirty,
-    busy: savingPlayer || detectingPlayer || pickingPlayer,
-    save: savePlayer, discard: resetPlayer
-  })
   useSettingsFormGuard({
     label: '资料库连接',
     dirty: form.dirty,
@@ -388,7 +310,7 @@ export default function CatalogConnectionPanel(): JSX.Element {
             dirty={form.dirty}
             saving={saving}
             saveLabel="应用配置"
-            disabled={readingConnection || connectionBusy || savingPlayer || !savedSettings}
+            disabled={readingConnection || connectionBusy || !savedSettings}
             idleLabel={pendingRestart ? '已保存 · 重启后生效' : '已保存'}
             error={error}
             conflict={form.conflict}
@@ -464,13 +386,13 @@ export default function CatalogConnectionPanel(): JSX.Element {
               <div className={styles.connectionControls}>
                 <div className={styles.savedAuthorization}>
                   <p className={styles.authorizationCopy}>{matchingConnection ? '已保存此电脑的管理授权。' : '此电脑当前已获得管理授权。'}</p>
-                  {matchingConnection ? <Button variant="danger" busy={forgetting} disabled={connectionBusy || savingPlayer}
+                  {matchingConnection ? <Button variant="danger" busy={forgetting} disabled={connectionBusy}
                     onClick={() => setConfirmForget(true)}>取消配对</Button> : null}
                 </div>
                 {matchingConnection ? <p className={styles.connectionNote}>取消配对仅移除此电脑的授权，重启后生效；服务端资料保留。</p> : null}
               </div>
             </div> : <WriterAuthorizationForm key={connectionAddress(draft.remoteBaseUrl)}
-              targetAddress={draft.remoteBaseUrl} disabled={connectionBusy || savingPlayer || !savedSettings}
+              targetAddress={draft.remoteBaseUrl} disabled={connectionBusy || !savedSettings}
               onBusyChange={setAuthorizing} onAuthorize={api.serverUpdate ? connect : undefined} />}
           </div>}
           {connectionError ? <SettingsFeedback message="服务端配对操作失败，请查看详情。" detail={connectionError} error /> : null}
@@ -486,7 +408,7 @@ export default function CatalogConnectionPanel(): JSX.Element {
               </span>
             </div>
             <Button
-              disabled={connectionBusy || form.dirty || playerForm.dirty || savingPlayer || pickingPlayer || detectingPlayer || restarting}
+              disabled={connectionBusy || form.dirty || restarting}
               onClick={() => void restart()}
             >
               <RotateCw {...UI_ICON_SM} aria-hidden />
@@ -509,128 +431,11 @@ export default function CatalogConnectionPanel(): JSX.Element {
         ) : null}
       </SettingsCard>
       <TrustedDevicesPanel />
-      {confirmForget && matchingConnection ? <Modal title="取消此电脑的配对" danger confirmText="取消配对" onCancel={() => setConfirmForget(false)} onConfirm={forgetConnection}>
+      {confirmForget && matchingConnection ? <Modal title="取消此电脑的配对" layout="impact" cancelText="保留配对" danger confirmText="取消配对" onCancel={() => setConfirmForget(false)} onConfirm={forgetConnection}>
         <p>移除此电脑保存的连接和设备凭据，重启后停止使用原授权。服务端资料与其他设备不受影响。</p>
         <p>再次连接需要管理员生成新的一次性令牌。</p>
       </Modal> : null}
       <ServerUpdatePanel />
-      <SettingsCard as="section" aria-label="播放器" title="播放器" className={styles.card}
-        hint="仅影响此电脑；保存后从下一次播放生效。"
-        actions={
-          <SettingsFormActions placement="header" dirty={playerForm.dirty} saving={savingPlayer}
-            disabled={connectionBusy || pickingPlayer || detectingPlayer || !savedSettings}
-            saveDisabled={missingPlayerPath}
-            error={pickerError} conflict={playerForm.conflict}
-            onSave={() => void savePlayer()} onCancel={resetPlayer} />
-        }>
-        <div className={styles.playerRows}>
-          <div className={styles.playerRow}>
-            <span className={styles.playerFieldLabel}>默认播放方式</span>
-            <div className={styles.playerRowContent}>
-              <SegmentedControl variant="subtle" className={styles.playerModes} aria-label="默认播放方式" aria-describedby={playerModeHintId}>
-                {([
-                  ['builtin', '内置播放器'], ['external', '外部播放器']
-                ] as const).map(([value, label]) => <SegmentedOption key={value} className={styles.playerModeOption}
-                  selected={playerForm.draft.playerPreference === value}
-                  disabled={savingPlayer || connectionBusy || !savedSettings}
-                  onClick={() => {
-                    setPickerError(null)
-                    setPlayerDetectionHint(null)
-                    playerForm.setDraft(current => ({ ...current, playerPreference: value }))
-                  }}>{label}</SegmentedOption>)}
-              </SegmentedControl>
-              <p id={playerModeHintId} className={styles.playerNote}>{externalPlayer
-                ? '通过此电脑上的播放程序打开影片。'
-                : '内置播放支持本机与远程媒体库的影片文件。'}</p>
-            </div>
-          </div>
-          <div className={styles.playerRow}>
-            <span className={styles.playerFieldLabel}>内置播放模式</span>
-            <div className={styles.playerRowContent}>
-              <SegmentedControl variant="subtle" className={styles.playerModes} aria-label="内置播放模式" aria-describedby={renderModeHintId}>
-                {([['auto', '自动'], ['gpu', 'GPU'], ['cpu', 'CPU 兼容']] as const).map(([value, label]) =>
-                  <SegmentedOption key={value} className={styles.playerModeOption} selected={playerForm.draft.playbackRenderMode === value}
-                    disabled={savingPlayer || connectionBusy || !savedSettings}
-                    onClick={() => playerForm.setDraft(current => ({ ...current, playbackRenderMode: value }))}>{label}</SegmentedOption>)}
-              </SegmentedControl>
-              <p id={renderModeHintId} className={styles.playerNote}>自动模式检查 GPU 画面通路，失败时切换到 CPU；GPU 模式失败时报告原因，CPU 兼容使用软件解码和绘制。保存后重开影片生效。</p>
-            </div>
-          </div>
-          <div className={styles.playerRow}>
-            <div className={styles.playerRowLabel}>
-              <label htmlFor={playerPathId} className={styles.playerFieldLabel}>外部播放器程序</label>
-              {!externalPlayer ? <span className={styles.playerNote}>备用配置</span> : null}
-            </div>
-            <div className={styles.playerRowContent}>
-              <div className={styles.playerInputRow}>
-                <TextInput
-                  id={playerPathId}
-                  density="workspace"
-                  value={playerForm.draft.playerPath}
-                  disabled={savingPlayer || connectionBusy || pickingPlayer || detectingPlayer || !savedSettings}
-                  spellCheck={false}
-                  placeholder="选择程序或输入绝对路径"
-                  aria-required={externalPlayer}
-                  aria-describedby={`${playerProgramHintId} ${playerHintId}`}
-                  onChange={(event) => {
-                    setPickerError(null)
-                    setPlayerDetectionHint(null)
-                    playerForm.setDraft(current => ({ ...current, playerPath: event.target.value }))
-                  }}
-                />
-                <div className={styles.playerButtons}>
-                  <Button size="sm" className={styles.playerPickButton}
-                    disabled={savingPlayer || connectionBusy || pickingPlayer || detectingPlayer || !savedSettings}
-                    onClick={() => void choosePlayer()}>
-                    <FolderOpen {...UI_ICON_SM} aria-hidden />
-                    选择程序
-                  </Button>
-                  <Button size="sm" className={styles.defaultPlayerButton}
-                    aria-label="使用系统默认播放器"
-                    aria-busy={detectingPlayer}
-                    title="读取系统为视频文件设置的默认程序，填入后需保存"
-                    disabled={savingPlayer || connectionBusy || pickingPlayer || detectingPlayer || !savedSettings} onClick={() => void detectPlayer()}>
-                    {detectingPlayer
-                      ? <LoaderCircle {...UI_ICON_SM} className={styles.playerBusyIcon} aria-hidden />
-                      : <Monitor {...UI_ICON_SM} aria-hidden />}
-                    使用系统默认
-                  </Button>
-                </div>
-              </div>
-              <div id={playerProgramHintId}>
-                <SettingsFeedback message={detectingPlayer ? '正在读取系统默认播放器…' : playerDetectionHint && playerForm.dirty ? playerDetectionHint
-                  : missingPlayerPath ? '请先选择或输入程序路径，也可使用系统默认程序。'
-                  : externalPlayer ? '服务端影片需使用支持网络播放的程序。'
-                  : playerForm.draft.playerPath.trim() ? '已保留的程序路径，切换为外部播放器后使用。'
-                  : '可预先指定程序，切换为外部播放器后使用。'} />
-              </div>
-            </div>
-          </div>
-          <div className={styles.playerResumeRow}>
-            <SettingsSwitchRow title="保存续播进度" description={externalPlayer
-              ? '仅适用于内置播放器；外部播放器自行管理续播进度。'
-              : '仅在此电脑记录内置播放器的续播位置。'}
-              checked={playerForm.draft.resumePlayback} disabled={externalPlayer || savingPlayer || connectionBusy || !savedSettings}
-              onChange={resumePlayback => playerForm.setDraft(current => ({ ...current, resumePlayback }))} />
-          </div>
-          <div className={styles.playerMaintenanceRow}>
-            <div className={styles.playerMaintenanceCopy}>
-              <span className={styles.playerRowTitle}>本机续播记录</span>
-              <p className={styles.playerNote}>清除此电脑所有资料库的续播位置，影片和资料保留。</p>
-            </div>
-            <Button size="sm" variant="dangerGhost" className={styles.playerClearButton}
-              aria-label="清除全部本机续播进度" onClick={() => setClearProgress(true)}>清除进度</Button>
-          </div>
-        </div>
-        <p id={playerHintId} className={styles.playerFooter}><Info {...UI_ICON_SM} />
-          <span>其他链接仍由外部播放器打开；内置运行库异常时提示错误，不自动切换。</span>
-        </p>
-      </SettingsCard>
-      {clearProgress && <Modal title="清除全部本机续播进度" confirmText="清除进度" danger onCancel={() => setClearProgress(false)}
-        onConfirm={async () => { await api.playback.clearProgress({ scope: 'all' }); setClearProgress(false) }}>
-        <p>清除此电脑所有资料库的续播位置，无法撤销。影片和资料保留。当前播放会话停止保存进度；之后的新播放仍按已保存的设置执行。</p>
-      </Modal>}
-
     </>
   )
 }

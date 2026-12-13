@@ -2,10 +2,11 @@ import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 import React from 'react'
 import TestRenderer, { act, type ReactTestRendererJSON } from 'react-test-renderer'
-import type { ModelManagementCommand, ModelManagementSnapshot } from '@shared/modelManagementTypes'
+import { DEFAULT_MODEL_CONTEXT_TOKENS, type ModelCandidate, type ModelManagementCommand, type ModelManagementSnapshot } from '@shared/modelManagementTypes'
 import ModelAdvancedPanel from './ModelAdvancedPanel'
 import ModelProvidersPanel from './ModelProvidersPanel'
-import ModelUsagePanel from './ModelUsagePanel'
+import ModelUsagePanel, { ModelAgentUsagePanel } from './ModelUsagePanel'
+import { SettingsValueRow } from './SettingsPrimitives'
 import ProviderDetailModal from './ProviderDetailModal'
 import SelectControl from '../SelectControl'
 import ConfirmModal from '../ConfirmModal'
@@ -24,7 +25,7 @@ afterEach(() => {
 function metadata(tools: boolean) {
   return {
     api: 'openai-completions' as const,
-    contextWindow: 128_000,
+    contextWindow: DEFAULT_MODEL_CONTEXT_TOKENS,
     maxTokens: 16_384,
     capabilities: { tools, vision: 'unknown' as const, reasoning: true },
     cache: {
@@ -104,7 +105,7 @@ function snapshot(): ModelManagementSnapshot {
         model: { mode: 'explicit', modelRef: 'model:ready:first' },
         runtime: { thinkingLevel: 'medium', maxTokens: 0, timeoutMs: 120_000 },
 
-        limits: { maxTurns: 0, maxContextTokens: 128_000 },
+        limits: { maxTurns: 0, maxContextTokens: DEFAULT_MODEL_CONTEXT_TOKENS },
         resolution: { ready: true, modelRef: 'model:ready:first', providerName: 'Ready Provider', modelName: 'First Model' }
       },
       {
@@ -112,7 +113,7 @@ function snapshot(): ModelManagementSnapshot {
         model: { mode: 'inherit-default' },
         runtime: { thinkingLevel: 'medium', maxTokens: 0, timeoutMs: 120_000 },
 
-        limits: { maxTurns: 0, maxContextTokens: 128_000 },
+        limits: { maxTurns: 0, maxContextTokens: DEFAULT_MODEL_CONTEXT_TOKENS },
         resolution: { ready: true, modelRef: 'model:ready:first', providerName: 'Ready Provider', modelName: 'First Model' }
       },
       {
@@ -120,7 +121,7 @@ function snapshot(): ModelManagementSnapshot {
         model: { mode: 'inherit-default' },
         runtime: { thinkingLevel: 'medium', maxTokens: 0, timeoutMs: 120_000 },
 
-        limits: { maxTurns: 0, maxContextTokens: 128_000 },
+        limits: { maxTurns: 0, maxContextTokens: DEFAULT_MODEL_CONTEXT_TOKENS },
         resolution: { ready: true, modelRef: 'model:ready:first', providerName: 'Ready Provider', modelName: 'First Model' }
       }
     ]
@@ -148,6 +149,46 @@ function text(): string {
 }
 
 describe('Model management v2 panels', () => {
+  it('shows the inherited model once and keeps distinct connection names visible', () => {
+    const current = snapshot()
+    const modelName = 'DeepSeek V4.1 Flash'
+    current.assignments[1].resolution = { ready: true, modelName, providerName: 'DeepSeek' }
+    current.assignments[2].resolution = { ready: true, modelName, providerName: 'DeepSeek Gateway' }
+    act(() => {
+      renderer = TestRenderer.create(
+        <ModelAgentUsagePanel snapshot={current} busy={false} apply={async () => true} />
+      )
+    })
+
+    const [plugin, library] = renderer!.root.findAllByType(SettingsValueRow)
+    assert.equal(renderedText(plugin), '实际模型DeepSeek V4.1 Flash')
+    assert.equal(renderedText(library), '实际模型DeepSeek V4.1 Flash · DeepSeek Gateway')
+    assert.equal(plugin.findAllByType(SelectControl).length, 0)
+  })
+
+  it('previews the application default when switching sources without saving the change', () => {
+    const current = snapshot()
+    const plugin = current.assignments[1]
+    plugin.model = { mode: 'explicit', modelRef: 'model:ready:second' }
+    plugin.resolution = { ...plugin.resolution, modelRef: 'model:ready:second', modelName: 'Second Model' }
+    const commands: ModelManagementCommand[] = []
+    act(() => {
+      renderer = TestRenderer.create(
+        <ModelAgentUsagePanel snapshot={current} busy={false}
+          apply={async (command) => { commands.push(command); return true }} />
+      )
+    })
+
+    const card = renderer!.root.findAllByType('section')[0]
+    const source = card.findAllByType(SelectControl)[0]
+    act(() => source.props.onChange({ target: { value: 'inherit-default' } }))
+    assert.equal(renderedText(card.findByType(SettingsValueRow)), '实际模型First Model · Ready Provider')
+    act(() => card.findByProps({ 'aria-label': '取消更改' }).props.onClick())
+    assert.equal(card.findAllByType(SettingsValueRow).length, 0)
+    assert.equal(card.findAllByType(SelectControl)[1].props.value, 'model:ready:second')
+    assert.deepEqual(commands, [])
+  })
+
   it('keeps workload edits local until the explicit save action', () => {
     const commands: unknown[] = []
     act(() => {
@@ -493,13 +534,13 @@ describe('Model management v2 panels', () => {
 
   it('retains discovery rows after adding and retains old results if refresh fails', async t => {
     const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
-    let finish!: (value: { id: string; name: string; kind: 'chat' }[]) => void
+    let finish!: (value: ModelCandidate[]) => void
     let calls = 0
     Object.defineProperty(globalThis, 'window', { configurable: true, value: { api: { settings: {
       discoverManagedModels: async () => {
         calls++
         if (calls > 1) throw new Error('endpoint unavailable')
-        return new Promise<{ id: string; name: string; kind: 'chat' }[]>(resolve => { finish = resolve })
+        return new Promise<ModelCandidate[]>(resolve => { finish = resolve })
       }
     } } } })
     t.after(() => {
@@ -525,8 +566,8 @@ describe('Model management v2 panels', () => {
     assert.equal(calls, 1, 'query lock prevents repeated requests before rendering busy')
     await act(async () => { finish([
       { id: 'first', name: 'First Model', kind: 'chat' },
-      { id: 'new', name: 'New Model', kind: 'chat' },
-      { id: 'new', name: 'New Model', kind: 'chat' }
+      { id: 'new', name: 'New Model', kind: 'chat', verifiedOutputTokens: 65_536 },
+      { id: 'new', name: 'New Model', kind: 'chat', verifiedOutputTokens: 65_536 }
     ]) })
     const search = renderer!.root.findByProps({ 'aria-label': '搜索远程模型' })
     act(() => search.props.onChange({ target: { value: 'NEW' } }))
@@ -534,7 +575,8 @@ describe('Model management v2 panels', () => {
     act(() => pending.props.onClick())
     const add = renderer!.root.findAllByType('button').find(button => renderedText(button) === '添加')!
     await act(async () => { add.props.onClick(); add.props.onClick() })
-    assert.equal(commands.length, 1)
+    assert.deepEqual(commands, [{ type: 'add-model', connectionId: 'connection:ready',
+      modelId: 'new', name: 'New Model', verifiedOutputTokens: 65_536 }])
     const panel = renderer!.root.findAllByProps({ role: 'tabpanel' }).find(node => node.props.id.endsWith('-discover'))!
     assert.match(renderedText(panel), /New Modelnew已添加/)
     const refresh = renderer!.root.findAllByType('button').find(button => renderedText(button).endsWith('重新查询'))!

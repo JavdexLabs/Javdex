@@ -47,7 +47,7 @@ it('owns settings presentation explicitly and restores standalone classes when c
     await act(async () => renderer.update(panel()))
     assert.equal(classes('shell').includes(styles.shellSettings), false)
     assert.equal(classes('main').includes(styles.mainSettings), false)
-    assert.equal(renderer.root.findAllByType('button').filter(button => text(button) === '设置').length, 1)
+    assert.equal(part('shell').props['aria-label'], '插件开发助手')
   } finally {
     await act(async () => renderer.unmount())
   }
@@ -88,6 +88,11 @@ it('keeps the actual model readiness reason when a named model cannot run', asyn
   })
   try {
     assert.equal(text(renderer.root.findByProps({ 'data-plugin-dev-attention': true })), '模型未就绪当前模型不支持工具调用。')
+    assert.equal(text(renderer.root.findByProps({ 'data-workbench-part': 'status-pill' })), '需配置模型')
+    const connection = renderer.root.findAllByType('button').find(button => text(button) === '连接设置')
+    assert.ok(connection)
+    await act(async () => connection.props.onClick())
+    assert.ok(text(renderer.root).includes('Agent 连接配置'))
   } finally {
     await act(async () => renderer.unmount())
   }

@@ -1,3 +1,4 @@
+import { resolveCanonicalMediaPath } from '@library/mediaLibraryRootPath'
 import fs from 'node:fs'
 import { inspectBackupArtifacts, removeBackupArtifacts } from './catalogBackupCleanup'
 import path from 'node:path'
@@ -298,6 +299,28 @@ async function inspect(host: BackupHost, job: StoredJob, target: Database.Databa
 }
 function staged(host: BackupHost, id: string): string { return fs.readFileSync(path.join(jobDir(host, id), 'staged-path'), 'utf8') }
 
+function validatePersonalFiles(copy: Database.Database): void {
+  const personalFiles = copy.prepare(`SELECT coalesce(v.strm_source_path,v.locator) AS file, r.path AS root
+    FROM video_resources v JOIN media_libraries l ON l.id=v.library_id
+    LEFT JOIN media_library_roots r ON r.id=v.root_id AND r.library_id=v.library_id
+    WHERE l.production_type='personal' AND (v.kind='local' OR v.strm_source_path IS NOT NULL)`)
+  for (const { file, root } of personalFiles.iterate() as Iterable<{ file: string; root: string | null }>) {
+    if (!root) invalid('个人拍摄影片缺少来源目录映射')
+    let relative: string
+    try {
+      const resolved = resolveCanonicalMediaPath(file).realPath
+      relative = path.relative(resolveCanonicalMediaPath(root).realPath, resolved)
+      fs.accessSync(resolved, fs.constants.R_OK)
+      if (!fs.statSync(resolved).isFile()) invalid('个人拍摄影片的文件不可读')
+    } catch {
+      invalid('个人拍摄影片的文件未找到或不可读，请检查来源目录映射')
+    }
+    if (path.isAbsolute(relative) || relative === '..' || relative.startsWith('..' + path.sep)) {
+      invalid('个人拍摄影片文件超出映射目录')
+    }
+  }
+}
+
 function prepareRestore(host: BackupHost, job: StoredJob, db: Database.Database, mappings: BackupMapping[], omitUnrooted = false): void {
   if (!job.summary || job.phase !== 'ready') invalid('请先检查备份')
   if (job.summary.unrootedResources && !omitUnrooted) invalid('请明确确认仅保留无来源目录资源的资料')
@@ -310,7 +333,7 @@ function prepareRestore(host: BackupHost, job: StoredJob, db: Database.Database,
     const key = String(mapping.sourceRootId)
     if (mapping.target.kind === 'local') {
       if (host.mode !== 'local' || !path.isAbsolute(mapping.target.path) || !fs.statSync(mapping.target.path).isDirectory()) invalid('请选择有效的本机目录')
-      mounts[key] = fs.realpathSync.native(mapping.target.path)
+      mounts[key] = resolveCanonicalMediaPath(mapping.target.path).realPath
     } else mounts[key] = resolveMountSelectionPath(mapping.target.mountSelectionId, mapping.target.relativePath)
     mapped.push({ sourceRootId: mapping.sourceRootId, targetMountSelectionId: key })
   }
@@ -325,12 +348,13 @@ function prepareRestore(host: BackupHost, job: StoredJob, db: Database.Database,
     const unrooted = copy.prepare("SELECT DISTINCT library_id AS id FROM video_resources WHERE kind = 'local' AND root_id IS NULL").all() as Array<{ id: number }>
     for (const row of unrooted) disabled.add(row.id)
     applyBackupTransforms(copy, mapped, mounts, job.summary.sourcePlatform, [...disabled])
+    validatePersonalFiles(copy)
     const resources = copy.prepare("SELECT v.library_id AS libraryId, v.locator, r.path AS rootPath FROM video_resources v JOIN media_library_roots r ON r.id = v.root_id WHERE v.kind = 'local'").all() as Array<{ libraryId: number; locator: string; rootPath: string }>
     removed = before - resources.length
     for (const resource of resources) {
       if (!fs.existsSync(resource.locator)) { missing++; disabled.add(resource.libraryId) }
       else {
-        const relative = path.relative(fs.realpathSync.native(resource.rootPath), fs.realpathSync.native(resource.locator))
+        const relative = path.relative(resolveCanonicalMediaPath(resource.rootPath).realPath, resolveCanonicalMediaPath(resource.locator).realPath)
         if (relative.startsWith('..') || path.isAbsolute(relative)) invalid('资源通过符号链接超出所选目录')
       }
     }
@@ -368,7 +392,7 @@ async function restore(host: BackupHost, job: StoredJob, db: Database.Database):
   try {
     for (const mapping of job.mappings ?? []) {
       if (mapping.target.kind === 'omit') continue
-      const current = mapping.target.kind === 'local' ? fs.realpathSync.native(mapping.target.path) : resolveMountSelectionPath(mapping.target.mountSelectionId, mapping.target.relativePath)
+      const current = mapping.target.kind === 'local' ? resolveCanonicalMediaPath(mapping.target.path).realPath : resolveMountSelectionPath(mapping.target.mountSelectionId, mapping.target.relativePath)
       const rootRow = copy.prepare('SELECT library_id, path FROM media_library_roots WHERE id=?').get(mapping.sourceRootId) as { library_id: number; path: string }
       if (current !== rootRow.path) throw structuredError('VERSION_CONFLICT', '目标资源目录已变化，请重新核对')
       if (host.mode === 'remote') {
@@ -400,6 +424,7 @@ async function restore(host: BackupHost, job: StoredJob, db: Database.Database):
       const max = (on: Database.Database): number => (on.prepare(`SELECT coalesce(max(generation), 0) AS n FROM ${table}`).get() as { n: number }).n
       copy.prepare(`UPDATE ${table} SET generation = ?`).run(Math.max(max(copy), max(db)) + 1)
     }
+    validatePersonalFiles(copy)
     copy.pragma('wal_checkpoint(TRUNCATE)')
   } finally { copy.close() }
   const credentials = db.prepare('SELECT * FROM catalog_writer_credentials').all() as Array<Record<string, unknown>>

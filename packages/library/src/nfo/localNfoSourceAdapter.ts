@@ -63,7 +63,7 @@ function directoryScopeKey(root: Readonly<MediaLibraryRoot>, anchorPath: string)
   return JSON.stringify([root.libraryId, root.id, path.dirname(anchorPath)])
 }
 
-function listProductionAnchors(videoId: number): LocalNfoAnchor[] {
+function listProductionAnchors(videoId: number, personal = false): LocalNfoAnchor[] {
   const rows = getDb()
     .prepare(`
       SELECT library_id, root_id,
@@ -91,7 +91,7 @@ function listProductionAnchors(videoId: number): LocalNfoAnchor[] {
         const summary = summarizeDirectoryVideoCodes((function* () {
           // Preserve the manual helper's name-only filter, including directory names.
           for (const name of names) {
-            if (isVideoFile(name) || isStrmFile(name)) yield parseCode(path.basename(name, path.extname(name)))
+            if (isVideoFile(name) || isStrmFile(name)) yield personal ? null : parseCode(path.basename(name, path.extname(name)))
           }
         })())
         const sidecars = indexNfoSidecars(names)
@@ -107,7 +107,7 @@ function listProductionAnchors(videoId: number): LocalNfoAnchor[] {
     anchors.push({
       root,
       anchorPath: row.anchor_path,
-      ...(context ?? { directoryVideoCodes: [parseCode(path.basename(row.anchor_path, path.extname(row.anchor_path)))] })
+      ...(context ?? { directoryVideoCodes: personal ? [] : [parseCode(path.basename(row.anchor_path, path.extname(row.anchor_path)))] })
     })
   }
   return anchors
@@ -141,6 +141,22 @@ export function createDefaultLocalNfoSourceAdapter(
     fileStore,
     findExistingActorGender
   })
+}
+
+// Reviewed files have no scanner-owned NFO workset. Resolve only local artwork,
+// using the same root capabilities and single-video rules as discovery.
+export async function personalCoverFromSidecars(videoId: number): Promise<Buffer | null> {
+  const batch = await createDefaultLocalNfoSourceAdapter().collectFromAnchors(
+    { target: { kind: 'video', videoId, code: '' }, fields: ['cover'] },
+    listProductionAnchors(videoId, true)
+  )
+  for (const candidate of batch.candidates) {
+    for (const ref of candidate.assets ?? []) {
+      if (ref.kind === 'managed-root-file' && ref.field === 'cover')
+        return defaultNfoFileStore.readBytes(ref.capability, 24 * 1024 * 1024)
+    }
+  }
+  return null
 }
 
 function referencePath(directory: string, reference: string): string {
@@ -195,7 +211,7 @@ function actorFallbacks(directory: string, name: string): string[] {
 }
 
 function collectLocalAssets(input: {
-  model: NormalizedNfoArtifact
+  model: Pick<NormalizedNfoArtifact,'coverReferences' | 'sampleReferences'>
   actors: NormalizedNfoArtifact['actors']
   anchorPath: string
   root: Readonly<MediaLibraryRoot>
@@ -281,6 +297,18 @@ function collectLocalAssets(input: {
   return { assets, warnings }
 }
 
+function applyAssetReferences(assets: MetadataAssetRef[], result: ScrapeResult) {
+  // Application and pending confirmation use these references to preserve
+  // image cardinality. They are opaque labels, never filesystem authority.
+  for (const asset of assets) {
+    if (asset.kind !== 'managed-root-file') continue
+    const reference = `managed-root-file:${asset.field}-${asset.position}:${encodeURIComponent(asset.filename)}`
+    if (asset.field === 'cover') result.coverUrl = reference
+    else if (asset.field === 'samples') (result.sampleImageUrls ??= []).push(reference)
+    else if (result.actresses?.[asset.position]) result.actresses[asset.position].avatarUrl = reference
+  }
+}
+
 function hasProjectedContent(result: ScrapeResult, assets: MetadataAssetRef[]): boolean {
   return Object.keys(result).some((key) => key !== 'code') || assets.length > 0
 }
@@ -323,6 +351,7 @@ export class LocalNfoSourceAdapter implements VideoMetadataSource {
       return {
         status: 'found',
         code: parsed.model.code,
+        title: parsed.model.title,
         warnings: [...warnings, ...parsed.warnings.map((warning) => warning.message)]
       }
     } catch (error) {
@@ -342,7 +371,7 @@ export class LocalNfoSourceAdapter implements VideoMetadataSource {
     anchors: readonly LocalNfoAnchor[]
   ): Promise<MetadataCandidateBatch> {
     if (request.target.kind !== 'video') return { candidates: [], warnings: [] }
-    const targetCode = normalizeVideoCode(request.target.code)
+    const targetCode = request.target.code ? normalizeVideoCode(request.target.code) : ''
     const selectedFields = new Set(
       request.fields.filter((field) =>
         (LOCAL_NFO_SUPPORTED_FIELDS as readonly VideoScrapeField[]).includes(field)
@@ -376,6 +405,20 @@ export class LocalNfoSourceAdapter implements VideoMetadataSource {
         fileStore: this.options.fileStore
       })
       warnings.push(...located.warnings.map((warning) => warning.message))
+      if (!targetCode && located.status === 'missing') {
+        const local = collectLocalAssets({
+          model:{coverReferences:[], sampleReferences:[]},actors:[],anchorPath:anchor.anchorPath,
+          root:anchor.root,directoryVideoCodes:anchor.directoryVideoCodes,fileStore:this.options.fileStore,selectedFields
+        })
+        warnings.push(...local.warnings)
+        if (!local.assets.length) continue
+        const result: ScrapeResult = {code:''}
+        applyAssetReferences(local.assets,result)
+        candidates.push({ result, assets:local.assets, evidence:{
+          kind:'local-nfo',sourceId:LOCAL_NFO_SOURCE_ID,sourceName:LOCAL_NFO_SOURCE_NAME
+        } })
+        continue
+      }
       if (located.status !== 'found' || !located.capability || !located.physicalKey) continue
       if (seenPhysicalNfo.has(located.physicalKey)) continue
       seenPhysicalNfo.add(located.physicalKey)
@@ -388,7 +431,7 @@ export class LocalNfoSourceAdapter implements VideoMetadataSource {
         continue
       }
       warnings.push(...parsed.warnings.map((warning) => warning.message))
-      const candidateCode = parsed.model.code ?? targetCode
+      const candidateCode = targetCode ? parsed.model.code ?? targetCode : ''
       if (candidateCode !== targetCode) {
         warnings.push('NFO 番号与目标影片不一致，已跳过')
         continue
@@ -439,15 +482,7 @@ export class LocalNfoSourceAdapter implements VideoMetadataSource {
         selectedFields
       })
       warnings.push(...localAssets.warnings)
-      // Application and pending confirmation use these references to preserve
-      // image cardinality. They are opaque labels, never filesystem authority.
-      for (const asset of localAssets.assets) {
-        if (asset.kind !== 'managed-root-file') continue
-        const reference = `managed-root-file:${asset.field}-${asset.position}:${encodeURIComponent(asset.filename)}`
-        if (asset.field === 'cover') result.coverUrl = reference
-        else if (asset.field === 'samples') (result.sampleImageUrls ??= []).push(reference)
-        else if (result.actresses?.[asset.position]) result.actresses[asset.position].avatarUrl = reference
-      }
+      applyAssetReferences(localAssets.assets,result)
       if (!hasProjectedContent(result, localAssets.assets)) continue
       candidates.push({
         result,

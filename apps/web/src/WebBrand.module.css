@@ -2,37 +2,23 @@
 .root {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  font-size: 23px;
-  letter-spacing: -0.05em;
-  font-weight: 750;
   flex-shrink: 0;
 }
 
-.mark {
-  width: 32px;
-  height: 32px;
-  display: block;
-  flex: 0 0 auto;
-  object-fit: contain;
+.wordmark {
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
-.description {
-  font-weight: 400;
-  font-size: 12px;
-  color: var(--text-muted);
-  letter-spacing: 0.03em;
-  margin-left: 10px;
+.wordmark > span {
+  color: var(--text-accent);
 }
 
-@media (width <= 1100px) {
-  .description {
-    display: none;
-  }
-}
-
-@media (width <= 760px) {
-  .root {
-    font-size: 22px;
+@media (pointer: coarse) {
+  .root[href] {
+    min-height: 48px;
   }
 }

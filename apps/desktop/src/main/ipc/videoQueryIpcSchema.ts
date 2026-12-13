@@ -1,3 +1,4 @@
+import { PLAYBACK_FILTERS } from '@shared/videoTypes'
 import { z } from 'zod'
 import {
   MEDIA_LIBRARY_DEFAULT_SORTS,
@@ -39,6 +40,7 @@ const videoQueryShape = {
   directorId: positiveSafeInteger.optional(),
   codePrefix: z.string().trim().max(100).optional(),
   resourceKinds: uniqueResourceKinds.optional(),
+  playback: z.enum(PLAYBACK_FILTERS).optional(),
   pendingScrape: z.enum(['all', 'pending', 'none']).optional(),
   sortBy: z.enum([...MEDIA_LIBRARY_DEFAULT_SORTS, 'external_rating']).optional(),
   sortDir: z.enum(MEDIA_LIBRARY_SORT_DIRECTIONS).optional(),

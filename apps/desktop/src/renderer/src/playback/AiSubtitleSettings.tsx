@@ -1,22 +1,29 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { ChevronRight, CircleCheck, Download, ScrollText, Settings2, Sparkles, Trash2 } from 'lucide-react'
 import type { AiSubtitleSnapshot } from '@shared/desktop/aiSubtitles'
 import type { PlaybackSnapshot } from '@shared/desktop/playback'
 import { useAiSubtitles, type AiSubtitleController } from './useAiSubtitles'
 import Button from '../components/Button'
 import SelectControl from '../components/SelectControl'
 import { playbackTime } from './playbackTime'
-import styles from './AiSubtitleSettings.module.css'
 import { useLocalModels } from '../components/settings/useLocalModels'
-import SubtitleTasksButton from './SubtitleTasksButton'
+import IconButton from '../components/IconButton'
+import Switch from '../components/Switch'
+import { UI_ICON, UI_ICON_MD } from '../components/iconDefaults'
+import PlaybackSettingsSection from './PlaybackSettingsSection'
+import styles from './PlaybackSettings.module.css'
 
 export default function AiSubtitleSettings({ playback, onOpenModels, controller }: {
   playback: PlaybackSnapshot
   controller?: AiSubtitleController
   onOpenModels: (sessionId: string) => Promise<void>
 }): JSX.Element {
-  const { state: models } = useLocalModels()
+  const statusId = useId()
+  const detailsId = useId()
+  const [showDetails, setShowDetails] = useState(false)
   const fallback = useAiSubtitles(controller ? null : playback.sessionId)
-  const { state, pending, busy: commandBusy, error: commandError, enabled, execute } = controller ?? fallback
+  const subtitles = controller ?? fallback
+  const { state, pending, busy: commandBusy, error: commandError, enabled, execute } = subtitles
   const [navigationBusy, setBusy] = useState(false)
   const [navigationError, setError] = useState<string | null>(null)
   const busy = commandBusy || navigationBusy
@@ -36,62 +43,117 @@ export default function AiSubtitleSettings({ playback, onOpenModels, controller 
     finally { if (revision === request.current.revision) setBusy(false) }
   }
   const saved = state?.savedSubtitle
-  const savedLabel = saved?.output === 'japanese' ? '日语' : '日中双语'
-  const status = !state ? '正在读取状态'
-    : saved?.active ? `正在显示已保存的${savedLabel} AI 字幕`
-      : saved && pending === 'start' ? '正在开启 AI 字幕'
-        : !enabled && saved ? `可使用已保存的${savedLabel} AI 字幕`
-    : !enabled ? state.installed ? '字幕模型与运行依赖已就绪' : '请在字幕模型设置中选择模型并下载所需文件'
-      : state.taskStatus === 'queued' ? '任务排队中'
-        : state.taskStatus === 'paused' ? '生成已暂停，已生成部分仍可使用'
-          : state.taskStatus === 'saving' ? '正在保存完整字幕'
-            : state.taskStatus === 'completed' ? '完整字幕已保存'
-      : state.phase === 'preparing' ? '正在准备当前音轨'
-        : state.phase === 'recognizing' ? `正在识别 ${playbackTime(state.activeStart ?? 0)} 附近的日语`
-          : state.phase === 'translating' ? `正在翻译 ${playbackTime(state.activeStart ?? 0)} 附近的对白`
-            : state.phase === 'error' ? '部分字幕未完成，可重试'
-              : '已生成字幕可播放'
-  const modelLabel = (ref: { model: string; variant: string } | undefined): string => {
-    const model = models?.models.find(item => item.id === ref?.model)
-    const variant = model?.variants.find(item => item.id === ref?.variant)
-    return model ? `${model.name} · ${variant?.precision ?? '未选择精度'}` : '正在读取模型配置'
-  }
-  return <section className={styles.root} aria-label="离线 AI 日中字幕">
-    <div className={styles.heading}>AI 日中字幕</div>
-    <p className={styles.note}>日语识别：{modelLabel(models?.usage.subtitleRecognition)}；中文翻译：{modelLabel(models?.usage.subtitleTranslation)}。</p>
-    <p className={styles.note}>音频与字幕文本留在本机。</p>
-    <p className={styles.note}>首次生成需要等待，可先暂停预生成；识别与译文可能有误。</p>
-    <div className={styles.actions}>
-      {playback.source === 'local' && <SubtitleTasksButton target={playback.target} label="字幕管理" />}
-      <Button size="sm" disabled={busy} onClick={() => void openModels()}>字幕模型设置</Button>
-      <Button size="sm" disabled={busy} onClick={() => void execute({ action: 'view-log' })}>查看日志</Button>
-    </div>
-    {state?.supported === false && !saved ? <p className={styles.note}>当前平台无法运行内置字幕模型，请在模型设置中查看运行环境。</p> : <>
-      <div className={styles.actions}>
-        {(state?.installed || saved) && <Button size="sm" variant={enabled ? 'default' : 'primary'}
-          disabled={!enabled && (busy || !saved && (!playback.seekable || playback.duration == null || playback.phase === 'error'))}
-          onClick={() => void execute({ action: enabled ? 'stop' : 'start' })}>{enabled ? playback.source === 'local' ? '关闭 AI 字幕显示' : '停止 AI 字幕' : '开启 AI 字幕'}</Button>}
-        {enabled && state?.error && <Button size="sm" disabled={busy} onClick={() => void execute({ action: 'retry' })}>重试未完成字幕</Button>}
-      </div>
-      <p className={styles.status} role="status" aria-live="polite">{status}</p>
-      {state?.taskStatus && <p className={styles.note}>{state.taskStatus === 'completed' ? '字幕已保存，可在字幕管理中查看' : state.taskStatus === 'awaiting-save' ? '生成完成，等待保存，请打开字幕管理处理' : state.taskStatus === 'paused' ? '生成已暂停，可在任务中继续' : '可在任务中心查看和管理后台字幕任务'}</p>}
-      {enabled && !saved?.active && <p className={styles.note}>已识别 {playbackTime(state?.recognizedSeconds ?? 0)} · 已翻译 {playbackTime(state?.translatedSeconds ?? 0)} / {playbackTime(playback.duration ?? 0)}</p>}
-      {state?.installed && !saved?.active && <>
-        <label className={styles.field}>AI 字幕显示<SelectControl value={state.display} aria-label="AI 字幕显示" disabled={busy}
+  const liveInference = playback.source === 'direct' || (playback.source !== 'local' && !!state?.enabled && !state.taskId && !saved?.active)
+  const unsupported = state?.supported === false && !saved && !enabled
+  const canGenerate = playback.seekable && playback.duration != null && playback.phase !== 'opening' && playback.phase !== 'error'
+  const canStart = !!saved || !!state?.installed && !unsupported && canGenerate
+  const generating = enabled && !saved?.active && !(saved && pending === 'start')
+  const stopLabel = liveInference ? '停止 AI 字幕' : '关闭 AI 字幕显示'
+  return <PlaybackSettingsSection icon={Sparkles} title="AI 日中字幕" label="离线 AI 日中字幕" trailing={
+    <Switch aria-label="AI 日中字幕" aria-describedby={statusId}
+      title={enabled ? stopLabel : '开启 AI 字幕'} checked={enabled}
+      disabled={pending === 'stop' || !enabled && (busy || !canStart)}
+      onChange={() => void execute({ action: enabled ? 'stop' : 'start' })} />
+  }>
+    <p className={styles.status} role="status" id={statusId}>
+      {saved && <CircleCheck {...UI_ICON_MD} />}{subtitleStatus(subtitles, canGenerate)}
+    </p>
+    {(error || state?.error) && <p className={styles.error} role="alert">{error || state?.error}</p>}
+    {enabled && state?.error && <Button size="sm" disabled={busy}
+      onClick={() => void execute({ action: 'retry' })}>重试未完成字幕</Button>}
+    {generating && state && <GenerationProgress state={state} duration={playback.duration} />}
+    {!unsupported && state?.installed && !saved?.active && <>
+      <div className={styles.fields}>
+        <label>显示语言<SelectControl value={state.display} aria-label="AI 字幕显示" disabled={busy}
           onChange={event => void execute({ action: 'display', value: event.target.value as AiSubtitleSnapshot['display'] })}>
           <option value="bilingual">中日双语</option><option value="chinese">仅中文</option><option value="japanese">仅日语</option>
         </SelectControl></label>
-        <label className={styles.field}>AI 字幕字号<SelectControl value={state.fontSize} aria-label="AI 字幕字号" disabled={busy}
+        <label>AI 字号<SelectControl value={state.fontSize} aria-label="AI 字幕字号" disabled={busy}
           onChange={event => void execute({ action: 'font-size', value: Number(event.target.value) })}>
-          {[28, 34, 42, 50, 60].map(size => <option key={size} value={size}>{size}</option>)}
+          {[...new Set([28, 34, 42, 50, 60, state.fontSize])].sort((a, b) => a - b).map(size => <option key={size} value={size}>{size}</option>)}
         </SelectControl></label>
-        <div className={styles.actions}>
-          <Button size="sm" disabled={busy || !enabled || !state.recognizedSeconds} onClick={() => void execute({ action: 'export' })}>导出已生成字幕</Button>
-          {playback.source !== 'local' && <Button size="sm" disabled={busy || !enabled || state.phase === 'preparing'} onClick={() => void execute({ action: 'clear-cache' })}>清除本片缓存</Button>}
-        </div>
-        <p className={styles.note}>{playback.source === 'local' ? '跳转后优先生成新位置；关闭显示或播放器会保留任务，生成完成后保存到影片目录。' : '跳转后优先生成新位置，未译完时先显示日语；停止 AI 字幕后恢复此前字幕。'}</p>
-      </>}
+      </div>
+      {generating && <div className={styles.actions}>
+        <Button size="sm" disabled={busy || !state.recognizedSeconds} aria-label="导出已生成字幕"
+          onClick={() => void execute({ action: 'export' })}><Download {...UI_ICON_MD} />导出字幕</Button>
+        {liveInference && <Button size="sm" disabled={busy || state.phase === 'preparing'} aria-label="清除本片缓存"
+          onClick={() => void execute({ action: 'clear-cache' })}><Trash2 {...UI_ICON_MD} />清除缓存</Button>}
+      </div>}
     </>}
-    {(error || state?.error) && <p className={styles.error} role="alert">{error || state?.error}</p>}
-  </section>
+    <div className={styles.tools}>
+      <button type="button" className={styles.disclosure} aria-expanded={showDetails} aria-controls={detailsId}
+        onClick={() => setShowDetails(value => !value)}>
+        <ChevronRight {...UI_ICON_MD} />模型与生成说明
+      </button>
+      <IconButton label="查看日志" icon={<ScrollText {...UI_ICON} />} disabled={busy}
+        onClick={() => void execute({ action: 'view-log' })} />
+      <IconButton label="字幕模型设置" icon={<Settings2 {...UI_ICON} />} disabled={busy}
+        onClick={() => void openModels()} />
+    </div>
+    <div hidden={!showDetails} className={styles.details} id={detailsId}>
+      {showDetails && <ModelDetails />}
+      <p>音频与字幕文本留在本机。首次生成时可暂停播放，让字幕先生成。识别和翻译可能有误。</p>
+      <p>{liveInference ? '跳转后优先处理新位置，翻译完成前先显示日语。停止 AI 字幕后恢复原字幕。'
+        : '跳转后优先处理新位置。关闭显示或播放器后，任务仍会在后台生成字幕，完成后保存到资源同目录。可在任务中心查看进度。'}</p>
+    </div>
+  </PlaybackSettingsSection>
+}
+
+function subtitleStatus({ state, enabled, pending }: AiSubtitleController, canGenerate: boolean): string {
+  if (!state) return '正在读取字幕状态…'
+  const saved = state.savedSubtitle
+  if (saved) {
+    const language = saved.output === 'japanese' ? '日语' : '日中双语'
+    if (saved.active) return `正在显示已保存的${language} AI 字幕`
+    if (pending === 'start') return '正在加载已保存的字幕…'
+    if (!enabled) return `可使用已保存的${language} AI 字幕`
+  }
+  if (!enabled) {
+    if (!state.supported) return '当前平台不支持生成字幕，可在模型设置中查看运行环境。'
+    if (!state.installed) return '请在字幕模型设置中选择并下载模型。'
+    return canGenerate ? '模型已就绪，开启后自动生成字幕。' : '生成字幕需要已知时长且可定位的影片。'
+  }
+  switch (state.taskStatus) {
+    case 'queued': return '正在排队，稍后开始生成'
+    case 'paused': return '生成已暂停，可在任务中心继续'
+    case 'saving': return '正在保存完整字幕'
+    case 'awaiting-save': return '等待保存，请在字幕管理中处理'
+    case 'completed': return '字幕已保存，可在字幕管理中查看'
+    case 'failed': return '部分字幕未完成'
+  }
+  if (pending === 'start') return '正在准备当前音轨'
+  switch (state.phase) {
+    case 'preparing': return '正在准备当前音轨'
+    case 'recognizing': return `正在识别 ${playbackTime(state.activeStart ?? 0)} 附近的日语`
+    case 'translating': return `正在翻译 ${playbackTime(state.activeStart ?? 0)} 附近的对白`
+    case 'error': return '部分字幕未完成'
+    default: return '已生成字幕可播放'
+  }
+}
+
+function ModelDetails(): JSX.Element {
+  const { state: models, error: modelsError } = useLocalModels()
+  const modelLabel = (ref: { model: string; variant: string } | undefined): string => {
+    if (!models) return modelsError ? '读取失败' : '读取中…'
+    const model = models.models.find(item => item.id === ref?.model)
+    const variant = model?.variants.find(item => item.id === ref?.variant)
+    return model ? `${model.name} · ${variant?.precision ?? '未选择精度'}` : '未选择'
+  }
+  return <dl>
+    <dt>日语识别</dt><dd>{modelLabel(models?.usage.subtitleRecognition)}</dd>
+    <dt>中文翻译</dt><dd>{modelLabel(models?.usage.subtitleTranslation)}</dd>
+  </dl>
+}
+
+function GenerationProgress({ state, duration }: { state: AiSubtitleSnapshot; duration: number | null }): JSX.Element {
+  const total = state.duration ?? duration
+  return <div className={styles.progress} role="group" aria-label="AI 字幕生成进度">
+    {([['已识别', state.recognizedSeconds], ['已翻译', state.translatedSeconds]] as const).map(([label, seconds]) =>
+      <div key={label}>
+        <span>{label}</span>
+        {total != null && total > 0 && <progress aria-label={label} max={total} value={Math.min(seconds, total)} />}
+        <span>{playbackTime(seconds)}</span>
+      </div>)}
+    {total != null && total > 0 && <span>影片时长 {playbackTime(total)}</span>}
+  </div>
 }

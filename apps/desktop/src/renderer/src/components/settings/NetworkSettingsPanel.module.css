@@ -1,12 +1,12 @@
 .panel {
-  display: grid;
   min-width: 0;
-  gap: var(--settings-gap);
   container-type: inline-size;
 }
 
-.defaultHeader {
-  margin-bottom: var(--settings-gap);
+.features {
+  margin-top: var(--settings-card-pad-y);
+  padding-top: var(--settings-card-pad-y);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .defaultConnection {

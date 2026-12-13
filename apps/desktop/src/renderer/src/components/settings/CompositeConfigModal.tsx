@@ -1,6 +1,5 @@
-import TextInput from '../TextInput'
-import SettingsActionLabel from './SettingsActionLabel'
 import { useMemo, useRef, useState } from 'react'
+import { Layers, SlidersHorizontal, Undo2 } from 'lucide-react'
 import {
   ACTRESS_SCRAPE_FIELD_OPTIONS,
   VIDEO_SCRAPE_FIELD_OPTIONS,
@@ -10,7 +9,10 @@ import {
 import Modal from '../Modal'
 import Button from '../Button'
 import SelectControl from '../SelectControl'
+import TextInput from '../TextInput'
+import { UI_ICON_COMPACT, UI_ICON_MD } from '../iconDefaults'
 import { useSettingsFormGuard } from '../../settings/SettingsLeaveGuard'
+import SettingsActionLabel from './SettingsActionLabel'
 import type { CompositeEditState, PluginKind } from './PluginConfigModals'
 import styles from './CompositeConfigModal.module.css'
 
@@ -50,8 +52,12 @@ export default function CompositeConfigModal({
   const [undo, setUndo] = useState<Record<string, string> | null>(null)
   const [notice, setNotice] = useState('')
   const selected = readySources.find((source) => source.name === baseSource)
-  const supported = fields.filter((field) => selected?.supportedFields.includes(field.id))
+  const changes = fields.filter(
+    (field) => selected?.supportedFields.includes(field.id) && mapping[field.id] !== baseSource
+  )
+  const replacements = changes.filter((field) => mapping[field.id]).length
   const assigned = fields.filter((field) => Boolean(mapping[field.id]))
+  const sourceCount = new Set(assigned.map((field) => mapping[field.id])).size
   const invalid = assigned.filter(
     (field) =>
       !readySources.some(
@@ -77,19 +83,33 @@ export default function CompositeConfigModal({
     discard: () => {}
   })
   const problem = duplicate
-    ? '名称已被使用，请换一个名称。'
+    ? '组合名称已被使用，请换一个名称'
     : invalid.length
-      ? `请调整不可用来源：${invalid.map((field) => field.label).join('、')}。`
+      ? `有 ${invalid.length} 个字段的来源不可用，请重新选择`
       : null
   const canSave = dirty && Boolean(name.trim()) && assigned.length > 0 && !problem && !saving
+  function footerHint(): string {
+    if (problem) return problem
+    if (saving) return '正在保存…'
+    if (!name.trim()) return assigned.length ? '请填写组合名称' : '填写名称，并至少分配一个字段'
+    return assigned.length ? '保存后可在刮削时选用此组合' : '至少为一个字段选择来源'
+  }
+  function applyHint(): string {
+    if (!readySources.length) return '请先导入或配置可用的刮削插件'
+    if (notice) return notice
+    if (!selected) return '请选择可用插件'
+    if (!changes.length) return '该插件支持的字段均已分配给它'
+    if (replacements) return `将更新 ${changes.length} 个字段，其中 ${replacements} 个已有来源`
+    return '仅更新所选插件支持的字段，其余保持不变'
+  }
   const applySource = (): void => {
-    if (!selected || saving) return
+    if (!selected || !changes.length || saving) return
     setUndo({ ...mapping })
     setMapping((current) => ({
       ...current,
-      ...Object.fromEntries(supported.map((field) => [field.id, selected.name]))
+      ...Object.fromEntries(changes.map((field) => [field.id, selected.name]))
     }))
-    setNotice(`已将 ${supported.length} 个字段设为 ${selected.name}，其余字段保持不变。`)
+    setNotice(`已更新 ${changes.length} 个字段的来源`)
   }
   const save = (): void => {
     if (!canSave) return
@@ -106,29 +126,26 @@ export default function CompositeConfigModal({
           ? `编辑组合插件：${plugin.name}`
           : `创建${kind === 'video' ? '影片' : '演员'}组合插件`
       }
-      hint="将不同插件擅长的字段组合使用。每个字段固定使用一个来源，未分配的字段跳过。"
+      hint="每个字段可选择一个来源，刮削时会跳过未分配的字段。"
       size="lg"
       layout="form"
+      className={styles.modal}
       bodyClassName={styles.body}
       busy={saving}
       onCancel={() => requestLeave(onCancel)}
       onConfirm={save}
       actions={
         <>
-          <span className={styles.footerHint}>
-            {saving
-              ? '正在保存…'
-              : !name.trim()
-                ? '填写名称，并至少分配一个字段'
-                : assigned.length === 0
-                  ? '至少为一个字段选择来源'
-                  : '保存后可在刮削时选用此组合'}
+          <span className={styles.footerHint} role={problem ? 'alert' : undefined}>
+            {footerHint()}
           </span>
           <Button disabled={saving} onClick={() => requestLeave(onCancel)}>
             取消
           </Button>
           <Button variant="primary" disabled={!canSave} onClick={save}>
-            <SettingsActionLabel reserve="保存更改">{saving ? '保存中…' : plugin ? '保存更改' : '创建组合'}</SettingsActionLabel>
+            <SettingsActionLabel reserve="保存更改">
+              {saving ? '保存中…' : plugin ? '保存更改' : '创建组合'}
+            </SettingsActionLabel>
           </Button>
         </>
       }
@@ -158,14 +175,41 @@ export default function CompositeConfigModal({
           />
         </label>
       </div>
-      <section className={styles.quickStart} aria-label="批量设置来源">
-        <h4>1. 先应用一个插件</h4>
+      <section className={styles.section} aria-label="批量分配">
+        <div className={styles.sectionHead}>
+          <h4>
+            <Layers {...UI_ICON_COMPACT} />
+            批量分配
+            <small>可选</small>
+          </h4>
+          <div className={styles.applyStatus}>
+            <span role="status">{applyHint()}</span>
+            {undo && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={saving}
+                onClick={() => {
+                  setMapping(undo)
+                  setUndo(null)
+                  setNotice('已撤销上次批量应用')
+                }}
+              >
+                <Undo2 {...UI_ICON_MD} />
+                撤销应用
+              </Button>
+            )}
+          </div>
+        </div>
         <div className={styles.applyRow}>
           <SelectControl
-            aria-label="起始插件"
+            aria-label="批量分配来源"
             value={baseSource}
             disabled={saving || readySources.length === 0}
-            onChange={(event) => setBaseSource(event.target.value)}
+            onChange={(event) => {
+              setBaseSource(event.target.value)
+              setNotice('')
+            }}
           >
             {!selected ? <option value={baseSource}>请选择可用插件</option> : null}
             {sources.map((source) => (
@@ -181,51 +225,42 @@ export default function CompositeConfigModal({
               </option>
             ))}
           </SelectControl>
-          <Button size="sm" disabled={!selected || saving} onClick={applySource}>
-            应用到支持字段
+          <Button size="sm" disabled={!changes.length || saving} onClick={applySource}>
+            批量应用
           </Button>
         </div>
-        <p>
-          {readySources.length === 0
-            ? '暂无可用来源，请先返回导入或配置一个刮削插件。'
-            : `将替换其支持的 ${supported.length} 个字段来源；不支持的字段保留原设置。`}
-        </p>
-        <div className={styles.applyStatus}>
-          <span role="status">{notice || '应用后，可以在下方将个别字段改为其他来源。'}</span>
-          {undo ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={saving}
-              onClick={() => {
-                setMapping(undo)
-                setUndo(null)
-                setNotice('已撤销上次批量应用。')
-              }}
-            >
-              撤销应用
-            </Button>
-          ) : null}
-        </div>
       </section>
-      <section aria-label="字段来源">
+      <section className={styles.section} aria-label="按字段分配">
         <div className={styles.sectionHead}>
-          <h4>2. 按字段微调</h4>
-          <span>
-            已分配 {assigned.length}/{fields.length} · 使用{' '}
-            {new Set(assigned.map((field) => mapping[field.id])).size} 个插件
+          <h4>
+            <SlidersHorizontal {...UI_ICON_COMPACT} />
+            按字段分配
+          </h4>
+          <span className={styles.summary}>
+            已分配 <strong>{assigned.length}/{fields.length}</strong>
+            {sourceCount > 0 && ` · 使用 ${sourceCount} 个插件`}
           </span>
         </div>
         <div className={styles.mapping}>
           {fields.map((field) => {
             const value = mapping[field.id] ?? ''
             const missing = value && !sources.some((source) => source.name === value)
+            const unavailable = invalid.some((item) => item.id === field.id)
             return (
-              <label key={field.id} className={styles.mappingRow}>
+              <label
+                key={field.id}
+                className={styles.mappingRow}
+                data-assigned={Boolean(value) || undefined}
+              >
                 <span>{field.label}</span>
                 <SelectControl
                   aria-label={`${field.label}来源`}
-                  aria-invalid={invalid.some((item) => item.id === field.id) || undefined}
+                  aria-invalid={unavailable || undefined}
+                  variant="inline"
+                  buttonClassName={styles.sourceButton}
+                  title={value || undefined}
+                  menuMinWidth={200}
+                  displayLabel={value ? undefined : '不采集'}
                   value={value}
                   disabled={saving}
                   onChange={(event) => {
@@ -262,11 +297,6 @@ export default function CompositeConfigModal({
           })}
         </div>
       </section>
-      {problem ? (
-        <p className={styles.error} role="alert">
-          {problem}
-        </p>
-      ) : null}
     </Modal>
   )
 }

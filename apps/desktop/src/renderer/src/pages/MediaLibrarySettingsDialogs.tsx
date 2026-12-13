@@ -6,6 +6,7 @@ import type {
   MediaLibraryDetail,
   MediaLibraryRoot,
   MediaLibraryRootMigrationPreview,
+  MediaLibraryRootRemountPreview,
   MediaLibrarySummary
 } from '@shared/mediaLibraryTypes'
 import ConfirmModal from '../components/ConfirmModal'
@@ -18,6 +19,7 @@ export type MediaLibrarySettingsBusyAction =
   | 'config'
   | 'add-root'
   | 'root-state'
+  | 'remount-root'
   | 'remove-root'
   | 'cancel-root-removal'
   | 'migrate-root-preview'
@@ -44,6 +46,53 @@ export interface RootMigrationState {
   root: MediaLibraryRoot
   targetLibraryId: number
   preview: MediaLibraryRootMigrationPreview | null
+}
+
+export function RootRemountDialog({
+  preview, busy, disabled, onCancel, onConfirm
+}: {
+  preview: MediaLibraryRootRemountPreview
+  busy: boolean
+  disabled: boolean
+  onCancel: () => void
+  onConfirm: () => void
+}): JSX.Element {
+  return (
+    <ConfirmModal
+      title="重新确认挂载"
+      size="md"
+      confirmText="确认并启用"
+      busy={busy}
+      confirmDisabled={disabled}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    >
+      <div className={styles.confirmBody}>
+        <p className={`${styles.remountPath} copyable-text`}>{preview.path}</p>
+        <p className={styles.confirmText}>
+          路径和目录编号一致，设备号由 {preview.previousDeviceId} 变为 {preview.currentDeviceId}。
+          请确认当前挂载的是原来的磁盘或网络共享。
+        </p>
+        <dl className={styles.impactGrid}>
+          <div className={styles.impactItem}>
+            <dt className={styles.impactTerm}>影片资源</dt>
+            <dd className={styles.impactValue}>{preview.resourceCount}</dd>
+          </div>
+          <div className={styles.impactItem}>
+            <dt className={styles.impactTerm}>待确认资源</dt>
+            <dd className={styles.impactValue}>{preview.pendingScanResourceCount}</dd>
+          </div>
+          <div className={styles.impactItem}>
+            <dt className={styles.impactTerm}>无法识别记录</dt>
+            <dd className={styles.impactValue}>{preview.unrecognizedFileCount}</dd>
+          </div>
+        </dl>
+        <p className={styles.migrationNotice}>
+          确认后将更新设备号并启用目录，保留所有关联记录。下次扫描时再同步文件变化。
+        </p>
+      </div>
+    </ConfirmModal>
+  )
 }
 
 export function MediaLibrarySettingsDialogs({
@@ -91,6 +140,8 @@ export function MediaLibrarySettingsDialogs({
     <>
       {rootRemoval ? (
         <ConfirmModal
+          size="md"
+          layout={rootRemoval.kind === 'cleanup' ? 'compact-form' : 'content'}
           title={
             rootRemoval.kind === 'cleanup'
               ? '移除来源目录'
@@ -114,6 +165,7 @@ export function MediaLibrarySettingsDialogs({
               <>
                 <p className={styles.confirmText}>
                   将在下一次安全扫描中清理该来源的资源记录；磁盘上的源文件不会被删除。
+                  {library.productionType === 'personal' && '失去全部资源的个人影片及其清单引用也将删除。'}
                 </p>
                 <dl className={styles.impactGrid}>
                   <div className={styles.impactItem}>
@@ -129,7 +181,7 @@ export function MediaLibrarySettingsDialogs({
                     </dd>
                   </div>
                   <div className={styles.impactItem}>
-                    <dt className={styles.impactTerm}>可能无资源的影片</dt>
+                    <dt className={styles.impactTerm}>{library.productionType === 'personal' ? '将删除的影片' : '可能无资源的影片'}</dt>
                     <dd className={styles.impactValue}>
                       {rootRemoval.preview.videosBecomingResourceLess}
                     </dd>
@@ -169,6 +221,7 @@ export function MediaLibrarySettingsDialogs({
       {rootMigration ? (
         <ConfirmModal
           title="迁移来源目录"
+          layout="picker"
           size="md"
           confirmText={rootMigration.preview ? '确认迁移' : '读取影响'}
           busy={busy === 'migrate-root-preview' || busy === 'migrate-root'}
@@ -313,6 +366,8 @@ export function MediaLibrarySettingsDialogs({
       {deleteConfirmOpen && deletePreview ? (
         <ConfirmModal
           title="永久删除媒体库"
+          size="md"
+          layout="picker"
           confirmText="永久删除"
           danger
           busy={busy === 'delete'}
@@ -332,9 +387,10 @@ export function MediaLibrarySettingsDialogs({
               此操作无法撤销。请输入媒体库名称“{deletePreview.name}”继续。
             </p>
             <p className={styles.confirmText}>
-              将删除该库的成员关系、资源记录、待确认项和扫描数据；本地与 STRM
-              源文件仍保留。仅属于该库的 {deletePreview.exclusiveVideoCount}{' '}
-              部影片资料会变为未归属，不会永久删除全局影片。
+              将删除该库的成员关系、资源记录、待确认项和扫描数据。保留本地与 STRM 源文件。
+              {library.productionType === 'personal'
+                ? `将永久删除本库 ${deletePreview.exclusiveVideoCount} 部个人影片的资料和清单引用。`
+                : `仅属于该库的 ${deletePreview.exclusiveVideoCount} 部影片资料会变为未归属。`}
             </p>
             <dl className={styles.impactGrid}>
               <div className={styles.impactItem}>

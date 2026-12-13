@@ -20,51 +20,39 @@ function buildRoots(): string[] {
   ]
 }
 
-/** Absolute path to the master 1024 PNG, if present. */
-export function resolveAppIconPath(): string | null {
-  const names = ['icon.png']
-  for (const root of resourceRoots()) {
-    for (const name of names) {
-      const candidate = path.join(root, name)
-      if (existsSync(candidate)) return candidate
-    }
+function loadIcon(roots: string[], name: string): NativeImage | undefined {
+  for (const root of roots) {
+    const file = path.join(root, name)
+    if (!existsSync(file)) continue
+    const icon = nativeImage.createFromPath(file)
+    if (!icon.isEmpty()) return icon
   }
-  return null
+  return undefined
 }
 
 /** Window / taskbar icon. Windows prefers multi-size .ico. */
 export function resolveWindowIcon(): NativeImage | undefined {
+  if (process.platform === 'darwin') return undefined
   if (process.platform === 'win32') {
-    for (const root of buildRoots()) {
-      const ico = path.join(root, 'icon.ico')
-      if (!existsSync(ico)) continue
-      const image = nativeImage.createFromPath(ico)
-      if (!image.isEmpty()) return image
-    }
+    const ico = loadIcon(buildRoots(), 'icon.ico')
+    if (ico) return ico
   }
-
-  const png = resolveAppIconPath()
-  if (!png) return undefined
-  const image = nativeImage.createFromPath(png)
-  return image.isEmpty() ? undefined : image
+  return loadIcon(resourceRoots(), 'icon.png')
 }
 
-/** macOS dock icon; packaged builds should ship icon.icns via electron-builder. */
-export function resolveDockIcon(): NativeImage | undefined {
+export function resolveTrayIcon(): NativeImage | undefined {
   if (process.platform === 'darwin') {
-    for (const root of buildRoots()) {
-      const icns = path.join(root, 'icon.icns')
-      if (!existsSync(icns)) continue
-      const image = nativeImage.createFromPath(icns)
-      if (!image.isEmpty()) return image
-    }
+    const icon = loadIcon(resourceRoots(), 'trayTemplate.png')
+    icon?.setTemplateImage(true)
+    return icon
   }
-  return resolveWindowIcon()
+  const icon = resolveWindowIcon()
+  return process.platform === 'win32' ? icon : icon?.resize({ width: 24, height: 24 })
 }
 
-export function applyAppIcons(): void {
-  const dockIcon = resolveDockIcon()
-  if (process.platform === 'darwin' && dockIcon) {
-    app.dock?.setIcon(dockIcon)
-  }
+/** The packaged Dock icon is rendered by macOS from the app bundle. Only Electron.app needs an override. */
+export function applyDevelopmentDockIcon(): void {
+  if (process.platform !== 'darwin' || app.isPackaged) return
+  const icon = loadIcon(buildRoots(), 'icon-mac-dev.png') ?? loadIcon(resourceRoots(), 'icon.png')
+  if (icon) app.dock?.setIcon(icon)
 }

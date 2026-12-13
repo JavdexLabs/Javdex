@@ -1,13 +1,6 @@
-.modal[role='dialog'] {
-  width: min(760px, calc(100vw - 48px));
-  height: min(660px, calc(100vh - 48px));
-}
-
-.modal .body {
+.body {
   display: flex;
   min-height: 0;
-  overflow: hidden;
-  padding-inline-end: 0;
 }
 
 .shell {
@@ -225,10 +218,6 @@
 }
 
 @media (width <= 680px) {
-  .modal[role='dialog'] {
-    height: min(640px, calc(100vh - 32px));
-  }
-
   .dropzone {
     grid-template-columns: auto minmax(0, 1fr);
   }

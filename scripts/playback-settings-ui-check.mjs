@@ -5,7 +5,7 @@ import path from 'node:path'
 import { createServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import { chromium } from 'playwright-core'
-import { openPlaybackSettings, closePlaybackSettings, selectPlaybackSetting, playbackSettingLabels } from './playback-settings-ui.mjs'
+import { dockPlayback, stopPlayback, openPlaybackSettings, closePlaybackSettings, selectPlaybackSetting, playbackSettingLabels } from './playback-settings-ui.mjs'
 
 // Actual production PlaybackPanel; synthetic RPC only. No native media or
 // software packages are read/downloaded by this development regression.
@@ -36,7 +36,48 @@ try {
     }
     await page.getByRole('button', { name: '播放设置', exact: true }).waitFor()
     assert.deepEqual(errors, [], 'the actual production player must have initialized')
+    if (!fullscreen) {
+      const header = page.locator('[data-playback-session] > header')
+      const back = header.getByRole('button', { name: '返回', exact: true })
+      assert.equal(await header.getByRole('button').count(), 1)
+      assert.equal(await header.evaluate(el => getComputedStyle(el, '::after').content), 'none')
+      assert.ok(await back.evaluate(button => {
+        const icon = button.getBoundingClientRect()
+        const heading = button.nextElementSibling.getBoundingClientRect()
+        return icon.right < heading.left && Math.abs(icon.y + icon.height / 2 - heading.y - heading.height / 2) < 1
+      }), 'Back sits to the left and is centered on the two-line heading')
+    }
     await openPlaybackSettings(page)
+    if (viewport.width === 1000) {
+      const player = page.locator('[data-playback-session]')
+      const trigger = page.getByRole('button', { name: '音轨', exact: true })
+      const initial = await page.locator('html').getAttribute('data-theme')
+      const palette = el => {
+        const css = getComputedStyle(el)
+        return [css.colorScheme, css.backgroundImage, css.backgroundColor, css.color]
+      }
+      let day
+      for (const theme of ['glass-day', 'glass-night']) {
+        await page.evaluate(async theme => {
+          document.documentElement.dataset.theme = theme
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        }, theme)
+        await trigger.click()
+        const menu = page.getByRole('listbox')
+        assert.equal(await menu.getAttribute('data-control-surface'), 'playback')
+        assert.equal(await menu.evaluate(el => el.closest('[data-playback-session]') === null), true)
+        const colors = [await player.evaluate(palette), await menu.evaluate(palette)]
+        for (const [scheme, image] of colors) assert.deepEqual([scheme, image], ['dark', 'none'])
+        if (day) assert.deepEqual(colors, day, 'the viewing surface and its menu stay neutral in either shell tone')
+        day = colors
+        await page.keyboard.press('Escape')
+        assert.equal(await trigger.evaluate(el => el === document.activeElement), true)
+      }
+      await page.evaluate(theme => {
+        if (theme == null) delete document.documentElement.dataset.theme
+        else document.documentElement.dataset.theme = theme
+      }, initial)
+    }
     const audioLabels = await playbackSettingLabels(page, '音轨')
     assert.match(audioLabels.find(label => label.startsWith('Main')), /eng.*2 声道/)
     assert.match(audioLabels.find(label => label.startsWith('Dub')), /jpn.*6 声道/)
@@ -47,11 +88,22 @@ try {
     await selectPlaybackSetting(page, '章节', 'Ending')
     await selectPlaybackSetting(page, '字幕', /^Plain/)
     await selectPlaybackSetting(page, '字幕字号', '40')
+    const delay = page.getByRole('group', { name: '字幕延迟' })
+    const resetDelay = delay.getByRole('button', { name: '重置延迟' })
+    assert.equal(await resetDelay.isDisabled(), true)
+    await delay.getByRole('button', { name: '延后 0.5 秒' }).click()
+    await delay.getByText('0.5 秒', { exact: true }).waitFor()
+    await resetDelay.click()
+    await delay.getByText('0.0 秒', { exact: true }).waitFor()
+    await delay.getByRole('button', { name: '提前 0.5 秒' }).click()
+    await delay.getByText('-0.5 秒', { exact: true }).waitFor()
     await selectPlaybackSetting(page, '字幕', /^Bitmap/)
     assert.equal(await page.getByRole('button', { name: '字幕字号', exact: true }).isDisabled(), true)
     await selectPlaybackSetting(page, '字幕', /^Styled/)
     assert.equal(await page.getByRole('button', { name: '字幕字号', exact: true }).isDisabled(), true)
+    await page.getByText('自带样式', { exact: true }).waitFor()
     await selectPlaybackSetting(page, '字幕', '关闭字幕')
+    assert.equal(await delay.locator('button:enabled').count(), 0)
     await closePlaybackSettings(page)
     await closePlaybackSettings(page)
     await revealControls()
@@ -64,6 +116,7 @@ try {
       { kind: 'track', type: 'audio', id: 2 }, { kind: 'track', type: 'audio', id: null }, { kind: 'track', type: 'audio', id: 1 },
       { kind: 'speed', value: 1.5 }, { kind: 'seek', seconds: 24 },
       { kind: 'track', type: 'sub', id: 4 }, { kind: 'subtitle-size', value: 40 },
+      { kind: 'subtitle-delay', seconds: 0.5 }, { kind: 'subtitle-delay', seconds: 0 }, { kind: 'subtitle-delay', seconds: -0.5 },
       { kind: 'track', type: 'sub', id: 5 }, { kind: 'track', type: 'sub', id: 3 }, { kind: 'track', type: 'sub', id: null }
     ])
     await openPlaybackSettings(page)
@@ -107,15 +160,16 @@ try {
       await page.getByRole('button', { name: '退出全屏', exact: true }).click()
       await page.getByRole('button', { name: '全屏', exact: true }).click()
       await page.mouse.move(viewport.width / 2, 5)
-      await page.getByRole('button', { name: '收起到底栏', exact: true }).click()
+      await dockPlayback(page)
       await page.getByRole('button', { name: '恢复展开', exact: true }).click()
-      await page.getByRole('button', { name: '停止播放', exact: true }).click()
-      await page.getByRole('dialog', { name: '内置播放器', exact: true }).waitFor({ state: 'hidden' })
-      assert.deepEqual((await page.evaluate(() => window.fixtureCommands)).slice(10), [
+      await stopPlayback(page)
+      await page.locator('[data-playback-session]').waitFor({ state: 'detached' })
+      assert.deepEqual((await page.evaluate(() => window.fixtureCommands)).slice(commandsBeforeDismiss), [
         { kind: 'seek', seconds: 29 }, { kind: 'volume', value: 55 }, { kind: 'seek', relative: true, seconds: 5 },
         { kind: 'pause', paused: false }, { kind: 'pause', paused: true }, { kind: 'mute', muted: true },
         { kind: 'presentation', value: 'expanded' }, { kind: 'presentation', value: 'fullscreen' },
-        { kind: 'presentation', value: 'docked' }, { kind: 'presentation', value: 'expanded' }, { kind: 'stop' }
+        { kind: 'presentation', value: 'docked' }, { kind: 'presentation', value: 'expanded' },
+        { kind: 'presentation', value: 'docked' }, { kind: 'stop' }
       ])
     }
     assert.deepEqual(errors, [])
@@ -123,6 +177,28 @@ try {
     await page.close()
     }
   }
+  const narrow = await browser.newPage({ viewport: { width: 730, height: 720 }, reducedMotion: 'reduce' })
+  await narrow.goto(`http://127.0.0.1:${server.httpServer.address().port}/playback-settings.html?aiSubtitle=installed`)
+  for (const theme of ['light', 'graphite', 'glass-day', 'glass-night']) {
+    await narrow.evaluate(theme => { document.documentElement.dataset.theme = theme }, theme)
+    for (const [tab, headings] of [
+      ['播放', ['播放来源', '音轨', '播放控制']],
+      ['字幕', ['AI 日中字幕', '字幕轨道']],
+      ['信息', ['媒体信息', '解码与输出', '画面快捷键']]
+    ]) {
+      const settings = await openPlaybackSettings(narrow, tab)
+      const body = settings.getByRole('tabpanel', { name: tab, exact: true })
+      assert.deepEqual(await body.getByRole('heading').allTextContents(), headings)
+      assert.equal(await body.evaluate(el => el.scrollWidth <= el.clientWidth), true, `${theme}/${tab} fits narrow sidebar`)
+      if (tab === '信息') {
+        assert.equal(await body.locator('kbd').count(), 11)
+        assert.equal(await body.evaluate(el => el.scrollHeight <= el.clientHeight), true, `${theme} shows all shortcut rows`)
+      }
+    }
+  }
+  await narrow.close()
+  console.log('Narrow playback, subtitle and information tabs in classic and glass themes: PASS')
+
   for (const fullscreen of [false, true]) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/playback-settings.html?aiSubtitle=1${fullscreen ? '&fullscreen=1' : ''}`)
@@ -235,12 +311,22 @@ try {
     await page.keyboard.press('Tab')
     assert.equal(await speed.evaluate(element => document.activeElement === element), true, 'Tab skips the toolbar subtitle switch')
 
-    await openPlaybackSettings(page, '字幕')
-    await page.getByRole('button', { name: '开启 AI 字幕', exact: true }).focus()
+    const subtitleSettings = await openPlaybackSettings(page, '字幕')
+    const disclosure = subtitleSettings.getByRole('button', { name: '模型与生成说明' })
+    assert.equal(await disclosure.getAttribute('aria-expanded'), 'false')
+    await disclosure.click()
+    await subtitleSettings.getByText('日语识别', { exact: true }).waitFor()
+    await disclosure.click()
+    assert.equal(await subtitleSettings.getByText('日语识别', { exact: true }).isVisible(), false)
+    await page.getByRole('switch', { name: 'AI 日中字幕', checked: false, exact: true }).focus()
     await page.keyboard.press('Space')
-    await page.getByRole('button', { name: '关闭 AI 字幕显示', exact: true }).waitFor()
+    await page.getByRole('switch', { name: 'AI 日中字幕', checked: true, exact: true }).waitFor()
+    assert.equal(await aiSubtitle.isChecked(), true)
+    assert.equal(await subtitleSettings.getByRole('progressbar').count(), 2)
     await page.keyboard.press('Space')
-    await page.getByRole('button', { name: '开启 AI 字幕', exact: true }).waitFor()
+    await page.getByRole('switch', { name: 'AI 日中字幕', checked: false, exact: true }).waitFor()
+    assert.equal(await aiSubtitle.isChecked(), false)
+    assert.equal(await subtitleSettings.getByRole('progressbar').count(), 0)
     await closePlaybackSettings(page)
 
     if (fullscreen) await page.mouse.move(640, 795)
@@ -280,7 +366,7 @@ try {
   assert.equal(await savedPage.getByRole('group', { name: 'AI 字幕处理位置' }).count(), 0)
   await openPlaybackSettings(savedPage, '字幕')
   await savedPage.getByText('正在显示已保存的日中双语 AI 字幕', { exact: true }).waitFor()
-  await savedPage.getByRole('button', { name: '关闭 AI 字幕显示', exact: true }).click()
+  await savedPage.getByRole('switch', { name: 'AI 日中字幕', checked: true, exact: true }).click()
   await savedPage.getByText('可使用已保存的日中双语 AI 字幕', { exact: true }).waitFor()
   assert.equal(await savedSwitch.isChecked(), false)
   await savedPage.close()
@@ -288,8 +374,11 @@ try {
 
   const dockedPage = await browser.newPage({ viewport: { width: 1280, height: 800 } })
   await dockedPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/playback-settings.html`)
-  await dockedPage.getByRole('button', { name: '收起到底栏', exact: true }).click()
+  await dockedPage.getByRole('button', { name: '返回', exact: true }).press('Enter')
   await dockedPage.getByRole('region', { name: '内置播放器', exact: true }).waitFor()
+  await dockedPage.evaluate(() => { document.documentElement.dataset.theme = 'glass-day' })
+  assert.equal(await dockedPage.locator('[data-playback-session]').getAttribute('data-control-surface'), null)
+  assert.equal(await dockedPage.locator('[data-playback-session]').evaluate(el => getComputedStyle(el).colorScheme), 'light')
   await dockedPage.evaluate(() => document.activeElement?.blur())
   const dockedCommands = await dockedPage.evaluate(() => window.fixtureCommands.length)
   await dockedPage.keyboard.press('ArrowUp')

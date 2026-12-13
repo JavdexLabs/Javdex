@@ -39,3 +39,8 @@ export function isNormalizedLocalPathUnderRoot(
   const relative = path.relative(normalizedRoot, normalizedPath)
   return relative !== '' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
 }
+
+export function localFileStem(file: string) {
+  const {name,dir} = path.parse(file)
+  return {name, directory:dir}
+}

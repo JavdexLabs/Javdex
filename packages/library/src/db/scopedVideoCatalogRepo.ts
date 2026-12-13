@@ -1,3 +1,4 @@
+import { isPersonalLibrary } from './playbackVersions'
 import type Database from 'better-sqlite3'
 import type { CatalogScope } from '@shared/mediaLibraryTypes'
 import { normalizeVideoCode } from '@shared/videoCode'
@@ -12,9 +13,11 @@ import { getDb } from './database'
 import { createRevisionReadCache, type ReadCacheMemo } from './revisionReadCache'
 import { getVideoDetail } from './videoRepo'
 import { DEFAULT_EXTERNAL_RATING_SQL } from './externalRatingSql'
-import { videoClassificationSelectExtras } from './videoListProjection'
+import { cardPlaybackFields, cardPlaybackSelect, videoClassificationSelectExtras } from './videoListProjection'
 
 type ScopedVideoListRow = ScopedVideo & {
+  is_personal: number
+  playback_json: string
   resource_kinds_csv: string | null
   libraries_json: string
   has_pending_scrape: number | boolean
@@ -112,8 +115,13 @@ function scopeSql(scope: CatalogScope): ScopeSql {
   }
 }
 
+const memberVersions = `(SELECT COUNT(DISTINCT COALESCE(vr.version_key,vr.id))
+  FROM video_resources vr WHERE vr.video_id=v.id AND vr.library_id=scope_m.preferred_library_id)`
+
 function listProjection(): string {
   return `${videoClassificationSelectExtras('v')},
+    (SELECT production_type='personal' FROM media_libraries WHERE id=scope_m.preferred_library_id) AS is_personal,
+    ${cardPlaybackSelect('v', 'scope_m.preferred_library_id')},
     (SELECT resource.kind
      FROM video_resources resource
      WHERE resource.video_id = v.id
@@ -163,6 +171,21 @@ function buildWhere(
   const conditions: string[] = []
   const params: unknown[] = []
   let joins = scope.membershipJoin
+
+  const filter = query.playback
+  if (filter === 'censored' || filter === 'uncensored') {
+    conditions.push('v.original_censorship=?')
+    params.push(filter)
+  } else if (filter === 'multiple') {
+    conditions.push(memberVersions + ' > 1')
+  } else if (filter) {
+    const clause = filter === 'missing' ? 'vr.is_missing=1' : filter === 'multipart' ? 'vr.part_number IS NOT NULL'
+      : filter === 'flat' || filter === 'vr' ? 'vr.projection=?'
+      : "CASE WHEN v.original_censorship='uncensored' THEN 'original' ELSE vr.edition END=?"
+    conditions.push(`EXISTS (SELECT 1 FROM video_resources vr WHERE vr.video_id=v.id
+      AND vr.library_id=scope_m.preferred_library_id AND ${clause})`)
+    if (filter !== 'missing' && filter !== 'multipart') params.push(filter)
+  }
 
   if (query.exactCode?.trim()) {
     conditions.push('upper(trim(v.code)) = ?')
@@ -310,6 +333,8 @@ function parseBadges(value: string): MediaLibraryBadge[] {
 function hydrateRows(rows: ScopedVideoListRow[]): ScopedVideo[] {
   return rows.map((row) => {
     const {
+      is_personal: isPersonal,
+      playback_json: playbackJson,
       resource_kinds_csv: resourceKindsCsv,
       libraries_json: librariesJson,
       preferred_library_id: preferredLibraryId,
@@ -324,6 +349,8 @@ function hydrateRows(rows: ScopedVideoListRow[]): ScopedVideo[] {
     )
     return {
       ...video,
+      ...cardPlaybackFields(playbackJson),
+      personal: Boolean(isPersonal),
       has_pending_scrape: Boolean(video.has_pending_scrape),
       resource_kinds: resourceKinds,
       preferredLibraryId,
@@ -503,6 +530,7 @@ export function createScopedVideoCatalogRepo(
         resources,
         primary_resource_kind: primary?.kind ?? null,
         resource_count: resources.length,
+        personal: isPersonalLibrary(database, context.libraryId),
         activeLibraryId: context.libraryId,
         membershipAddedAt: context.addedAt,
         libraries: readBadges(database, videoId)

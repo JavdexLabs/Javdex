@@ -57,6 +57,7 @@ function emptyPlaybackDraft(): PlaybackDraft {
 }
 
 export default function VideoResourceImportModal({
+  personal = false,
   libraryId,
   fixedCode,
   fixedVideoId,
@@ -66,6 +67,7 @@ export default function VideoResourceImportModal({
   onUpdated
 }: {
   libraryId: number
+  personal?: boolean
   fixedCode?: string
   fixedVideoId?: number
   resource?: VideoResource
@@ -76,6 +78,7 @@ export default function VideoResourceImportModal({
   const { session } = useDesktopSession()
   const remoteMode = session.mode === 'remote'
   const isLibraryImport = !resource && !fixedVideoId
+  const personalImport = personal && isLibraryImport
   const [code, setCode] = useState(fixedCode ?? '')
   const [url, setUrl] = useState(resource?.locator ?? '')
   const [kind, setKind] = useState<VideoResourceKindSelection>(
@@ -89,8 +92,8 @@ export default function VideoResourceImportModal({
     initialSize ? 'initial' : 'manual'
   )
   const [links, setLinks] = useState<RelatedLinkInput[]>([])
-  const [playbackDrafts, setPlaybackDrafts] = useState<PlaybackDraft[]>([])
-  const playbackKeys = useClassificationLinkKeys(0)
+  const [playbackDrafts, setPlaybackDrafts] = useState<PlaybackDraft[]>(() => personalImport ? [emptyPlaybackDraft()] : [])
+  const playbackKeys = useClassificationLinkKeys(playbackDrafts.length)
   const [checking, setChecking] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -116,7 +119,7 @@ export default function VideoResourceImportModal({
     !hasRelatedLinks
 
   useEffect(() => {
-    if (resource || fixedVideoId) return
+    if (personal || resource || fixedVideoId) return
     const normalized = normalizeOptionalVideoCode(code)
     setTargetValue('new')
     if (!normalized) {
@@ -150,7 +153,7 @@ export default function VideoResourceImportModal({
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [code, fixedVideoId, libraryId, resource])
+  }, [personal, code, fixedVideoId, libraryId, resource])
 
   const invalidateLinkCheck = (): void => {
     checkRequestRef.current += 1
@@ -236,7 +239,7 @@ export default function VideoResourceImportModal({
     try {
       if (resource) {
         const input = buildVideoResourceImportInput({
-          code,
+          personal, code,
           url,
           kind,
           displayName,
@@ -254,12 +257,12 @@ export default function VideoResourceImportModal({
         payload = {
           ...(isLibraryImport
             ? buildVideoManualImportInput({
-                code,
+                personal, code,
                 resources: playbackDrafts,
                 links
               })
             : buildVideoResourceImportInput({
-                code,
+                personal, code,
                 url,
                 kind,
                 displayName,
@@ -409,7 +412,7 @@ export default function VideoResourceImportModal({
   )
 
   const draftChecking = playbackDrafts.some((draft) => draft.checking)
-  const normalizedCode = normalizeOptionalVideoCode(code)
+  const normalizedCode = personal ? '' : normalizeOptionalVideoCode(code)
 
   return (
     <Modal
@@ -424,7 +427,7 @@ export default function VideoResourceImportModal({
       hint={
         isLibraryImport ? (
           <>
-            登记番号，可选添加链接，不会扫描本地文件。扫描请到{' '}
+            {personal ? '填写影片标题和播放链接。本地文件' : '登记番号，可选添加链接，不会扫描本地文件。'}扫描请到{' '}
             <Link
               draggable={false}
               className={styles.hintLink}
@@ -438,7 +441,7 @@ export default function VideoResourceImportModal({
         ) : undefined
       }
       size="md"
-      className={isLibraryImport ? styles.libraryDialog : ''}
+      className={personalImport ? styles.personalDialog : isLibraryImport ? styles.libraryDialog : ''}
       bodyClassName={isLibraryImport ? styles.libraryBody : ''}
       bodyOverflow={isLibraryImport ? 'hidden' : 'auto'}
       confirmText={
@@ -450,7 +453,8 @@ export default function VideoResourceImportModal({
         saving ||
         checking ||
         draftChecking ||
-        (!resource && !code.trim()) ||
+        (!resource && !code.trim() && !(personal && fixedVideoId)) ||
+        (personal && !resource && !hasResourceUrl) ||
         (isLibraryImport && !targetValue) ||
         existingNeedsPayload ||
         (!resource && Boolean(fixedVideoId) && !hasResourceUrl) ||
@@ -460,13 +464,13 @@ export default function VideoResourceImportModal({
       onConfirm={save}
       onCancel={onCancel}
     >
-      <EditForm variant={isLibraryImport ? 'custom' : 'default'} className={isLibraryImport ? styles.form : undefined}>
-        <EditFormFields variant={isLibraryImport ? 'custom' : 'relaxed'} className={isLibraryImport ? styles.identityPane : undefined}>
-          <EditFormField
-            label="影片番号"
+      <EditForm variant={isLibraryImport ? 'custom' : 'default'} className={personalImport ? styles.personalForm : isLibraryImport ? styles.form : undefined}>
+        <EditFormFields variant={isLibraryImport ? 'custom' : 'relaxed'} className={personalImport ? styles.personalFields : isLibraryImport ? styles.identityPane : undefined}>
+          {(!personal || isLibraryImport) && <EditFormField
+            label={personal ? '影片标题' : '影片番号'}
             htmlFor="resource-code"
             span={2}
-            hint={isLibraryImport ? '必填。可先建无资源影片。' : undefined}
+            hint={isLibraryImport && !personal ? '必填。可先建无资源影片。' : undefined}
           >
             <TextInput
               id="resource-code"
@@ -475,10 +479,10 @@ export default function VideoResourceImportModal({
               onChange={(event) => setCode(event.target.value)}
               disabled={Boolean(fixedCode) || saving}
               autoFocus={!fixedCode}
-              placeholder="例如 ABC-123"
+              placeholder={personal ? '输入标题' : '例如 ABC-123'}
             />
-          </EditFormField>
-          {isLibraryImport ? (
+          </EditFormField>}
+          {isLibraryImport && !personal ? (
             <EditFormField
               label="归入影片"
               htmlFor="resource-target-new"
@@ -550,11 +554,11 @@ export default function VideoResourceImportModal({
           {!isLibraryImport ? resourceFields : null}
         </EditFormFields>
         {isLibraryImport ? (
-          <div className={styles.linksPane}>
+          <div className={personalImport ? styles.personalFields : styles.linksPane}>
             <EditFormSection
               title="资源链接"
               hint={
-                remoteMode
+                personal ? '至少填写一条直链、网页、Magnet 或 ED2K 链接。' : remoteMode
                   ? '可选。支持直链、网页、Magnet 或 ED2K。远程模式请手动填写大小，网页链接请直接保存。'
                   : '可选。支持直链、网页、Magnet 或 ED2K。仅视频直链可读取大小，网页链接请直接保存。'
               }
@@ -694,7 +698,7 @@ export default function VideoResourceImportModal({
                   }}
                 >
                   <Plus {...UI_ICON_SM} />
-                  添加链接
+                  {personalImport ? '添加资源链接' : '添加链接'}
                 </Button>
               </div>
             </EditFormSection>

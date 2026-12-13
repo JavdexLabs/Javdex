@@ -17,18 +17,20 @@ export default function MediaLibraryScanRunButton({
   formDisabled: boolean
   className?: string
 }): JSX.Element {
+  const canRun = canRunMediaLibraryScan(library)
+  const cleanupOnly = library.activeRootCount === 0 && library.pendingCleanupJobCount > 0
   return (
     <Button
       className={className}
       type="button"
-      variant={scan.running ? 'default' : 'primary'}
+      variant={scan.running || !canRun ? 'default' : 'primary'}
       disabled={
         scan.running
           ? scan.cancelling || !scan.activeRunId
-          : formDisabled || !canRunMediaLibraryScan(library)
+          : formDisabled || !canRun
       }
       title={
-        !scan.running && !canRunMediaLibraryScan(library)
+        !scan.running && !canRun
           ? '请先添加或启用来源目录'
           : undefined
       }
@@ -43,9 +45,9 @@ export default function MediaLibraryScanRunButton({
         ? scan.cancelling
           ? '正在取消…'
           : '取消扫描'
-        : library.activeRootCount > 0
-          ? '扫描并导入'
-          : '执行待清理'}</SettingsActionLabel>
+        : cleanupOnly
+          ? '执行待清理'
+          : '扫描并导入'}</SettingsActionLabel>
     </Button>
   )
 }

@@ -33,7 +33,6 @@ import { actressKeys, mediaLibraryKeys } from '../query/queryKeys'
 import { useListSurfaceRefetch } from '../hooks/useListSurfaceRefetch'
 import PendingActressConflictPane from './PendingActressConflictPane'
 import PendingScanPane from './PendingScanPane'
-import PendingResourceIdentityPane from './PendingResourceIdentityPane'
 import PendingScrapePane from './PendingScrapePane'
 import styles from './PendingCenterPage.module.css'
 import {
@@ -85,11 +84,11 @@ export default function PendingCenterPage({ embedded = false }: { embedded?: boo
 
   const scanEnabled = (type === 'all' || type === 'scan') && !detailOpen
   const scanAnchorId = urlItem?.domain === 'scan'
-    ? Number(urlItem.id.replace(/^identity-/, '')) : NaN
+    ? Number(urlItem.id) : NaN
   const scanPageQuery: PendingScanQueueQuery = {
     limit: 50, offset: scanOffset, libraryId: selectedLibraryId ?? undefined,
     anchor: Number.isSafeInteger(scanAnchorId) && scanAnchorId > 0
-      ? { kind: urlItem!.id.startsWith('identity-') ? 'identity' : 'group', id: scanAnchorId }
+      ? { kind: 'group', id: scanAnchorId }
       : undefined
   }
   const scanQuery = useQuery({
@@ -274,7 +273,7 @@ export default function PendingCenterPage({ embedded = false }: { embedded?: boo
   }
 
   const selectedScan = selected?.domain === 'scan'
-    ? scanItems.find((entry) => (entry.kind === 'group' ? String(entry.id) : `identity-${entry.id}`) === selected.id) ?? null
+    ? scanItems.find((entry) => String(entry.id) === selected.id) ?? null
     : null
   const selectedScrape =
     selected?.domain === 'scrape'
@@ -506,16 +505,12 @@ function PendingScanDetail({ item, libraryName, enabled, onResolved }: {
 }): JSX.Element {
   const query = useQuery({
     queryKey: ['pending-scan-groups', 'detail', item.kind, item.libraryId, item.id, item.revision],
-    queryFn: async () => item.kind === 'group'
-      ? { kind: 'group' as const, value: await api.scan.getPendingGroup(item.libraryId, item.id) }
-      : { kind: 'identity' as const, value: await api.scan.getPendingIdentity(item.libraryId, item.id) },
+    queryFn: () => api.scan.getPendingGroup(item.libraryId, item.id),
     enabled, gcTime: 0
   })
   if (query.isError) return <EmptyState variant="fill" title="扫描详情读取失败"><Button onClick={() => { void query.refetch() }}>重试</Button></EmptyState>
-  if (!query.data?.value) return <EmptyState variant="fill" loading={query.isLoading} title={query.isLoading ? '正在读取扫描详情…' : '此待确认项已不存在'}>
+  if (!query.data) return <EmptyState variant="fill" loading={query.isLoading} title={query.isLoading ? '正在读取扫描详情…' : '此待确认项已不存在'}>
     {!query.isLoading ? <Button onClick={onResolved}>刷新队列</Button> : null}
   </EmptyState>
-  return query.data.kind === 'group'
-    ? <PendingScanPane group={query.data.value} libraryName={libraryName} onResolved={onResolved} />
-    : <PendingResourceIdentityPane identity={query.data.value} libraryName={libraryName} onResolved={onResolved} />
+  return <PendingScanPane group={query.data} libraryName={libraryName} onResolved={onResolved} />
 }

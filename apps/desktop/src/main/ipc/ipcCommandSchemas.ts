@@ -141,12 +141,6 @@ const pendingScanResolution = z
     primaryResourceIds: z.record(nonEmptyText.max(200), id).optional()
   })
   .strict()
-const pendingResourceIdentityResolution = z
-  .object({
-    expectedRevision: id,
-    choice: z.enum(['filename', 'nfo', 'discard'])
-  })
-  .strict()
 const catalogScope = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('library'), libraryId: positiveSafeInteger }).strict(),
   z
@@ -263,6 +257,12 @@ const settingsPatch = z
     avatarPreserveFullHead: z.boolean().optional(),
     videoDetailUseFirstSampleBackground: z.boolean().optional(),
     actressDetailUseFirstGalleryBackground: z.boolean().optional(),
+    showVideoUnscrapedBadge: z.boolean().optional(),
+    showVideoScrapeIssues: z.boolean().optional(),
+    showVideoEditionBadges: z.boolean().optional(),
+    showVideoQualityBadge: z.boolean().optional(),
+    showVideoVrBadge: z.boolean().optional(),
+    showVideoVersionCount: z.boolean().optional(),
     showVideoResourceTypeBadges: z.boolean().optional(),
     coverDisplayMode: z.enum(['portrait', 'landscape']).optional(),
     coverSizePreset: z.enum(['sm', 'md', 'lg', 'xl']).optional(),
@@ -337,7 +337,8 @@ const modelManagementCommand = z.discriminatedUnion('type', [
     type: z.literal('add-model'),
     connectionId: nonEmptyText,
     modelId: nonEmptyText,
-    name: nonEmptyText
+    name: nonEmptyText,
+    verifiedOutputTokens: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional()
   }).strict(),
   z.object({ type: z.literal('remove-model'), modelRef: nonEmptyText }).strict(),
   z.object({
@@ -477,7 +478,7 @@ export const videoIpcSchemas = {
   [IPC.VIDEO_RESOURCE_CHECK]: z.tuple([nonEmptyText]),
   [IPC.VIDEO_RESOURCE_UPDATE]: z.tuple([id, id, id, videoLinkUpdate]),
   [IPC.VIDEO_RESOURCE_UPDATE_LOCAL_LABEL]: z.tuple([id, id, id, nullableText]),
-  [IPC.VIDEO_ORGANIZE]: z.tuple([playbackPlanSchema]),
+  [IPC.VIDEO_ORGANIZE]: z.tuple([playbackPlanSchema, expectedVersionsSchema]),
   [IPC.VIDEO_RESOURCE_SET_PRIMARY]: z.tuple([id, id, id]),
   [IPC.VIDEO_RESOURCE_REMOVE]: z.tuple([
     id,
@@ -864,25 +865,17 @@ export const appIpcSchemas = {
   ]),
   [IPC.PENDING_AUDIT_PRESENCE]: z.tuple([id.max(Number.MAX_SAFE_INTEGER),z.object({
     groupIds:z.array(id.max(Number.MAX_SAFE_INTEGER)).max(100),
-    identityIds:z.array(id.max(Number.MAX_SAFE_INTEGER)).max(100),
     scrapeIds:z.array(id.max(Number.MAX_SAFE_INTEGER)).max(100)
-  }).strict().refine(value => value.groupIds.length + value.identityIds.length + value.scrapeIds.length <= 100)]),
+  }).strict().refine(value => value.groupIds.length + value.scrapeIds.length <= 100)]),
   [IPC.PENDING_SCAN_QUEUE_PAGE]: z.tuple([z.object({
     libraryId:id.max(Number.MAX_SAFE_INTEGER).optional(), limit:z.number().int().min(1).max(100).optional(),
     offset:z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
-    anchor:z.object({kind:z.enum(['group','identity']),id:id.max(Number.MAX_SAFE_INTEGER)}).strict().optional()
+    anchor:z.object({kind:z.literal('group'),id:id.max(Number.MAX_SAFE_INTEGER)}).strict().optional()
   }).strict()]),
   [IPC.PENDING_SCAN_QUEUE_COUNT]: z.tuple([id.max(Number.MAX_SAFE_INTEGER).optional()]),
   [IPC.PENDING_SCAN_GET]: z.tuple([id.max(Number.MAX_SAFE_INTEGER),id.max(Number.MAX_SAFE_INTEGER)]),
-  [IPC.PENDING_RESOURCE_IDENTITY_GET]: z.tuple([id.max(Number.MAX_SAFE_INTEGER),id.max(Number.MAX_SAFE_INTEGER)]),
   [IPC.PENDING_SCAN_LIST]: z.tuple([id]),
   [IPC.PENDING_SCAN_RESOLVE]: z.tuple([id, id, pendingScanResolution]),
-  [IPC.PENDING_RESOURCE_IDENTITY_LIST]: z.tuple([id]),
-  [IPC.PENDING_RESOURCE_IDENTITY_RESOLVE]: z.tuple([
-    id,
-    id,
-    pendingResourceIdentityResolution
-  ]),
   [IPC.PLAYLIST_LIST_PAGE]: z.tuple([z.object({
     kind: z.enum(['builtin', 'custom']).optional(),
     search: z.string().max(500).optional(), limit: z.number().int().min(1).max(100).optional(),
@@ -1058,6 +1051,16 @@ export const appIpcSchemas = {
   [IPC.PLAYBACK_AVAILABILITY]: z.tuple([]),
   [IPC.PLAYBACK_OPEN]: z.tuple([playbackTargetSchema]),
   [IPC.PLAYBACK_SNAPSHOT]: z.tuple([]),
+  [IPC.PLAYBACK_PROBE_RESOLUTION]: z.tuple([z.discriminatedUnion('action', [
+    z.object({ id: z.string().uuid(), action: z.literal('probe'), target: playbackTargetSchema }).strict(),
+    z.object({ id: z.string().uuid(), action: z.literal('cancel') }).strict()
+  ])]),
+  [IPC.PLAYBACK_COVER_FRAME]: z.tuple([z.union([
+    z.object({ id: z.string().uuid(), action: z.literal('open'), target: playbackTargetSchema }).strict(),
+    z.object({ id: z.string().uuid(), action: z.literal('current'), sessionId: playbackSessionIdSchema }).strict(),
+    z.object({ id: z.string().uuid(), action: z.enum(['seek', 'sample']), seconds: z.number().finite().nonnegative().max(1e8) }).strict(),
+    z.object({ id: z.string().uuid(), action: z.enum(['play', 'pause', 'read', 'previous', 'next', 'pin', 'close', 'discard']) }).strict()
+  ])]),
   [IPC.PLAYBACK_CONTROL]: z.tuple([playbackSessionIdSchema, playbackControlSchema]),
   [IPC.PLAYBACK_VIEWPORT]: z.tuple([playbackViewportSchema]),
   [IPC.PLAYBACK_SUBTITLE]: z.tuple([playbackSessionIdSchema]),

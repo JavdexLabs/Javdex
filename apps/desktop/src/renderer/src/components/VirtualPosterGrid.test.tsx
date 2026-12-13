@@ -8,6 +8,7 @@ import { FixedSizeGrid } from 'react-window'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ActressCard } from '@shared/cardProjection'
 import type { VideoCard } from '@shared/videoTypes'
+import { DEFAULT_SETTINGS, type SettingsSnapshot } from '@shared/settingsTypes'
 
 Object.defineProperty(globalThis, 'React', { configurable: true, value: React })
 Object.defineProperty(globalThis, 'window', {
@@ -46,6 +47,42 @@ const viewport = { getBoundingClientRect: () => ({ width: 900, height: 600 }), s
 before(async () => { Grid = (await import('./VirtualPosterGrid')).default })
 afterEach(() => { act(() => renderer?.unmount()); client?.clear() })
 const video = (id: number): VideoCard => ({ id, code: `TEST-${id}`, title: '测试影片', cover_path: null, scraped_status: 1 })
+
+it('syncs saved switches to mounted cards without leaking hidden labels or applying failed saves', async () => {
+  const { DisplayModeProvider } = await import('./DisplayModeContext')
+  const { default: Appearance } = await import('./settings/AppearanceSettingsPanel')
+  const settings: SettingsSnapshot = {
+    ...DEFAULT_SETTINGS, mediaAssetsResolvedPath: '', recoveryNotice: null,
+    llmSecretStorage: { protection: 'unavailable', backend: 'test' }
+  }
+  const film = { ...video(1), default_quality: '4K', resource_kinds: ['local' as const] }
+  client = new QueryClient()
+  let saved = false
+  await act(async () => {
+    renderer = TestRenderer.create(<QueryClientProvider client={client}><MemoryRouter>
+      <DisplayModeProvider>
+        <Appearance tab="theme" settings={settings} appearance={settings} onAppearanceChange={() => {}}
+          onPatchSettings={() => saved} onOpenAvatarBatchDetails={() => {}} scrapeBatchActive={false} />
+        <Grid videos={[film]} />
+      </DisplayModeProvider>
+    </MemoryRouter></QueryClientProvider>, { createNodeMock: () => viewport })
+  })
+  const label = () => renderer!.root.findByProps({ 'data-video-card': true }).props['aria-label']
+  const toggle = async (name: string, checked: boolean) => {
+    const control = renderer!.root.findAllByType('input').find(node => node.props['aria-label'] === name)!
+    await act(async () => control.props.onChange({ target: { checked } }))
+  }
+  assert.equal(label(), 'TEST-1 · 测试影片 · 4K')
+  await toggle('清晰度', false)
+  assert.equal(label(), 'TEST-1 · 测试影片 · 4K')
+  saved = true
+  await toggle('资源类型', true)
+  assert.equal(label(), 'TEST-1 · 测试影片 · 4K · 资源类型：本地')
+  await toggle('清晰度', false)
+  assert.equal(label(), 'TEST-1 · 测试影片 · 资源类型：本地')
+  await toggle('资源类型', false)
+  assert.equal(label(), 'TEST-1 · 测试影片')
+})
 
 it('preserves the local release date and its recorded precision in film cards', async () => {
   const cases = [

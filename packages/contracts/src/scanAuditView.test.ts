@@ -71,7 +71,9 @@ describe('NFO secondary presentation', () => {
         [[{ code: 'one', message: '第一条' }, { code: 'two', message: '第二条' }], ' · 第一条；第二条']
       ] as const) {
         const entry: LibraryScanFileAuditEntry = { ...testCase.entry, nfo: { disposition, warnings: warnings?.map(warning => ({ ...warning })) } }
-        const expected = `${testCase.detail} · ${label}${suffix}`
+        const primary = disposition === 'identity-conflict' && entry.outcome === 'pending'
+          ? '旧版扫描未入库，下次扫描将重新识别' : testCase.detail
+        const expected = `${primary} · ${label}${suffix}`
         assert.equal(fileDetail(entry), expected)
         assert.deepEqual(fileView(entry, 4), {
           key: 'file:4:C:\\library\\ABC-001.mp4', title: 'ABC-001.mp4', detail: expected,
@@ -90,11 +92,11 @@ describe('NFO secondary presentation', () => {
         const entry: LibraryScanFileAuditEntry = {
           ...base, outcome: 'unrecognized', nfo: { disposition, pendingIdentityId: id }
         }
-        assert.equal(hasNfoPendingTarget(entry), disposition === 'identity-conflict' && id !== undefined)
+        assert.equal(hasNfoPendingTarget(entry), false)
         entry.nfo = { disposition, pendingScrapeId: id }
         assert.equal(hasNfoPendingTarget(entry), disposition === 'pending-candidate' && id !== undefined)
         entry.nfo = { disposition, pendingIdentityId: id, pendingScrapeId: id }
-        assert.equal(hasNfoPendingTarget(entry), ['identity-conflict', 'pending-candidate'].includes(disposition) && id !== undefined)
+        assert.equal(hasNfoPendingTarget(entry), disposition === 'pending-candidate' && id !== undefined)
       }
     }
     // Persisted legacy nulls retain the original != null semantics.
@@ -146,9 +148,9 @@ it('keeps optional enrichment fields structurally available without enriching ra
   const view: ViewItem = {
     key: 'pending-group:9', title: '待确认', detail: '资源', groupId: 9,
     status: '待处理', requiresAttention: true, isUnrecognizedPending: false,
-    pendingTarget: { domain: 'scan', id: 'identity-73' }
+    pendingTarget: { domain: 'scan', id: '9' }
   }
-  assert.deepEqual(view.pendingTarget, { domain: 'scan', id: 'identity-73' })
+  assert.deepEqual(view.pendingTarget, { domain: 'scan', id: '9' })
   for (const domain of ['scan', 'scrape', 'actress'] as const) {
     view.pendingTarget = { domain, id: '73' }
     assert.deepEqual(view.pendingTarget, { domain, id: '73' })
@@ -249,7 +251,6 @@ describe('complete historical scan audit view items', () => {
 
   it('preserves NFO status precedence, historical group fields and failed/all differences', () => {
     for (const [disposition, label, field, domain, targetId] of [
-      ['identity-conflict', 'NFO 身份冲突', 'pendingIdentityId', 'scan', 'identity-0'],
       ['pending-candidate', 'NFO 候选待确认', 'pendingScrapeId', 'scrape', '0']
     ] as const) {
       for (const pending of [false, true]) {

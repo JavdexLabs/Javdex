@@ -99,6 +99,7 @@ function fixture(t: TestContext, pause: 'recent' | 'playlist', renderPolling = t
   return { removals, entered, release, finished, open, source, released, native, timers, snapshot: () => session.snapshot(), subtitles: () => subtitleDependencies,
     setSurface: (surface: string) => { raw = { ...raw, sharedTextureSurface: surface, presentedFrames: 0 } },
     control: (command: Parameters<typeof session.control>[1]) => session.control(session.snapshot()!.sessionId, command),
+    windowClose: exports.handlePlaybackWindowClose,
     dispose: () => exports.disposeBuiltinPlayback(),
     notifySessionChange: () => sessionEvents.emit('changed'),
     resolutions: () => resolutions, validations: () => validations, subtitleStops: () => subtitleStops,
@@ -112,6 +113,28 @@ function fixture(t: TestContext, pause: 'recent' | 'playlist', renderPolling = t
       await entered.promise
     } }
 }
+
+test('window close stops expanded and fullscreen playback, but leaves docked playback and idle windows alone', async t => {
+  const f = fixture(t, 'recent')
+  const passThrough = { preventDefault: () => assert.fail('ordinary close must reach window policy') }
+  assert.equal(f.windowClose(passThrough), false)
+  for (const presentation of ['expanded', 'fullscreen'] as const) {
+    assert.ok((await f.open(f.source.target)).ok)
+    f.control({ kind: 'presentation', value: 'docked' })
+    assert.equal(f.windowClose(passThrough), false)
+    assert.equal(f.snapshot()?.presentation, 'docked')
+    f.control({ kind: 'presentation', value: presentation })
+    let prevented = false
+    assert.equal(f.windowClose({ preventDefault() {
+      assert.equal(f.snapshot()?.presentation, presentation)
+      prevented = true
+    } }), true)
+    assert.equal(prevented, true)
+    assert.equal(f.snapshot(), null)
+    assert.equal(f.windowClose(passThrough), false)
+  }
+  assert.equal(f.released.length, 2)
+})
 
 test('catalog notifications restore playback focus only for an active player in the foreground window', async t => {
   let focused = false, fullscreen = false, focusRequests = 0

@@ -9,7 +9,8 @@ import type {
 } from '@shared/playlistImportTypes'
 import {
   bindPlaylistImportRendererLifecycle,
-  cancelForegroundPlaylistImport
+  cancelForegroundPlaylistImport,
+  createPlaylistImportLifecycle
 } from './playlistImportHandlers'
 
 function snapshot(phase: PlaylistImportSnapshot['phase']): PlaylistImportSnapshot {
@@ -47,6 +48,25 @@ function snapshot(phase: PlaylistImportSnapshot['phase']): PlaylistImportSnapsho
 }
 
 describe('playlist import renderer lifecycle', () => {
+  it('drains cancellation before closing storage and ignores late renderer loss', async () => {
+    const calls: string[] = []
+    const lifecycle = createPlaylistImportLifecycle(Promise.resolve({
+      snapshot: () => {
+        calls.push('read')
+        return snapshot('waiting_user')
+      },
+      control: async () => {
+        calls.push('cancel')
+        return snapshot('cancelled')
+      }
+    }))
+    await lifecycle.stop()
+    assert.deepEqual(calls, ['read', 'cancel'])
+    lifecycle.rendererDisconnected()
+    await lifecycle.stop()
+    assert.deepEqual(calls, ['read', 'cancel'])
+  })
+
   it('binds every recreated renderer once and cancels only on full navigation or loss', () => {
     const boundOwners = new WeakSet<WebContents>()
     const first = new EventEmitter() as unknown as WebContents

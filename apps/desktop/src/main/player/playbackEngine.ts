@@ -123,6 +123,10 @@ export function createPlaybackEngine(gpu: NativePlayback, cpu: NativePlayback,
       pauseIntent = source.paused; seekIntent = undefined
       perform(() => current.load(locator, options))
     },
+    async captureCover() {
+      if (!active || recovery || !current.captureCover) throw new Error('当前无法取帧，请稍后重试')
+      return current.captureCover()
+    },
     command(control): void {
       if (control.kind === 'pause') {
         pauseIntent = control.paused

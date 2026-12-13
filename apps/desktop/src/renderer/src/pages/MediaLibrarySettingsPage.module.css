@@ -438,7 +438,7 @@
 
 .scanHistoryHead {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   min-width: 0;
   gap: 12px;
@@ -451,77 +451,22 @@
   font-weight: var(--settings-fw-label, 600);
 }
 
-.scanHistoryHead > span {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-muted);
-  font-size: var(--settings-fs-caption, 11px);
-  line-height: var(--settings-lh, 1.45);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.scanDetailsLink {
+  gap: var(--form-label-gap);
 }
 
 .scanHistorySummary {
-  display: grid;
-  gap: 10px;
-}
-
-.scanHistorySummaryHead {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.scanHistorySummaryHead > div {
-  display: grid;
-  min-width: 0;
-  gap: 3px;
-}
-
-.scanHistorySummaryHead strong,
-.scanHistoryDetail strong {
-  color: var(--text-primary);
-  font-size: 12px;
-}
-
-.scanHistorySummaryHead span,
-.scanHistoryDetail span {
-  color: var(--text-muted);
-  font-size: 11px;
-  line-height: 1.45;
-}
-
-.scanHistoryDetail {
-  display: grid;
-  padding: 9px 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  gap: 4px;
-}
-
-.scanHistoryPathDetail {
-  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--form-label-gap) var(--form-field-gap);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
-.scanHistoryPathDetail > span {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.warningDetail {
-  border-color: var(--border-warning);
-  background: var(--surface-warning);
-}
-
-.errorDetail {
-  border-color: var(--border-danger);
-  background: var(--surface-danger);
+.scanHistorySummary > strong {
+  color: var(--text-primary);
 }
 
 .scanSettingsBlock {
@@ -654,6 +599,7 @@
   color: var(--text-success);
 }
 
+.rootState[data-state="remount"],
 .rootState[data-state="pending_removal"] {
   color: var(--text-warning);
 }
@@ -851,6 +797,13 @@
   white-space: nowrap;
 }
 
+.remountPath {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
 .migrationSelect {
   width: 100%;
 }
@@ -944,7 +897,6 @@
   .sourcePanelHead,
   .scanSettingsPanelHead,
   .scanPanelHead,
-  .scanHistoryHead,
   .scanMessageRow,
   .scanAutoInterval {
     align-items: stretch;

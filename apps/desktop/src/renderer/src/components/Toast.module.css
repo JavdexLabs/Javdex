@@ -12,6 +12,13 @@
   padding: var(--focus-ring-space);
 }
 
+/* Keep transient notices above the player transport, including the cover action. */
+@scope (body:has([data-playback-session]:not([data-presentation='docked']))) {
+  .stack {
+    bottom: calc(var(--control-h-md) * 3);
+  }
+}
+
 .stack[hidden] {
   display: none;
 }

@@ -13,10 +13,11 @@ import { getDb } from './database'
 import { createRevisionReadCache, type ReadCacheMemo } from './revisionReadCache'
 import { getVideoDetail } from './videoRepo'
 import { DEFAULT_EXTERNAL_RATING_SQL } from './externalRatingSql'
-import { videoClassificationSelectExtras } from './videoListProjection'
+import { cardPlaybackFields, cardPlaybackSelect, videoClassificationSelectExtras } from './videoListProjection'
 
 type ScopedVideoListRow = ScopedVideo & {
   is_personal: number
+  playback_json: string
   resource_kinds_csv: string | null
   libraries_json: string
   has_pending_scrape: number | boolean
@@ -120,9 +121,7 @@ const memberVersions = `(SELECT COUNT(DISTINCT COALESCE(vr.version_key,vr.id))
 function listProjection(): string {
   return `${videoClassificationSelectExtras('v')},
     (SELECT production_type='personal' FROM media_libraries WHERE id=scope_m.preferred_library_id) AS is_personal,
-    ${memberVersions} AS version_count,
-    (SELECT edition FROM video_resources vr WHERE vr.video_id=v.id AND vr.library_id=scope_m.preferred_library_id AND is_primary=1 LIMIT 1) AS default_edition,
-    (SELECT projection FROM video_resources vr WHERE vr.video_id=v.id AND vr.library_id=scope_m.preferred_library_id AND is_primary=1 LIMIT 1) AS default_projection,
+    ${cardPlaybackSelect('v', 'scope_m.preferred_library_id')},
     (SELECT resource.kind
      FROM video_resources resource
      WHERE resource.video_id = v.id
@@ -334,6 +333,7 @@ function hydrateRows(rows: ScopedVideoListRow[]): ScopedVideo[] {
   return rows.map((row) => {
     const {
       is_personal: isPersonal,
+      playback_json: playbackJson,
       resource_kinds_csv: resourceKindsCsv,
       libraries_json: librariesJson,
       preferred_library_id: preferredLibraryId,
@@ -348,6 +348,7 @@ function hydrateRows(rows: ScopedVideoListRow[]): ScopedVideo[] {
     )
     return {
       ...video,
+      ...cardPlaybackFields(playbackJson),
       personal: Boolean(isPersonal),
       has_pending_scrape: Boolean(video.has_pending_scrape),
       resource_kinds: resourceKinds,

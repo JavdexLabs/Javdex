@@ -1,4 +1,5 @@
 import { isPersonalLibrary, isPersonalVideo, versionStart } from './playbackVersions'
+import { BATCH_SCRAPE_ELIGIBLE_SQL } from './videoPredicates'
 import { getDb } from './database'
 import { DEFAULT_EXTERNAL_RATING_SQL } from './externalRatingSql'
 import { editExternalRatings, ensureDefaultExternalRating } from './externalRatings'
@@ -1734,11 +1735,11 @@ export function editVideoRecord(
 
     db.prepare('UPDATE videos SET updated_at = ?, revision = revision + 1 WHERE id = ?').run(nowIso(), id)
 
-    // Promote to "scraped" once it has a title.
+    // Personal recordings have a title from import and do not participate in scraping.
     const row = db.prepare('SELECT title FROM videos WHERE id = ?').get(id) as
       | { title: string | null }
       | undefined
-    if (row && row.title && row.title.trim()) {
+    if (row?.title?.trim() && !isPersonalVideo(db, id)) {
       db.prepare('UPDATE videos SET scraped_status = 1 WHERE id = ?').run(id)
     }
 
@@ -2124,7 +2125,8 @@ export function splitVideoResourceRecord(
       db
     )
     db.prepare(
-      `UPDATE video_resources SET video_id = ?, is_primary = 1
+      `UPDATE video_resources SET video_id = ?, is_primary = 1,
+         version_key = NULL, part_number = NULL, grouping_locked = 1
        WHERE id = ? AND library_id = ?`
     ).run(createdVideoId, resourceId, libraryId)
     pruneEmptyVideoMembership(libraryId, videoId, db)
@@ -2258,10 +2260,7 @@ function buildBatchScrapeWhere(filter: VideoBatchScrapeFilter): {
   sql: string
   params: unknown[]
 } {
-  const conditions: string[] = [
-    "v.code <> ''",
-    'NOT EXISTS (SELECT 1 FROM pending_video_scrapes pvs WHERE pvs.video_id = v.id)'
-  ]
+  const conditions: string[] = [BATCH_SCRAPE_ELIGIBLE_SQL]
   const params: unknown[] = []
 
   if (filter.libraryId !== undefined) {

@@ -24,6 +24,8 @@ export function toVideoCard(video: VideoCard): VideoCard {
     ...(video.version_count == null ? {} : {version_count: video.version_count}),
     ...(video.default_projection ? {default_projection: video.default_projection} : {}),
     ...(video.default_edition ? {default_edition: video.default_edition} : {}),
+    ...(video.default_quality ? { default_quality: video.default_quality } : {}),
+    ...(video.has_other_decensored ? { has_other_decensored: true } : {}),
     resource_kinds: video.resource_kinds?.slice()
   }
 }

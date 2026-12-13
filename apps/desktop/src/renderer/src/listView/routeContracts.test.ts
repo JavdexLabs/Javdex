@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Location, NavigateFunction } from 'react-router-dom'
+import { parseVideoDetailRouteContext } from './videoDetailContext'
 import {
   actressDetailPath,
   actressVideoActressPath,
@@ -785,6 +786,29 @@ describe('navigation helpers', () => {
         pathname: '/facet/publisher/o/12',
         search: 'q=studio&sort=updated_at&dir=asc'
       }
+    ])
+  })
+
+  it('keeps scan detail navigation scoped to its library, including the back fallback', () => {
+    const destinations: unknown[] = []
+    const navigate = ((to: unknown) => { destinations.push(to) }) as NavigateFunction
+    const scan = { pathname: '/tasks', search: '?tab=scan&library=2', hash: '', state: null, key: 'scan' }
+    const video = { ...scan, pathname: '/tasks/scan/2/video/42', search: '' }
+    const actress = { ...video, pathname: '/tasks/scan/2/video/42/actress/9' }
+    assert.deepEqual(parseVideoDetailRouteContext(video.pathname, new URLSearchParams('lib=8')), {
+      source: 'scan-task', libraryId: 2, libraryIdSource: 'path', videoId: 42, listPath: '/tasks?tab=scan&library=2'
+    })
+    assert.equal(primaryListRoot(actress.pathname), '/tasks')
+    assert.equal(getDetailPosterScope(video.pathname), 'video:42')
+    assert.equal(getDetailPosterScope(actress.pathname), 'actress:9')
+    assert.equal(getDetailPosterScope('/tasks/scan/0/video/42'), null)
+    assert.equal(getDetailPosterScope('/tasks/scan/2/video/42/actress/0'), null)
+    navigateToVideoDetail(navigate, scan, 42)
+    navigateToActressFromVideoDetail(navigate, video, 42, 9)
+    navigateBackFromActressDetail(navigate, actress)
+    getDetailBackFallback(navigate, video, getDetailPosterScope(video.pathname))?.()
+    assert.deepEqual(destinations, [
+      video.pathname, actress.pathname, { pathname: video.pathname, search: '' }, '/tasks?tab=scan&library=2'
     ])
   })
 

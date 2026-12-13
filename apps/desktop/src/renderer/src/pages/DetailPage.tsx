@@ -76,7 +76,9 @@ import VideoResourceImportModal from '../components/VideoResourceImportModal'
 import VideoResourceMoveModal from '../components/VideoResourceMoveModal'
 import DirectorScrapeChoiceModal from '../components/DirectorScrapeChoiceModal'
 import Button from '../components/Button'
-import { VIDEO_RESOURCE_KIND_LABELS } from '../components/videoResourcePresentation'
+import { resourceMoveTargets, VIDEO_RESOURCE_KIND_LABELS } from '../components/videoResourcePresentation'
+import { useNavigationLibraries } from '../components/MediaLibraryNav'
+import { useDesktopSession } from '../desktop/DesktopSessionContext'
 import { mediaLibraryVideoDetailPath } from '../listView/mediaLibraryRoutes'
 import VideoLibraryMembershipBadges from '../components/VideoLibraryMembershipBadges'
 import VideoDeleteImpact from '../components/VideoDeleteImpact'
@@ -127,6 +129,7 @@ export default function DetailPage(): JSX.Element {
   const seriesActressStack = useMatch(ROUTE_MATCH.seriesActressStack)
   const playlistActressStack = useMatch(ROUTE_MATCH.playlistActressStack)
   const actressVideoActressStack = useMatch(ROUTE_MATCH.actressActressStack)
+  const scanTaskActressStack = useMatch(ROUTE_MATCH.scanTaskActressStack)
   const pendingActressStack = useMatch(ROUTE_MATCH.pendingActressStack)
   const homeActressStack = useMatch(ROUTE_MATCH.homeActressStack)
   const searchActressStack = useMatch(ROUTE_MATCH.searchActressStack)
@@ -138,12 +141,15 @@ export default function DetailPage(): JSX.Element {
       seriesActressStack ??
       playlistActressStack ??
       actressVideoActressStack ??
+      scanTaskActressStack ??
       pendingActressStack ??
       homeActressStack ??
       searchActressStack ??
       mediaLibraryActressStack
   )
   const queryClient = useQueryClient()
+  const { capabilities } = useDesktopSession()
+  const { data: libraries } = useNavigationLibraries()
   const toast = useToast()
   const toastRef = useRef(toast)
   toastRef.current = toast
@@ -159,6 +165,7 @@ export default function DetailPage(): JSX.Element {
   )
   const requestedLibraryId = detailRouteContext?.libraryId ?? null
   const detailRouteSource = detailRouteContext?.source ?? null
+  const queryOwnedDetail = detailRouteContext != null && detailRouteContext.libraryIdSource !== 'path'
   const requestedScope = useMemo(
     () =>
       requestedLibraryId == null
@@ -169,7 +176,6 @@ export default function DetailPage(): JSX.Element {
   const [video, setVideo] = useState<ScopedVideoDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const resourcesRef = useRef<HTMLDivElement>(null)
   const detailRequestRef = useRef(0)
   const detailScopeKey = `${detailRouteSource}:${requestedLibraryId}:${videoId}`
   const currentDetailScopeRef = useRef(detailScopeKey)
@@ -296,8 +302,6 @@ export default function DetailPage(): JSX.Element {
         setLoadError(null)
       }
       try {
-        const queryOwnedDetail =
-          detailRouteSource != null && detailRouteSource !== 'media-library'
         const detail = queryOwnedDetail
           ? await loadDetailWithLibraryFallback(
               videoId,
@@ -321,8 +325,15 @@ export default function DetailPage(): JSX.Element {
         }
       }
     },
-    [detailRouteSource, requestedLibraryId, requestedScope, videoId, detailScopeKey]
+    [queryOwnedDetail, requestedLibraryId, requestedScope, videoId, detailScopeKey]
   )
+  useEffect(() => {
+    const refresh = (event: Event) => {
+      if ((event as CustomEvent<number>).detail === videoId) void load({ silent: true })
+    }
+    window.addEventListener('video-cover-changed', refresh)
+    return () => window.removeEventListener('video-cover-changed', refresh)
+  }, [load, videoId])
   const agentMetadata = useAgentMetadataCollector()
 
   useListSurfaceRefetch(actressStackOpen, () => {
@@ -438,16 +449,6 @@ export default function DetailPage(): JSX.Element {
       else toast.show(result.error ?? '内置播放不可用', 'error')
     } catch (error) {
       if (currentDetailScopeRef.current === detailScopeKey) toast.show((error as Error).message, 'error')
-    }
-  }
-
-  const handleReveal = async (): Promise<void> => {
-    if (!video) return
-    try {
-      const res = await api.player.reveal(video.activeLibraryId, videoId)
-      if (!res.ok) toast.show(res.error ?? '打开文件夹失败', 'error')
-    } catch (e) {
-      toast.show(String((e as Error).message), 'error')
     }
   }
 
@@ -677,6 +678,8 @@ export default function DetailPage(): JSX.Element {
 
   const codeParts = splitVideoCode(video.code)
   const primaryResource = video.resources.find(resource => resource.is_primary)
+  const canMoveResource = !video.personal && capabilities.editCatalog.allowed &&
+    resourceMoveTargets(libraries ?? [], video.activeLibraryId).length > 0
   const hasPrimaryResource = Boolean(primaryResource && !primaryResource.is_missing && (primaryResource.part_number ?? 1) === 1)
   const primaryKindLabel = primaryResource && VIDEO_RESOURCE_KIND_LABELS[primaryResource.kind]
   const primaryName = primaryResource?.display_name?.trim() || (primaryResource?.kind === 'local'
@@ -838,14 +841,6 @@ export default function DetailPage(): JSX.Element {
                     onClick: openCorrectImport
                   },
                   {
-                    key: 'reveal',
-                    label: '打开所在文件夹',
-                    hidden: video.primary_resource_kind !== 'local',
-                    onClick: () => {
-                      void handleReveal()
-                    }
-                  },
-                  {
                     key: 'maintenance',
                     label: '维护信息',
                     onClick: () => setShowMaintenanceInfo(true)
@@ -886,22 +881,12 @@ export default function DetailPage(): JSX.Element {
               />
               {primaryResource && (
                 <div className={styles.playbackSource} role="group" aria-label="播放来源">
-                  <span className={styles.sourceIdentity}>
-                    <span className={styles.sourceIcon}>
-                      {primaryResource.kind === 'local' ? <FileVideo {...UI_ICON_MD} /> : <Link2 {...UI_ICON_MD} />}
-                    </span>
-                    {primaryName && <ProgressFile name={primaryName} />}
-                    {primaryName !== primaryKindLabel && (
-                      <span className={primaryName ? styles.sourceKind : undefined}>{primaryKindLabel}</span>
-                    )}
+                  <span className={styles.sourceIcon}>
+                    {primaryResource.kind === 'local' ? <FileVideo {...UI_ICON_MD} /> : <Link2 {...UI_ICON_MD} />}
                   </span>
-                  {video.resources.length > 1 && (
-                    <Button size="sm" variant="ghost" onClick={() => {
-                      resourcesRef.current?.focus({ preventScroll: true })
-                      resourcesRef.current?.scrollIntoView({ block: 'start' })
-                    }}>
-                      切换资源（{video.resources.length}）
-                    </Button>
+                  {primaryName && <ProgressFile name={primaryName} />}
+                  {primaryName !== primaryKindLabel && (
+                    <span className={primaryName ? styles.sourceKind : undefined}>{primaryKindLabel}</span>
                   )}
                 </div>
               )}
@@ -939,7 +924,7 @@ export default function DetailPage(): JSX.Element {
       {video.summary && (
         <DetailSection>
           <DetailSectionHead>
-            <DetailSectionTitle>剧情简介</DetailSectionTitle>
+            <DetailSectionTitle>{video.personal ? '简介' : '剧情简介'}</DetailSectionTitle>
           </DetailSectionHead>
           <div className={styles.summaryText}>{video.summary}</div>
         </DetailSection>
@@ -975,27 +960,18 @@ export default function DetailPage(): JSX.Element {
       />
 
       <VideoDetailSecondaryMeta
-        resourcesRef={resourcesRef}
         video={video}
-        onCheckSubtitles={resource => api.playback.subtitleFiles({
-          libraryId: resource.library_id, videoId: resource.video_id, resourceId: resource.id
-        })}
         onBuiltinResource={(resourceId) => { void handleBuiltinResource(resourceId) }}
         onOpenResource={(resourceId, player) => {
           void handleOpenResource(resourceId, player)
         }}
-        onRevealResource={(resourceId) => {
-          void handleRevealResource(resourceId)
-        }}
+        onRevealResource={capabilities.revealLocalFile.allowed ? handleRevealResource : undefined}
         onReadResourceLocator={readResourceLocator}
         onEditResource={(resource) => {
           void openResourceEditor(resource)
         }}
-        onSetPrimaryResource={(resourceId) => {
-          void handleSetPrimaryResource(resourceId)
-        }}
         onSplitResource={video.personal ? undefined : setSplitTarget}
-        onMoveResource={video.personal ? undefined : openResourceMove}
+        onMoveResource={canMoveResource ? openResourceMove : undefined}
         onRemoveResource={video.personal && video.resources.length === 1 ? undefined : openResourceRemoval}
         onAddResource={() => setShowResourceImport(true)}
       />
@@ -1259,23 +1235,23 @@ export default function DetailPage(): JSX.Element {
 
       {editResourceTarget?.kind === 'local' && (
         <Modal
-          title="编辑本地资源"
+          title="编辑资源名称"
           size="sm"
           layout="short-form"
           key={editResourceTarget.id}
-          subtitle="本地路径与文件大小由扫描器维护"
+          subtitle="仅修改媒体库中的显示名称，不会重命名本地文件。"
           confirmText="保存"
           busy={savingResource}
           onConfirm={saveLocalResourceLabel}
           onCancel={() => closeResourceEditor()}
         >
-          <AppFormField label="资源标签" hint="留空时显示文件名。">
+          <AppFormField label="资源名称" hint="留空并保存即可恢复显示原文件名。">
             <TextInput
               className={styles.fullControl}
               value={localResourceLabel}
               disabled={savingResource}
               onChange={(event) => setLocalResourceLabel(event.target.value)}
-              placeholder="可选"
+              placeholder={editResourceTarget.locator.split(/[\\/]/).pop()}
               autoFocus
             />
           </AppFormField>

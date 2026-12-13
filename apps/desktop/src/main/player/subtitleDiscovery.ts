@@ -200,7 +200,7 @@ export function createSubtitleDiscovery(deps: Dependencies) {
   }
   async function refresh(): Promise<void> {
     const playback = deps.playback()
-    if (!playback || closed) return
+    if (!playback || closed || playback.source === 'direct') return
     resetSession(playback.sessionId)
     const id = playback.sessionId, source = deps.source(id), epoch = intent
     if (!isLocal(source) && !deps.readSidecars) return
@@ -409,7 +409,7 @@ export function createSubtitleDiscovery(deps: Dependencies) {
     tick(state: PlaybackSnapshot | null): void {
       if (closed) return
       resetSession(state?.sessionId ?? null)
-      if (!state || state.phase === 'opening' || state.phase === 'error') return
+      if (!state || state.source === 'direct' || state.phase === 'opening' || state.phase === 'error') return
       if (!deps.readSidecars && !isLocal(deps.source(state.sessionId))) return
       if (!loading && !refreshPromise) { loading = true; void requestRefresh() }
       if (!pending || pending.intent !== intent) return

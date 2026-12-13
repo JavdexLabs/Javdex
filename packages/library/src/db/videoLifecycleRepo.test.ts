@@ -47,6 +47,7 @@ describe('video lifecycle repo', () => {
   it('moves one external resource and keeps each library primary isolated', () => {
     const database = fixture()
     try {
+      database.exec("UPDATE video_resources SET version_key='manual:911', part_number=2 WHERE id=912")
       const lifecycle = createVideoLifecycleRepo(database, accessibleLocalFiles)
       const preview = lifecycle.previewMoveResource(1, 2, 912)
       const result = lifecycle.moveResource({
@@ -57,6 +58,9 @@ describe('video lifecycle repo', () => {
         expectedRevision: preview.revision
       })
       assert.equal(result.promotedResourceId, null)
+      assert.deepEqual(database.prepare(
+        'SELECT version_key, part_number, grouping_locked FROM video_resources WHERE id=912'
+      ).get(), { version_key: null, part_number: null, grouping_locked: 1 })
       assert.deepEqual(
         database
           .prepare(

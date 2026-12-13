@@ -15,9 +15,9 @@ import { isHttpStrmResource } from '@shared/videoResourceLinks'
 import type { PlayGrant } from '@shared/protocol/play'
 import { isStructuredError } from '@shared/protocol/errors'
 import type { CatalogBackend } from '../application/catalogBackend'
-import type { PlaybackTarget } from '@shared/desktop/playback'
+import { canPlayBuiltinResource, type PlaybackTarget } from '@shared/desktop/playback'
 import type { ThisComputerSettings } from '@shared/desktop/settings'
-import { strmPlaybackUrl } from '../player/strmPlayback'
+import { playbackStreamUrl } from '../player/strmPlayback'
 import { playbackFailure } from '../player/playbackFailure'
 
 interface PlayerServiceDependencies {
@@ -116,7 +116,7 @@ export function createPlayerService(
 
   async function openExternalStrm(resource: VideoResource, current: () => boolean): Promise<PlayResult> {
     let locator: string
-    try { locator = strmPlaybackUrl(resource.locator) }
+    try { locator = playbackStreamUrl(resource.locator, 'strm') }
     catch (error) { return { ok: false, error: playbackFailure(error, 'strmUrl').message } }
     const { playerPath, useSystemPlayer = !playerPath } = await readExternalPlayer()
     if (!current()) return staleResult()
@@ -149,18 +149,32 @@ export function createPlayerService(
     if (!current()) return staleResult()
     if (resource.library_id !== libraryId || resource.video_id !== videoId) return { ok: false, error: '资源不属于所选影片或媒体库' }
     const strm = isHttpStrmResource(resource)
-    const builtinPlayable = resource.kind === 'local' || strm
-    if (builtinPlayable && player !== 'external' && await dependencies.readPlayerPreference?.() === 'builtin') {
+    const direct = resource.kind === 'direct' && !strm
+    const preference = player ?? (canPlayBuiltinResource(resource) ? await dependencies.readPlayerPreference?.() : undefined)
+    if (!current()) return staleResult()
+    // The system URL handler is normally a browser. Only pass a video URL to a configured player.
+    let directPlayer: string | null = null
+    if (direct && preference === 'external') {
+      const { playerPath, useSystemPlayer } = await readExternalPlayer()
+      if (!current()) return staleResult()
+      if (catalog?.mode === 'remote' || !useSystemPlayer) directPlayer = playerPath
+      if (!directPlayer && player === 'external') return { ok: false, error: '请先指定支持网络播放的外部播放器' }
+    }
+    if (preference === 'builtin' || direct && !directPlayer) {
       // The native owner revalidates the target and obtains any remote grant itself.
       // An opening window is not evidence of actual playback and must not mark watch-later as played.
-      if (!current()) return staleResult()
       return dependencies.openBuiltin?.({ libraryId, videoId, resourceId: resource.id })
         ?? { ok: false, error: '内置播放不可用，请显式选择外部播放' }
     }
-    if (!current()) return staleResult()
-    const result = strm ? await openExternalStrm(resource, current)
-      : catalog?.mode === 'remote' ? await openRemoteResource(libraryId, videoId, resource, current)
-        : await openLocalOrExternal(resource, current)
+    let result: PlayResult
+    if (directPlayer) {
+      let url: string
+      try { url = playbackStreamUrl(resource.locator, 'direct') }
+      catch (error) { return { ok: false, error: playbackFailure(error, 'directUrl').message } }
+      result = await spawnPlayer(directPlayer, [url])
+    } else if (strm) result = await openExternalStrm(resource, current)
+    else if (catalog?.mode === 'remote') result = await openRemoteResource(libraryId, videoId, resource, current)
+    else result = await openLocalOrExternal(resource, current)
     if (result.ok && current()) {
       try { await dependencies.externalStarted?.(videoId, current) }
       catch { console.warn('播放已开始，但未能从稍后观看移出影片') }
@@ -175,12 +189,6 @@ export function createPlayerService(
     current: () => boolean
   ): Promise<PlayResult> {
     if (resource.kind === 'web' || resource.kind === 'magnet' || resource.kind === 'ed2k') {
-      return openExternalLink(resource.locator)
-    }
-    if (resource.kind === 'direct') {
-      const { playerPath } = await readExternalPlayer()
-      if (!current()) return staleResult()
-      if (playerPath) return spawnPlayer(playerPath, [resource.locator])
       return openExternalLink(resource.locator)
     }
     const { playerPath } = await readExternalPlayer()

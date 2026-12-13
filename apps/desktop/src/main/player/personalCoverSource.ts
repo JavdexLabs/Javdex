@@ -1,7 +1,7 @@
 import path from 'node:path'
 
 // Only playbackBridge issues these opaque, session-bound loopback handles.
-// An arbitrary network URL, including a direct server grant, is never decoder input.
+// File-mode readers must not accept arbitrary URLs or direct server grants.
 export function isCoverPlaybackHandle(value: string): boolean {
   return /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/[0-9a-f]{64}\/(?:[\w.!~*'()-]|%[\dA-Fa-f]{2})+$/.test(value)
 }

@@ -23,13 +23,26 @@ export function setCloseToTrayEnabled(enabled: boolean): void {
   const next = new Tray(icon)
   try {
     next.setToolTip(APP_DISPLAY_NAME)
-    next.setContextMenu(Menu.buildFromTemplate([
+    const menu = Menu.buildFromTemplate([
       { label: '打开主窗口', click: () => showWindow?.() },
       { type: 'separator' },
       { label: `退出 ${APP_DISPLAY_NAME}`, click: () => app.quit() }
-    ]))
-    next.on('click', () => showWindow?.())
-    next.on('double-click', () => showWindow?.())
+    ])
+    if (process.platform === 'darwin') {
+      // A menu attached to the macOS status item also opens on a normal left click.
+      next.on('right-click', () => next.popUpContextMenu(menu))
+    } else {
+      next.setContextMenu(menu)
+    }
+    const handleClick = (event: Electron.KeyboardEvent) => {
+      if (process.platform === 'darwin' && event?.ctrlKey) {
+        next.popUpContextMenu(menu)
+        return
+      }
+      showWindow?.()
+    }
+    next.on('click', handleClick)
+    next.on('double-click', handleClick)
     tray = next
   } catch (error) {
     next.destroy()

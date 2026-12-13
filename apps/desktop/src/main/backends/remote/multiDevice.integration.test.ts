@@ -41,8 +41,13 @@ test('three real HTTP clients edit with conflict detection; revoking one preserv
       clients.push(backend)
       assert.equal((await backend.reconnect()).state, 'available')
     }
+    const disabled = await clients[0].libraries.create({
+      name: 'Disabled', productionType: 'personal', autoPersonalCover: false
+    }, { operationId: randomUUID(), expectedVersions: {} })
+    assert.equal(disabled.autoPersonalCover, false)
+    assert.equal(disabled.personalCoverDevice, undefined)
     const library = await clients[0].libraries.create({
-      name: 'Personal', productionType: 'personal', autoPersonalCover: true
+      name: 'Personal', productionType: 'personal'
     }, { operationId: randomUUID(), expectedVersions: {} })
     assert.deepEqual(library.personalCoverDevice, { name: 'Device 1', current: true, pending: 0 })
     assert.deepEqual((await clients[1].libraries.get({ libraryId: library.id }))?.personalCoverDevice,

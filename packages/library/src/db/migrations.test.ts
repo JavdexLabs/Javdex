@@ -10,18 +10,15 @@ import { CURRENT_SCHEMA_VERSION, migrateDatabase } from './migrations'
 import { ActressIdentityConflictWorkflow } from '../../../../apps/desktop/src/main/services/actressIdentityConflictWorkflow'
 import { normalizeLocalPathIdentity } from '@library/localPathIdentity'
 import { releasedV19Database } from '../testFixtures/releasedV19Database'
-import { CATALOG_MULTI_DEVICE_MIGRATION_SQL, MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL, SCHEMA_SQL } from './schema'
+import { releasedV22Database } from '../testFixtures/releasedV22Database'
+import { CATALOG_MULTI_DEVICE_MIGRATION_SQL, SCHEMA_SQL } from './schema'
 import { authenticateWriter } from '../catalog/catalogWriter'
 import { digestToken } from '../catalog/catalogSecrets'
 import { randomUUID } from 'node:crypto'
 
 it('upgrades V22 by grouping only consecutive unambiguous discs while retaining ids and the chosen edition', () => {
-  const db = new Database(':memory:')
+  const db = releasedV22Database()
   try {
-    db.exec(SCHEMA_SQL)
-    db.exec(CATALOG_MULTI_DEVICE_MIGRATION_SQL)
-    db.exec(MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL)
-    db.pragma('user_version = 22')
     db.exec(`INSERT INTO videos(id,code) VALUES(42,'ABC-123');
       INSERT INTO library_video_memberships(library_id,video_id,discovery_key) VALUES(1,42,42);`)
     const files = ['/NAS/cut-CD2.mp4','/NAS/cut-CD1.mp4','/NAS/other-CD1.mkv','/NAS/other-CD3.mkv','/NAS/4K.mp4']
@@ -29,8 +26,10 @@ it('upgrades V22 by grouping only consecutive unambiguous discs while retaining 
       VALUES (?,1,42,'local',?,?,?,?)`)
     files.forEach((file,i) => insert.run(i+1,file,file,file,i === 0 ? 1 : 0))
     migrateDatabase(db)
+    assert.equal(db.pragma('user_version', { simple: true }), 23)
+    assert.equal(tableExistsForTest(db, 'pending_resource_identities'), false)
     migrateDatabase(db)
-    assert.deepEqual(db.prepare('SELECT production_type,review_personal FROM media_libraries').get(),{production_type:'studio',review_personal:0})
+    assert.deepEqual(db.prepare('SELECT production_type FROM media_libraries').get(), { production_type: 'studio' })
     const rows = db.prepare('SELECT id,locator,is_primary,version_key FROM video_resources ORDER BY id').all() as
       Array<{id:number;locator:string;is_primary:number;version_key:string|null}>
     assert.deepEqual(rows.map(row => [row.id,row.locator]),files.map((file,i) => [i+1,file]))
@@ -39,6 +38,32 @@ it('upgrades V22 by grouping only consecutive unambiguous discs while retaining 
     assert.ok(rows.slice(2).every(row => !row.version_key))
     assert.deepEqual(rows.filter(row => row.is_primary).map(row => row.id),[2])
     assert.deepEqual(db.pragma('foreign_key_check'),[])
+  } finally { db.close() }
+})
+
+it('rolls back NFO retirement and library changes together when the V22 upgrade fails', () => {
+  const db = releasedV22Database()
+  try {
+    db.exec('CREATE INDEX idx_playback_member ON video_resources(id)')
+    assert.throws(() => migrateDatabase(db), /idx_playback_member already exists/)
+    assert.equal(db.pragma('user_version', { simple: true }), 22)
+    assert.equal(tableExistsForTest(db, 'pending_resource_identities'), true)
+    assert.equal(columnNamesForTest(db, 'media_libraries').has('production_type'), false)
+    assert.equal(db.pragma('foreign_keys', { simple: true }), 1)
+    db.exec('DROP INDEX idx_playback_member')
+    migrateDatabase(db)
+    assert.equal(db.pragma('user_version', { simple: true }), CURRENT_SCHEMA_VERSION)
+    assert.equal(tableExistsForTest(db, 'pending_resource_identities'), false)
+  } finally { db.close() }
+})
+
+it('rejects an unreleased V23 with the old NFO queue without changing it', () => {
+  const db = releasedV22Database()
+  try {
+    db.pragma('user_version = 23')
+    assert.throws(() => migrateDatabase(db), /unreleased schema 23/)
+    assert.equal(db.pragma('user_version', { simple: true }), 23)
+    assert.equal(tableExistsForTest(db, 'pending_resource_identities'), true)
   } finally { db.close() }
 })
 
@@ -849,9 +874,7 @@ describe('database schema', () => {
         DROP TRIGGER personal_forbid_code;
         DROP TRIGGER personal_no_transfer;
         DROP TRIGGER personal_cleanup_after_detach;
-        DROP TABLE personal_scan_candidates;
         DROP INDEX idx_playback_member;
-        ALTER TABLE media_libraries DROP COLUMN review_personal;
         ALTER TABLE media_libraries DROP COLUMN production_type;
         ALTER TABLE videos DROP COLUMN original_censorship;`)
       for (const column of ['version_key','version_label','edition','projection','part_number','quality','grouping_locked','is_missing']) {

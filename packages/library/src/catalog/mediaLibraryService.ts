@@ -24,11 +24,13 @@ import { getDb } from '@library/db/database'
 import {
   addMediaLibraryRoot,
   archiveMediaLibrary,
+  confirmMediaLibraryRootRemount,
   createMediaLibrary,
   deleteMediaLibrary,
   deleteMediaLibraryRoot,
   MediaLibraryRepoError,
   previewMediaLibraryDeletion,
+  previewMediaLibraryRootRemount,
   restoreMediaLibrary,
   updateMediaLibrary,
   updateMediaLibraryConfig,
@@ -46,6 +48,8 @@ export interface MediaLibraryServiceDependencies {
   updateConfig: typeof updateMediaLibraryConfig
   addRoot: typeof addMediaLibraryRoot
   updateRoot: typeof updateMediaLibraryRoot
+  previewRootRemount: typeof previewMediaLibraryRootRemount
+  confirmRootRemount: typeof confirmMediaLibraryRootRemount
   removeRoot: typeof deleteMediaLibraryRoot
   cancelRootRemoval: typeof cancelLibraryPathRemoval
   previewRootRemoval: typeof previewLibraryPathRemoval
@@ -69,6 +73,8 @@ export function createMediaLibraryServiceDependencies(
     updateConfig: updateMediaLibraryConfig,
     addRoot: addMediaLibraryRoot,
     updateRoot: updateMediaLibraryRoot,
+    previewRootRemount: previewMediaLibraryRootRemount,
+    confirmRootRemount: confirmMediaLibraryRootRemount,
     removeRoot: deleteMediaLibraryRoot,
     cancelRootRemoval: cancelLibraryPathRemoval,
     previewRootRemoval: previewLibraryPathRemoval,
@@ -123,6 +129,8 @@ export function createMediaLibraryService(
     expectedRevision: number
     patch: MediaLibraryRootPatch
   }): MediaLibraryRoot
+  previewRootRemount: typeof previewMediaLibraryRootRemount
+  confirmRootRemount: typeof confirmMediaLibraryRootRemount
   removeRoot(input: RemoveMediaLibraryRootInput): MediaLibraryRoot
   previewRootRemoval(input: { libraryId: number; rootId: number }): ReturnType<typeof previewLibraryPathRemoval>
   cancelRootRemoval(input: CancelMediaLibraryRootRemovalInput): MediaLibraryRoot
@@ -162,6 +170,10 @@ export function createMediaLibraryService(
     },
     updateRoot(input) {
       return dependencies.runResourceMaintenance(() => dependencies.updateRoot(input))
+    },
+    previewRootRemount: dependencies.previewRootRemount,
+    confirmRootRemount(input) {
+      return dependencies.runResourceMaintenance(() => dependencies.confirmRootRemount(input))
     },
     removeRoot(input) {
       return dependencies.runResourceMaintenance(() => {

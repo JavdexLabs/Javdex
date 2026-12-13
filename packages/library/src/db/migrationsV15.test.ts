@@ -94,14 +94,14 @@ CREATE TABLE IF NOT EXISTS library_scan_runs (
 }
 
 describe('V15 local NFO import migration', () => {
-  it('creates fresh V15 databases with automatic import enabled and identity constraints', () => {
+  it('enables automatic import without creating a conflict queue', () => {
     const database = new Database(':memory:')
     try {
       database.pragma('foreign_keys = ON')
       migrateDatabase(database)
       assert.equal(database.pragma('user_version', { simple: true }), CURRENT_SCHEMA_VERSION)
       assert.equal(columnNames(database, 'media_library_configs').has('auto_import_local_nfo'), true)
-      assert.equal(tableExists(database, 'pending_resource_identities'), true)
+      assert.equal(tableExists(database, 'pending_resource_identities'), false)
       assert.deepEqual(
         database
           .prepare('SELECT auto_import_local_nfo FROM media_library_configs WHERE library_id = 1')
@@ -120,7 +120,7 @@ describe('V15 local NFO import migration', () => {
     }
   })
 
-  it('upgrades V14 rows, preserves the default, and enforces minimal pending identity snapshots', () => {
+  it('preserves the import default and roots when upgrading V14', () => {
     const database = new Database(':memory:')
     try {
       createV14ReleaseFixture(database)
@@ -132,43 +132,8 @@ describe('V15 local NFO import migration', () => {
           .get(),
         { auto_import_local_nfo: 1, revision: 1 }
       )
-      const columns = columnNames(database, 'pending_resource_identities')
-      for (const forbidden of ['nfo_path', 'nfo_content', 'nfo_hash', 'nfo_mtime', 'processed']) {
-        assert.equal(columns.has(forbidden), false)
-      }
-
-      const insert = database.prepare(`
-        INSERT INTO pending_resource_identities (
-          library_id, root_id, file_path, normalized_path, source_kind,
-          target_kind, target_locator, target_key, filename_code, nfo_code,
-          size_bytes, file_mtime_ms
-        ) VALUES (1, 2, '/library/ABC-001.strm', '/library/abc-001.strm', 'strm',
-          'direct', 'https://example.test/video.mp4', 'http:https://example.test/video.mp4',
-          'ABC-001', 'XYZ-002', 48, 1234)
-      `)
-      insert.run()
-      assert.throws(() => insert.run(), /UNIQUE constraint failed/u)
-      assert.throws(
-        () =>
-          database
-            .prepare(`
-              INSERT INTO pending_resource_identities (
-                library_id, root_id, file_path, normalized_path, source_kind,
-                filename_code, nfo_code, size_bytes, file_mtime_ms
-              ) VALUES (1, 999, '/library/other.mp4', '/library/other.mp4', 'local',
-                'ABC-001', 'XYZ-002', 1, 2)
-            `)
-            .run(),
-        /FOREIGN KEY constraint failed/u
-      )
-
-      migrateDatabase(database)
-      assert.equal(
-        (database.prepare('SELECT COUNT(*) AS count FROM pending_resource_identities').get() as {
-          count: number
-        }).count,
-        1
-      )
+      assert.equal(tableExists(database, 'pending_resource_identities'), false)
+      assert.equal(database.prepare('SELECT id FROM media_library_roots WHERE id = 2').pluck().get(), 2)
     } finally {
       database.close()
     }

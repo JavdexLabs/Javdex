@@ -41,9 +41,12 @@ export interface WebBrowse {
   pageSize: number
 }
 export interface WebResource {
-  versionTitle?: string
-  partNumber?: number | null
-  nextPartId?: number | null
+  /** A public resource id identifying a version within this detail response. */
+  versionGroupId: number
+  versionTitle: string
+  versionTags: string[]
+  partNumber: number | null
+  nextPartId: number | null
   id: number
   libraryId: number
   isPrimary: boolean

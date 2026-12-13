@@ -1,4 +1,5 @@
 import type { ManageOperationInput, PersonalCoverTarget } from '@shared/manage/inputs'
+import { canPickCover } from '@shared/desktop/playback'
 import { PAGE_SIZE_MAX } from '@shared/protocol/limits'
 import type { PersonalCoverCommand } from '@shared/mediaLibraryTypes'
 import { createCoverWorker, type CoverHost } from '@library/catalog/personalCoverWorker'
@@ -35,27 +36,33 @@ export function createRemotePersonalCoverQueue(backend: CatalogBackend, host: Co
         if (result === 'saved') return null
         if (result !== 'capture') return '影片、来源或执行设备已变化'
         check()
-        let interrupted = false
-        const { playbackHandle } = await backend.assets.grantPlayback(resource, {
-          signal,
-          sessionBound: true,
-          onReadError: () => {
-            interrupted = true
-          }
-        })
+        const { libraryId, videoId, resourceId, locatorRevision } = resource
+        const row = await backend.queries.getResource({ libraryId, videoId, resourceId }, { signal })
+        check()
+        if (!row || row.library_id !== libraryId || row.video_id !== videoId || row.id !== resourceId ||
+            row.locatorRevision !== locatorRevision || !canPickCover(row)) return '影片或来源已变化'
         let image: Buffer | null
-        try {
-          check()
-          if (!isCoverPlaybackHandle(playbackHandle)) throw new Error('取帧需要本机播放代理')
-          image = await host.capture(playbackHandle, signal)
-        } finally {
-          backend.releasePlayback?.(playbackHandle)
+        if (row.kind === 'local') {
+          let interrupted = false
+          const { playbackHandle } = await backend.assets.grantPlayback(resource, {
+            signal, sessionBound: true, onReadError: () => { interrupted = true }
+          })
+          try {
+            check()
+            if (!isCoverPlaybackHandle(playbackHandle)) throw new Error('取帧需要本机播放代理')
+            image = await host.capture(playbackHandle, signal, 'file')
+          } finally {
+            backend.releasePlayback?.(playbackHandle)
+          }
+          if (interrupted) throw new Error('读取影片中断')
+        } else {
+          // As in playback, STRM and direct video links are opened by the desktop.
+          image = await host.capture(row.locator, signal, 'stream')
         }
         check()
-        if (interrupted) throw new Error('读取影片中断')
         if (!image) {
           await finish({ kind: 'skip' })
-          return '没有合格画面或不支持此格式'
+          return '未能读取视频帧，或当前视频格式不支持截帧'
         }
         const ref = await uploadCatalogImage(backend, 'videoCover', image)
         if (ref.kind !== 'upload') throw new Error('封面上传失败')
@@ -90,7 +97,7 @@ export function createRemotePersonalCoverQueue(backend: CatalogBackend, host: Co
       const pending = await targets(undefined, controller.signal)
       if (controller.signal.aborted || worker.busy()) return
       for (const row of pending) {
-        if (!cancelled.has(row.videoId)) worker.enqueue(row.libraryId, [row], true, true)
+        if (!cancelled.has(row.videoId)) worker.enqueue(row.libraryId, [row], true)
       }
     } catch {
       // A disconnected client cannot acknowledge work. Retry after reconnect or the next check.

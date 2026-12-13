@@ -71,7 +71,8 @@ export function createBatchSubtitles({ backend, resolver, queue, paths, acquire,
   async function readVideo(libraryId: number, videoId: number) {
     const video = await backend.queries.getVideo({ scope: { kind: 'library', libraryId }, videoId })
     if (!video || video.id !== videoId) throw new Error('影片已移出此媒体库')
-    return video
+    const label = video.code.trim() || video.title?.trim() || `影片 #${videoId}`
+    return { video, label }
   }
   return {
     async start(): Promise<string> {
@@ -83,8 +84,8 @@ export function createBatchSubtitles({ backend, resolver, queue, paths, acquire,
       const row: BatchSubtitlePreview = { videoId, code: `影片 #${videoId}`, resources: [], resourceId: null,
         signature: '', audio: [], suggestedAudio: null, existingFiles: {}, jobs: [] }
       try {
-        const video = await readVideo(libraryId, videoId)
-        row.code = video.code
+        const { video, label } = await readVideo(libraryId, videoId)
+        row.code = label
         const sources = new Map<number, PlaybackSource>()
         for (const resource of video.resources) {
           if (resource.library_id !== libraryId || (resource.kind !== 'local' && !isHttpStrmResource(resource))) continue
@@ -124,15 +125,18 @@ export function createBatchSubtitles({ backend, resolver, queue, paths, acquire,
           if (signature(source, state.anchorRevision) !== item.signature) throw new Error('影片文件已变化，请重新检查')
           const file = state.files[output]
           if (item.replaceRevision && item.replaceRevision !== file?.revision) throw new Error('原字幕已变化，请重新检查')
-          if (file && !item.replaceRevision) {
-            results.push({ videoId, outcome: 'skipped', message: '同种 AI 字幕已存在' })
+          if (file && (!file.revision || (!item.replaceRevision && item.existingPolicy !== 'overwrite'))) {
+            results.push({ videoId, outcome: 'skipped', message: file.revision ? '同种 AI 字幕已存在' : '同名位置不是可替换的普通文件' })
             continue
           }
-          const video = await readVideo(libraryId, videoId)
+          const { label } = await readVideo(libraryId, videoId)
           const { outcome, message } = await withMedia(source, expected, media => {
             if (!media.audio.some(track => track.index === item.audioIndex)) throw new Error('所选音轨已变化，请重新检查')
-            const title = `${video.code} · ${name(source)}`
-            return queue.enqueueBatchItem(source, item.audioIndex, media.duration, output, title, item.resumeId, item.replaceRevision, state.anchorRevision)
+            const filename = name(source)
+            const title = label === filename ? label : `${label} · ${filename}`
+            return queue.enqueueBatchItem(source, item.audioIndex, media.duration, output, {
+              title, resumeId: item.resumeId, replaceRevision: item.replaceRevision, anchorRevision: state.anchorRevision, existingPolicy: item.existingPolicy
+            })
           })
           results.push({ videoId, outcome, message })
         } catch (cause) { results.push({ videoId, outcome: 'failed', message: reason(cause) }) }

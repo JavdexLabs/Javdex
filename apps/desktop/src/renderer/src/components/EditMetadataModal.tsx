@@ -1,7 +1,9 @@
 import Button from './Button'
 import TextInput from './TextInput'
 import TextArea from './TextArea'
-import { useMemo, useState } from 'react'
+import { coverSources, VideoCoverPicker, type SelectedCover } from './VideoCoverPicker'
+import { discardFrame } from './useCoverFrames'
+import { useEffect, useMemo, useState } from 'react'
 import { isIsoDate, toDateInputValue, actressMergeGenderGroup } from '@shared/actressProfileOptions'
 import type { Actress } from '@shared/actressTypes'
 import type { VideoDetail, VideoEditInput } from '@shared/videoTypes'
@@ -11,7 +13,7 @@ import { metadataListValues } from './metadataListDraft'
 import EditFieldAiTranslate from './EditFieldAiTranslate'
 import ExternalRatingsEditor from './ExternalRatingsEditor'
 import { createExternalRatingsDraft, externalRatingsDraftErrors, externalRatingsFromDraft } from './externalRatingsDraft'
-import { EditForm, EditFormField, EditFormFields, EditFormHint, EditFormSection } from './FormPrimitives'
+import { EditForm, EditFormField, EditFormFields, EditFormHint, EditFormLabelNote, EditFormSection } from './FormPrimitives'
 import ImageImportField from './ImageImportField'
 import Modal from './Modal'
 import { useTheme } from './ThemeProvider'
@@ -60,6 +62,7 @@ async function searchScrapedTags(query: string): Promise<MetadataListOption[]> {
 /** Modal form for manually editing a video's metadata. */
 export default function EditMetadataModal({ video, onCancel, onSave }: Props): JSX.Element {
   const { privacyMode } = useTheme()
+  const personal = video.personal === true
   const [title, setTitle] = useState(video.title ?? '')
   const [releaseDate, setReleaseDate] = useState(toDateInputValue(video.release_date))
   const [director, setDirector] = useState(video.director ?? '')
@@ -95,6 +98,10 @@ export default function EditMetadataModal({ video, onCancel, onSave }: Props): J
   )
   const [actressesFemale, setActressesFemale] = useState({ values: initialActressesFemale, input: '' })
   const [actressesMale, setActressesMale] = useState({ values: initialActressesMale, input: '' })
+  const [picking, setPicking] = useState(false)
+  const [draft, setDraft] = useState<SelectedCover>()
+  const sources = useMemo(() => personal ? coverSources(video) : [], [personal, video])
+  useEffect(() => () => { if (draft) discardFrame(draft.id) }, [draft])
   const [removeCover, setRemoveCover] = useState(false)
   const [coverSourcePath, setCoverSourcePath] = useState<string | null>(null)
   const [links, setLinks] = useState<RelatedLinkInput[]>(
@@ -111,26 +118,36 @@ export default function EditMetadataModal({ video, onCancel, onSave }: Props): J
   const handleSave = async (): Promise<void> => {
     setSaving(true)
     try {
-      const nextLinks = relatedLinksFromDraft(links)
       if (metadataLocked) {
-        await onSave({ links: nextLinks })
+        if (!personal) await onSave({ links: relatedLinksFromDraft(links) })
+        return
+      }
+      const fields: VideoEditInput = {
+        title: title.trim() || null,
+        summary: summary.trim() || null,
+        ...(removeCover && !mediaEditorsHidden ? { removeCover: true } : {}),
+        ...(draft && !removeCover && !coverSourcePath && !mediaEditorsHidden ? { coverFrameId: draft.id } : {}),
+        ...(coverSourcePath && !mediaEditorsHidden ? { coverSourcePath } : {})
+      }
+      // A partial date imported from NFO cannot be represented by a date input.
+      if (!personal || releaseDate !== toDateInputValue(video.release_date)) {
+        fields.release_date = releaseDate || null
+      }
+      if (personal) {
+        await onSave(fields)
         return
       }
       await onSave({
-        title: title.trim() || null,
-        release_date: releaseDate.trim() || null,
+        ...fields,
         makerOrganization,
         publisherOrganization,
         seriesAssignment,
         directorAssignment,
-        summary: summary.trim() || null,
         tags: metadataListValues(tags),
         actressesFemale: metadataListValues(actressesFemale),
         actressesMale: metadataListValues(actressesMale),
-        links: nextLinks,
-        ...(ratingsChanged ? { externalRatings: externalRatingsFromDraft(externalRatings) } : {}),
-        ...(removeCover && !mediaEditorsHidden ? { removeCover: true } : {}),
-        ...(coverSourcePath && !mediaEditorsHidden ? { coverSourcePath } : {})
+        links: relatedLinksFromDraft(links),
+        ...(ratingsChanged ? { externalRatings: externalRatingsFromDraft(externalRatings) } : {})
       })
     } finally {
       setSaving(false)
@@ -139,40 +156,52 @@ export default function EditMetadataModal({ video, onCancel, onSave }: Props): J
 
   const displayTitle = title.trim() || video.title?.trim() || video.code
   const releaseDateInvalid = releaseDate !== '' && !isIsoDate(releaseDate)
+  const invalid = personal
+    ? metadataLocked || !title.trim()
+    : !metadataLocked && externalRatingsDraftErrors(externalRatings).size > 0
 
   return (
+    <>
     <Modal
       title="编辑影片资料"
-      subtitle={video.code || video.title || undefined}
-      size="xl"
-      layout="form"
+      subtitle={personal ? '个人拍摄' : video.code || video.title || undefined}
+      size={personal ? 'md' : 'xl'}
+      layout={personal ? 'content' : 'form'}
       busy={saving}
       confirmText="保存"
-      confirmDisabled={saving || releaseDateInvalid || (!metadataLocked && externalRatingsDraftErrors(externalRatings).size > 0)}
+      confirmDisabled={saving || releaseDateInvalid || invalid}
       onCancel={onCancel}
       onConfirm={handleSave}
     >
       <EditForm>
         {metadataLocked ? (
-          <EditFormHint as="p">这部影片有待确认刮削结果，目前只能编辑相关链接。</EditFormHint>
+          <EditFormHint as="p">{personal ? '这部影片有待确认的资料，暂时无法编辑。' : '这部影片有待确认刮削结果，目前只能编辑相关链接。'}</EditFormHint>
         ) : (
           <>
         {!mediaEditorsHidden ? (
           <EditFormSection title="封面" variant="media">
             <ImageImportField
+              key={draft?.id}
               label="封面"
               hideLabel
               layout="inline"
               hint={removeCover
                 ? '保存后将清空封面，并取消这部影片待执行的自动补图。'
+                : draft && !coverSourcePath ? '已选取视频画面，保存后生效。'
+                : sources.length ? '可选取视频画面或本地图片，保存后生效。'
                 : '从本地选择图片替换封面，保存后生效。支持 JPG、PNG、WebP。'}
-              extraActions={video.personal && !coverSourcePath && (
-                <Button size="sm" variant={removeCover ? 'ghost' : 'dangerGhost'}
-                  disabled={saving} onClick={() => setRemoveCover(value => !value)}>
-                  {removeCover ? '撤销清空' : '清空封面'}
-                </Button>
-              )}
-              currentUrl={removeCover ? null : assetUrl(video.cover_path)}
+              extraActions={personal && <>
+                {sources.length > 0 && <Button size="sm" disabled={saving} onClick={() => setPicking(true)}>从视频选取</Button>}
+                {draft && !coverSourcePath && !removeCover && <Button size="sm" variant="ghost" disabled={saving}
+                  onClick={() => setDraft(undefined)}>撤销选帧</Button>}
+                {!coverSourcePath && (
+                  <Button size="sm" variant={removeCover ? 'ghost' : 'dangerGhost'}
+                    disabled={saving} onClick={() => setRemoveCover(value => !value)}>
+                    {removeCover ? '撤销清空' : '清空封面'}
+                  </Button>
+                )}
+              </>}
+              currentUrl={removeCover ? null : draft?.image ?? assetUrl(video.cover_path)}
               onSourcePathChange={path => {
                 setCoverSourcePath(path)
                 if (path) setRemoveCover(false)
@@ -186,21 +215,22 @@ export default function EditMetadataModal({ video, onCancel, onSave }: Props): J
             <EditFormField
               label="标题"
               htmlFor="video-edit-title"
-              span={2}
-              labelExtra={
+              span={personal ? 1 : 2}
+              labelExtra={personal ? <EditFormLabelNote>必填</EditFormLabelNote> :
                 <EditFieldAiTranslate text={title} disabled={saving} onTranslated={setTitle} />
               }
             >
               <TextInput
                 id="video-edit-title"
+                required={personal}
                 density="workspace"
                 value={title}
-                placeholder={displayTitle}
+                placeholder={personal ? '输入影片标题' : displayTitle}
                 onChange={(e) => setTitle(e.target.value)}
               />
             </EditFormField>
 
-            <EditFormField label="发行日期" htmlFor="video-edit-release-date">
+            <EditFormField label={personal ? '拍摄日期' : '发行日期'} htmlFor="video-edit-release-date">
               <TextInput
                 id="video-edit-release-date"
                 density="workspace"
@@ -210,7 +240,7 @@ export default function EditMetadataModal({ video, onCancel, onSave }: Props): J
               />
             </EditFormField>
 
-            <EditFormField label="导演" htmlFor="video-edit-director">
+            {!personal && <EditFormField label="导演" htmlFor="video-edit-director">
               <DirectorPickerField
                 id="video-edit-director"
                 value={director}
@@ -224,13 +254,13 @@ export default function EditMetadataModal({ video, onCancel, onSave }: Props): J
                   setDirectorAssignment(assignment)
                 }}
               />
-            </EditFormField>
+            </EditFormField>}
 
             <EditFormField
-              label="剧情简介"
+              label={personal ? '简介' : '剧情简介'}
               htmlFor="video-edit-summary"
               span={2}
-              labelExtra={
+              labelExtra={!personal &&
                 <EditFieldAiTranslate text={summary} disabled={saving} onTranslated={setSummary} />
               }
             >
@@ -245,7 +275,7 @@ export default function EditMetadataModal({ video, onCancel, onSave }: Props): J
           </EditFormFields>
         </EditFormSection>
 
-        <EditFormSection title="出品信息">
+        {!personal && <EditFormSection title="出品信息">
           <EditFormFields>
             <EditFormField
               label="制作商"
@@ -296,9 +326,9 @@ export default function EditMetadataModal({ video, onCancel, onSave }: Props): J
               />
             </EditFormField>
           </EditFormFields>
-        </EditFormSection>
+        </EditFormSection>}
 
-        <EditFormSection title="演职员与标签">
+        {!personal && <EditFormSection title="演职员与标签">
           <EditFormFields>
             <EditFormField
               label="女优"
@@ -344,16 +374,25 @@ export default function EditMetadataModal({ video, onCancel, onSave }: Props): J
               />
             </EditFormField>
           </EditFormFields>
-        </EditFormSection>
+        </EditFormSection>}
           </>
         )}
-        {!metadataLocked && <ExternalRatingsEditor
+        {!personal && !metadataLocked && <ExternalRatingsEditor
           value={externalRatings}
           disabled={saving}
           onChange={(value) => { setExternalRatings(value); setRatingsChanged(true) }}
         />}
-        <RelatedLinksEditor disabled={saving} links={links} onChange={setLinks} />
+        {!personal && <RelatedLinksEditor disabled={saving} links={links} onChange={setLinks} />}
       </EditForm>
     </Modal>
+    {picking && !mediaEditorsHidden && !metadataLocked && sources.length > 0 &&
+      <VideoCoverPicker sources={sources} onCancel={() => setPicking(false)}
+        onSelect={frame => {
+          setDraft(frame)
+          setCoverSourcePath(null)
+          setRemoveCover(false)
+          setPicking(false)
+        }} />}
+    </>
   )
 }

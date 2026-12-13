@@ -36,8 +36,6 @@ import type {
   LibraryScanAudit,
   LibraryScanLatestSnapshot,
   ManualImportResult,
-  PendingResourceIdentity,
-  PendingResourceIdentityResolutionResult,
   PendingScanGroup,
   PendingScanGroupResolutionResult,
   PendingScanQueuePage,
@@ -141,7 +139,6 @@ import type { WebDevice } from '@shared/webTypes'
 export interface CatalogOperationResults {
   'pendingAudit.presence': {
     groupIds: number[]
-    identityIds: number[]
     scrapeIds: number[]
   }
   'home.load': HomeSnapshot
@@ -154,7 +151,7 @@ export interface CatalogOperationResults {
     fields: (VideoScrapeField | ActressScrapeField)[]
   }
   'videos.sources': CatalogVideoSourcePage
-  'videos.getResource': (VideoResource & { locatorRevision: string }) | null
+  'videos.getResource': (VideoResource & { locatorRevision: string; fileRevision?: string | null }) | null
   'tags.list': TagListItem[]
   'tags.listManual': TagListItem[]
   'tags.labels': TagLabel[]
@@ -186,7 +183,6 @@ export interface CatalogOperationResults {
   'videos.organize': boolean
   'libraries.coverTargets': import('@shared/manage/inputs').PersonalCoverTarget[]
   'libraries.fillCover': import('@shared/manage/inputs').PersonalCoverOutcome
-  'libraries.reviewFiles': boolean
   'videos.setPrimaryResource': boolean
   'videos.removeResource': VideoResourceRemovalResult
   'videos.previewRemoveFromLibrary': VideoLifecycleImpact
@@ -351,8 +347,6 @@ export interface CatalogOperationResults {
   'pendingScan.list': PendingScanGroup[]
   'pendingScan.queuePage': PendingScanQueuePage
   'pendingScan.queueCount': number
-  'pendingResourceIdentity.get': PendingResourceIdentity | null
-  'pendingResourceIdentity.list': PendingResourceIdentity[]
   'files.renamePreview': {
     resourceId?: number | undefined
     planDigest: string
@@ -361,18 +355,6 @@ export interface CatalogOperationResults {
   'files.rename': RenameImportResult
   'files.importManual': ManualImportResult
   'pendingScan.resolve': PendingScanGroupResolutionResult
-  'pendingResourceIdentity.resolve': PendingResourceIdentityResolutionResult | {
-    warnings: string[]
-    status: 'assigned'
-    videoId: number
-  } | {
-    warnings: string[]
-    status: 'pending'
-    pendingGroupId: number
-  } | {
-    warnings: string[]
-    status: 'discarded'
-  }
   'nfo.getOptions': NfoExportOptions
   'nfo.updatePreferences': NfoExportPreferences
   'nfo.plan': {

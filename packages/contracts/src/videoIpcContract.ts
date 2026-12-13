@@ -112,7 +112,7 @@ export interface VideoIpcContract {
     result: VideoResource
   }
   [IPC.VIDEO_ORGANIZE]: {
-    args: [plan: import('./playbackVersions').PlaybackPlan]
+    args: [plan: import('./playbackVersions').PlaybackPlan, expectedVersions: ExpectedVersions]
     result: boolean
   }
   [IPC.VIDEO_RESOURCE_SET_PRIMARY]: {

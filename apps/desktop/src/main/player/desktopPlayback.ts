@@ -1,5 +1,7 @@
+import { createResolutionProbe } from './resolutionProbe'
+import { createManualCovers } from './manualCovers'
 import { createPlaybackEngine } from './playbackEngine'
-import { app, dialog, shell, powerSaveBlocker, powerMonitor, type BrowserWindow } from 'electron'
+import { app, dialog, shell, powerSaveBlocker, powerMonitor, type BrowserWindow, type Event } from 'electron'
 import path from 'node:path'
 import type { CatalogBackend } from '../application/catalogBackend'
 import { removePlayedWatchLater } from '../application/watchLaterPlayback'
@@ -40,6 +42,17 @@ export function builtinPlaybackBusy(): boolean {
 }
 export function pauseBuiltinPlayback(): void { active?.pause() }
 export function stopBuiltinPlayback(): void { active?.stop() }
+
+/** The expanded player owns Close. A docked player leaves it to the main window. */
+export function handlePlaybackWindowClose(event: Pick<Event, 'preventDefault'>): boolean {
+  const session = active
+  const state = session?.snapshot()
+  if (!session || !state || state.presentation === 'docked') return false
+  event.preventDefault()
+  session.stop()
+  return true
+}
+
 export function disposeBuiltinPlayback(): Promise<void> {
   try { return dispose?.() ?? Promise.resolve() }
   finally { disposeWindowsPlaybackInterop(); dispose = null; active = null }
@@ -65,7 +78,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   let blocker: number | null = null
   let bound: BrowserWindow | null = null
   let returnFromFullscreen = false
-  const onClosed = (): void => { active?.stop(); bound = null }
+  const onClosed = (): void => { disposeReaders(); active?.stop(); bound = null }
   // macOS emits hide during a fullscreen transition while the window remains visible.
   const onHidden = (): void => { if (bound && !bound.isDestroyed() && !bound.isVisible()) active?.pause() }
   const onMinimized = (): void => { active?.pause() }
@@ -88,6 +101,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     window.on('closed', onClosed); window.on('hide', onHidden); window.on('leave-full-screen', onFullscreenExit)
     window.on('minimize', onMinimized)
     window.webContents.once('render-process-gone', onClosed)
+    window.webContents.on('did-start-loading', disposeReaders)
   }
   let observationRevision = 0
   const session = createPlaybackSession({
@@ -95,7 +109,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     ...(process.platform === 'linux' ? { prepareNative: async () => {
       if (renderMode !== 'cpu') await waitForLinuxPlaybackCompositing()
     } } : {}),
-    ending: () => { void stopSubtitles().catch(() => { console.warn('[playback] unable to finish subtitle cleanup') }) },
+    ending: nextDiscSessionId => { void stopSubtitles(nextDiscSessionId).catch(() => { console.warn('[playback] unable to finish subtitle cleanup') }) },
     readVolume: volume.read,
     volumeChanged: volume.remember,
     progress: {
@@ -217,13 +231,20 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   renderTimer?.unref(); stateTimer.unref()
   const onSuspend = (): void => { runtimePreload.dispose(); session.pause() }
   powerMonitor.on('suspend', onSuspend)
-  const unsubscribe = backend.onSessionChanged?.(() => session.stop())
+  const covers = createManualCovers(backend, resolver, session, native)
+  const resolution = createResolutionProbe(resolver)
+  function disposeReaders(): void {
+    resolution.dispose()
+    covers.dispose()
+  }
+  const unsubscribe = backend.onSessionChanged?.(() => { disposeReaders(); session.stop() })
   const unsubscribeSettings = settings.onChanged?.(value => {
     runtimePreload.settingsChanged(value)
     recordingEnabled = value.resumePlayback === true
     if (!recordingEnabled) session.stopRecording()
   })
   dispose = () => {
+    disposeReaders()
     runtimePreload.dispose()
     const snapshot = session.snapshot()
     let surface = snapshot?.sharedTextureSurface
@@ -251,10 +272,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   appCommandAdapter.register(IPC.PLAYBACK_AVAILABILITY, availability)
   appCommandAdapter.register(IPC.PLAYBACK_SNAPSHOT, () => ({ revision: observationRevision, snapshot: session.snapshot() }))
   appCommandAdapter.register(IPC.PLAYBACK_AI_SUBTITLE_SNAPSHOT, aiSubtitles.snapshot)
-  appCommandAdapter.register(IPC.PLAYBACK_AI_SUBTITLE_COMMAND, (id, command) => {
-    if (command.action === 'start' || command.action === 'retry') subtitleDiscovery.suppressSelection()
-    return aiSubtitles.command(id, command)
-  })
+  appCommandAdapter.register(IPC.PLAYBACK_AI_SUBTITLE_COMMAND, aiSubtitles.command)
   appCommandAdapter.register(IPC.SUBTITLE_TASKS_SNAPSHOT, subtitleTasks.snapshot)
   const batch = createBatchSubtitles({ backend, resolver, queue: subtitleTasks,
     storage: subtitleStorage,
@@ -340,6 +358,8 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
       await subtitleTasks.enqueue(prepared.source, command.audioIndex, prepared.duration, command.output, command.replaceRevision, prepared.anchorRevision)
     } else if (command.action === 'bulk') {
       await subtitleTasks.bulkAction(command.operation, command.ids)
+    } else if (command.action === 'resolve-conflict') {
+      await subtitleTasks.resolveConflict(command.id, command.decision, command.revision)
     } else if (command.action === 'save-as' || command.action === 'export-srt') {
       const job = (await subtitleTasks.snapshot()).tasks.find(job => job.id === command.id)
       if (!job) throw new Error('字幕任务不存在')
@@ -376,6 +396,14 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     }
   }
   appCommandAdapter.register(IPC.PLAYBACK_OPEN, open)
+  appCommandAdapter.register(IPC.PLAYBACK_PROBE_RESOLUTION, command => {
+    bind()
+    return resolution.run(command)
+  })
+  appCommandAdapter.register(IPC.PLAYBACK_COVER_FRAME, command => {
+    bind()
+    return covers.run(command)
+  })
   appCommandAdapter.register(IPC.PLAYBACK_CONTROL, (id, command) => {
     if (session.snapshot()?.sessionId === id && command.kind === 'track' && command.type === 'sub') {
       subtitleDiscovery.selected(command.id)

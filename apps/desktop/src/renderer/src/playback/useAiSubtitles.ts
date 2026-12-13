@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { AiSubtitleCommand, AiSubtitleSnapshot } from '@shared/desktop/aiSubtitles'
 import { api } from '../api'
 
-export function useAiSubtitles(sessionId: string | null) {
+export function useAiSubtitles(sessionId: string | null, previousDiscSessionId?: string) {
   const [observed, setState] = useState<AiSubtitleSnapshot | null>(null)
   const [pending, setPending] = useState<AiSubtitleCommand['action'] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -10,7 +10,8 @@ export function useAiSubtitles(sessionId: string | null) {
   useEffect(() => {
     const counter = request.current
     counter.pending = null
-    setPending(null); setError(null); setState(null)
+    setPending(null); setError(null)
+    setState(previous => previous?.enabled && previous.sessionId === previousDiscSessionId ? previous : null)
     if (!sessionId) return
     let mounted = true, notified = false
     const unsubscribe = api.playback.onAiSubtitleChanged(value => {
@@ -22,10 +23,12 @@ export function useAiSubtitles(sessionId: string | null) {
       if (mounted && !notified) setState(value)
     }).catch(() => { if (mounted) setError('无法读取离线字幕状态') })
     return () => { mounted = false; counter.revision++; unsubscribe() }
-  }, [sessionId])
+  }, [sessionId, previousDiscSessionId])
+  const continuing = observed?.enabled === true && observed.sessionId === previousDiscSessionId
   const state = observed?.sessionId && observed.sessionId !== sessionId
-    ? { ...observed, sessionId: null, enabled: false, error: null, phase: 'idle' as const,
-      savedSubtitle: undefined,
+    ? { ...observed, sessionId: continuing ? sessionId : null, enabled: continuing, error: null,
+      phase: continuing ? 'preparing' as const : 'idle' as const,
+      savedSubtitle: undefined, taskId: undefined, taskStatus: undefined,
       activeStart: null, recognizedSeconds: 0, translatedSeconds: 0, recognizedUntil: null, translatedUntil: null, duration: null }
     : observed
   const execute = async (command: AiSubtitleCommand): Promise<boolean> => {

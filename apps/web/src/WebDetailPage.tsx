@@ -1,7 +1,9 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, SkipForward } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { imageThumbnailUrl } from '../../../packages/contracts/src/imageVariants'
 import type { WebDetail } from '../../../packages/contracts/src/webTypes'
+import { adjacentDisc, discSeekOffset, discSeekPosition, type PlaybackDisc } from '../../../packages/contracts/src/playbackDiscs'
+import WebDiscMenu from './WebDiscMenu'
 import { api, ApiError } from './client'
 import { navigate, route, spatialNavigation } from './navigation'
 import { WebButton, WebChipLink } from './WebButton'
@@ -9,7 +11,7 @@ import WebChipRow from './WebChipRow'
 import WebText from './WebText'
 import CastMember from './WebCastMember'
 import Status from './WebStatus'
-import ResourceList from './ResourceCard'
+import ResourceList, { VersionLabel } from './ResourceCard'
 import styles from './WebDetailPage.module.css'
 
 const ImagePreview = lazy(() => import('./ImagePreview'))
@@ -29,8 +31,14 @@ export default function WebDetailPage({
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [playError, setPlayError] = useState('')
-  const [playRequested, setPlayRequested] = useState(false)
+  const [playRequested, setPlayRequested] = useState<number | null>(null)
+  const [automatic, setAutomatic] = useState(true)
+  const [fullscreenAvailable, setFullscreenAvailable] = useState(() => Boolean(document.fullscreenEnabled))
+  const [notice, setNotice] = useState('')
+  const shell = useRef<HTMLDivElement>(null)
+  const speed = useRef(1)
   const player = useRef<HTMLVideoElement>(null)
+  const discSeek = useRef<{ id: number; offset: number; paused: boolean } | null>(null)
   const backButton = useRef<HTMLButtonElement>(null)
   const [previewIndex, setPreviewIndex] = useState(-1)
   const [previewLoaded, setPreviewLoaded] = useState(false)
@@ -66,10 +74,12 @@ export default function WebDetailPage({
       window.history.back()
     } else setPreviewIndex(-1)
   }
+  // Resolve the library's primary first. A missing CD1 must not select another library.
+  const primary = video?.resources.find((r) => r.isPrimary &&
+    (!query.has('library') || r.libraryId === Number(query.get('library'))))
   const selected = query.has('play')
     ? Number(query.get('play'))
-    : video?.resources.find((r) => r.isPrimary && (r.partNumber ?? 1) === 1 &&
-      (!query.has('library') || r.libraryId === Number(query.get('library'))))?.id
+    : (primary?.partNumber ?? 1) === 1 ? primary?.id : undefined
   const base = new URLSearchParams(query)
   base.delete('play')
   const back = (): void => navigate('/browse', base)
@@ -100,6 +110,7 @@ export default function WebDetailPage({
   }, [video])
   useEffect(() => {
     setPlayError('')
+    setNotice('')
   }, [selected])
   useEffect(() => {
     if (error && (document.activeElement === backButton.current || document.activeElement === document.body)) {
@@ -107,11 +118,16 @@ export default function WebDetailPage({
     }
   }, [error])
   const resource = video?.resources.find((r) => r.id === selected && r.playable)
-  const nextPart = resource?.nextPartId
-    ? video?.resources.find((r) => r.id === resource.nextPartId && r.playable)
-    : undefined
-  const select = (resourceId: number): void => {
-    setPlayRequested(true)
+  const discs: PlaybackDisc[] = video && resource?.partNumber
+    ? video.resources.flatMap(r => r.libraryId === resource.libraryId && r.versionGroupId === resource.versionGroupId && r.partNumber
+      ? [{ id: r.id, partNumber: r.partNumber, playable: r.playable, durationSeconds: r.durationSeconds }] : [])
+    : []
+  const currentDisc = discs.length > 1 ? discs.find(d => d.id === selected) : undefined
+  const select = (resourceId: number, advance = false, offset?: number): void => {
+    discSeek.current = offset == null ? null : { id: resourceId, offset, paused: player.current?.paused ?? true }
+    setPlayRequested(offset == null ? resourceId : null)
+    setNotice('')
+    speed.current = discs.some(d => d.id === resourceId) ? player.current?.playbackRate ?? 1 : 1
     if (resourceId === selected) {
       if (playError) {
         setPlayError('')
@@ -124,7 +140,20 @@ export default function WebDetailPage({
     }
     const next = new URLSearchParams(query)
     next.set('play', String(resourceId))
-    navigate(`/browse/video/${id}`, next)
+    navigate(`/browse/video/${id}`, next, advance)
+  }
+  const seekBy = (element: HTMLVideoElement, delta: number): void => {
+    if (!currentDisc || !resource || discSeek.current) return
+    const offset = discSeekOffset(element.currentTime, element.duration, delta)
+    if (offset != null) {
+      const disc = adjacentDisc(discs, currentDisc.id, offset < 0 ? -1 : 1)
+      if (typeof disc === 'string') setNotice(disc)
+      else if (disc && (offset < 0 ? video?.resources.find(r => r.id === disc.id)?.nextPartId === selected : resource.nextPartId === disc.id)) {
+        select(disc.id, true, offset)
+        return
+      }
+    }
+    element.currentTime = Math.max(0, Math.min(element.duration, element.currentTime + delta))
   }
   return (
     <section className={styles.root} data-web-detail aria-label="影片详情">
@@ -151,44 +180,71 @@ export default function WebDetailPage({
             </div>
           </header>
           {resource && (
-            <div className={styles.playerShell} hidden={Boolean(playError)}>
+            <div ref={shell} className={styles.playerShell} hidden={Boolean(playError)}>
               <video
-                key={`${id}:${selected}`}
                 ref={player}
                 controls
+                controlsList={currentDisc && fullscreenAvailable ? 'nofullscreen' : undefined}
                 hidden={Boolean(playError)}
                 onKeyDownCapture={(event) => {
-                  if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                  if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && automatic && currentDisc &&
+                    !event.defaultPrevented && !event.nativeEvent.isComposing && !event.metaKey && !event.altKey && !event.ctrlKey &&
+                    Number.isFinite(event.currentTarget.duration) && event.currentTarget.seekable.length) {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    seekBy(event.currentTarget, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 30 : 5))
+                  } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
                     spatialNavigation(event.nativeEvent)
                     if (event.defaultPrevented) event.stopPropagation()
                   }
                 }}
                 data-keyboard-exit="detail-back"
                 playsInline
-                autoPlay={playRequested}
+                autoPlay={playRequested === selected}
+                onLoadedMetadata={event => {
+                  const element = event.currentTarget
+                  const step = discSeek.current?.id === selected ? discSeek.current : null
+                  discSeek.current = null
+                  if (!step && playRequested !== selected) return
+                  element.playbackRate = speed.current
+                  if (step) {
+                    const position = discSeekPosition(step.offset, element.duration)
+                    if (position == null) { setNotice('此分盘暂不能定位，已暂停在开头'); return }
+                    element.currentTime = position
+                    if (step.paused) return
+                  }
+                  void element.play().catch(reason => {
+                    if (element === player.current && element.getAttribute('src') === `/api/videos/${id}/media/${selected}`
+                      && reason.name === 'NotAllowedError') setNotice('浏览器已暂停自动播放，请点击播放继续。')
+                  })
+                }}
+                onPlay={() => setNotice('')}
+                onEnded={event => {
+                  if (!automatic || !currentDisc || !resource || playError || discSeek.current || !event.currentTarget.ended
+                    || event.currentTarget.error || event.currentTarget !== player.current) return
+                  const next = adjacentDisc(discs, currentDisc.id, 1)
+                  if (typeof next === 'string') setNotice(next)
+                  else if (next && next.id === resource.nextPartId) select(next.id, true)
+                }}
                 preload="metadata"
                 poster={video.cover ?? undefined}
                 src={`/api/videos/${id}/media/${selected}`}
-                onError={() =>
+                onError={() => {
+                  discSeek.current = null
+                  if (document.fullscreenElement === shell.current && shell.current) void document.exitFullscreen().catch(() => {})
                   setPlayError(
                     '此浏览器无法播放该资源，可能是编码不支持、文件离线或链接不可用。请选择其他资源，或在桌面端使用播放器。'
                   )
-                }
+                }}
               />
-              <div className={styles.playerCaption}>
-                <WebText tone="muted" className={styles.playing}>
-                  <span className={styles.version}>
-                    {resource.partNumber && <span className={styles.disc}>CD{resource.partNumber}</span>}
-                    {resource.versionTitle || '当前资源'}
-                  </span>
-                  <span className={styles.filename} title={resource.name}>{resource.name}</span>
-                </WebText>
-                {nextPart && (
-                  <WebButton className={styles.nextPart} onClick={() => select(nextPart.id)}>
-                    <SkipForward size={16} aria-hidden="true" />下一盘
-                  </WebButton>
-                )}
-              </div>
+              <WebText tone="muted" className={styles.playerCaption}>
+                <VersionLabel resource={resource} showPart={!currentDisc} />
+                <span className={styles.filename} title={resource.name}>{resource.name}</span>
+              </WebText>
+              {currentDisc && <WebDiscMenu discs={discs} current={currentDisc} shell={shell}
+                automatic={automatic} toggle={() => setAutomatic(value => !value)} select={select}
+                fullscreenAvailable={fullscreenAvailable} onFullscreenError={() => setFullscreenAvailable(false)} />}
+              {notice && <WebText className={styles.notice} tone="muted" role="status">{notice}</WebText>}
             </div>
           )}
           {(!resource || playError) && <div className={styles.playerFallback} data-web-player-fallback>

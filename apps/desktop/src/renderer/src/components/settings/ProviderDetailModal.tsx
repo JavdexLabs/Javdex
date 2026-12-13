@@ -243,7 +243,10 @@ export default function ProviderDetailModal({
     }
   }
 
-  const addModel = async (modelId: string, modelName: string, manual = false): Promise<boolean> => {
+  const addModel = async (
+    { id: modelId, name: modelName, verifiedOutputTokens }: Omit<ModelCandidate, 'kind'>,
+    manual = false
+  ): Promise<boolean> => {
     if (!connection || dirty || operationBusy || operationLock.current || !modelId || addedIds.has(modelId)) return false
     operationLock.current = true
     setAddingModelId(modelId)
@@ -256,7 +259,8 @@ export default function ProviderDetailModal({
           type: 'add-model',
           connectionId: connection.id,
           modelId,
-          name: modelName || modelId
+          name: modelName || modelId,
+          ...(verifiedOutputTokens !== undefined ? { verifiedOutputTokens } : {})
         },
         '模型已添加',
         { onError: message => { failure = message }, notifySuccess: false }
@@ -510,7 +514,7 @@ export default function ProviderDetailModal({
                 hidden={activeModelTab !== 'manual'}>
               <form className={styles.manualModel} onSubmit={event => {
                 event.preventDefault()
-                void addModel(manualModelId.trim(), manualModelName.trim(), true)
+                void addModel({ id: manualModelId.trim(), name: manualModelName.trim() }, true)
               }}>
                 <label className={styles.field}>
                   <span>模型 ID <small className={styles.metaText}>必填</small></span>
@@ -598,7 +602,7 @@ export default function ProviderDetailModal({
                       {added ? <span className={styles.addedState}><Check size={14} aria-hidden="true" />已添加</span>
                         : <Button size="sm" variant="primary" busy={addingModelId === candidate.id}
                             disabled={candidate.kind !== 'chat' || dirty || operationBusy}
-                            onClick={() => void addModel(candidate.id, candidate.name)}>添加</Button>}
+                            onClick={() => void addModel(candidate)}>添加</Button>}
                     </div>
                   )})}
                   {discovered !== null && candidates.length === 0 ? <div className={styles.empty}>

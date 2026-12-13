@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import { randomUUID } from 'node:crypto'
+import { notifyPersonalImports } from '@library/scan/personalFiles'
 import type {
   CorrectImportResult,
   LastVideoResourceRemovalMode,
@@ -68,7 +69,7 @@ import { assertMediaLibraryRootDeletionTarget } from '@library/scan/mediaLibrary
 
 export interface VideoMaintenanceService {
   update(id: number, fields: VideoFieldUpdateInput): boolean
-  edit(id: number, input: VideoEditInput): boolean
+  edit(id: number, input: VideoEditInput, localCover?: Buffer): boolean
   clearMetadata(id: number): boolean
   markScrapeSucceeded(id: number): boolean
   setRating(id: number, rating: number): boolean
@@ -511,17 +512,17 @@ export function createVideoMaintenanceService(
       writeVideoFields(id, fields)
       return true
     },
-    edit(id, input): boolean {
+    edit(id, input, localCover): boolean {
       const video = readVideoById(id)
       if (!video) throw new Error('Video not found')
-      if (videoEditMutatesLockedMetadata(input)) {
+      if (localCover || videoEditMutatesLockedMetadata(input)) {
         assertMetadataUnlocked(id)
       }
 
       runInCoordinatedChange(() => {
-        const coverRelPath = input.coverSourcePath
-          ? importCover(video.code, input.coverSourcePath)
-          : undefined
+        const coverRelPath = localCover
+          ? mediaAssetStore.importCoverFromBuffer('personal-' + id, localCover)
+          : input.coverSourcePath ? importCover(video.code, input.coverSourcePath) : undefined
         let result: { obsoletePaths: string[] } = { obsoletePaths: [] }
         getDb().transaction(() => {
           result = writeVideoRecord(id, input, coverRelPath)
@@ -712,6 +713,9 @@ export function createVideoMaintenanceService(
         })
         if ('duplicateOwnerCode' in result) {
           throw new Error(`该资源链接已属于影片 ${result.duplicateOwnerCode}`)
+        }
+        if (personal && result.createdVideo && result.resource?.kind === 'direct') {
+          notifyPersonalImports(input.libraryId, [result.videoId])
         }
         return result
       })

@@ -69,8 +69,8 @@ window.api = {
       return readDisplaySettings()
     },
     getOverviewStats: async () => window.fixtureOverviewEmpty
-      ? { videos: { total: 0, scraped: 0, unscraped: 0, failed: 0 }, actresses: { total: 0, female: 0, male: 0, scraped: 0, unscraped: 0, failed: 0 }, playlists: 0, tags: 0, galleryAssets: 0, facets: { directors: 0, makers: 0, publishers: 0, series: 0 } }
-      : { videos: { total: 120, scraped: 72, unscraped: 40, failed: 8 }, actresses: { total: 90, female: 70, male: 20, scraped: 40, unscraped: 25, failed: 5 }, playlists: 3, tags: 8, galleryAssets: 14, facets: { directors: 5, makers: 4, publishers: 2, series: 6 } },
+      ? { videos: { total: 0, personal: 0, eligible: 0, scraped: 0, unscraped: 0, failed: 0 }, actresses: { total: 0, female: 0, male: 0, scraped: 0, unscraped: 0, failed: 0 }, playlists: 0, tags: 0, galleryAssets: 0, facets: { directors: 0, makers: 0, publishers: 0, series: 0 } }
+      : { videos: { total: 175, personal: 55, eligible: 120, scraped: 72, unscraped: 40, failed: 8 }, actresses: { total: 90, female: 70, male: 20, scraped: 40, unscraped: 25, failed: 5 }, playlists: 3, tags: 8, galleryAssets: 14, facets: { directors: 5, makers: 4, publishers: 2, series: 6 } },
     getModelManagement: async () => ({ connections: [], models: [], validationErrors: [], assignments: [] })
   },
   webAccess: { status: async () => ({ enabled: true, running: true, port: 8096, username: 'viewer', hasPassword: true, urls: ['http://127.0.0.1:8096'], devices: [], pairingUntil: 0, pairingActivity: [], sessions: 1, error: null }) },

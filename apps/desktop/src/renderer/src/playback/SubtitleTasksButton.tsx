@@ -10,7 +10,7 @@ export default function SubtitleTasksButton({ target, label = '字幕任务', on
 }): JSX.Element {
   const [open, setOpen] = useState(false)
   return <>
-    <Button size="sm" onClick={() => setOpen(true)}>{label}</Button>
+    <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>{label}</Button>
     {open && <SubtitleTasksModal target={target} onClose={() => setOpen(false)}
       onOpenLocalModels={onOpenLocalModels && (() => { setOpen(false); onOpenLocalModels() })} />}
   </>

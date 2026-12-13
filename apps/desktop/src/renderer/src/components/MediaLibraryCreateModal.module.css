@@ -1,6 +1,5 @@
 .modalBody {
-  margin-inline-start: calc(-1 * var(--scrollbar-safe-pad));
-  padding-inline-start: var(--scrollbar-safe-pad);
+  --settings-switch-highlight-inset: var(--focus-ring-space);
 }
 
 .body {

@@ -1,5 +1,3 @@
-import { DIRECT_ID_BATCH_MAX, PAGE_SIZE_MAX } from '@shared/protocol/limits'
-import { personalReviewSchema } from '@shared/playbackVersions'
 import { applyBackupTransforms } from '@library/catalog/catalogBackupTransforms'
 import { previewLibraryPathRemoval, confirmLibraryPathRemoval } from './libraryPathCleanupService'
 import { createScanCoordinator } from './scanCoordinator'
@@ -26,7 +24,6 @@ import { playbackSnapshot, playbackDraft, groupPlayback } from '@shared/playback
 import { createLibraryLocalNfoScanService } from '@library/nfo/libraryLocalNfoScanService'
 import { ensureCatalogIdentity } from '@library/catalog/catalogIdentity'
 import { scanFolders } from './scanner'
-import { resolvePersonalFiles } from './personalFiles'
 
 const previous = process.env.JAVDEX_TEST_USER_DATA
 let directory: string
@@ -37,7 +34,7 @@ afterEach(() => {
   else process.env.JAVDEX_TEST_USER_DATA = previous
 })
 
-function fixture(reviewPersonal = false) {
+function fixture() {
   directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-personal-')))
   process.env.JAVDEX_TEST_USER_DATA = directory
   initDatabaseAtPath(path.join(directory, 'catalog.db'))
@@ -47,7 +44,6 @@ function fixture(reviewPersonal = false) {
   const library = createMediaLibrary({
     name: '个人',
     productionType: 'personal',
-    reviewPersonal,
     roots: [{ path: mount }]
   })
   const libraryId = library.id
@@ -65,12 +61,12 @@ function fixture(reviewPersonal = false) {
       title: string
       code: string
     }[]
-  const candidates = () => getMediaLibraryDetail(libraryId)!.personalCandidates!
-  return { libraryId, mount, library, scan, videos, candidates }
+  return { libraryId, mount, library, scan, videos }
 }
 
 it('changes only empty libraries and resets production-specific scan settings', async () => {
   const { library, libraryId, mount, scan } = fixture()
+  assert.equal(library.autoPersonalCover, true)
   assert.equal(library.config.minImportDurationMinutes, 0)
   const studio = updateMediaLibrary({
     libraryId,
@@ -83,6 +79,7 @@ it('changes only empty libraries and resets production-specific scan settings', 
     expectedRevision: studio.revision,
     patch: { productionType: 'personal' }
   })
+  assert.equal(personal.autoPersonalCover, true)
   fs.writeFileSync(path.join(mount, 'ABC-123.mp4'), 'bytes')
   assert.equal((await scan()).imported, 1)
   assert.throws(
@@ -154,99 +151,7 @@ it('groups same-directory explicit discs only, imports NFO title without a code 
   )
 })
 
-it('requires complete confirmed relocation and retains film and file identities', async () => {
-  const { libraryId, mount, scan, videos, candidates } = fixture()
-  const names = ['A-Part1.mp4', 'A-Part2.mp4']
-  for (const file of names) fs.writeFileSync(path.join(mount, file), 'video')
-  await scan()
-  const videoId = videos()[0].id
-  const before = listVideoResources(libraryId, videoId).map((r) => r.id)
-  const sub = path.join(mount, 'moved')
-  fs.mkdirSync(sub)
-  for (const file of names) fs.renameSync(path.join(mount, file), path.join(sub, file))
-  await scan()
-  const fileIds = candidates().map((c) => c.id)
-  assert.equal(fileIds.length, 2)
-  await scan()
-  assert.deepEqual(
-    candidates().map((c) => c.id),
-    fileIds
-  )
-  assert.throws(
-    () => resolvePersonalFiles({ libraryId, videoId, fileIds: [fileIds[0]], action: 'relocate' }),
-    /选齐/
-  )
-  resolvePersonalFiles({ libraryId, videoId, fileIds, action: 'relocate' })
-  assert.equal(candidates().length, 0)
-  assert.deepEqual(
-    listVideoResources(libraryId, videoId).map((r) => r.id),
-    before
-  )
-  assert.equal((await scan()).imported, 0)
-  assert.equal(videos().length, 1)
-})
-
-it('keeps review candidates out of the catalog and rejects changed or cross-directory selections', async () => {
-  const { libraryId, mount, scan, videos, candidates } = fixture(true)
-  fs.mkdirSync(path.join(mount, 'sub'))
-  for (const name of ['a.mp4', 'b.mp4', 'sub/c.mp4']) fs.writeFileSync(path.join(mount, name), 'video')
-  fs.writeFileSync(path.join(mount, 'ref.strm'), 'https://example.test/clip.mp4')
-  fs.writeFileSync(path.join(mount, 'a.nfo'), '<movie><title>待确认标题</title><id>AB-123</id></movie>')
-  await scan()
-  assert.equal(videos().length, 0)
-  const ids = Object.fromEntries(candidates().map((f) => [f.name, f.id]))
-  const create = (...fileIds: number[]) => resolvePersonalFiles({ libraryId, action: 'create', fileIds })
-  assert.throws(() => create(ids['a.mp4'], ids['c.mp4']), /同一目录/)
-  create(ids['a.mp4'])
-  assert.equal(videos()[0].title, '待确认标题')
-  const videoId = videos()[0].id
-  resolvePersonalFiles({ libraryId, videoId, action: 'attach', fileIds: [ids['ref.strm']] })
-  assert.equal(listVideoResources(libraryId, videoId).length, 2)
-  fs.writeFileSync(path.join(mount, 'b.mp4'), 'a changed video')
-  assert.throws(() => create(ids['b.mp4']), /已变化/)
-  assert.equal(videos().length, 1)
-})
-
-it('retains disappeared candidates until a successful scan can remove them in pages', async () => {
-  const { libraryId, library, mount, candidates } = fixture(true)
-  const insert = getDb()
-    .prepare(`INSERT INTO personal_scan_candidates(library_id,root_id,path,size_bytes,mtime_ms)
-    VALUES(?,?,?,1,1)`)
-  getDb().transaction(() => {
-    for (let i = 0; i <= PAGE_SIZE_MAX; ++i)
-      insert.run(libraryId, library.roots[0].id, path.join(mount, i + '.mp4'))
-  })()
-  const first = getMediaLibraryDetail(libraryId)!
-  const last = getMediaLibraryDetail(libraryId, PAGE_SIZE_MAX)!
-  assert.equal(first.personalCandidates!.length, PAGE_SIZE_MAX)
-  assert.equal(first.hasMorePersonalCandidates, true)
-  assert.equal(last.personalCandidates!.length, 1)
-  assert.equal(last.hasMorePersonalCandidates, false)
-  assert.ok(!candidates().some((row) => row.id === last.personalCandidates![0].id))
-  const fileIds = Array.from({ length: DIRECT_ID_BATCH_MAX }, (_, i) => i + 1)
-  assert.ok(personalReviewSchema.safeParse({ libraryId, action: 'create', fileIds }).success)
-  assert.ok(
-    !personalReviewSchema.safeParse({ libraryId, action: 'create', fileIds: [...fileIds, 9999] }).success
-  )
-  let cancel = true
-  const coordinator = createScanCoordinator({
-    scanFolders: async (request, progress, options) => {
-      const result = await scanFolders(request, progress, {
-        ...options,
-        localNfoService: createLibraryLocalNfoScanService()
-      })
-      if (cancel) result.cancelled = true
-      return result
-    }
-  })
-  await coordinator.run({ libraryId })
-  assert.equal(candidates().length, PAGE_SIZE_MAX)
-  cancel = false
-  await coordinator.run({ libraryId })
-  assert.equal(candidates().length, 0)
-})
-
-it('marks missing after an online scan and keeps the original membership through offline and recovery scans', async () => {
+it('imports new files immediately while preserving missing resources through offline and recovery scans', async () => {
   const { libraryId, mount, videos } = fixture()
   const source = path.join(mount, 'camera.mp4')
   fs.writeFileSync(source, 'video')
@@ -269,13 +174,24 @@ it('marks missing after an online scan and keeps the original membership through
   assert.equal(rows()[0].is_missing, 0)
   fs.renameSync(mount + '-offline', mount)
   fs.unlinkSync(source)
-  await scan()
+  fs.writeFileSync(path.join(mount, 'new.mp4'), 'video')
+  const discovered = await scan()
+  assert.equal(discovered.imported, 1)
+  assert.equal(discovered.pendingResources, 0)
+  assert.equal(rows()[0].is_missing, 1)
+  assert.equal(videos().length, 2)
+  fs.writeFileSync(path.join(mount, 'clip.strm'), 'https://example.com/clip.mp4')
+  const subsequent = await scan()
+  assert.equal(subsequent.imported, 1)
+  assert.equal(subsequent.pendingResources, 0)
+  assert.equal(rows().length, 1)
   assert.equal(rows()[0].is_missing, 1)
   const repo = createScopedVideoCatalogRepo()
   assert.equal(repo.list({ kind: 'library', libraryId }).items[0].personal, true)
   assert.equal(repo.list({ kind: 'library', libraryId }, { playback: 'missing' }).total, 1)
   fs.writeFileSync(source, 'video')
-  await scan()
+  assert.equal((await scan()).imported, 0)
+  assert.equal(videos().length, 3)
   assert.equal(rows()[0].id, resource.id)
   assert.equal(rows()[0].is_missing, 0)
 })

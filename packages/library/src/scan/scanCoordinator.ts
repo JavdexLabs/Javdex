@@ -1,4 +1,4 @@
-import { notifyPersonalImports, reconcilePersonalCandidates } from './personalFiles'
+import { notifyPersonalImports } from './personalFiles'
 import fs from 'node:fs'
 import { createScanCleanupPages, SCAN_CLEANUP_PAGE_SIZE, type CleanupCandidates } from '@library/scan/scanCleanupPages'
 import { createProgressPublisher } from '@library/scan/progressPublisher'
@@ -53,7 +53,6 @@ import { reconcilePendingScanResources } from '@library/db/pendingScanRepo'
 import { createScanAuditWriter } from '@library/db/scanAuditWriter'
 import { iterateScanAuditUnrecognizedPaths } from '@library/db/scanAuditUnrecognizedPaths'
 import { readPendingScanAuditEntries } from '@library/db/pendingScanAuditRepo'
-import { reconcilePendingResourceIdentities } from '@library/db/pendingResourceIdentityRepo'
 import { maintenanceTaskGate, type MaintenanceTaskGate } from '@library/scan/maintenanceTaskGate'
 import {
   authorizeMediaLibraryRoot,
@@ -131,7 +130,6 @@ export interface ScanCoordinatorDependencies {
   setPrimaryResource: (libraryId: number, videoId: number, resourceId: number) => void
   inspectPath: (filePath: string) => LocalPathState
   reconcilePendingScanResources: typeof reconcilePendingScanResources
-  reconcilePendingResourceIdentities: typeof reconcilePendingResourceIdentities
   recoverPendingPathCleanups: (libraryId: number) => RecoverLegacyLibraryPathCleanupResult
   listPendingPathCleanups: (libraryId: number) => PendingLibraryPathCleanup[]
   applyPendingPathCleanups: typeof applyPendingLibraryPathCleanups
@@ -568,20 +566,10 @@ export class ScanCoordinator {
             result.promoted += value.promoted
             result.deletedVideos += removedMembershipCount
           }
-          if (snapshot?.productionType === 'personal') {
-            await pages.each('personalCandidates', controller.signal, transaction, ids => {
-              authorize()
-              reconcilePersonalCandidates(request.libraryId, safeRootsById, ids)
-            }, noop, () => beforeCleanupPage('personalCandidates'))
-          }
           await pages.each('pendingScan', controller.signal, transaction, ids => {
             authorize()
             this.dependencies.reconcilePendingScanResources(request.libraryId, [...safeRootIds], inspect, ids)
           }, noop, () => beforeCleanupPage('pendingScan'))
-          await pages.each('pendingIdentity', controller.signal, transaction, ids => {
-            authorize()
-            this.dependencies.reconcilePendingResourceIdentities(request.libraryId, [...safeRootIds], inspect, ids)
-          }, noop, () => beforeCleanupPage('pendingIdentity'))
           await pages.each('resources', controller.signal, transaction, ids => {
             authorize()
             const refs: LocalVideoResourceRef[] = []
@@ -601,7 +589,7 @@ export class ScanCoordinator {
             await pages.each('resources', controller.signal, transaction,
               ids => cleanupResources(record => deferred.resources(ids, record)), countResourceCleanup,
               () => beforeCleanupPage('resources'))
-            for (const kind of ['pendingScan', 'pendingIdentity', 'unrecognized'] as const) {
+            for (const kind of ['pendingScan', 'unrecognized'] as const) {
               await pages.each(kind, controller.signal, transaction, ids => deferred.pending(kind, ids), noop,
                 () => beforeCleanupPage(kind))
             }
@@ -653,15 +641,7 @@ export class ScanCoordinator {
           }
           return state
         }
-        if (snapshot?.productionType === 'personal') {
-          reconcilePersonalCandidates(request.libraryId, safeRootsById)
-        }
         this.dependencies.reconcilePendingScanResources(
-          request.libraryId,
-          [...safeRootIds],
-          inspectAuthorizedPendingPath
-        )
-        this.dependencies.reconcilePendingResourceIdentities(
           request.libraryId,
           [...safeRootIds],
           inspectAuthorizedPendingPath
@@ -725,7 +705,7 @@ export class ScanCoordinator {
           ? 'completed_with_errors'
           : 'success'
       finish(status, null, safeRoots)
-      notifyPersonalImports(request.libraryId, personalIds, false)
+      notifyPersonalImports(request.libraryId, personalIds)
       return toScanCompletionResult(result)
     } catch (error) {
       if (error instanceof ScanFoldersFailure && error.partialResult.libraryId === request.libraryId &&
@@ -1149,8 +1129,6 @@ export function createScanCoordinator(
     inspectPath: dependencies.inspectPath ?? inspectLocalPath,
     reconcilePendingScanResources:
       dependencies.reconcilePendingScanResources ?? reconcilePendingScanResources,
-    reconcilePendingResourceIdentities:
-      dependencies.reconcilePendingResourceIdentities ?? reconcilePendingResourceIdentities,
     recoverPendingPathCleanups:
       dependencies.recoverPendingPathCleanups ?? recoverLegacyLibraryPathCleanups,
     listPendingPathCleanups:

@@ -398,7 +398,7 @@ test('subtitle model navigation survives settings unmount before docking acknowl
   await act(async () => button('字幕模型设置').props.onClick())
   assert.deepEqual(controls, [{ id: 'first', command: { kind: 'presentation', value: 'docked' } }])
   await act(async () => changed({ ...snapshot(), presentation: 'docked' }))
-  assert.equal(renderer!.root.findAllByType('button').some(node => renderedText(node) === '字幕模型设置'), false)
+  assert.equal(renderer!.root.findAllByType('button').some(node => node.props['aria-label'] === '字幕模型设置'), false)
   await act(async () => acknowledge())
   assert.equal(currentLocation, '/settings/models/usage#ai-subtitles')
 })
@@ -443,6 +443,35 @@ test('AI subtitle command results cannot overwrite newer subtitle events', async
   assert.equal(display().props.disabled, false)
 })
 
+test('subtitle delay controls respect the selected track and clamp half-second steps at both limits', async () => {
+  await mount()
+  await options()
+  const earlier = () => button('提前 0.5 秒')
+  const later = () => button('延后 0.5 秒')
+  assert.equal(earlier().props.disabled, true)
+  assert.equal(later().props.disabled, true)
+  const withTrack = (subtitleDelay: number | null): PlaybackSnapshot => ({
+    ...snapshot(), subtitleDelay,
+    tracks: [{ id: 3, type: 'sub', title: 'Plain', codec: 'subrip', selected: true, language: null, channelCountHint: null }]
+  })
+  await act(async () => changed(withTrack(-59.9)))
+  await act(async () => earlier().props.onClick())
+  assert.deepEqual(controls.at(-1)?.command, { kind: 'subtitle-delay', seconds: -60 })
+  await act(async () => changed(withTrack(-60)))
+  assert.equal(earlier().props.disabled, true)
+  assert.equal(later().props.disabled, false)
+  await act(async () => changed(withTrack(59.9)))
+  await act(async () => later().props.onClick())
+  assert.deepEqual(controls.at(-1)?.command, { kind: 'subtitle-delay', seconds: 60 })
+  await act(async () => changed(withTrack(60)))
+  assert.equal(later().props.disabled, true)
+  assert.equal(earlier().props.disabled, false)
+  await act(async () => changed(withTrack(null)))
+  assert.equal(button('重置延迟').props.disabled, true)
+  assert.equal(earlier().props.disabled, true)
+  assert.equal(later().props.disabled, true)
+})
+
 test('subtitle settings ignore late events from a replaced playback session', async () => {
   aiState = { ...aiSnapshot(), supported: true, installed: true, sessionId: 'first', enabled: true, phase: 'ready' }
   const AiSettings = (await import('./AiSubtitleSettings')).default
@@ -450,10 +479,11 @@ test('subtitle settings ignore late events from a replaced playback session', as
   await act(async () => { renderer = TestRenderer.create(component('first')) })
   await act(async () => renderer!.update(component('second')))
   await act(async () => aiChanged({ ...aiState, sessionId: 'second', phase: 'preparing', error: null }))
-  assert.equal(button('停止 AI 字幕').props.disabled, false)
+  assert.equal(sidebarSwitch().props.title, '停止 AI 字幕')
+  assert.equal(sidebarSwitch().props.disabled, false)
   assert.equal(button('清除本片缓存').props.disabled, true)
   await act(async () => aiChanged({ ...aiState, error: 'old session display error' }))
-  assert.equal(button('停止 AI 字幕').props.disabled, false)
+  assert.equal(sidebarSwitch().props.disabled, false)
   assert.equal(renderer!.root.findAll(node => node.props.role === 'alert').some(node => renderedText(node).includes('old session')), false)
 })
 
@@ -464,12 +494,14 @@ test('a replacement playback session releases AI subtitle busy state and rejects
   const AiSettings = (await import('./AiSubtitleSettings')).default
   const component = (id: string) => <MemoryRouter><OverlayHistoryProvider><AiSettings playback={snapshot(id)} onOpenModels={async () => {}} /></OverlayHistoryProvider></MemoryRouter>
   await act(async () => { renderer = TestRenderer.create(component('first')) })
-  await act(async () => button('开启 AI 字幕').props.onClick())
-  assert.equal(button('关闭 AI 字幕显示').props.disabled, false, 'a pending start remains cancellable')
+  await act(async () => sidebarSwitch().props.onChange())
+  assert.equal(sidebarSwitch().props.checked, true)
+  assert.equal(sidebarSwitch().props.title, '关闭 AI 字幕显示')
+  assert.equal(sidebarSwitch().props.disabled, false, 'a pending start remains cancellable')
   await act(async () => renderer!.update(component('second')))
-  assert.equal(button('开启 AI 字幕').props.disabled, false)
+  assert.equal(sidebarSwitch().props.disabled, false)
   await act(async () => finish({ ...aiState, display: 'japanese', enabled: true, sessionId: 'first' }))
-  assert.equal(button('开启 AI 字幕').props.disabled, false)
+  assert.equal(sidebarSwitch().props.disabled, false)
   const SelectControl = (await import('../components/SelectControl')).default
   assert.equal(renderer!.root.findAllByType(SelectControl).find(node => node.props['aria-label'] === 'AI 字幕显示')!.props.value, 'bilingual')
 })
@@ -483,6 +515,23 @@ test('options offer only files belonging to the playing video and open an explic
   assert.equal(opened.length, 0)
   await act(async () => source().props.onChange({ target: { value: '4' } }))
   assert.deepEqual(opened, [{ ...target, resourceId: 4 }])
+})
+
+test('direct video links are selectable without a subtitle directory and web pages stay external', async () => {
+  const video = detail()
+  getDetail = async () => ({ ...video, resources: [...video.resources, {
+    ...video.resources[0], id: 8, kind: 'direct', display_name: '测试片源'
+  }] })
+  await mount()
+  await options()
+  assert.deepEqual(React.Children.toArray(source().props.children).map(child => (child as React.ReactElement).props.value), [3, 4, 8])
+  await act(async () => source().props.onChange({ target: { value: '8' } }))
+  assert.deepEqual(opened, [{ ...target, resourceId: 8 }])
+  await act(async () => changed({ ...snapshot(), target: { ...target, resourceId: 8 }, source: 'direct' }))
+  assert.match(renderedText(renderer!.root), /视频直链/)
+  assert.equal(renderer!.root.findAllByProps({ 'aria-label': '刷新同目录字幕' }).length, 0)
+  assert.doesNotMatch(renderedText(renderer!.root), /字幕管理/)
+  assert.ok(button('选择本机外挂字幕'))
 })
 
 test('offers STRM alongside local files and supports session AI subtitles on seekable streams', async () => {
@@ -505,7 +554,7 @@ test('offers STRM alongside local files and supports session AI subtitles on see
   assert.deepEqual(React.Children.toArray(source().props.children).map(child => (child as React.ReactElement).props.value), [3, 4, 8])
   assert.match(renderedText(renderer!.root), /STRM 视频流/)
   assert.equal(aiSwitch().props.disabled, true)
-  assert.equal(button('开启 AI 字幕').props.disabled, true)
+  assert.equal(sidebarSwitch().props.disabled, true)
   await act(async () => changed(stream))
   await act(async () => aiSwitch().props.onChange())
   assert.equal(aiSwitch().props.checked, true)
@@ -587,6 +636,20 @@ test('progress keyboard seeks clamp both bounds and start from an uncommitted po
   assert.deepEqual(controls, [{ id: 'first', command: { kind: 'seek', seconds: 0 } }, { id: 'first', command: { kind: 'seek', seconds: 120 } }])
 })
 
+test('keyboard seeks on the progress slider pass the full step to the session when crossing a disc boundary', async () => {
+  await mount()
+  const slider = () => renderer!.root.findAllByType('input').find(node => node.props['aria-label'] === '播放进度')!
+  await act(async () => changed({ ...snapshot(), position: 118, autoAdvance: true }))
+  await act(async () => slider().props.onKeyDown(seekKey('ArrowRight')))
+  await act(async () => changed({ ...snapshot('second'), target: { ...target, resourceId: 4 }, position: 3, autoAdvance: true }))
+  await act(async () => slider().props.onKeyDown(seekKey('ArrowLeft', { shiftKey: true })))
+  await act(async () => { slider().props.onKeyUp(); slider().props.onBlur() })
+  assert.deepEqual(controls, [
+    { id: 'first', command: { kind: 'seek', seconds: 5, relative: true } },
+    { id: 'second', command: { kind: 'seek', seconds: -30, relative: true } }
+  ])
+})
+
 test('progress keyboard handling leaves modified input, disabled seeking, child layers and volume alone', async () => {
   await mount()
   const slider = () => renderer!.root.findAllByType('input').find(node => node.props['aria-label'] === '播放进度')!
@@ -657,6 +720,41 @@ test('replacement seeks, drag cancellation and session replacement release only 
   await act(async () => slider().props.onPointerUp())
   await act(async () => changed(snapshot('replacement')))
   assert.equal(slider().props.value, 1)
+})
+
+test('a single playback source is readable without an inactive picker or a switching hint', async () => {
+  getDetail = async () => detail([3])
+  await mount()
+  await options()
+  const group = renderer!.root.findByProps({ 'aria-label': '播放来源' })
+  assert.match(renderedText(group), /File 3/)
+  assert.doesNotMatch(renderedText(group), /切换/)
+  assert.equal(group.findAllByType(Select).length, 0)
+  assert.ok(button('使用外部播放器打开'))
+  assert.equal(renderer!.root.findAllByType(Select).find(node => node.props['aria-label'] === '音轨')!.props.disabled, true)
+})
+
+test('playback information separates the active decoder from display mode and fallback diagnostics', async () => {
+  await mount()
+  await options()
+  await act(async () => button('信息').props.onClick())
+  const info = (): string => renderedText(renderer!.root.findByProps({ 'aria-label': '解码与输出' }))
+  const current = snapshot()
+  assert.match(info(), /视频解码未知/)
+  const diagnostics = { decoding: 'software', decoderFallback: true, displayProbe: 'passed', fallbackReason: null } as const
+  await act(async () => changed({ ...current, info: {
+    ...current.info, playbackMode: 'gpu', hardwareDecoder: 'no', playbackDiagnostics: diagnostics
+  } }))
+  assert.match(info(), /播放模式GPU视频解码软件解码已从硬解切换/)
+  assert.match(info(), /画面通道检查通过/)
+  assert.doesNotMatch(info(), /CPU 兼容|自动回退|回退原因/)
+  await act(async () => changed({ ...current, info: {
+    ...current.info, playbackMode: 'cpu', playbackFallback: true, hardwareDecoder: 'no',
+    playbackDiagnostics: { ...diagnostics, displayProbe: 'not-applicable', fallbackReason: 'GPU_PROCESS_EXITED' }
+  } }))
+  assert.match(info(), /CPU 兼容自动回退/)
+  assert.match(info(), /回退原因GPU 进程退出/)
+  assert.doesNotMatch(info(), /画面通道/)
 })
 
 test('source selection synchronously excludes duplicate opens while its request is pending', async () => {
@@ -937,6 +1035,7 @@ test('HTML popups preserve Canvas playback without native cutout commands', asyn
   assert.deepEqual(controls, [])
 })
 
+function sidebarSwitch() { return renderer!.root.findByProps({ role: 'switch', 'aria-label': 'AI 日中字幕' }) }
 function aiSwitch() { return renderer!.root.findByProps({ role: 'switch', 'aria-label': 'AI 字幕' }) }
 
 test('the unconfigured toolbar switch opens a guide without enabling or starting subtitles; Escape only closes the guide', async () => {
@@ -973,7 +1072,7 @@ for (const playbackSource of ['remote', 'strm'] as const) {
 
     await options()
     assert.ok(renderer!.root.findAllByProps({ role: 'status' }).some(node => renderedText(node).includes('正在显示已保存的日语 AI 字幕')))
-    await act(async () => button('关闭 AI 字幕显示').props.onClick())
+    await act(async () => sidebarSwitch().props.onChange())
     assert.equal(aiSwitch().props.checked, false)
     assert.deepEqual(commands, ['start', 'stop'])
   })
@@ -1007,14 +1106,32 @@ test('the toolbar and sidebar share start/stop state, and a late start acknowled
   await act(async () => aiSwitch().props.onChange())
   assert.equal(aiSwitch().props.checked, true)
   assert.equal(aiSwitch().props.disabled, false)
-  assert.equal(button('关闭 AI 字幕显示').props.disabled, false)
-  await act(async () => button('关闭 AI 字幕显示').props.onClick())
+  assert.equal(sidebarSwitch().props.disabled, false)
+  await act(async () => sidebarSwitch().props.onChange())
   assert.equal(aiSwitch().props.checked, false)
   await act(async () => startDone({ ...aiState, sessionId: 'first', enabled: true, phase: 'preparing' }))
   assert.equal(aiSwitch().props.checked, false)
   assert.deepEqual(commands, ['start', 'stop'])
   await act(async () => aiChanged({ ...aiState, sessionId: 'first', enabled: true, phase: 'ready' }))
   assert.equal(aiSwitch().props.checked, true)
+})
+
+test('the toolbar keeps AI on during a disc handoff without showing the previous timeline', async () => {
+  aiState = { ...aiSnapshot(), sessionId: 'first', enabled: true, phase: 'ready', taskId: 'previous',
+    recognizedUntil: 120, translatedUntil: 90, duration: 120 }
+  await mount()
+  await act(async () => changed({ ...snapshot('second'), phase: 'opening', previousDiscSessionId: 'first' }))
+  assert.equal(aiSwitch().props.checked, true)
+  const positions = renderer!.root.findByProps({ role: 'group', 'aria-label': 'AI 字幕处理位置' })
+  assert.match(renderedText(positions), /识别至准备中翻译至准备中/)
+  await act(async () => aiChanged({ ...aiState, enabled: false }))
+  assert.equal(aiSwitch().props.checked, true)
+  await act(async () => aiChanged({ ...aiSnapshot(), sessionId: 'second', enabled: true, phase: 'error', error: '当前盘没有已保存的字幕' }))
+  await options()
+  assert.equal(sidebarSwitch().props.disabled, false)
+  assert.equal(button('重试未完成字幕').props.disabled, false)
+  await act(async () => changed(snapshot('another-film')))
+  assert.equal(aiSwitch().props.checked, false)
 })
 
 test('toolbar shows absolute recognition and translation endpoints, then contracts on stop', async () => {
@@ -1388,4 +1505,33 @@ test('GPU and CPU recovery mount separate video consumers with the same controls
     assert.notEqual(renderer!.root.findByType('video'), surface)
     assert.deepEqual(releasedSurfaces, ['mac-gpu'])
   } finally { fake.playback.sharedTextureConsumer = 'video' }
+})
+
+for (const presentation of ['expanded', 'fullscreen'] as const) test(`disc menu lists only this version and preserves manual resume in ${presentation}`, async () => {
+  getDetail = async () => {
+    const video = detail([3, 4, 8])
+    video.resources = video.resources.map(r => ({ ...r, version_key: r.id === 8 ? 'alternate' : 'main',
+      part_number: r.id - 2, duration_seconds: 83 }))
+    return video
+  }
+  await mount()
+  await act(async () => changed({ ...snapshot(), presentation }))
+  await act(async () => button('切换分盘，当前 CD1').props.onClick())
+  const menu = renderer!.root.findByProps({ role: 'dialog', 'aria-label': '切换分盘' })
+  const rows = menu.findAllByType('button')
+  assert.deepEqual(rows.map(renderedText), ['CD11:23', 'CD21:23', 'CD3不可用'])
+  assert.equal(rows[2].props.disabled, true)
+  assert.equal(rows[0].props['aria-pressed'], true)
+  const toggle = menu.findByType('input')
+  assert.equal(toggle.props.checked, true)
+  await act(async () => toggle.props.onChange({ target: { checked: false } }))
+  await act(async () => rows[1].props.onClick())
+  assert.deepEqual(controls.slice(-2), [
+    { id: 'first', command: { kind: 'autoAdvance', enabled: false } },
+    { id: 'first', command: { kind: 'disc', resourceId: 4 } }
+  ])
+  await act(async () => changed({ ...snapshot('second'), target: { ...target, resourceId: 4 }, presentation,
+    previousDiscSessionId: 'first', resumePosition: 41, paused: true, phase: 'paused' }))
+  assert.ok(button('从头播放'))
+  assert.ok(button('继续 00:00:41'))
 })

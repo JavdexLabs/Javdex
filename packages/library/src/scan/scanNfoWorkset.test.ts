@@ -29,7 +29,7 @@ function fails(fn: () => unknown, message: RegExp) {
 }
 function preflight(store: ScanNfoWorkset, file = '/dir/a', rootId = 1): ScanNfoPreflight {
   return { anchor: { root: root(rootId), anchorPath: file, directoryVideoCodes: store.getDirectoryIdentity('/dir')!, directorySidecars: store.getSidecars('/dir') },
-    filenameCode: 'abc', nfoCode: 'ABC', effectiveCode: 'ABC', identityConflict: false,
+    effectiveCode: 'ABC',
     inspection: { status: 'found', code: ' ABC ', warnings: ['warning\0\ud800', 'x'.repeat(3000)] } }
 }
 function directories(store: ScanNfoWorkset) {
@@ -71,7 +71,7 @@ it('matches the memory oracle for exact strings, ordered maps, overwrites and fi
     fetched.inspection.warnings.length = 0
     assert.equal(store.getPreflight('key\ud800')!.inspection.warnings.length, 2)
     store.setPreflight('second', preflight(store, '/dir/b'))
-    store.setPreflight('conflict', { ...first, identityConflict: true })
+    store.setPreflight('conflict', { ...first, inspection: { status: 'warning', code: null, warnings: ['NFO 番号不一致，已忽略'] } })
     store.sealPreflights()
     store.enqueue(8, 'first', 'key\ud800'); store.enqueue(2, 'second', 'second')
     store.enqueue(8, 'ignored later code', 'key\ud800'); store.enqueue(9, 'x', 'missing'); store.enqueue(9, 'x', 'conflict')

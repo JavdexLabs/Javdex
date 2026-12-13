@@ -193,18 +193,10 @@ export default function MediaLibraryCreateModal({
     if (busy || !canCreate) return
     setBusy(true)
     try {
-      const input = remoteMode
-        ? {
-            productionType: draft.productionType,
-            reviewPersonal: draft.reviewPersonal,
-            autoPersonalCover: draft.productionType === 'personal' && draft.autoPersonalCover ? true : undefined,
-            name: draft.name.trim(),
-            icon: draft.icon,
-            color: draft.color,
-            config: buildCreateMediaLibraryInput(draft).config,
-            remoteRoots: draft.roots.map((path) => remoteRoots[path])
-          }
-        : buildCreateMediaLibraryInput(draft)
+      const input = buildCreateMediaLibraryInput(
+        draft,
+        remoteMode ? draft.roots.map((path) => remoteRoots[path]) : undefined
+      )
       const library = await api.mediaLibraries.create(input)
       onCreated(library, draft.scanAfterCreate && library.activeRootCount > 0)
     } catch (error) {
@@ -347,7 +339,7 @@ export default function MediaLibraryCreateModal({
                   />
                 </AppFormField>
                 <MediaLibraryProductionField showOptions={false} draft={draft} disabled={busy} onChange={patch => {
-                  const config = !patch.productionType || (draft.productionType ?? 'studio') === patch.productionType ? draft.config
+                  const config = !patch.productionType || draft.productionType === patch.productionType ? draft.config
                     : { ...draft.config, minImportDurationMinutes: patch.productionType === 'personal' ? 0 : 30,
                       defaultSortBy: patch.productionType === 'personal' && draft.config.defaultSortBy === 'code'
                         ? 'add_time' as const : draft.config.defaultSortBy }
@@ -612,16 +604,10 @@ export default function MediaLibraryCreateModal({
                     </dd>
                   </div>
                   {draft.productionType === 'personal' && (
-                    <>
-                      <div className={styles.summaryItem}>
-                        <dt className={styles.summaryLabel}>新文件先确认</dt>
-                        <dd className={styles.summaryValue}>{draft.reviewPersonal ? '开启' : '关闭'}</dd>
-                      </div>
-                      <div className={styles.summaryItem}>
-                        <dt className={styles.summaryLabel}>自动补齐封面</dt>
-                        <dd className={styles.summaryValue}>{draft.autoPersonalCover ? '开启' : '关闭'}</dd>
-                      </div>
-                    </>
+                    <div className={styles.summaryItem}>
+                      <dt className={styles.summaryLabel}>自动补齐封面</dt>
+                      <dd className={styles.summaryValue}>{draft.autoPersonalCover ? '开启' : '关闭'}</dd>
+                    </div>
                   )}
                   <div className={styles.summaryItem}>
                     <dt className={styles.summaryLabel}>首页发现</dt>

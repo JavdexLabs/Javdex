@@ -1,5 +1,6 @@
 import type { NavigateFunction, Location } from 'react-router-dom'
 import { matchPath } from 'react-router-dom'
+import { parseScanTaskLibrary, parseScanTaskVideoPath, scanTaskDetailPath, scanTaskVideoPath } from '../tasks/taskCenterRoutes'
 import {
   actressDetailPath,
   actressVideoActressPath,
@@ -79,6 +80,13 @@ export function navigateToVideoDetail(
   videoId: number,
   options?: VideoDetailNavigationOptions
 ): void {
+  const scanLibrary = location.pathname === ROUTE_PATH.tasks
+    ? parseScanTaskLibrary(location.search)
+    : parseScanTaskVideoPath(location.pathname)?.libraryId
+  if (scanLibrary) {
+    navigate(scanTaskVideoPath(scanLibrary, videoId), { replace: options?.replace })
+    return
+  }
   const pending = parsePendingVideoPath(location.pathname)
   if (pending || location.pathname === ROUTE_PATH.pending) {
     navigate(
@@ -213,6 +221,11 @@ export function navigateBackFromVideoDetail(
   patch?: Record<string, string | null | undefined>,
   options?: { replace?: boolean }
 ): void {
+  const scan = parseScanTaskVideoPath(location.pathname)
+  if (scan) {
+    navigate(scanTaskDetailPath(scan.libraryId), options)
+    return
+  }
   const returnToSettings = (location.state as { returnToSettings?: unknown } | null)
     ?.returnToSettings
   if (typeof returnToSettings === 'string' && returnToSettings.startsWith('/settings/')) {
@@ -319,6 +332,11 @@ export function navigateToActressFromVideoDetail(
   videoId: number,
   actressId: number
 ): void {
+  const scan = parseScanTaskVideoPath(location.pathname)
+  if (scan) {
+    navigate(scanTaskVideoPath(scan.libraryId, videoId, actressId))
+    return
+  }
   location = { ...location, search: stripWorksOffset(location.search, LIST_PARAM.actressVideoOffset) }
   const mediaLibrary = parseMediaLibraryVideoPath(location.pathname)
   if (mediaLibrary) {
@@ -407,6 +425,8 @@ export function navigateBackFromActressDetail(
     navigate({ pathname, search: parentSearch }, options)
   }
   const mediaLibrary = parseMediaLibraryVideoPath(location.pathname)
+  const scan = parseScanTaskVideoPath(location.pathname)
+  if (scan?.actressId != null) return goToParent(scanTaskVideoPath(scan.libraryId, scan.videoId))
   if (mediaLibrary?.actressId != null) {
     return goToParent(mediaLibraryVideoDetailPath(mediaLibrary.libraryId, mediaLibrary.videoId))
   }

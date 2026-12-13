@@ -17,7 +17,6 @@ const refreshHistory = (): Promise<void> => refresh()
 let refreshCount = 0
 let focused: string[] = []
 let openedVideo: number[] = []
-const noSelect = (): void => undefined
 const focusDocument = { body: {}, documentElement: {}, activeElement: {} }
 Object.defineProperty(globalThis, 'document', { configurable: true, value: focusDocument })
 Object.defineProperty(globalThis, 'React', { configurable: true, value: React })
@@ -27,8 +26,8 @@ Object.defineProperty(globalThis, 'window', { configurable: true, value: {
     getAuditViewPage: (snapshot: ScanAuditSnapshotIdentity, query: ScanAuditViewQuery) => {
       const request = { snapshot, query }; requests.push(request); return read(request)
     },
-    pendingAuditPresence: async (_libraryId: number, ids: { groupIds: number[]; identityIds: number[]; scrapeIds: number[] }) => {
-      presence.push([...ids.groupIds, ...ids.identityIds, ...ids.scrapeIds]); return ids
+    pendingAuditPresence: async (_libraryId: number, ids: { groupIds: number[]; scrapeIds: number[] }) => {
+      presence.push([...ids.groupIds, ...ids.scrapeIds]); return ids
     },
     revealAuditFile: async () => ({ ok: true })
   } },
@@ -66,8 +65,8 @@ async function mount(reader: typeof read = async request => page(request)): Prom
   requests.length = 0; presence.length = 0; focused = []; openedVideo = []; refreshCount = 0
   focusDocument.activeElement = focusDocument.body
   read = reader; refresh = async () => { refreshCount++ }
-  props = { summary: summary(), selected: null, revision: 1, onRefreshHistory: refreshHistory,
-    onSelect: noSelect, onOpenPending: () => undefined, onOpenVideo: id => openedVideo.push(id) }
+  props = { summary: summary(), revision: 1, onRefreshHistory: refreshHistory,
+    onOpenPending: () => undefined, onOpenVideo: id => openedVideo.push(id) }
   await act(async () => {
     renderer = TestRenderer.create(<Panel {...props} />, { createNodeMock: element => {
       if (element.props.className !== styles.list) return null

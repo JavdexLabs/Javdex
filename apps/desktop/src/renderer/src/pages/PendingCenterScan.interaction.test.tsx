@@ -16,8 +16,7 @@ function deferred<T>() {
 }
 const pages: PendingScanQueueQuery[] = []
 const details: Array<{id:number;libraryId:number} & ReturnType<typeof deferred<PendingScanGroup | null>>> = []
-let total = 120, failPage = false, failCount = false, failLibraries = false, identityMode = false
-const identityCalls: number[] = []
+let total = 120, failPage = false, failCount = false, failLibraries = false
 let conflictReads = 0, conflictCount = 17, failConflictCount = false
 let holdOffset: number | undefined
 const heldPages: Array<{value:PendingScanQueuePage} & ReturnType<typeof deferred<PendingScanQueuePage>>> = []
@@ -29,19 +28,16 @@ const fakeApi = {
   scrape: { countPending: async () => 0, pagePending: async () => ({items:[],total:0,offset:0}) },
   scan: {
     listPending: () => { throw new Error('Unbounded scan inbox') },
-    listPendingResourceIdentities: () => { throw new Error('Unbounded identities') },
     countPendingQueue: async () => { if(failCount)throw new Error('count failure');return total },
     pagePendingQueue: async (query:PendingScanQueueQuery) => {
       pages.push(query)
       if(failPage){failPage=false;throw new Error('page failure')}
       const anchor=query.anchor?.id
       const offset=anchor && anchor<=total ? Math.floor((anchor-1)/50)*50 : Math.min(query.offset??0,Math.max(0,Math.floor((total-1)/50)*50))
-      if(identityMode)return {total:1,offset:0,items:[{kind:'identity',id:4,libraryId:2,revision:3,label:'FILE ↔ NFO',displayName:'file.mp4'}]}
       const value:PendingScanQueuePage={total,offset,items:Array.from({length:Math.min(50,total-offset)},(_,i)=>({kind:'group',id:offset+i+1,libraryId:query.libraryId??1,revision:1,label:`GROUP-${offset+i+1}`,resourceCount:2}))}
       if(holdOffset===offset){holdOffset=undefined;const held={value,...deferred<PendingScanQueuePage>()};heldPages.push(held);return held.promise}
       return value
     },
-    getPendingIdentity: async (libraryId:number,id:number) => { identityCalls.push(libraryId,id); return {id,libraryId,rootId:1,sourceKind:'local',targetKind:null,targetDisplay:null,displayName:'file.mp4',filenameCode:'FILE',nfoCode:'NFO',revision:3,createdAt:'2026',updatedAt:'2026'} },
     getPendingGroup: (libraryId:number,id:number) => { const request={id,libraryId,...deferred<PendingScanGroup|null>()};details.push(request);return request.promise }
   }
 } as unknown as ElectronApi
@@ -59,7 +55,7 @@ async function mount(url='/pending?type=scan'):Promise<void>{
 }
 function content(node:TestRenderer.ReactTestInstance):string{return node.children.map(child=>typeof child==='string'?child:content(child)).join('')}
 async function click(label:string):Promise<void>{const button=renderer!.root.findAllByType('button').find(node=>content(node)===label);assert.ok(button,label);assert.ok(!button.props.disabled);await act(async()=>button.props.onClick());await settle();await settle()}
-afterEach(async()=>{await act(async()=>renderer?.unmount());client?.clear();renderer=undefined;client=undefined;pages.length=0;details.length=0;total=120;failPage=false;failCount=false;failLibraries=false;identityMode=false;identityCalls.length=0;conflictReads=0;conflictCount=17;failConflictCount=false;holdOffset=undefined;heldPages.length=0})
+afterEach(async()=>{await act(async()=>renderer?.unmount());client?.clear();renderer=undefined;client=undefined;pages.length=0;details.length=0;total=120;failPage=false;failCount=false;failLibraries=false;conflictReads=0;conflictCount=17;failConflictCount=false;holdOffset=undefined;heldPages.length=0})
 it('locates scan anchors, reads only selected details and ignores late details after paging',async()=>{
   await mount(pendingCenterPath({type:'scan',item:pendingItemKey('scan',110),libraryId:2}))
   assert.deepEqual(pages[0].anchor,{kind:'group',id:110})
@@ -101,15 +97,6 @@ it('does not block scrape on a library listing failure',async()=>{
   failLibraries=true;await mount('/pending?type=scrape')
   assert.ok(content(renderer!.root).includes('没有影片刮削待确认项'))
   assert.ok(!content(renderer!.root).includes('待确认扫描读取失败'))
-})
-it('resolves identity deep links to the scoped identity pane without group detail reads',async()=>{
-  identityMode=true
-  await mount(pendingCenterPath({type:'scan',libraryId:2,item:pendingItemKey('scan','identity-4')}))
-  assert.deepEqual(pages[0].anchor,{kind:'identity',id:4})
-  assert.deepEqual(identityCalls,[2,4]);assert.equal(details.length,0)
-  const Pane=(await import('./PendingResourceIdentityPane')).default
-  assert.equal(renderer!.root.findAllByType(Pane).length,1)
-  assert.equal(renderer!.root.findByType(Pane).props.identity.revision,3)
 })
 it('retries rejected selected detail without reloading full queues',async()=>{
   await mount()

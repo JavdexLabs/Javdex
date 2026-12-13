@@ -27,7 +27,7 @@ async function readAudio(run: typeof runLocalModelProcess, executable: string, l
       run(executable, [...strmInputOptions, ...args(input)], { signal, timeoutMs }))
   } catch {
     signal.throwIfAborted()
-    throw new Error('无法读取 STRM 音轨，请检查直链权限、HTTPS 证书及视频是否支持定位')
+    throw new Error('无法读取视频流音轨，请检查直链权限、HTTPS 证书及视频是否支持定位')
   }
 }
 export async function inspectSubtitleMedia(paths: AiRuntimePaths, locator: string, signal: AbortSignal, strmInput?: boolean): Promise<{ duration: number; audio: Array<{ index: number; label: string; language: string }> }> {

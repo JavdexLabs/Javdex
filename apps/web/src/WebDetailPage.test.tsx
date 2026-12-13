@@ -53,6 +53,7 @@ test('Web cast retains encoded scope links, thumbnail loading and all gender fal
 })
 
 const resource: WebResource = { id: 1, libraryId: 1, isPrimary: false, name: '备用资源', kind: 'local',
+  versionGroupId: 1, versionTitle: '版本 1', versionTags: [], partNumber: null, nextPartId: null,
   playable: true, reason: null, mime: 'video/mp4', format: 'MP4', sizeBytes: null, durationSeconds: null,
   libraryName: null, downloadUrl: null, link: null }
 const film: WebDetail = { id: 17, code: 'TEST-17', title: '合成影片', cover: null, releaseDate: null, duration: null,
@@ -162,5 +163,42 @@ test('Web detail forwards unauthorized without replacing it with an ordinary rea
     await act(async () => { env.pending[0].resolve(Response.json({ error: '会话过期' }, { status: 401 })) })
     assert.equal(env.counts.unauthorized, 1)
     assert.equal(renderer!.root.findAllByProps({ role: 'alert' }).length, 0)
+  } finally { act(() => renderer!.unmount()); env.restore() }
+})
+
+test('Web disc controls isolate versions and libraries, stop on a gap, and allow manual CD3', async () => {
+  const env = environment()
+  const shared = { ...resource, versionTitle: '旅行', versionGroupId: 1 }
+  const resources = [
+    { ...shared, isPrimary: true, partNumber: 1 },
+    { ...shared, id: 2, partNumber: 2, versionGroupId: 2 },
+    { ...shared, id: 3, partNumber: 2, libraryId: 2 },
+    { ...shared, id: 4, partNumber: 3, durationSeconds: 72 },
+    { ...shared, id: 5, partNumber: 4, playable: false }
+  ]
+  const element = { ended: true, error: null, playbackRate: 1.25 }
+  let renderer: TestRenderer.ReactTestRenderer
+  await act(async () => {
+    renderer = TestRenderer.create(<WebDetailPage id={17} query={new URLSearchParams('library=1')} onUnauthorized={env.onUnauthorized} />,
+      { createNodeMock: node => node.type === 'video' ? element : env.createNodeMock(node) })
+  })
+  try {
+    await act(async () => { env.pending[0].resolve(Response.json({ ...film, resources })) })
+    const root = renderer!.root
+    const dialog = root.findByType('dialog')
+    const rows = dialog.findAllByType('button').filter(node => node.props['aria-pressed'] != null)
+    assert.equal(rows.length, 3)
+    assert.equal(rows[2].props.disabled, true)
+    const toggle = dialog.findByProps({ role: 'switch' })
+    const end = (): void => root.findByType('video').props.onEnded({ currentTarget: element })
+    act(() => toggle.props.onClick())
+    act(end)
+    assert.equal(root.findAllByProps({ role: 'status' }).length, 0)
+    act(() => toggle.props.onClick())
+    act(end)
+    assert.equal(env.location.hash, '')
+    assert.ok(root.findAllByType('p').some(node => node.children.includes('缺少 CD2，已停止连播')))
+    act(() => rows[1].props.onClick())
+    assert.equal(env.location.hash, '#/browse/video/17?library=1&play=4')
   } finally { act(() => renderer!.unmount()); env.restore() }
 })

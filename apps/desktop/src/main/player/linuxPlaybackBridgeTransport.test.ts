@@ -1,3 +1,4 @@
+import { createLiveCoverFrames } from './liveCoverFrame'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
@@ -22,6 +23,7 @@ function fixture(backend: 'dmabuf' | 'software', cleanupFailure = false) {
     setInterval: () => ({ unref() {} }), clearInterval() {},
     setTimeout: (callback: () => void) => { timeouts.push(callback); return { unref() {} } }, clearTimeout() {},
     require(id: string) {
+      if (id === './liveCoverFrame') return { createLiveCoverFrames }
       if (id === 'node:fs') return { existsSync: () => false }
       if (id === 'node:path') return path
       if (id === 'node:diagnostics_channel') return { channel: () => ({ subscribe() {}, unsubscribe() {} }) }
@@ -64,4 +66,17 @@ test('invalid control arguments are not classified as GPU faults', t => {
   const f = fixture('dmabuf'); t.after(f.bridge.destroy)
   assert.throws(() => f.bridge.command(['invalid\0argument']), /无效/)
   assert.equal(f.bridge.inspect().alive, true)
+})
+
+test('Linux accepts one fragmented cover reply above the state limit without exposing its pixels', async t => {
+  const f = fixture('software')
+  t.after(f.bridge.destroy)
+  const capture = f.bridge.captureCover()
+  const pixels = Buffer.alloc(600_000, 7)
+  const line = JSON.stringify({ alive: true, coverId: 1, coverPixels: pixels.toString('hex') })
+  f.child.stdout.emit('data', '{"alive":true}\n' + line.slice(0, 20))
+  f.child.stdout.emit('data', line.slice(20) + '\n')
+  assert.deepEqual(await capture, pixels)
+  assert.equal('coverPixels' in f.bridge.state(), false)
+  assert.equal('coverId' in f.bridge.state(), false)
 })

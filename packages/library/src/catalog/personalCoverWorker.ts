@@ -5,7 +5,6 @@ import type { PersonalCoverCommand, PersonalCoverProgress } from '@shared/mediaL
 export interface Task<Target> {
   target: Target
   automatic: boolean
-  checkSidecars: boolean
 }
 export interface Batch<Target> {
   libraryId: number
@@ -18,7 +17,7 @@ function empty(total = 0): PersonalCoverProgress {
 }
 
 export interface CoverHost {
-  capture(path: string, signal: AbortSignal): Promise<Buffer | null>
+  capture(locator: string, signal: AbortSignal, mode: 'file' | 'stream'): Promise<Buffer | null>
   busy(): boolean
   changed(libraryId: number): void
 }
@@ -74,7 +73,7 @@ export function createCoverWorker<Target extends { videoId: number }>(host: {
     }
   }
 
-  function enqueue(libraryId: number, rows: Target[], automatic: boolean, checkSidecars: boolean) {
+  function enqueue(libraryId: number, rows: Target[], automatic: boolean) {
     let batch = batches.get(libraryId)
     if (!batch?.progress.running) {
       batch = {
@@ -87,7 +86,7 @@ export function createCoverWorker<Target extends { videoId: number }>(host: {
     }
     for (const target of rows) {
       if (batch.jobs.has(target.videoId)) continue
-      batch.jobs.set(target.videoId, { target, automatic, checkSidecars })
+      batch.jobs.set(target.videoId, { target, automatic })
       batch.progress.total++
     }
     if (!worker)
@@ -130,7 +129,7 @@ export function createCoverWorker<Target extends { videoId: number }>(host: {
       const preview = previews.get(id)
       if (!preview || preview.token !== token) throw new Error('请重新预览补齐范围')
       clearPreview(id)
-      return enqueue(id, preview.rows, false, true)
+      return enqueue(id, preview.rows, false)
     },
     async stop() {
       stopped = true

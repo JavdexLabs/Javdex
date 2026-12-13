@@ -53,6 +53,33 @@ function select(label: string) {
     .find((item) => item.props['aria-label'] === label)!
 }
 
+it('allows direct field assignment without applying the suggested plugin', () => {
+  const saved: CompositeScraperInput[] = []
+  act(() => {
+    renderer = TestRenderer.create(
+      <CompositeConfigModal
+        state={{ kind: 'video' }}
+        plugins={[
+          source('影片源', ['title', 'cover'], { kind: 'video' }),
+          source('封面源', ['cover'], { kind: 'video' })
+        ]}
+        onCancel={() => {}}
+        onSave={(_kind, _original, input) => saved.push(input)}
+      />
+    )
+  })
+  const sections = renderer.root.findAllByType('section')
+  assert.deepEqual(sections.map((node) => node.props['aria-label']), ['批量分配', '按字段分配'])
+  assert.equal(sections[0].parent, sections[1].parent)
+  assert.equal(select('批量分配来源').props.value, '影片源')
+  act(() => renderer.root.findAllByType('input')[0].props.onChange({ target: { value: '只取封面' } }))
+  act(() => select('封面来源').props.onChange({ target: { value: '封面源' } }))
+  assert.match(visibleText(sections[1].findByType('strong')), /^1\//)
+  assert.match(visibleText(renderer.root.findByProps({ role: 'status' })), /其中 1 个已有来源/)
+  act(() => button('创建组合').props.onClick())
+  assert.deepEqual(saved[0].fieldPluginMap, { cover: '封面源' })
+})
+
 it('applies supported fields, preserves other mappings, allows overrides and only persists on save', () => {
   const saved: CompositeScraperInput[] = []
   act(() => {
@@ -70,17 +97,19 @@ it('applies supported fields, preserves other mappings, allows overrides and onl
     renderer.root.findAllByType('input')[0].props.onChange({ target: { value: ' 我的组合 ' } })
   )
   act(() => select('头像来源').props.onChange({ target: { value: '图片源' } }))
-  act(() => select('起始插件').props.onChange({ target: { value: '资料源' } }))
-  act(() => button('应用到支持字段').props.onClick())
+  act(() => select('批量分配来源').props.onChange({ target: { value: '资料源' } }))
+  act(() => button('批量应用').props.onClick())
   assert.equal(select('生日来源').props.value, '资料源')
   assert.equal(select('简介来源').props.value, '资料源')
   assert.equal(select('头像来源').props.value, '图片源')
   assert.equal(select('写真来源').props.value, '')
   assert.equal(saved.length, 0)
+  assert.equal(button('批量应用').props.disabled, true)
   act(() => button('撤销应用').props.onClick())
+  assert.equal(button('批量应用').props.disabled, false)
   assert.equal(select('生日来源').props.value, '')
   assert.equal(select('头像来源').props.value, '图片源')
-  act(() => button('应用到支持字段').props.onClick())
+  act(() => button('批量应用').props.onClick())
   act(() => select('简介来源').props.onChange({ target: { value: '' } }))
   act(() => button('创建组合').props.onClick())
   assert.deepEqual(saved[0], {
@@ -109,6 +138,7 @@ it('rejects unavailable saved sources and keeps missing references visible for r
   })
   assert.equal(select('头像来源').props.value, '已卸载来源')
   assert.equal(select('头像来源').props['aria-invalid'], true)
+  assert.equal(select('头像来源').findByType('button').props['aria-invalid'], true)
   assert.equal(button('保存更改').props.disabled, true)
   assert.ok(renderer.root.findByProps({ role: 'alert' }))
 })
@@ -128,9 +158,9 @@ it('excludes nested and other-kind plugins and prevents applying unconfigured so
       />
     )
   })
-  assert.equal(button('应用到支持字段').props.disabled, true)
-  assert.equal(select('起始插件').props.disabled, true)
-  const options = React.Children.toArray(select('起始插件').props.children) as React.ReactElement[]
+  assert.equal(button('批量应用').props.disabled, true)
+  assert.equal(select('批量分配来源').props.disabled, true)
+  const options = React.Children.toArray(select('批量分配来源').props.children) as React.ReactElement[]
   assert.ok(options.some((item) => item.props.value === '未配置' && item.props.disabled))
   assert.equal(
     options.some((item) => item.props.value === '另一个组合' || item.props.value === '影片源'),
@@ -149,7 +179,7 @@ it('uses video field capabilities for bulk assignment', () => {
       />
     )
   })
-  act(() => button('应用到支持字段').props.onClick())
+  act(() => button('批量应用').props.onClick())
   assert.equal(select('标题来源').props.value, '影片源')
   assert.equal(select('封面来源').props.value, '影片源')
 })

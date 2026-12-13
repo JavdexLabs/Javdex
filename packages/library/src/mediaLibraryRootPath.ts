@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { normalizeLocalPathIdentity } from './localPathIdentity'
+import { normalizeAbsoluteLocalPath, normalizeLocalPathIdentity } from './localPathIdentity'
 
 const windowsMediaMountPrefix = 'win32-mount:'
 
@@ -90,6 +90,26 @@ export function resolveMediaLibraryRootIdentity(
       deviceId: null,
       inode: null
     }
+  }
+}
+
+/** Probe in the background so an offline share cannot stall the desktop settings page.
+ * Only plain dev/ino identities qualify. A Windows fallback volume also encodes creation times. */
+export async function probeMediaLibraryRootMount(inputPath: string): Promise<ResolvedMediaLibraryRootPath | null> {
+  try {
+    const lexical = normalizeAbsoluteLocalPath(inputPath)
+    const realPath = path.normalize(await fs.promises.realpath(lexical.path))
+    const stat = await fs.promises.stat(realPath, { bigint: true })
+    if (!stat.isDirectory()) return null
+    return {
+      ...lexical,
+      realPath,
+      normalizedRealPath: normalizeLocalPathIdentity(realPath),
+      deviceId: stat.dev.toString(),
+      inode: stat.ino.toString()
+    }
+  } catch {
+    return null
   }
 }
 

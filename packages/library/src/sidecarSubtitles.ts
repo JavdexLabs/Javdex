@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises'
+import { constants } from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import type { SubtitleOutput, SubtitleOutputs } from '@shared/desktop/subtitleTasks'
@@ -97,7 +98,7 @@ export async function inspectSubtitleOutputs(video: string): Promise<SubtitleOut
   return files
 }
 
-/** Publish a complete file atomically. An ordinary save never replaces an existing sidecar. */
+/** Publish from a synced temporary file. Ordinary saves must never replace a sidecar. */
 export async function publishSubtitleFile(filename: string, content: string | Uint8Array, replace: boolean | string = false,
   validate?: () => void | Promise<void>): Promise<void> {
   const temporary = path.join(path.dirname(filename), `.javdex-subtitle-${randomUUID()}.tmp`)
@@ -106,9 +107,17 @@ export async function publishSubtitleFile(filename: string, content: string | Ui
     try { await handle.writeFile(content, 'utf8'); await handle.sync() } finally { await handle.close() }
     if (validate) await validate()
     if (typeof replace === 'string' && (await inspectSubtitleOutput(filename))?.revision !== replace) {
-      throw new Error('原字幕已变化，请另存或在保存对话框中确认替换')
+      throw Object.assign(new Error('原字幕已变化，请另存或在保存对话框中确认替换'), { code: 'ESTALE' })
     }
-    if (replace) await fs.rename(temporary, filename)
-    else await fs.link(temporary, filename)
+    if (replace) return await fs.rename(temporary, filename)
+    try {
+      await fs.link(temporary, filename)
+    } catch (error) {
+      // Some NAS shares and removable volumes allow new files but not hard links.
+      // Keep the no-clobber guarantee even if a file appeared after validation.
+      const code = (error as NodeJS.ErrnoException).code
+      if (!code || !['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EPERM', 'EXDEV'].includes(code)) throw error
+      await fs.copyFile(temporary, filename, constants.COPYFILE_EXCL)
+    }
   } finally { await fs.rm(temporary, { force: true }).catch(() => {}) }
 }

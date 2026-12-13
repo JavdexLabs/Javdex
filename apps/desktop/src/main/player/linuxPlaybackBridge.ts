@@ -1,3 +1,4 @@
+import { createLiveCoverFrames } from './liveCoverFrame'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { channel } from 'node:diagnostics_channel'
@@ -63,6 +64,7 @@ export function linuxSharedTextureFailureCode(message: string): string {
 
 export function createLinuxPlaybackBridge(executable: string,
   createFrameChannel?: (onError: (error: Error) => void) => LinuxPlaybackFrameChannel, renderNode?: string, vulkanLoader?: string, backend: 'dmabuf' | 'software' = 'dmabuf') {
+  const covers = createLiveCoverFrames()
   let child: ChildProcessWithoutNullStreams | null = null
   let frameChannel: LinuxPlaybackFrameChannel | null = null
   let generation = 0
@@ -117,6 +119,7 @@ export function createLinuxPlaybackBridge(executable: string,
     try { previous?.destroy() } catch { console.warn('[playback] failed Linux frame resources retained until exit') }
   }
   const destroy = (): void => {
+    covers.cancel()
     generation++
     statistics.unsubscribe(report); controls.unsubscribe(control)
     clearInterval(heartbeat); heartbeat = undefined
@@ -185,14 +188,17 @@ export function createLinuxPlaybackBridge(executable: string,
       launched.stdout.on('data', (data: string) => {
         if (child !== launched) return
         input += data
-        if (input.length > LIMIT) { failed(new Error('Linux 播放状态过长')); return }
-        let end: number
-        while ((end = input.indexOf('\n')) >= 0) {
+        while (input.length) {
+          const end = input.indexOf('\n')
+          const limit = input.startsWith('{"alive":true,"coverId":') ? 14 * LIMIT : LIMIT
+          if ((end < 0 ? input.length : end) > limit) { failed(new Error('Linux 播放状态过长')); return }
+          if (end < 0) break
           const line = input.slice(0, end); input = input.slice(end + 1)
           try {
             const value: unknown = JSON.parse(line)
             if (!value || typeof value !== 'object' || typeof (value as NativePlaybackState).alive !== 'boolean') throw new Error('Invalid state')
             const next = value as NativePlaybackState
+            covers.consume(next)
             if (!next.alive && next.error) { failed(new Error(next.error)); return }
             snapshot = next; lastState = Date.now()
             frameChannel?.observeState?.(next)
@@ -224,6 +230,7 @@ export function createLinuxPlaybackBridge(executable: string,
       frameChannel?.setVisible(visible)
       syncNativeVisibility()
     },
+    captureCover: () => covers.request(args => send(['command', ...args])),
     command(args: string[], generatedSubtitle = false): void {
       send([generatedSubtitle ? 'generated-subtitle-command' : 'command', ...args])
       if (!generatedSubtitle && (['loadfile', 'seek', 'stop'].includes(args[0])

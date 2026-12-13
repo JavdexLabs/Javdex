@@ -1,11 +1,11 @@
-import { organizeVideo, reviewPersonalFiles } from '@library/catalog/playbackOrganization'
+import { organizeVideo } from '@library/catalog/playbackOrganization'
 import { createHash } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import { getDb } from '@library/db/database'
 import { structuredError, toStructuredError, isStructuredError } from '@shared/protocol/errors'
 import type { ExpectedVersions } from '@shared/protocol/versions'
 import type { ManageOperationId } from '@shared/manage/operations'
-import { commitCatalogMutation, readCatalogMutation } from '@library/catalog/catalogOperations'
+import { commitCatalogMutation } from '@library/catalog/catalogOperations'
 import { MediaLibraryRepoError } from '@library/db/mediaLibraryRepo'
 import type {
   LastVideoResourceRemovalMode,
@@ -20,8 +20,6 @@ import type {
 } from '@shared/actressConflictTypes'
 import type {
   PendingScanGroupResolution,
-  PendingResourceIdentityChoice,
-  PendingResourceIdentityResolutionResult
 } from '@shared/libraryTypes'
 import { normalizeActressName } from '@library/db/actressNameNormalization'
 import { videoMaintenanceService } from '@library/catalog/videoMaintenanceService'
@@ -65,15 +63,6 @@ import {
   resolvePendingScanGroup
 } from '@library/db/pendingScanRepo'
 import { selectAccessibleFallbackPrimaryResourceId } from '@library/scan/accessiblePrimaryResource'
-import {
-  getPendingResourceIdentity,
-  listPendingResourceIdentities
-} from '@library/db/pendingResourceIdentityRepo'
-import {
-  applyPreparedPendingResourceIdentityResolution,
-  finishPreparedPendingResourceIdentityResolution,
-  preparePendingResourceIdentityResolution
-} from '@library/scan/pendingResourceIdentityService'
 import { listMediaLibraries } from '@library/db/mediaLibraryRepo'
 import {
   type CatalogHandler,
@@ -227,13 +216,6 @@ function lookupScanGroupLibrary(groupId: number, database = catalogDb()): number
   return row?.library_id ?? null
 }
 
-function lookupIdentityLibrary(identityId: number, database = catalogDb()): number | null {
-  const row = database
-    .prepare('SELECT library_id FROM pending_resource_identities WHERE id = ?')
-    .get(identityId) as { library_id: number } | undefined
-  return row?.library_id ?? null
-}
-
 function classificationCommit(
   args: HandlerArgs,
   kind: 'organization' | 'director' | 'series',
@@ -349,9 +331,6 @@ export const remainderHandlers: Partial<Record<ManageOperationId, CatalogHandler
   'videos.organize'(args) {
     const input = args.envelope.input as import('@shared/playbackVersions').PlaybackPlan
     return videoMutation(args, input.videoId, () => organizeVideo(input))
-  },
-  'libraries.reviewFiles'(args) {
-    return commit(args, () => reviewPersonalFiles(args.envelope.input))
   },
   'videos.setPrimaryResource'(args) {
     const input = args.envelope.input as { libraryId: number; videoId: number; resourceId: number }
@@ -707,13 +686,11 @@ export const remainderHandlers: Partial<Record<ManageOperationId, CatalogHandler
     const input = args.envelope.input as {
       libraryId: number
       groupIds?: number[]
-      identityIds?: number[]
       scrapeIds?: number[]
     }
     return runDomain(() =>
       getPendingAuditPresence(input.libraryId, {
         groupIds: input.groupIds ?? [],
-        identityIds: input.identityIds ?? [],
         scrapeIds: input.scrapeIds ?? []
       })
     )
@@ -723,7 +700,7 @@ export const remainderHandlers: Partial<Record<ManageOperationId, CatalogHandler
       libraryId?: number
       limit?: number
       offset?: number
-      anchor?: { kind: 'group' | 'identity'; id: number }
+      anchor?: { kind: 'group'; id: number }
     }
     return runDomain(() =>
       pagePendingScanQueue({
@@ -773,63 +750,4 @@ export const remainderHandlers: Partial<Record<ManageOperationId, CatalogHandler
       )
     )
   },
-  'pendingResourceIdentity.get'(args) {
-    const input = args.envelope.input as { identityId: number }
-    const libraryId = lookupIdentityLibrary(input.identityId, catalogDb(args.database))
-    if (libraryId == null) return null
-    return getPendingResourceIdentity(libraryId, input.identityId)
-  },
-  'pendingResourceIdentity.list'(args) {
-    const input = args.envelope.input as { libraryId?: number }
-    if (input.libraryId) return listPendingResourceIdentities(input.libraryId)
-    return listMediaLibraries({ includeArchived: true }, catalogDb(args.database)).flatMap((library) =>
-      listPendingResourceIdentities(library.id)
-    )
-  },
-  async 'pendingResourceIdentity.resolve'(args) {
-    const input = args.envelope.input as {
-      identityId: number
-      choice: PendingResourceIdentityChoice
-    }
-    const mutation = requireMutation(args.envelope)
-    const request = {
-      operationId: mutation.operationId,
-      operation: args.operation,
-      expectedVersions: mutation.expectedVersions,
-      input: args.envelope.input,
-      writerEpoch: args.auth.epoch
-    }
-    const duplicate = readCatalogMutation<PendingResourceIdentityResolutionResult>(request, args.database)
-    if (duplicate) return spreadMutation(duplicate.receipt, duplicate.data)
-    const libraryId = lookupIdentityLibrary(input.identityId, catalogDb(args.database))
-    if (libraryId == null) throw structuredError('INVALID_INPUT', '资源身份待办不存在')
-    const prepared = await preparePendingResourceIdentityResolution(libraryId, input.identityId, {
-      expectedRevision: requireQRevision(mutation.expectedVersions, mutation.operationId),
-      choice: input.choice
-    })
-    const committed = commit(args, () => {
-      const assignment = applyPreparedPendingResourceIdentityResolution(prepared)
-      return {
-        ...assignment,
-        warnings: prepared.choice === 'discard' ? [] : prepared.inspection.warnings
-      }
-    })
-    const committedResult = committed as {
-      receipt: unknown
-      status: 'assigned' | 'pending' | 'discarded'
-      videoId?: number
-      pendingGroupId?: number
-    }
-    const assignment = committedResult.status === 'assigned'
-      ? committedResult.videoId == null
-        ? (() => { throw new Error('资源归属提交结果缺少影片编号。') })()
-        : { status: 'assigned' as const, videoId: committedResult.videoId }
-      : committedResult.status === 'pending'
-        ? committedResult.pendingGroupId == null
-          ? (() => { throw new Error('资源归属提交结果缺少待确认组编号。') })()
-          : { status: 'pending' as const, pendingGroupId: committedResult.pendingGroupId }
-        : { status: 'discarded' as const }
-    const finished = await finishPreparedPendingResourceIdentityResolution(prepared, assignment)
-    return { receipt: committedResult.receipt, ...finished }
-  }
 }

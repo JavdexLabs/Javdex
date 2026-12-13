@@ -1,3 +1,4 @@
+import { parseScanTaskVideoPath, scanTaskDetailPath } from '../tasks/taskCenterRoutes'
 import { parseHomeVideoPath } from './homeRoutes'
 import { parseLibraryVideoPath } from './libraryRoutes'
 import {
@@ -19,6 +20,7 @@ export type VideoDetailRouteSource =
   | 'home'
   | 'search'
   | 'media-library'
+  | 'scan-task'
   | 'legacy-library'
 
 export interface VideoDetailRouteContext {
@@ -152,6 +154,10 @@ export function parseVideoDetailRouteContext(
   pathname: string,
   params: URLSearchParams
 ): VideoDetailRouteContext | null {
+  const scan = parseScanTaskVideoPath(pathname)
+  if (scan) {
+    return { ...scan, source: 'scan-task', listPath: scanTaskDetailPath(scan.libraryId), libraryIdSource: 'path' }
+  }
   const mediaLibrary = parseMediaLibraryVideoPath(pathname)
   if (mediaLibrary) {
     return {

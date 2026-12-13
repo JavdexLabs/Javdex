@@ -79,6 +79,13 @@ function createHarness(runnableNames: readonly string[] = ['Runnable']) {
       calls.rootRemovalPreviews.push(input)
       return rootRemovalPreview
     },
+    async previewRootRemount() {
+      return null
+    },
+    confirmRootRemount(input) {
+      calls.rootMutations.push(`remount:${input.rootId}`)
+      return { id: input.rootId } as never
+    },
     previewRootMigration() {
       return preview
     },
@@ -181,6 +188,16 @@ describe('media-library service', () => {
       patch: { defaultVideoScraper: null }
     })
     assert.equal(harness.calls.updateConfig.length, 2)
+  })
+
+  it('runs remount confirmation but not detection through the shared maintenance gate', async () => {
+    const { service, calls } = createHarness()
+    const scope = { libraryId: 2, rootId: 11 }
+    await service.previewRootRemount(scope)
+    assert.equal(calls.maintenanceRuns, 0)
+    service.confirmRootRemount({ ...scope, expectedRevision: 3, expectedImpactRevision: 'c'.repeat(64) })
+    assert.equal(calls.maintenanceRuns, 1)
+    assert.deepEqual(calls.rootMutations, ['remount:11'])
   })
 
   it('runs the root-migration commit through the shared resource-maintenance gate', () => {

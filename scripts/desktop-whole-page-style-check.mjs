@@ -5,7 +5,7 @@ import path from 'node:path'
 import { createServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import { chromium } from 'playwright-core'
-import { checkPersonalLibrary } from './css-module-migration/personal-library-check.mjs'
+import { checkPersonalLibrary, checkRemoteLibraryCreation, checkSingleVersionEditor } from './css-module-migration/personal-library-check.mjs'
 import { checkLibraryToolbar } from './css-module-migration/library-toolbar-check.mjs'
 import { checkSettingsPage } from './css-module-migration/settings-page-check.mjs'
 import { installStableScreenshots } from './lib/stable-screenshot.mjs'
@@ -25,6 +25,7 @@ const surfaces = [
   { name: 'home', route: '/', toolbar: '首页工具栏', method: 'home.load', ready: '近期添加', states: ['ready'] },
   { name: 'search', route: '/search?q=FIX', toolbar: '搜索工具栏', ready: 'FIX-001', states: ['ready'] },
   { name: 'personalLibrary', scenario: 'personal', route: '/libraries/3', ready: '海岸公路 · 秋日旅行记录', states: ['ready'] },
+  { name: 'remoteLibraryCreate', scenario: 'catalog-remote', route: '/libraries/3', ready: 'FIX-001', states: ['ready'] },
   { name: 'library', route: '/libraries/3', toolbar: '媒体库工具栏', search: '搜索', method: 'videos.list', ready: 'FIX-001', empty: '媒体库为空', error: '读取影片失败' },
   { name: 'actresses', route: '/actresses', toolbar: '演员工具栏', search: '搜索演员', method: 'actresses.listPage', ready: '样式验收演员 1：长名称', empty: '暂无演员数据', error: '演员列表加载失败' },
   { name: 'playlists', route: '/playlists', toolbar: '清单工具栏', search: '搜索清单', method: 'playlists.listPage', ready: '样式验收清单 1：较长中文名称', empty: '暂无自定义清单', error: '播放清单加载失败' },
@@ -33,11 +34,10 @@ const surfaces = [
   { name: 'pending', route: '/pending', ready: '没有待确认项', error: '待确认扫描读取失败', states: ['ready', 'loading', 'error'] },
   ...[
     ['scan', 'scan:11', 'scan.getPendingGroup', 'FIX-001 · 确认资源归属', '正在读取扫描详情…', '扫描详情读取失败'],
-    ['identity', 'scan:identity-12', 'scan.getPendingIdentity', '确认番号', '正在读取扫描详情…', '扫描详情读取失败'],
     ['scrape', 'scrape:21', 'scrape.getPending', '选择刮削结果', '正在读取候选…', '候选读取失败'],
     ['actress', 'actress:合成共享名称', 'actressScrape.getConflict', '合成共享名称 · 确认名称归属', '正在读取演员冲突详情…', '演员冲突详情读取失败']
   ].map(([name, item, method, ready, loading, error]) => ({ name: `pending-${name}`, scenario: `pending-${name}`,
-    route: `/pending?type=${name === 'identity' ? 'scan' : name}&item=${encodeURIComponent(item)}`,
+    route: `/pending?type=${name}&item=${encodeURIComponent(item)}`,
     method, ready, loading, error, empty: '此待确认项已不存在', pending: name })),
   { name: 'pluginDev', scenario: 'plugin-dev', route: '/settings/plugin-dev', method: 'pluginDev.snapshot',
     ready: '合成恢复消息', empty: '未配置模型', loading: '插件开发用途尚未配置可用模型。', error: '开发工作区模型配置读取失败' },
@@ -226,6 +226,12 @@ try {
           await info.getByText(surface.scenario === 'stack-actress' ? '共 24 部' : '共 48 部', { exact: true }).waitFor()
           assert.ok(await info.evaluate(el => el.scrollWidth <= el.clientWidth), id + ': title controls must fit')
           if (surface.name === 'playlistDetail') {
+            const cards = scope.locator('[data-video-card]')
+            const personal = cards.filter({ hasText: '海边散步' })
+            await personal.getByText('个人拍摄', { exact: true }).waitFor()
+            assert.equal(await personal.getByText('海边散步', { exact: true }).count(), 1)
+            assert.equal(await personal.getByText('未刮削').count(), 0)
+            await cards.filter({ hasText: 'FIX-001' }).getByText('未刮削').waitFor()
             const filter = info.getByRole('button', { name: '资源筛选', exact: true })
             if (width === 1000) {
               // Exercise the reduced title area beside native window controls on the right.
@@ -322,7 +328,8 @@ try {
         assert.equal(metrics.documentHeight, height, `${id}: outer scroll instead of pane scroll`)
         assert.deepEqual(await page.evaluate(() => window.fixtureUnexpected), [], `${id}: unknown API calls`)
         assert.deepEqual(errors, [], `${id}: browser exceptions`)
-        if (surface.name === 'personalLibrary') await checkPersonalLibrary(page)
+        if (surface.name === 'personalLibrary') await checkPersonalLibrary(page, path.join(output, `${id}-versions.png`))
+        if (surface.name === 'remoteLibraryCreate') await checkRemoteLibraryCreation(page)
         if (surface.name === 'home') {
           if (!theme.startsWith('glass-')) {
             const [bar, search] = await Promise.all([titleBar.boundingBox(),
@@ -470,6 +477,7 @@ try {
             assert.equal(await page.evaluate(() => scrollY), 0)
             await page.screenshot({ path: path.join(output, `${id}-scrolled.png`), caret: 'hide' })
           }
+          if (surface.name === 'videoDetail') await checkSingleVersionEditor(page, path.join(output, id))
           // Settled style acceptance is separate from the red-capable rapid-return repro.
           // The latter deliberately preserves scroll/anchor navigation timing.
           if (process.env.JAVDEX_WHOLE_PAGE_RAPID_RETURN !== '1') {
@@ -512,11 +520,9 @@ try {
             ? page.getByRole('button', { name: '连接设置', exact: true })
             : surface.pending === 'scan'
               ? page.getByRole('button', { name: '分配 FIX-001-合成资源-1.mp4', exact: true })
-              : surface.pending === 'identity'
-                ? page.getByRole('radio', { name: /文件名番号/ })
-                : surface.pending === 'scrape'
-                  ? page.locator('input[name="source-1"]').first()
-                  : page.getByRole('radio', { name: /合成现有演员/ })
+              : surface.pending === 'scrape'
+                ? page.locator('input[name="source-1"]').first()
+                : page.getByRole('radio', { name: /合成现有演员/ })
           await focusTarget.focus()
           await page.keyboard.press('Tab')
           await page.keyboard.press('Shift+Tab')
@@ -574,19 +580,6 @@ try {
             await focusTarget.click()
             await page.getByRole('option', { name: '选择归属…', exact: true }).click()
             assert.equal(await confirm.isDisabled(), true)
-          } else if (surface.pending === 'identity') {
-            const confirm = page.getByRole('button', { name: '确认番号', exact: true })
-            assert.equal(await confirm.isDisabled(), true)
-            await focusTarget.check()
-            assert.equal(await confirm.isEnabled(), true)
-            await page.getByRole('radio', { name: /本地 NFO 番号/ }).check()
-            await page.screenshot({ path: path.join(output, `${id}-selected.png`), caret: 'hide' })
-            await page.getByText('更多处理', { exact: true }).click()
-            await page.getByRole('button', { name: '丢弃待办', exact: true }).click()
-            await page.getByRole('dialog', { name: '丢弃这条待办？', exact: true }).waitFor()
-            await page.screenshot({ path: path.join(output, `${id}-discard-preview.png`), caret: 'hide' })
-            await page.keyboard.press('Escape')
-            await page.getByRole('dialog').waitFor({ state: 'detached' })
           } else if (surface.pending === 'scrape') {
             const confirm = page.getByRole('button', { name: '应用所选候选', exact: true })
             assert.equal(await confirm.isDisabled(), true)

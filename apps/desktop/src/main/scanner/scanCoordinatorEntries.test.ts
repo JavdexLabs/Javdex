@@ -6,6 +6,9 @@ import path from 'node:path'
 import type { LibraryScanAudit, LibraryScanEvent } from '@shared/libraryTypes'
 import { initDatabaseAtPath, closeDatabase } from '@library/db/database'
 import { createMediaLibrary, getMediaLibraryConfig, listMediaLibraryAutomaticScanStates, updateMediaLibraryConfig } from '@library/db/mediaLibraryRepo'
+import { resolveMediaLibraryRootIdentity } from '@library/mediaLibraryRootPath'
+import { normalizeLocalPathIdentity } from '@library/localPathIdentity'
+import { releasedV22Database } from '@library/testFixtures/releasedV22Database'
 import { insertTestVideoWithFile } from '@library/db/testVideoFixtures'
 import { readScanAuditSource } from '@library/db/scanAuditSource'
 import { recoverInterruptedLibraryScanRuns } from '@library/db/libraryScanRepo'
@@ -68,6 +71,45 @@ function setup(storage?:'json',cancelAfterFirst=false,processingFailure=false){
 function runState(current:ReturnType<typeof setup>){return current.db.prepare("SELECT status,audit_json FROM library_scan_runs WHERE id='cx-run'").get() as {status:string;audit_json:string|null}|undefined}
 function body(current:ReturnType<typeof setup>){return JSON.parse(readScanAuditSource(current.db,{libraryId:current.library.id,runId:'cx-run'},'body')!.body) as LibraryScanAudit}
 
+it('rediscovers a retired NFO conflict after upgrading a V22 library and publishes only a warning', async () => {
+  const dbPath = path.join(directory, 'legacy-conflict.db')
+  const video = path.join(media, 'ABC-001.mp4')
+  const sidecar = path.join(media, 'ABC-001.nfo')
+  const xml = '<movie><num>XYZ-002</num><title>Wrong movie</title></movie>'
+  fs.writeFileSync(video, 'synthetic media')
+  fs.writeFileSync(sidecar, xml)
+  const legacy = releasedV22Database(dbPath)
+  try {
+    legacy.exec('UPDATE media_library_configs SET min_import_duration_minutes=0 WHERE library_id=1')
+    legacy.prepare(`INSERT INTO media_library_roots
+      (id, library_id, path, normalized_path, real_path, normalized_real_path, device_id, inode)
+      VALUES (1, 1, @path, @normalizedPath, @realPath, @normalizedRealPath, @deviceId, @inode)`)
+      .run(resolveMediaLibraryRootIdentity(media))
+    legacy.prepare(`INSERT INTO pending_resource_identities
+      (library_id, root_id, file_path, normalized_path, source_kind, filename_code, nfo_code)
+      VALUES (1, 1, ?, ?, 'local', 'ABC-001', 'XYZ-002')`).run(video, normalizeLocalPathIdentity(video))
+  } finally {
+    legacy.close()
+  }
+
+  const db = initDatabaseAtPath(dbPath)
+  assert.equal(db.prepare('SELECT count(*) FROM videos').pluck().get(), 0)
+  const coordinator = createScanCoordinator({ createRunId: () => 'rescan' })
+  const result = await coordinator.run({ libraryId: 1, trigger: 'manual' })
+  assert.equal(result.imported, 1)
+  assert.equal(result.pendingResources, 0)
+  assert.equal(result.pendingGroups, 0)
+  assert.deepEqual(db.prepare('SELECT code FROM videos').pluck().all(), ['ABC-001'])
+  assert.notEqual(db.prepare('SELECT title FROM videos').pluck().get(), 'Wrong movie')
+  const source = readScanAuditSource(db, { libraryId: 1, runId: 'rescan' }, 'body')
+  const audit = JSON.parse(source!.body) as LibraryScanAudit
+  assert.equal(audit.files[0].outcome, 'added')
+  assert.deepEqual(audit.files[0].nfo, {
+    disposition: 'warning', warnings: [{ code: 'nfo-warning', message: 'NFO 番号不一致，已忽略' }]
+  })
+  assert.equal(fs.readFileSync(sidecar, 'utf8'), xml)
+})
+
 it('uses the saved filename mode per library for manual and automatic scans', async () => {
   const dbPath = path.join(directory, 'filename-codes.db')
   let db = initDatabaseAtPath(dbPath)
@@ -104,18 +146,15 @@ it('uses the saved filename mode per library for manual and automatic scans', as
   assert.equal(getMediaLibraryConfig(other.id)?.useFilenameAsCode, false)
   writeFile('天然むすめ.第一集.strm', 'https://example.test/synthetic.mp4')
   writeFile('.mp4')
-  writeFile('需要确认.mp4')
-  writeFile('需要确认.nfo', '<movie><num>NFO-001</num><title>冲突测试</title></movie>')
+  writeFile('文件名优先.mp4')
+  writeFile('文件名优先.nfo', '<movie><num>NFO-001</num><title>冲突测试</title></movie>')
   writeFile('待确认双资源.mkv')
   writeFile('待确认双资源.mp4')
   const manual = await coordinator.run({ libraryId: library.id, trigger: 'manual' })
   assert.equal(manual.unrecognizedCount, 1)
   assert.equal(db.prepare('SELECT file_path FROM library_unrecognized_files WHERE library_id = ?').pluck().get(library.id), path.join(media, '.mp4'))
-  assert.deepEqual(codes(), ['ABC-123', '天然むすめ.第一集', '東京熱 作品その一'])
-  assert.deepEqual(
-    db.prepare('SELECT filename_code, nfo_code FROM pending_resource_identities').all(),
-    [{ filename_code: '需要确认', nfo_code: 'NFO-001' }]
-  )
+  assert.deepEqual(codes(), ['ABC-123', '天然むすめ.第一集', '文件名优先', '東京熱 作品その一'])
+  assert.notEqual(db.prepare("SELECT title FROM videos WHERE code = '文件名优先'").pluck().get(), '冲突测试')
   const originalGroups = groups()
   assert.equal(originalGroups.length, 1)
   assert.equal(db.prepare('SELECT count(*) AS count FROM pending_scan_resources').pluck().get(), 2)

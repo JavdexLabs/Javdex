@@ -4,7 +4,7 @@ import { normalizeNetworkProxy } from '@shared/networkProxy'
 import path from 'node:path'
 import fs from 'node:fs'
 import process from 'node:process'
-import { DEFAULT_SETTINGS, normalizeAutoScanIntervalMinutes, normalizeCoverDisplayMode, normalizeCoverSizePreset, normalizeListLoadMode, normalizeListPageSize, normalizePluginDevAgentMaxContextTokens, normalizePluginDevAgentMaxTurns, normalizePrivacyModeScopes, normalizeMinScanImportDurationMinutes, type AppSettings, type SettingsRecoveryNotice } from '@shared/settingsTypes'
+import { DEFAULT_SETTINGS, normalizeAutoScanIntervalMinutes, normalizeCoverDisplayMode, normalizeCoverSizePreset, normalizeListLoadMode, normalizeListPageSize, normalizePluginDevAgentMaxContextTokens, normalizePluginDevAgentMaxTurns, normalizePrivacyModeScopes, normalizeMinScanImportDurationMinutes, normalizeVideoBadges, type AppSettings, type SettingsRecoveryNotice } from '@shared/settingsTypes'
 import {
   expandActressScrapeFields,
   type CompositeScraperDefinition,
@@ -398,10 +398,7 @@ function normalizeSettings(parsed: ParsedSettings): AppSettings {
       parsed.actressDetailUseFirstGalleryBackground,
       DEFAULT_SETTINGS.actressDetailUseFirstGalleryBackground
     ),
-    showVideoResourceTypeBadges: normalizeBooleanSetting(
-      parsed.showVideoResourceTypeBadges,
-      DEFAULT_SETTINGS.showVideoResourceTypeBadges
-    ),
+    ...normalizeVideoBadges(parsed),
     coverDisplayMode: normalizeCoverDisplayMode(parsed.coverDisplayMode),
     coverSizePreset: normalizeCoverSizePreset(parsed.coverSizePreset),
     listLoadMode: normalizeListLoadMode(parsed.listLoadMode),

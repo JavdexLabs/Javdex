@@ -1,4 +1,3 @@
-import { personalReviewSchema } from '@shared/playbackVersions'
 import { z } from 'zod'
 import { mountSelectionSchema } from '@shared/manage/primitives'
 import { IPC } from '@shared/ipc-channels'
@@ -68,7 +67,6 @@ const libraryPatch = requirePatch(
   z
     .object({
       productionType: z.enum(['studio', 'personal']).optional(),
-      reviewPersonal: z.boolean().optional(),
       autoPersonalCover: z.boolean().optional(),
       name: libraryName.optional(),
       icon: z.enum(MEDIA_LIBRARY_ICONS).optional(),
@@ -95,7 +93,7 @@ export const mediaLibraryIpcSchemas = {
   [IPC.MEDIA_LIBRARY_LIST]: z.tuple([
     z.object({ includeArchived: z.boolean().optional() }).strict().optional()
   ]),
-  [IPC.MEDIA_LIBRARY_GET]: z.tuple([positiveSafeInteger, z.number().int().nonnegative().safe().optional()]),
+  [IPC.MEDIA_LIBRARY_GET]: z.tuple([positiveSafeInteger]),
   [IPC.MEDIA_LIBRARY_MOUNT_BROWSE]: z.tuple([z.object({
     mountSelectionId: nonEmptyText.max(200).optional(),
     relativePath: z.string().max(1024).optional(),
@@ -105,7 +103,6 @@ export const mediaLibraryIpcSchemas = {
     z
       .object({
         productionType: z.enum(['studio', 'personal']).optional(),
-        reviewPersonal: z.boolean().optional(),
         autoPersonalCover: z.boolean().optional(),
         name: libraryName,
         icon: z.enum(MEDIA_LIBRARY_ICONS).optional(),
@@ -122,7 +119,6 @@ export const mediaLibraryIpcSchemas = {
     action: z.enum(['preview', 'start', 'cancel', 'status']),
     token: z.string().uuid().optional()
   }).strict()]),
-  [IPC.MEDIA_LIBRARY_REVIEW_FILES]: z.tuple([personalReviewSchema]),
   [IPC.MEDIA_LIBRARY_UPDATE]: z.tuple([
     revisionInput.extend({ patch: libraryPatch }).strict()
   ]),
@@ -156,6 +152,15 @@ export const mediaLibraryIpcSchemas = {
   ]),
   [IPC.MEDIA_LIBRARY_ROOT_REMOVE_CANCEL]: z.tuple([
     revisionInput.extend({ rootId: positiveSafeInteger }).strict()
+  ]),
+  [IPC.MEDIA_LIBRARY_ROOT_REMOUNT_PREVIEW]: z.tuple([
+    z.object({ libraryId: positiveSafeInteger, rootId: positiveSafeInteger }).strict()
+  ]),
+  [IPC.MEDIA_LIBRARY_ROOT_REMOUNT_CONFIRM]: z.tuple([
+    revisionInput.extend({
+      rootId: positiveSafeInteger,
+      expectedImpactRevision: z.string().regex(/^[a-f0-9]{64}$/)
+    }).strict()
   ]),
   [IPC.MEDIA_LIBRARY_ROOT_MIGRATE_PREVIEW]: z.tuple([
     z

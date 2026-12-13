@@ -13,7 +13,7 @@ function v15() {
   return db
 }
 function snapshot(db: Database.Database) {
-  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB 'library_scan_audit_*' AND name NOT GLOB 'catalog_*' AND name <> 'personal_scan_candidates' AND name <> 'agent_resource_cleanup' ORDER BY name").all() as { name: string }[]
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB 'library_scan_audit_*' AND name NOT GLOB 'catalog_*' AND name <> 'agent_resource_cleanup' ORDER BY name").all() as { name: string }[]
   return tables.map(({ name }) => ({
     name,
     rows: (db.prepare(`SELECT * FROM "${name.replaceAll('"', '""')}"`).all() as Array<Record<string, unknown>>).filter(row => name !== 'playlists' || !row.system_kind).map((row) => {
@@ -23,7 +23,7 @@ function snapshot(db: Database.Database) {
         extra.add('revision')
       }
       if (name === 'videos') extra.add('original_censorship')
-      if (name === 'media_libraries') { extra.add('production_type'); extra.add('review_personal') }
+      if (name === 'media_libraries') extra.add('production_type')
       if (name === 'video_resources') {
         for (const key of ['version_key','version_label','edition','projection','part_number','quality','grouping_locked','is_missing']) extra.add(key)
       }
@@ -44,8 +44,8 @@ it('upgrades V15 without changing any business rows or other schema and matches 
   const db = v15()
   const fresh = new Database(':memory:')
   try {
-    const before = snapshot(db)
-    const schema = () => db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT GLOB 'library_scan_audit_*' AND name NOT GLOB 'catalog_*' AND name NOT GLOB 'idx_catalog_*' AND name <> 'agent_resource_cleanup' AND name <> 'idx_video_tag_tag_id' AND name <> 'videos' AND name <> 'trg_videos_revision_after_update' AND name NOT GLOB 'personal_*' AND name NOT IN ('idx_playback_member','media_libraries','video_resources','video_external_stats','idx_playlists_system_kind','actresses','organizations','directors','series','playlists','media_library_configs') ORDER BY name").all()
+    const before = snapshot(db).filter(table => table.name !== 'pending_resource_identities')
+    const schema = () => db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT GLOB 'library_scan_audit_*' AND name NOT GLOB 'catalog_*' AND name NOT GLOB 'idx_catalog_*' AND name <> 'agent_resource_cleanup' AND name <> 'idx_video_tag_tag_id' AND name <> 'videos' AND name <> 'trg_videos_revision_after_update' AND tbl_name <> 'pending_resource_identities' AND name NOT GLOB 'personal_*' AND name NOT IN ('idx_playback_member','media_libraries','video_resources','video_external_stats','idx_playlists_system_kind','actresses','organizations','directors','series','playlists','media_library_configs') ORDER BY name").all()
     const oldSchema = schema()
     migrateDatabase(db)
     assert.equal(db.pragma('user_version', { simple: true }), CURRENT_SCHEMA_VERSION)
@@ -87,7 +87,7 @@ for (const phase of ['drop', 'create'] as const) {
       migrateDatabase(db)
       assert.equal(db.pragma('user_version', { simple: true }), CURRENT_SCHEMA_VERSION)
       assert.deepEqual(columns(db), ['tag_id', 'origin'])
-      assert.deepEqual(snapshot(db), before)
+      assert.deepEqual(snapshot(db), before.filter(table => table.name !== 'pending_resource_identities'))
     } finally { t.mock.restoreAll(); db.close() }
   })
 }

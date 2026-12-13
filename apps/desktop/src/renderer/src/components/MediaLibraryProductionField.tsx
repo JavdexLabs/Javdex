@@ -19,10 +19,7 @@ interface ProductionFieldProps {
   disabled: boolean
   remoteMode?: boolean
   onChange: (
-    patch: Pick<
-      MediaLibraryIdentityDraft,
-      'productionType' | 'reviewPersonal' | 'autoPersonalCover' | 'takeOverCovers'
-    >
+    patch: Partial<Pick<MediaLibraryIdentityDraft, 'productionType' | 'autoPersonalCover' | 'takeOverCovers'>>
   ) => void
 }
 
@@ -30,7 +27,7 @@ export default function MediaLibraryProductionField({
   draft, disabled, remoteMode, onChange, current, showOptions = true
 }: ProductionFieldProps & { showOptions?: boolean }) {
   const name = useId()
-  const type = draft.productionType ?? 'studio'
+  const type = draft.productionType
   const personal = type === 'personal'
   return (
     <div className={styles.field}>
@@ -46,7 +43,7 @@ export default function MediaLibraryProductionField({
                 aria-describedby={name + key}
                 value={key}
                 checked={type === key}
-                onChange={() => onChange({ productionType: key, reviewPersonal: false, autoPersonalCover: false })}
+                onChange={() => onChange({ productionType: key })}
               />
               <Icon {...UI_ICON} />
               <span className={styles.label}>{label}</span>
@@ -77,18 +74,11 @@ export function PersonalLibraryOptions({ draft, disabled, remoteMode, onChange }
   return (
     <SettingsToggleList className={styles.toggles}>
       <SettingsSwitchRow
-        title="新文件先确认"
-        description="在「来源与扫描」中确认入库。同目录的同名分盘可合并为一部。文件缺失时会自动暂存新文件。"
-        checked={!!draft.reviewPersonal}
-        disabled={disabled}
-        onChange={(reviewPersonal) => onChange({ productionType: 'personal', reviewPersonal })}
-      />
-      <SettingsSwitchRow
         title="自动补齐封面"
         description={remoteMode
-          ? '新影片缺图时，由指定电脑读取片段、截图并上传。关闭后清空待补记录。'
-          : '新影片缺少本地封面时，从默认版本的首盘截取。封面随资料库共享和备份。'}
-        checked={!!draft.autoPersonalCover}
+          ? '新影片缺图时，由指定电脑读取默认版首盘并上传封面。STRM 和视频直链由该电脑直接访问。关闭后清空待补记录。'
+          : '新影片缺图时，从默认版本的首盘截取封面。会直接访问 STRM 和视频直链。封面随资料库共享和备份。'}
+        checked={draft.autoPersonalCover}
         disabled={disabled}
         onChange={(autoPersonalCover) => onChange({ productionType: 'personal', autoPersonalCover })}
       />

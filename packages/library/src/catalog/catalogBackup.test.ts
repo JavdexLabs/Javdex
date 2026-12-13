@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { afterEach, test } from 'node:test'
 import { backupControl, backupFile, beginBackupDownload, writeBackupChunk, recoverBackupOperations, type BackupHost } from './catalogBackup'
 import { openIsolatedCatalog } from '@library/catalog/catalogSnapshot'
+import { applyBackupTransforms } from './catalogBackupTransforms'
 import { ensureCatalogIdentity, readCatalogIdentity } from './catalogIdentity'
 import { insertTestVideoWithFile } from '@library/db/testVideoFixtures'
 import { sha256File, unpackBackupArchive, packBackupArchive } from './catalogBackupArchive'
@@ -18,7 +19,7 @@ import { digestToken } from './catalogSecrets'
 import { spawnSync } from 'node:child_process'
 import Database from 'better-sqlite3'
 import { CURRENT_SCHEMA_VERSION } from '@library/db/migrations'
-import { CATALOG_TASK_SCHEMA_SQL, CATALOG_IMAGE_UPLOAD_SCHEMA_SQL } from '@library/db/schema'
+import { CATALOG_TASK_SCHEMA_SQL, CATALOG_IMAGE_UPLOAD_SCHEMA_SQL, PENDING_RESOURCE_IDENTITIES_SCHEMA_SQL } from '@library/db/schema'
 
 const cleanups: Array<() => void> = []
 afterEach(() => { for (const clean of cleanups.splice(0).reverse()) clean() })
@@ -100,6 +101,21 @@ async function historicalBackup(source: ReturnType<typeof fixture>, version: num
         for (const row of added.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>) db.exec(`DROP TABLE ${row.name}`)
       } finally { added.close() }
     }
+    if (version < 23) {
+      db.exec(`
+        DROP TRIGGER personal_single_library;
+        DROP TRIGGER personal_forbid_code;
+        DROP TRIGGER personal_no_transfer;
+        DROP TRIGGER personal_cleanup_after_detach;
+        DROP INDEX idx_playback_member;
+        ALTER TABLE media_libraries DROP COLUMN production_type;
+        ALTER TABLE videos DROP COLUMN original_censorship;
+      `)
+      for (const column of ['version_key', 'version_label', 'edition', 'projection', 'part_number', 'quality', 'grouping_locked', 'is_missing']) {
+        db.exec(`ALTER TABLE video_resources DROP COLUMN ${column}`)
+      }
+      db.exec(PENDING_RESOURCE_IDENTITIES_SCHEMA_SQL)
+    }
     if (version < 22) db.exec('ALTER TABLE media_library_configs DROP COLUMN use_filename_as_code')
     if (version < 20) {
       db.exec("DELETE FROM playlists WHERE system_kind IS NOT NULL; DROP INDEX idx_playlists_system_kind; ALTER TABLE playlists DROP COLUMN system_kind; ALTER TABLE playlists DROP COLUMN remove_after_play;")
@@ -126,8 +142,30 @@ async function historicalBackup(source: ReturnType<typeof fixture>, version: num
   return output
 }
 
+test('omitting a file preserves the chosen edition or promotes only an available first disc', () => {
+  const { db } = fixture()
+  for (const keepDefault of [false, true]) {
+    const { videoId, fileId } = insertTestVideoWithFile(db, {
+      code: 'OMIT-' + Number(keepDefault), filePath: '/old/' + keepDefault + '.mp4', libraryId: 1
+    })
+    if (keepDefault) db.prepare('UPDATE video_resources SET is_primary=0 WHERE id=?').run(fileId)
+    const add = db.prepare(`INSERT INTO video_resources
+      (library_id, video_id, kind, locator, resource_key, part_number, is_missing, is_primary)
+      VALUES (1, ?, 'direct', @url, @url, @part, @missing, @primary)`)
+    const link = (name: string, part: number, missing = 0, primary = 0) =>
+      add.run(videoId, { url: `https://example.test/${videoId}/${name}`, part, missing, primary })
+    link('cd2', 2)
+    link('missing', 1, 1)
+    const fallback = link('first', 1)
+    const chosen = link('chosen', 1, 0, Number(keepDefault))
+    applyBackupTransforms(db, [], {}, process.platform, [])
+    assert.equal(db.prepare('SELECT id FROM video_resources WHERE video_id=? AND is_primary=1').pluck().get(videoId),
+      (keepDefault ? chosen : fallback).lastInsertRowid)
+  }
+})
+
 test('older format-1 backups upgrade isolated copies through existing migrations and restore locally and remotely', async t => {
-  for (const version of [17, 18, 21, CURRENT_SCHEMA_VERSION]) for (const mode of ['local', 'remote'] as const) await t.test(`${version} -> ${CURRENT_SCHEMA_VERSION}, ${mode}`, async () => {
+  for (const version of [17, 18, 21, 22, CURRENT_SCHEMA_VERSION]) for (const mode of ['local', 'remote'] as const) await t.test(`${version} -> ${CURRENT_SCHEMA_VERSION}, ${mode}`, async () => {
     const source = fixture(); const target = fixture(mode)
     target.host.appVersion = '0.8.0-beta.1'
     const video = insertTestVideoWithFile(source.db, { code: 'OLD-BACKUP', filePath: '/source/old.avi', libraryId: 1 })

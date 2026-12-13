@@ -13,6 +13,7 @@ import { listCatalogVideoSources } from '@library/catalog/catalogVideoSources'
 import type { ScopedStoredVideoDetail } from '@shared/catalogTypes'
 import { projectVideoDetail } from '@library/catalog/videoDetailProjection'
 import { resourceLocatorRevision } from '@library/catalog/catalogPlay'
+import { managedMediaRevision } from '@library/scan/managedMediaAnchor'
 import {
   getMediaLibraryDetail,
   getMediaLibraryRoot,
@@ -71,11 +72,12 @@ import type {
   SeriesProfileInput,
   SeriesUpdateInput
 } from '@shared/classificationTypes'
-import type {
-  CatalogScope,
-  CreateMediaLibraryInput,
-  MediaLibraryConfigPatch,
-  MediaLibraryPatch
+import {
+  DEFAULT_AUTO_PERSONAL_COVER,
+  type CatalogScope,
+  type CreateMediaLibraryInput,
+  type MediaLibraryConfigPatch,
+  type MediaLibraryPatch
 } from '@shared/mediaLibraryTypes'
 import type { PlaylistListQuery, PlaylistPageQuery } from '@shared/playlistTypes'
 import { remainderHandlers } from './manageCatalogRemainder'
@@ -102,6 +104,11 @@ export interface HandlerArgs {
 }
 
 export type CatalogHandler = (args: HandlerArgs) => unknown | Promise<unknown>
+
+function requireCoverDevice(input: MediaLibraryPatch, claimId?: string): void {
+  const enabled = input.autoPersonalCover ?? (input.productionType === 'personal' && DEFAULT_AUTO_PERSONAL_COVER)
+  if (enabled && !claimId) throw structuredError('AUTH_REQUIRED', '请先连接可信设备')
+}
 
 const mediaLibraries = createMediaLibraryService(
   createMediaLibraryServiceDependencies({
@@ -239,12 +246,13 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
     return listCatalogVideoSources(args.envelope.input as Parameters<typeof listCatalogVideoSources>[0])
   },
   'videos.getResource'(args) {
-    const input = args.envelope.input as { libraryId: number; videoId: number; resourceId: number }
+    const input = args.envelope.input as { libraryId: number; videoId: number; resourceId: number; includeFileRevision?: boolean }
     const resource = getVideoResourceInLibrary(input.libraryId, input.resourceId)
     if (!resource || resource.video_id !== input.videoId) return null
     return {
       ...projectRemoteResource(input.libraryId, resource),
-      locatorRevision: resourceLocatorRevision(resource)
+      locatorRevision: resourceLocatorRevision(resource),
+      ...(input.includeFileRevision && { fileRevision: managedMediaRevision(resource) })
     }
   },
   'videos.setRating'(args) {
@@ -758,8 +766,8 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
     })
   },
   'libraries.get'(args) {
-    const input = args.envelope.input as { libraryId: number; candidateOffset?: number }
-    const library = getMediaLibraryDetail(input.libraryId, input.candidateOffset)
+    const input = args.envelope.input as { libraryId: number }
+    const library = getMediaLibraryDetail(input.libraryId)
     return library && remoteCoverDetail(library, args.auth.claimId)
   },
   'libraries.coverTargets'(args) {
@@ -776,7 +784,7 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
   },
   'libraries.create'(args) {
     const input = args.envelope.input as CreateMediaLibraryInput
-    if (input.autoPersonalCover && !args.auth.claimId) throw structuredError('AUTH_REQUIRED', '请先连接可信设备')
+    requireCoverDevice(input, args.auth.claimId)
     return commit(args, () => runLibrary(() => {
       const { remoteRoots, ...fields } = input
       const roots = (remoteRoots ?? []).map(root => ({
@@ -802,7 +810,6 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
   'libraries.update'(args) {
     const input = args.envelope.input as {
       productionType?: MediaLibraryPatch['productionType']
-      reviewPersonal?: boolean
       autoPersonalCover?: boolean
       libraryId: number
       name?: string
@@ -810,7 +817,7 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
       color?: MediaLibraryPatch['color']
       position?: number
     }
-    if (input.autoPersonalCover && !args.auth.claimId) throw structuredError('AUTH_REQUIRED', '请先连接可信设备')
+    requireCoverDevice(input, args.auth.claimId)
     const mutation = requireMutation(args.envelope)
     return commit(args, () =>
       runLibrary(() =>
@@ -821,7 +828,6 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
             name: input.name,
             icon: input.icon,
             productionType: input.productionType,
-            reviewPersonal: input.reviewPersonal,
             autoPersonalCover: input.autoPersonalCover,
             color: input.color,
             position: input.position

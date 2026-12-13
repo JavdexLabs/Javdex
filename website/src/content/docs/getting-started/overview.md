@@ -24,7 +24,7 @@ Javdex 在底层架构上将**番号**确立为第一公民（First-Class Entity
    - 演员（`actresses`）、片商与发行商（`organizations`）、导演（`directors`）、系列（`series`）均为独立建档实体。
    - 采用 **全局名称所有权机制（Global Name Ownership）**，彻底避免因不同插件返回的别名差异（如艺名、罗马音、中译名）而在库内产生重复混乱的演员记录。
 4. **集中式任务中心与待确认机制（Task Center）**：
-   - 坚守“不确定时不静默覆写、不武断入库”的原则。无论扫描发现同名冲突、文件名与 NFO 番号不符，还是刮削遇到多个候选，均挂起至「任务中心 → 待确认」（`/pending`）等待人工拍板；扫描、批量刮削、批量元数据翻译与本机 AI 字幕任务也在任务中心（`/tasks`）统一跟踪与控制。
+   - 同番号资源归属不明、刮削遇到多个候选或演员名称冲突时，可在「任务中心 → 待确认」（`/pending`）处理。扫描、批量刮削、批量元数据翻译与本机 AI 字幕任务也在任务中心（`/tasks`）统一跟踪与控制。
 
 ---
 
@@ -42,7 +42,7 @@ flowchart TB
 
   subgraph Core["2. 核心资料库引擎 (packages/library · Schema v22)"]
     Scanner["智能扫描器<br/>(11级正则提取 / 按文件名导入 + 二进制头时长探测)"]
-    PendingCenter["任务中心 · 待确认 (/pending)<br/>(资源归属 · 番号冲突 · 刮削多选 · 演员冲突)"]
+    PendingCenter["任务中心 · 待确认 (/pending)<br/>(资源归属 · 刮削多选 · 演员冲突)"]
     SQLite[("SQLite 主数据库 (library.db · WAL)<br/>+ 官方图片库 (media_assets/ 可选加密)")]
     NfoExport["NFO 导出引擎<br/>(5 套预设 Profile + 横版封面 2:3 裁切)"]
   end

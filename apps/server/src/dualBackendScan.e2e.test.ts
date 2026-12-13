@@ -31,7 +31,7 @@ import type { LibraryScanLatestSnapshot } from '@shared/libraryTypes'
 import type { CatalogTaskSnapshot } from '@shared/protocol/tasks'
 import { waitForCatalogTask } from '../../desktop/src/main/application/catalogTaskProgress'
 import { playbackDraft, playbackSnapshot } from '@shared/playbackVersions'
-import { ipcVideoMutation } from '../../desktop/src/main/application/mutationContext'
+import { expectedVideoVersion } from '@shared/protocol/versions'
 import { ipcMutation } from '../../desktop/src/main/application/mutationContext'
 import { createLocalCatalogBackend } from '../../desktop/src/main/backends/local/localCatalogBackend'
 import { createRemoteCatalogBackend } from '../../desktop/src/main/backends/remote/remoteCatalogBackend'
@@ -156,7 +156,7 @@ if (hostConfigRaw) {
   async function verifyPersonalCovers(remote: ReturnType<typeof createRemoteCatalogBackend>, mount: string) {
     for (const name of ['spring','summer','fall-VR']) fs.writeFileSync(path.join(mount,name+'.mp4'),'fake-media')
     const library = await remote.libraries.create({
-      name: '自动封面', productionType: 'personal', autoPersonalCover: true,
+      name: '自动封面', productionType: 'personal',
       remoteRoots: [{ mountSelectionId: 'personal' }]
     }, ipcMutation())
     assert.equal(library.personalCoverDevice?.current, true)
@@ -552,8 +552,12 @@ if (hostConfigRaw) {
       for (const dir of [remoteDir, localDir, remoteMount, localMount]) fs.mkdirSync(dir)
       fs.mkdirSync(path.join(remoteDir, 'media_assets'), { recursive: true })
       fs.mkdirSync(path.join(localDir, 'media_assets'), { recursive: true })
-      fs.writeFileSync(path.join(remoteMount, 'ABC-001.mp4'), Buffer.from('0123456789abcdef'))
-      fs.writeFileSync(path.join(localMount, 'ABC-001.mp4'), Buffer.from('0123456789abcdef'))
+      const mismatchedNfo = '<movie><num>XYZ-999</num><title>Wrong movie</title></movie>'
+      for (const mount of [remoteMount, localMount]) {
+        fs.writeFileSync(path.join(mount, 'ABC-001.mp4'), Buffer.from('0123456789abcdef'))
+        fs.writeFileSync(path.join(mount, 'ABC-002.mp4'), Buffer.from('0123456789abcdef'))
+        fs.writeFileSync(path.join(mount, 'ABC-002.nfo'), mismatchedNfo)
+      }
 
       const remoteConfig: ServerConfig = {
         listenHost: '127.0.0.1',
@@ -613,7 +617,7 @@ if (hostConfigRaw) {
       getDb()
         .prepare(
           `UPDATE media_library_configs
-              SET min_import_duration_minutes = 0, auto_import_local_nfo = 0
+              SET min_import_duration_minutes = 0, auto_import_local_nfo = 1
             WHERE library_id = 1`
         )
         .run()
@@ -644,7 +648,7 @@ if (hostConfigRaw) {
 
         let remoteLibrary = (await remote.libraries.get({ libraryId: 1 })) as MediaLibraryDetail
         await remote.libraries.updateConfig(
-          { libraryId: 1, patch: { minImportDurationMinutes: 0, autoImportLocalNfo: false } },
+          { libraryId: 1, patch: { minImportDurationMinutes: 0, autoImportLocalNfo: true } },
           ipcMutation(undefined, versionsFrom(remoteLibrary))
         )
         remoteLibrary = (await remote.libraries.get({ libraryId: 1 })) as MediaLibraryDetail
@@ -713,18 +717,29 @@ if (hostConfigRaw) {
         const presenceInput = {
           libraryId: 1,
           groupIds: [999_001],
-          identityIds: [999_002],
           scrapeIds: [999_003]
         }
         const localPresence = await local.libraries.pendingAuditPresence(presenceInput)
         const remotePresence = await remote.libraries.pendingAuditPresence(presenceInput)
-        assert.deepEqual(localPresence, { groupIds: [], identityIds: [], scrapeIds: [] })
+        assert.deepEqual(localPresence, { groupIds: [], scrapeIds: [] })
         assert.deepEqual(remotePresence, localPresence)
 
         const localVideos = (await local.queries.listVideos({ scope: { kind: 'all' } })) as ScopedVideoListResult
         const remoteVideos = (await remote.queries.listVideos({ scope: { kind: 'all' } })) as ScopedVideoListResult
         assert.equal(localVideos.items.some((item) => item.code === 'ABC-001'), true, JSON.stringify(localVideos))
         assert.equal(remoteVideos.items.some((item) => item.code === 'ABC-001'), true, JSON.stringify(remoteVideos))
+        for (const [backend, videos, mount] of [[local, localVideos, localMount], [remote, remoteVideos, remoteMount]] as const) {
+          const video = videos.items.find(item => item.code === 'ABC-002')
+          assert.ok(video)
+          assert.notEqual(video.title, 'Wrong movie')
+          assert.equal(await backend.libraries.countPendingScanQueue({ libraryId: 1 }), 0)
+          const warnings = await backend.libraries.auditViewPage({ libraryId: 1, tab: 'failed', limit: 50, offset: 0 })
+          assert.equal(warnings.total, 1)
+          assert.equal(warnings.items[0].videoId, video.id)
+          assert.match(warnings.items[0].detail, /NFO 番号不一致，已忽略/)
+          assert.equal(warnings.items[0].pendingTarget, undefined)
+          assert.equal(fs.readFileSync(path.join(mount, 'ABC-002.nfo'), 'utf8'), mismatchedNfo)
+        }
         const remoteVideoId = remoteVideos.items.find((item) => item.code === 'ABC-001')!.id
         const generationBeforeVideo = remote.generation
         const lateVideos: unknown[] = []
@@ -759,11 +774,15 @@ if (hostConfigRaw) {
         }
 
         for (const backend of [local,remote]) {
+          const before = (await backend.queries.overviewStats({})).videos
           const personal = await backend.libraries.create({ name: '个人影像', productionType: 'personal' },ipcMutation())
           assert.equal(personal.productionType,'personal')
           const libraryId = personal.id
           const {videoId} = await backend.videos.importResource({libraryId,code:'',title:'周末',
             target:{kind:'new'},url:'https://example.test/weekend.mp4'},ipcMutation())
+          assert.deepEqual((await backend.queries.overviewStats({})).videos, {
+            ...before, total: before.total + 1, personal: before.personal + 1
+          })
           const request = {scope:{kind:'library' as const, libraryId},videoId}
           const detail = (await backend.queries.getVideo(request))!
           assert.equal(detail.code,'')
@@ -771,11 +790,14 @@ if (hostConfigRaw) {
           assert.equal(detail.title,'周末')
           const versions = playbackDraft(detail.resources)
           versions[0].projection='vr'
-          await backend.videos.organize({libraryId,videoId,versions,original:'censored',
-            snapshot:playbackSnapshot(detail.resources)},await ipcVideoMutation(backend,videoId))
+          const plan = { libraryId, videoId, versions, original: null, snapshot: playbackSnapshot(detail.resources) }
+          await backend.videos.organize(plan, ipcMutation(undefined, expectedVideoVersion(detail)))
           const stored = (await backend.queries.getVideo(request))!
-          assert.equal(stored.original_censorship,'censored')
+          assert.equal(stored.original_censorship, null)
           assert.equal(stored.resources[0].projection,'vr')
+          await assert.rejects(backend.videos.organize({
+            ...plan, snapshot: playbackSnapshot(stored.resources)
+          }, ipcMutation(undefined, expectedVideoVersion(detail))), { code: 'VERSION_CONFLICT' })
         }
 
         await verifyPersonalCovers(remote, personalMount)

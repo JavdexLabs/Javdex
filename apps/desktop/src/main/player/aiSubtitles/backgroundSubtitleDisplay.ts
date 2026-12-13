@@ -11,7 +11,7 @@ import { createSubtitleLog } from './subtitleLog'
 import type { createSubtitleDiscovery } from '../subtitleDiscovery'
 
 export type SavedSubtitleFiles = Pick<ReturnType<typeof createSubtitleDiscovery>,
-  'refresh' | 'savedAiSubtitle' | 'selectSavedAiSubtitle' | 'restoreSavedAiSubtitle'>
+  'refresh' | 'savedAiSubtitle' | 'selectSavedAiSubtitle' | 'restoreSavedAiSubtitle'> & { suppressSelection?(): void }
 
 interface Dependencies {
   jobs: SubtitleTasks

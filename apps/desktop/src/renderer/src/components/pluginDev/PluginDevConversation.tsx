@@ -10,6 +10,7 @@ import type {
   PluginDevSessionStatus
 } from '@shared/pluginDevTypes'
 import { AGENT_REASONING_TEXT_CHAR_LIMIT } from '@shared/agentReasoning'
+import { DEFAULT_MODEL_CONTEXT_TOKENS } from '@shared/modelManagementTypes'
 import { formatToolLabel, toolCategory } from './pluginDevFormat'
 import PluginDevAgentEmpty from './PluginDevAgentEmpty'
 import { UI_ICON_SM } from '../iconDefaults'
@@ -129,7 +130,7 @@ function tokenK(value: number): string {
 }
 
 function tokenWindowRatio(stats: PluginDevAgentContextStats | null): string {
-  return `${tokenK(stats?.estimatedTokens ?? 0)} / ${tokenK(stats?.maxTokens ?? 128000)}`
+  return `${tokenK(stats?.estimatedTokens ?? 0)} / ${tokenK(stats?.maxTokens ?? DEFAULT_MODEL_CONTEXT_TOKENS)}`
 }
 
 function contextPercent(stats: PluginDevAgentContextStats | null): number {

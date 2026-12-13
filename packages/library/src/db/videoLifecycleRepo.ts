@@ -608,7 +608,8 @@ export function createVideoLifecycleRepo(
         database
           .prepare(
             `UPDATE video_resources
-             SET library_id = ?, root_id = NULL, is_primary = ?
+             SET library_id = ?, root_id = NULL, is_primary = ?,
+                 version_key = NULL, part_number = NULL, grouping_locked = 1
              WHERE id = ? AND library_id = ?`
           )
           .run(

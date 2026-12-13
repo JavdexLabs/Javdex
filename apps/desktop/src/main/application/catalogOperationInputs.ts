@@ -172,14 +172,7 @@ export interface CatalogDesktopInputs {
   'pendingScan.get': CatalogWireInput<'pendingScan.get'> & {
     libraryId?: number
   }
-  'pendingResourceIdentity.get': CatalogWireInput<'pendingResourceIdentity.get'> & {
-    libraryId?: number
-  }
   'pendingScan.resolve': CatalogWireInput<'pendingScan.resolve'> & {
-    libraryId?: number
-    expectedRevision?: number
-  }
-  'pendingResourceIdentity.resolve': CatalogWireInput<'pendingResourceIdentity.resolve'> & {
     libraryId?: number
     expectedRevision?: number
   }

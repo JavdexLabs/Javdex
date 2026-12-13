@@ -24,7 +24,7 @@
 
 .card {
   min-width: 0;
-  height: 80px;
+  min-height: 80px;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -43,7 +43,7 @@
   display: flex;
   flex: 1;
   min-width: 0;
-  height: 64px;
+  min-height: 64px;
   padding: 6px;
   gap: 8px;
   align-items: center;
@@ -176,6 +176,32 @@
   flex: 0 1 auto;
   min-width: 0;
   margin: 0;
+}
+
+.version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.info .version {
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.tag {
+  max-width: 100%;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text-secondary) 11%, transparent);
+  padding: 1px 5px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
 }
 
 .part {

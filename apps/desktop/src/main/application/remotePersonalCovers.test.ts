@@ -41,6 +41,9 @@ it('retains interrupted captures, releases grants, resumes on reconnect and neve
       reconnect = fn
       return () => {}
     },
+    queries: {
+      getResource: async () => ({ id: 2, video_id: 3, library_id: 1, kind: 'local', locatorRevision: 'revision' })
+    },
     libraries: {
       coverTargets: async () => [target],
       fillCover: async (

@@ -5,11 +5,15 @@ import path from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { CatalogBackend } from '../application/catalogBackend'
 import type { VideoResource } from '@shared/videoTypes'
+import { canPickCover } from '@shared/desktop/playback'
 import { resourceLocatorRevision } from '@library/catalog/catalogPlay'
 import { closeDatabase, initDatabaseAtPath } from '@library/db/database'
 import { createMediaLibrary, updateMediaLibraryRoot } from '@library/db/mediaLibraryRepo'
 import { createPlaybackSourceResolver } from './playbackSource'
 import { PlaybackFailure } from './playbackFailure'
+import { createResolutionProbe } from './resolutionProbe'
+import { isDecoderStream } from './strmPlayback'
+import { isPersonalCoverSource } from './personalCoverSource'
 
 const target = { libraryId: 1, videoId: 2, resourceId: 3 }
 function fixture(locator: string, mode: 'local' | 'remote' = 'local') {
@@ -235,4 +239,138 @@ test('a catalog change while obtaining a grant releases the unadopted route', as
   f.afterGrant(() => { f.backend.identity.catalogId = 'replacement' })
   await assert.rejects(f.resolver.resolve(target), error => error instanceof PlaybackFailure && error.code === 'identity')
   assert.deepEqual(f.released, ['https://server.invalid/play?token=secret'])
+})
+
+test('direct playback uses the stored HTTP URL and revalidates it without requesting file grants', async () => {
+  const locator = 'https://video.invalid/download?signature=a%2Fb'
+  for (const mode of ['local', 'remote'] as const) {
+    const f = fixture(locator, mode)
+    f.patch({ kind: 'direct' })
+    const source = await f.resolver.resolve(target)
+    assert.equal(source.mode, 'direct')
+    assert.equal(source.locator, locator)
+    assert.equal(source.mediaName, undefined)
+    await f.resolver.validate(source)
+    await assert.rejects(f.resolver.resolve(target, 'metadata'), { code: 'unsupported' })
+    f.patch({ locator: 'https://video.invalid/new.mp4' })
+    await assert.rejects(f.resolver.validate(source), { code: 'identity' })
+    f.resolver.release(source)
+    for (const invalid of ['file:///private/movie.mp4', 'https://user:secret@video.invalid/a', 'ftp://video.invalid/a']) {
+      f.patch({ locator: invalid })
+      await assert.rejects(f.resolver.resolve(target), error =>
+        error instanceof PlaybackFailure && error.code === 'directUrl' && !error.message.includes('secret'))
+    }
+    assert.deepEqual(f.grants, [])
+    assert.deepEqual(f.released, [])
+  }
+})
+
+test('cover selection includes direct video and extensionless STRM but excludes ordinary pages, VR and missing media', () => {
+  const direct = { kind: 'direct', strm_source_path: null } as const
+  assert.ok(canPickCover(direct))
+  for (const kind of ['direct', 'web'] as const) {
+    const strm = { kind, strm_source_path: 'clip.strm' }
+    assert.ok(canPickCover(strm))
+    assert.equal(canPickCover({ ...strm, projection: 'vr' }), false)
+    assert.equal(canPickCover({ ...strm, is_missing: 1 }), false)
+  }
+  for (const kind of ['web', 'magnet', 'ed2k'] as const) {
+    assert.equal(canPickCover({ kind, strm_source_path: null }), false)
+  }
+})
+
+test('only the stream reader accepts signed HTTP video links and rejects embedded credentials', () => {
+  const signed = 'https://example.test/stream?key=a%2Fb'
+  assert.ok(isDecoderStream(signed))
+  assert.equal(isPersonalCoverSource(signed), false)
+  for (const invalid of ['file:///tmp/movie.mp4', '/tmp/movie.mp4', 'https://user:secret@example.test/movie',
+    'ftp://example.test/movie', signed + '\nread', signed + 'a'.repeat(131072)]) {
+    assert.equal(isDecoderStream(invalid), false)
+  }
+})
+
+test('manual probes read HTTP resources without allowing ordinary web pages in the player', async () => {
+  const locator = 'https://video.invalid/download?signature=a%2Fb'
+  for (const mode of ['local', 'remote'] as const) {
+    const f = fixture(locator, mode)
+    const inputs: string[][] = []
+    const size = { width: 3840, height: 2160 }
+    const probe = createResolutionProbe(f.resolver, (url, reader) => {
+      inputs.push([url, reader])
+      return { close() {}, resolution: async () => size }
+    })
+    for (const kind of ['direct', 'web'] as const) {
+      for (const strm_source_path of ['movie.strm', null]) {
+        f.patch({ kind, strm_source_path })
+        assert.deepEqual(await probe.run({ id: 'test', action: 'probe', target }), size)
+        assert.deepEqual(inputs.pop(), [locator, 'streamProbe'])
+        if (!strm_source_path && kind === 'web') await assert.rejects(f.resolver.resolve(target), { code: 'unsupported' })
+      }
+    }
+    assert.deepEqual(f.grants, [])
+    assert.deepEqual(f.released, [])
+  }
+})
+
+test('manual probes reject missing files, download protocols and invalid URLs before opening a decoder', async () => {
+  const f = fixture('https://example.invalid/movie.mp4', 'remote')
+  let opened = false
+  const probe = createResolutionProbe(f.resolver, () => { opened = true; throw new Error('unexpected decoder') })
+  for (const row of [
+    { kind: 'magnet' }, { kind: 'ed2k' },
+    { kind: 'local', strm_source_path: 'movie.strm' },
+    { kind: 'local', strm_source_path: null, is_missing: 1 },
+    { kind: 'web', is_missing: 1 },
+    { kind: 'web', is_missing: 0, locator: 'file:///private/movie.mp4' },
+    { kind: 'direct', locator: 'https://user:password@video.invalid/movie.mp4' },
+    { kind: 'direct', strm_source_path: 'movie.strm', locator: 'ftp://example.invalid/video' }
+  ] as const) {
+    f.patch(row)
+    assert.equal(await probe.run({ id: 'test', action: 'probe', target }), null)
+  }
+  assert.equal(opened, false)
+  assert.equal(f.grants.length, 0)
+})
+
+test('manual probes ignore a replaced link and close a cancelled network reader exactly once', async () => {
+  for (const action of ['replace', 'cancel']) {
+    const f = fixture('https://video.invalid/stream')
+    f.patch({ kind: 'web' })
+    let closed = 0
+    const probe = createResolutionProbe(f.resolver, () => ({
+      close() { closed++ },
+      async resolution() {
+        if (action === 'replace') f.patch({ locator: 'https://video.invalid/other' })
+        else await probe.run({ id: 'test', action: 'cancel' })
+        return { width: 1920, height: 1080 }
+      }
+    }))
+    assert.equal(await probe.run({ id: 'test', action: 'probe', target }), null)
+    assert.equal(closed, 1)
+  }
+})
+
+test('manual probing discards dimensions after a file change and releases the grant exactly once', async () => {
+  const f = fixture('/media/movie.mp4', 'remote')
+  let closed = 0
+  const probe = createResolutionProbe(f.resolver, () => ({
+    close() { closed++ },
+    async resolution() {
+      f.patch({ locator: '/media/replaced.mp4' })
+      return { width: 1920, height: 1080 }
+    }
+  }))
+  assert.equal(await probe.run({ id: 'test', action: 'probe', target }), null)
+  assert.equal(closed, 1)
+  assert.equal(f.released.length, 1)
+})
+
+test('cancelling a probe during authorization releases the late grant without starting a decoder', async () => {
+  const f = fixture('/media/movie.mp4', 'remote')
+  let opened = false
+  const probe = createResolutionProbe(f.resolver, () => { opened = true; throw new Error('unexpected decoder') })
+  f.afterGrant(() => { void probe.run({ id: 'test', action: 'cancel' }) })
+  assert.equal(await probe.run({ id: 'test', action: 'probe', target }), null)
+  assert.equal(opened, false)
+  assert.equal(f.released.length, 1)
 })

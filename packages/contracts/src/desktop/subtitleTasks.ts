@@ -25,6 +25,9 @@ export interface SubtitleTaskView {
   error: string | null
   outputName: string | null
   canDeleteOutput?: boolean
+  skippedExisting?: boolean
+  /** A regular file observed at the default destination. This is not permission to overwrite it. */
+  saveConflict?: { name: string; revision: string }
 }
 export interface SubtitleTasksSnapshot { tasks: SubtitleTaskView[]; error: string | null }
 export interface SubtitleFileView {
@@ -48,6 +51,7 @@ export interface SubtitlePreparation {
 export type SubtitleTaskCommand =
   | { action: 'bulk'; operation: SubtitleBulkOperation; ids: string[] }
   | { action: 'enqueue'; target: PlaybackTarget; audioIndex: number; output: 'bilingual' | 'japanese'; replaceRevision?: string }
+  | { action: 'resolve-conflict'; id: string; decision: 'overwrite' | 'discard'; revision: string }
   | { action: 'resume' | 'pause' | 'retry-save' | 'save-as' | 'export-srt' | 'remove' | 'delete-output'; id: string }
 
 export type SubtitleOutput = SubtitleTaskView['output']
@@ -64,6 +68,7 @@ export interface BatchSubtitlePreview {
   jobs: Array<Pick<SubtitleTaskView, 'id' | 'audioIndex' | 'output' | 'status'>>
   error?: string
 }
+export type ExistingSubtitlePolicy = 'skip' | 'overwrite'
 export interface BatchSubtitleItem {
   videoId: number
   resourceId: number
@@ -71,6 +76,7 @@ export interface BatchSubtitleItem {
   audioIndex: number
   resumeId?: string
   replaceRevision?: string
+  existingPolicy?: ExistingSubtitlePolicy
 }
 export interface BatchSubtitleResult {
   videoId: number

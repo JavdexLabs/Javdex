@@ -5,6 +5,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { chromium } from 'playwright-core'
+import { standaloneVersion } from './web-resource-fixture.mjs'
 import { tabTo } from './web-keyboard-journey.mjs'
 
 const root = path.resolve('out/web')
@@ -68,11 +69,11 @@ try {
       }
     })
     const resources = [
-      { id: 1, name: '可播放备用资源', kind: 'local', playable: true, isPrimary: false,
+      { id: 1, ...standaloneVersion(1), name: '可播放备用资源', kind: 'local', playable: true, isPrimary: false,
         format: 'MP4', sizeBytes: 2147483648, durationSeconds: 7200 },
-      { id: 2, name: '长路径'.repeat(12), kind: 'local', playable: false, isPrimary: true,
+      { id: 2, ...standaloneVersion(2, 2), name: '长路径'.repeat(12), kind: 'local', playable: false, isPrimary: true,
         libraryName: '媒体库甲', reason: '浏览器不支持此格式', downloadUrl: '/api/download', format: 'MKV' },
-      { id: 3, name: '长路径'.repeat(12), kind: 'web', playable: false, isPrimary: false,
+      { id: 3, ...standaloneVersion(3, 3), name: '长路径'.repeat(12), kind: 'web', playable: false, isPrimary: false,
         libraryName: '媒体库乙', reason: '请在新窗口打开', link: 'https://example.com/watch?id=17' }
     ]
     const film = { id: 17, title: '样式迁移测试影片', code: 'STYLE-17', cover: '/fixture-cover',

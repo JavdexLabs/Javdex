@@ -59,11 +59,9 @@
   display: grid;
   grid-template-columns: 1fr;
   gap: 16px;
-  margin: 18px 0 0;
 }
 
 .files {
-  container: resource-list / inline-size;
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -71,7 +69,7 @@
 
 .file {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   padding: 11px 0;
@@ -131,51 +129,6 @@
   color: var(--text-warning);
 }
 
-.subtitles {
-  display: grid;
-  width: 144px;
-  justify-items: center;
-  align-content: center;
-}
-
-.inspect[data-ui='button'] {
-  gap: 5px;
-  color: var(--text-secondary);
-}
-
-.subtitleResult {
-  min-width: 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.details {
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-
-.details[open] {
-  max-height: 8em;
-  overflow: auto;
-  scrollbar-gutter: stable;
-}
-
-.summary {
-  padding: 3px;
-  color: var(--text-accent);
-  min-height: var(--target-min);
-  cursor: pointer;
-  user-select: none;
-}
-
-.summary:focus-visible {
-  outline: var(--focus-outline);
-  outline-offset: -2px;
-  border-radius: var(--radius-sm);
-}
-
 .facts {
   display: flex;
   flex-wrap: wrap;
@@ -215,8 +168,6 @@
 }
 
 .actions {
-  grid-column: -2;
-  grid-row: 1;
   display: inline-flex;
   flex-shrink: 0;
   flex-wrap: nowrap;
@@ -256,20 +207,4 @@
 .resourceAction[aria-expanded='true'] {
   background: var(--surface-selected);
   color: var(--text-accent);
-}
-
-@container resource-list (width < 620px) {
-  .file {
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: 4px;
-  }
-
-  .subtitles {
-    grid-column: 1 / -1;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    width: 100%;
-    gap: var(--form-label-gap);
-  }
 }

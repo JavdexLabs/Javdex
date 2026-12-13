@@ -157,10 +157,39 @@
   --text-on-media: #fff;
   --surface-video: black;
   --surface-media-badge: rgb(0 0 0 / 70%);
+
+  /* Poster text sits over artwork in every theme. Keep its ink and surface paired. */
+  --poster-badge-opacity: 94%;
+  --surface-poster-badge: linear-gradient(
+    165deg,
+    oklch(35.7% 0.044 252deg / var(--poster-badge-opacity)),
+    oklch(20.9% 0.037 261deg / var(--poster-badge-opacity))
+  );
+  --surface-poster-unscraped: linear-gradient(
+    oklch(40.9% 0.025 255deg / var(--poster-badge-opacity)),
+    oklch(31.6% 0.03 253deg / var(--poster-badge-opacity))
+  );
+  --surface-poster-pending: linear-gradient(
+    oklch(40% 0.05 70deg / var(--poster-badge-opacity)),
+    oklch(29.4% 0.04 71deg / var(--poster-badge-opacity))
+  );
+  --surface-poster-failed: linear-gradient(
+    oklch(42% 0.083 11deg / var(--poster-badge-opacity)),
+    oklch(29.5% 0.074 1deg / var(--poster-badge-opacity))
+  );
+  --border-poster-badge: oklch(91.6% 0.044 245deg / 27%);
+  --highlight-poster-badge: var(--shadow-media-hover-inset-color);
+  --text-poster-badge: oklch(97.8% 0.01 262deg);
+  --text-poster-secondary: oklch(88.6% 0.025 260deg);
+  --text-poster-quality: oklch(87.9% 0.083 223deg);
+  --text-poster-uhd: oklch(88.6% 0.094 82deg);
+  --text-poster-vr: oklch(85.2% 0.086 300deg);
+  --text-poster-alternate: oklch(88.1% 0.081 179deg);
+  --text-poster-unscraped: oklch(93.7% 0.014 255deg);
+  --text-poster-pending: oklch(91.4% 0.096 86deg);
+  --text-poster-failed: oklch(92.5% 0.039 8deg);
   --surface-image-preview-backdrop: color-mix(in srgb, var(--surface-base) 88%, #000 12%);
   --surface-avatar-composition-preview: #f4f1ea;
-  --surface-media-warning: #81500e;
-  --surface-media-danger: #ad3047;
   --surface-media-action: rgb(0 0 0 / 56%);
   --shadow-media-base-color: rgb(0 0 0 / 28%);
   --shadow-media-inset-color: rgb(255 255 255 / 8%);
@@ -236,6 +265,12 @@
   --motion-med: 0.18s ease;
   --shadow-elevated: var(--shadow), 0 0 0 1px rgba(0, 0, 0, 0.04);
   --scrollbar-safe-pad: 4px;
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root {
+    --poster-badge-opacity: 100%;
+  }
 }
 
 * {

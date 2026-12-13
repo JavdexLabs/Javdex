@@ -1,3 +1,4 @@
+import { createLiveCoverFrames } from './liveCoverFrame'
 import { app, utilityProcess, MessageChannelMain, type UtilityProcess, type WebContents } from 'electron'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -24,6 +25,7 @@ const HEARTBEAT_TIMEOUT_MS = 5000
 /** Main-owned proxy. The only native library here duplicates/imports OS
  * resources; it cannot decode, create a graphics context or render a frame. */
 export function createIsolatedPlaybackHost(runtime: string, mode: 'gpu' | 'cpu') {
+  const covers = createLiveCoverFrames()
   let child: UtilityProcess | null = null, ready = false, initializing = false, stopped = true
   let failure: Error | undefined, state: NativePlaybackState = { alive: false }
   let wakeup: (() => void) | null = null, heartbeat: ReturnType<typeof setInterval> | undefined
@@ -97,6 +99,7 @@ export function createIsolatedPlaybackHost(runtime: string, mode: 'gpu' | 'cpu')
   }
   const discard = (): void => { for (const frame of frames.splice(0)) releaseFrame(frame.sequence) }
   const destroy = (): void => {
+    covers.cancel()
     if (stopped) return
     stopped = true; clearInterval(heartbeat)
     const previous = child; child = null
@@ -213,7 +216,7 @@ export function createIsolatedPlaybackHost(runtime: string, mode: 'gpu' | 'cpu')
               wakeup?.()
             } else if (message.type === 'cpu-frame-port-closed') {
               if (cpuDisplay?.cpuChannelId === message.cpuChannelId) cpuPortClosedAt ??= performance.now()
-            } else if (message.type === 'state') { state = message.state; lastHeartbeat = performance.now(); wakeup?.() }
+            } else if (message.type === 'state') { covers.consume(message.state); state = message.state; lastHeartbeat = performance.now(); wakeup?.() }
             else if (message.type === 'ack') requestsPending = Math.max(0, requestsPending - 1)
             else if (message.type === 'failed') fail('GPU_RUNTIME_FAILED')
             else if (message.type === 'frame') {
@@ -274,6 +277,7 @@ export function createIsolatedPlaybackHost(runtime: string, mode: 'gpu' | 'cpu')
     resetTiming(timeline: number): void { discard(); post({ type: 'timing', timeline }) },
     setRenderBudget(milliseconds: number): void { post({ type: 'budget', milliseconds }) },
     requestSelfTest(): void { discard(); post({ type: 'probe' }) },
+    captureCover: () => covers.request(args => post({ type: 'command', args, generated: false })),
     command(args: string[], generated = false): void { post({ type: 'command', args, generated }) },
     generatedSubtitles(operation: 'update' | 'visible' | 'clear', document: string, visible: boolean, revision: number): void {
       post({ type: 'subtitles', operation, document, visible, revision })

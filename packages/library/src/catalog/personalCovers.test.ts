@@ -16,8 +16,8 @@ import { mediaAssetStore } from '@library/mediaAssetStore'
 import { createScanCoordinator } from '@library/scan/scanCoordinator'
 import { scanFolders } from '@library/scan/scanner'
 import { createLibraryLocalNfoScanService } from '@library/nfo/libraryLocalNfoScanService'
-import { resolvePersonalFiles } from '@library/scan/personalFiles'
 import { createPersonalCoverQueue } from './personalCovers'
+import { videoMaintenanceService } from './videoMaintenanceService'
 import { ensureCatalogIdentity } from './catalogIdentity'
 
 const previous = process.env.JAVDEX_TEST_USER_DATA
@@ -31,7 +31,7 @@ afterEach(async () => {
   else process.env.JAVDEX_TEST_USER_DATA = previous
 })
 
-async function fixture(automatic = false, reviewPersonal = false) {
+async function fixture(automatic?: boolean) {
   directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-cover-')))
   process.env.JAVDEX_TEST_USER_DATA = directory
   initDatabaseAtPath(path.join(directory, 'catalog.db'))
@@ -42,7 +42,6 @@ async function fixture(automatic = false, reviewPersonal = false) {
   const library = createMediaLibrary({
     name: '测试',
     productionType: 'personal',
-    reviewPersonal,
     autoPersonalCover: automatic,
     roots: [{ path: root }]
   })
@@ -105,8 +104,17 @@ async function fixture(automatic = false, reviewPersonal = false) {
   }
 }
 
-it('opts in per library and only captures the new default local first part after scanning', async () => {
-  const { command, library, libraryId, add, covers, drain, scan, seen, changes } = await fixture()
+it('captures a missing local cover by default when the library is created without a preference', async () => {
+  const { library, add, scan, drain, seen } = await fixture()
+  assert.equal(library.autoPersonalCover, true)
+  const file = add('trip.mp4')
+  await scan()
+  assert.equal((await drain()).saved, 1)
+  assert.deepEqual(seen, [file])
+})
+
+it('respects an explicit opt-out and captures only new default first parts after enabling', async () => {
+  const { command, library, libraryId, add, covers, drain, scan, seen, changes } = await fixture(false)
   assert.equal(library.autoPersonalCover, false)
   add('old.mp4')
   await scan()
@@ -122,7 +130,6 @@ it('opts in per library and only captures the new default local first part after
   const first = add('旅行-CD1.mp4')
   add('lost-CD2.mp4')
   add('camera-VR.mp4')
-  add('link.strm', 'https://example.com/file.mp4')
   await scan()
   const status = await drain()
   assert.equal(status.saved, 1, JSON.stringify(status))
@@ -136,22 +143,69 @@ it('opts in per library and only captures the new default local first part after
   assert.deepEqual(seen, [first])
 })
 
-it('respects adjacent images on discovery and after manual review, without decoding or overwriting', async () => {
-  const { libraryId, add, jpeg, covers, scan, seen, drain } = await fixture(true, true)
+it('captures STRM targets and new direct videos, and excludes normal web links and non-video protocols', async () => {
+  const { libraryId, add, scan, drain, command, seen, covers } = await fixture()
+  const signed = 'https://video.example/stream?key=a%2Fb'
+  const direct = 'https://video.example/clip'
+  add('recording.strm', signed)
+  add('film.strm', 'https://video.example/film.mp4')
+  await scan()
+  assert.equal((await drain()).saved, 2)
+  const create = (kind: 'direct' | 'web' | 'magnet', url: string) => videoMaintenanceService.importLinkResource({
+    libraryId, code: '', title: kind, target: { kind: 'new' }, url, kind
+  })
+  create('web', 'https://video.example/page')
+  create('magnet', 'magnet:?xt=urn:btih:abcdef')
+  const { videoId } = create('direct', direct)
+  assert.equal((await drain()).saved, 1)
+  assert.deepEqual(seen.sort(), [direct, 'https://video.example/film.mp4', signed])
+  assert.equal(covers().filter(row => row.cover).length, 3)
+  getDb().prepare('UPDATE videos SET cover_path=NULL WHERE id=?').run(videoId)
+  videoMaintenanceService.importLinkResource({
+    libraryId, code: '', target: { kind: 'existing', videoId }, url: 'https://video.example/other.mp4'
+  })
+  await drain()
+  assert.equal(seen.length, 3, 'adding another version must not recreate a cleared cover')
+  const preview = command('preview')
+  assert.equal(preview.total, 1)
+  command('start', preview.token)
+  assert.equal((await drain()).saved, 1)
+  assert.equal(seen.at(-1), direct)
+})
+
+it('checks the STRM file against the catalog before fetching and again before saving', async () => {
+  const { add, scan, command, drain, host, jpeg, seen, covers } = await fixture(false)
+  const original = 'https://video.example/clip'
+  const source = add('film.strm', original)
+  await scan()
+  const preview = command('preview')
+  fs.writeFileSync(source, original + '?changed')
+  command('start', preview.token)
+  assert.equal((await drain()).skipped, 1)
+  assert.deepEqual(seen, [])
+  fs.writeFileSync(source, original)
+  host.capture = async locator => {
+    assert.equal(locator, original)
+    fs.writeFileSync(source, original + '?late')
+    return jpeg
+  }
+  command('start', command('preview').token)
+  assert.equal((await drain()).skipped, 1)
+  assert.deepEqual(covers(), [{ cover: null }])
+})
+
+it('respects adjacent images on discovery, without decoding or overwriting', async () => {
+  const { add, jpeg, covers, scan, seen, drain } = await fixture(true)
   add('part.mp4')
   add('part-poster.jpg', jpeg)
   await scan()
-  assert.deepEqual(covers(), [])
-  const fileIds = getMediaLibraryDetail(libraryId)!.personalCandidates!.map((c) => c.id)
-  resolvePersonalFiles({ libraryId, action: 'create', fileIds })
-  const state = await drain()
-  assert.equal(state.saved, 1, JSON.stringify(state))
+  await drain()
   assert.deepEqual(seen, [])
   assert.deepEqual(mediaAssetStore.readBytes(covers()[0].cover!), jpeg)
 })
 
 it('previews a frozen set, checks the token and discards stale edits, changed files and unusable frames', async () => {
-  const { libraryId, host, add, scan, command, drain, covers, jpeg } = await fixture()
+  const { libraryId, host, add, scan, command, drain, covers, jpeg } = await fixture(false)
   for (const f of ['a', 'b', 'c', 'd']) add(f + '.mp4')
   await scan()
   const preview = command('preview')
@@ -188,7 +242,7 @@ it('previews a frozen set, checks the token and discards stale edits, changed fi
 })
 
 it('aborts an in-flight capture without committing a late result or touching media', async () => {
-  const { add, scan, host, command, drain, covers, jpeg } = await fixture()
+  const { add, scan, host, command, drain, covers, jpeg } = await fixture(false)
   const file = add('x.mp4')
   await scan()
   let release!: () => void
@@ -254,7 +308,7 @@ function finish(
 }
 
 it('retains pending imports across server restarts and handoff, rejects stale writers and respects manual clears', async () => {
-  const { libraryId, add, scan, seen } = await fixture()
+  const { libraryId, add, scan, seen } = await fixture(false)
   const enable = (device: string, enabled = true) =>
     updateMediaLibrary(
       {
@@ -314,8 +368,8 @@ it('retains pending imports across server restarts and handoff, rejects stale wr
   }
 })
 
-it('prefers an adjacent server cover when a reviewed file is accepted, without a playback grant', async () => {
-  const { libraryId, add, scan, jpeg, covers } = await fixture(false, true)
+it('prefers an adjacent server cover on automatic import, without a playback grant', async () => {
+  const { libraryId, add, scan, jpeg, covers } = await fixture(false)
   const stop = watchRemoteCoverImports(getDb())
   try {
     updateMediaLibrary(
@@ -329,11 +383,6 @@ it('prefers an adjacent server cover when a reviewed file is accepted, without a
     add('clip.mp4')
     add('clip-poster.jpg', jpeg)
     await scan()
-    assert.deepEqual(coverTargets({}, 'one'), [])
-    const fileIds = getMediaLibraryDetail(libraryId)!.personalCandidates!.map((row) => row.id)
-    resolvePersonalFiles({ libraryId, action: 'create', fileIds })
-    const [target] = coverTargets({}, 'one')
-    assert.equal((await finish(target, 'one')).data, 'saved')
     assert.deepEqual(mediaAssetStore.readBytes(covers()[0].cover!), jpeg)
     assert.deepEqual(coverTargets({}, 'one'), [])
   } finally {

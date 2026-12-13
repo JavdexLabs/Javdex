@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { DEFAULT_SETTINGS, type AppSettings } from '@shared/settingsTypes'
+import { DEFAULT_SETTINGS, normalizePluginDevAgentMaxContextTokens, type AppSettings } from '@shared/settingsTypes'
 import { BUILT_IN_LLM_CATALOG_VERSION } from '@shared/llmProviders'
 import type { ResolvedLlmModelRequestConfig, ResolvedLlmRequestConfig } from '../services/llmClient'
 import type {
@@ -108,6 +108,157 @@ function assignment(snapshot: ModelManagementSnapshot, workloadId: string) {
 }
 
 describe('ModelManagementModule', () => {
+  it('uses 32k for verified presets and follows the model unless a workload specifies less', () => {
+    const { module } = harness()
+    const snapshot = module.read()
+    for (const { workloadId, runtime } of snapshot.assignments) {
+      assert.equal(runtime.maxTokens, 0)
+      const access = module.resolve(workloadId)
+      assert.equal(access.model.maxTokens, 32_768)
+      assert.equal(access.preset.maxTokens, 32_768)
+    }
+    assert.equal(snapshot.models.find(item => item.modelId === 'MiniMax-M3')!.effective.maxTokens, 32_768)
+    assert.equal(snapshot.models.find(item => item.modelId === 'MiniMax-M2.7')!.effective.maxTokens, 16_384)
+    const current = assignment(snapshot, 'plugin-developer')
+    module.apply({ expectedRevision: snapshot.revision, command: {
+      type: 'set-workload-assignment', workloadId: 'plugin-developer', model: current.model,
+      runtime: { ...current.runtime, maxTokens: 8_192 }, limits: current.limits
+    } })
+    assert.equal(module.resolve('plugin-developer').preset.maxTokens, 8_192)
+    assert.equal(module.resolve('library-curator').preset.maxTokens, 32_768)
+  })
+
+  it('uses explicit discovery limits but never infers output from names, local servers or custom gateways', () => {
+    const { module } = harness()
+    let snapshot = module.read()
+    for (const [providerId, modelId, verifiedOutputTokens, expected] of [
+      ['openai', 'gpt-6-astra-custom', undefined, 16_384],
+      ['openai', 'deepseek-flash', undefined, 16_384],
+      ['openai', 'more', 65_536, 32_768],
+      ['openai', 'exact', 32_768, 32_768],
+      ['openai', 'less', 32_000, 16_384],
+      ['openai', 'small', 8_192, 8_192],
+      ['ollama', 'local', 65_536, 16_384]
+    ] as const) {
+      const connection = snapshot.connections.find(item => item.providerId === providerId)!
+      snapshot = module.apply({ expectedRevision: snapshot.revision, command: {
+        type: 'add-model', connectionId: connection.id, modelId, name: 'GPT-6 Astra', verifiedOutputTokens
+      } })
+      assert.equal(snapshot.models.find(item => item.connectionId === connection.id && item.modelId === modelId)!.effective.maxTokens, expected)
+    }
+    snapshot = module.apply({ expectedRevision: snapshot.revision, command: {
+      type: 'save-connection', connection: {
+        providerId: 'openai', source: 'builtin', name: 'OpenAI', protocol: 'openai-responses',
+        baseUrl: 'https://api.openai.com.example/v1', apiKeyAction: 'keep'
+      }
+    } })
+    assert.equal(snapshot.models.find(item => item.modelId === 'gpt-6-astra')!.effective.maxTokens, 16_384)
+  })
+
+  it('upgrades beta 2 output and context defaults together without changing overrides or custom budgets', () => {
+    const stored = migrateModelManagementDocument(DEFAULT_SETTINGS, 'before-32k', new Date())
+    stored.builtinCatalogVersion = 1
+    for (const model of stored.models) model.baseline.maxTokens = 16_384
+    const preset = stored.models.find(item => item.modelId === 'deepseek-flash')!
+    preset.builtin = false
+    preset.manualOverrides = { maxTokens: 16_384 }
+    stored.models.find(item => item.modelId === 'gpt-6-astra')!.baseline.maxTokens = 8_192
+    stored.assignments[1]!.runtime.maxTokens = 12_000
+    stored.assignments[1]!.limits.maxContextTokens = 128_000
+    preset.baseline.contextWindow = 128_000
+    const { module, store } = harness({ stored })
+    const snapshot = module.read()
+    const upgraded = snapshot.models.find(item => item.id === preset.id)!
+    assert.equal(upgraded.baseline.maxTokens, 32_768)
+    assert.equal(upgraded.effective.maxTokens, 16_384)
+    assert.equal(snapshot.models.find(item => item.modelId === 'deepseek-v4-pro')!.effective.maxTokens, 32_768)
+    assert.equal(snapshot.models.find(item => item.modelId === 'gpt-6-astra')!.effective.maxTokens, 8_192)
+    assert.equal(snapshot.models.find(item => item.modelId === 'MiniMax-M2.7')!.effective.maxTokens, 16_384)
+    assert.equal(upgraded.baseline.contextWindow, 256_000)
+    const expected = structuredClone(stored.assignments)
+    expected[1]!.limits.maxContextTokens = 256_000
+    assert.deepEqual((store.value as ModelManagementDocument).assignments, expected)
+    assert.equal((store.value as ModelManagementDocument).builtinCatalogVersion, 2)
+    assert.equal(store.writes, 1)
+    const restarted = harness({ stored: store.value })
+    assert.deepEqual(restarted.module.read(), snapshot)
+    assert.equal(restarted.store.writes, 0)
+    const reset = restarted.module.apply({ expectedRevision: snapshot.revision,
+      command: { type: 'reset-model-override', modelRef: preset.id } })
+    assert.equal(reset.models.find(item => item.id === preset.id)!.effective.maxTokens, 32_768)
+  })
+
+  it('uses 256k for external models and all default workloads, keeping local servers at 128k', () => {
+    const { module } = harness()
+    let snapshot = module.read()
+    for (const { workloadId, limits } of snapshot.assignments) {
+      assert.equal(limits.maxContextTokens, 256_000)
+      assert.equal(module.resolve(workloadId).model.contextWindow, 256_000)
+    }
+    for (const providerId of ['openai', 'ollama', 'lmstudio']) {
+      const connection = snapshot.connections.find(item => item.providerId === providerId)!
+      snapshot = module.apply({
+        expectedRevision: snapshot.revision,
+        command: { type: 'add-model', connectionId: connection.id, modelId: 'my-chat', name: 'My Chat' }
+      })
+      const model = snapshot.models.find(item => item.connectionId === connection.id && item.modelId === 'my-chat')!
+      assert.equal(model.effective.contextWindow, providerId === 'openai' ? 256_000 : 128_000)
+    }
+  })
+
+  it('uses the new plugin context fallback and upgrades only the legacy default limit', () => {
+    assert.equal(DEFAULT_SETTINGS.pluginDevAgentMaxContextTokens, 256_000)
+    for (const value of [undefined, '', 'bad', 0, -1]) {
+      assert.equal(normalizePluginDevAgentMaxContextTokens(value), 256_000)
+    }
+    assert.equal(normalizePluginDevAgentMaxContextTokens('128000'), 128_000)
+    for (const [previous, expected] of [[128_000, 256_000], [96_000, 96_000]] as const) {
+      const settings = { ...DEFAULT_SETTINGS, pluginDevAgentMaxContextTokens: previous }
+      assert.equal(harness({ settings }).module.resolve('plugin-developer').model.contextWindow, expected)
+    }
+  })
+
+  it('upgrades old external baselines and usage limits once, respecting overrides and custom limits', () => {
+    const stored = migrateModelManagementDocument({
+      ...DEFAULT_SETTINGS,
+      defaultLlmProviderId: 'deepseek',
+      defaultLlmModelId: 'my-chat',
+      llmCustomModels: [{ providerId: 'ollama', id: 'local-chat', name: 'Local' }]
+    }, 'before-256k', new Date())
+    stored.builtinCatalogVersion = 1
+    for (const model of stored.models) model.baseline.contextWindow = 128_000
+    const manual = stored.models.find(item => item.modelId === 'my-chat')!
+    const preset = stored.models.find(item => item.modelId === 'deepseek-flash')!
+    preset.manualOverrides = { contextWindow: 128_000, maxTokens: 2048 }
+    const custom = stored.models.find(item => item.modelId === 'deepseek-v4-pro')!
+    custom.baseline.contextWindow = 96_000
+    for (const item of stored.assignments) {
+      item.limits.maxContextTokens = item.workloadId === 'library-curator' ? 64_000 : 128_000
+      if (item.workloadId === 'plugin-developer') item.model = { mode: 'explicit', modelRef: preset.id }
+    }
+    const { module, store } = harness({ stored })
+    const snapshot = module.read()
+    assert.equal(store.writes, 1)
+    assert.equal(module.resolve('app-default').model.contextWindow, 256_000)
+    assert.equal(snapshot.models.find(item => item.id === manual.id)!.builtin, false)
+    assert.equal(snapshot.models.find(item => item.modelId === 'local-chat')!.baseline.contextWindow, 128_000)
+    assert.equal(snapshot.models.find(item => item.id === custom.id)!.baseline.contextWindow, 96_000)
+    assert.equal(snapshot.models.find(item => item.id === preset.id)!.baseline.contextWindow, 256_000)
+    assert.equal(assignment(snapshot, 'plugin-developer').limits.maxContextTokens, 256_000)
+    assert.equal(module.resolve('plugin-developer').model.contextWindow, 128_000)
+    assert.equal(module.resolve('plugin-developer').model.maxTokens, 2048)
+    assert.equal(module.resolve('library-curator').model.contextWindow, 64_000)
+
+    const current = assignment(snapshot, 'library-curator')
+    module.apply({ expectedRevision: snapshot.revision, command: {
+      type: 'set-workload-assignment', workloadId: 'library-curator', model: current.model,
+      runtime: current.runtime, limits: { ...current.limits, maxContextTokens: 128_000 }
+    } })
+    const restarted = harness({ stored: store.value })
+    assert.equal(restarted.module.resolve('library-curator').model.contextWindow, 128_000)
+    assert.equal(restarted.store.writes, 0)
+  })
+
   it('defaults new MiniMax connections to Messages and retains saved Chat connections and bindings', async () => {
     const fresh = harness()
     let snapshot = fresh.module.read()
@@ -700,7 +851,7 @@ it('upgrades released schema 3 directly to 4 once while preserving connections a
   const state = module.read()
   assert.equal(state.schemaVersion, 4)
   const saved = store.value as ModelManagementDocument
-  assert.equal(saved.builtinCatalogVersion, 1)
+  assert.equal(saved.builtinCatalogVersion, BUILT_IN_LLM_CATALOG_VERSION)
   assert.deepEqual(saved.connections, original.connections)
   assert.deepEqual(saved.models, original.models)
   assert.deepEqual(saved.assignments, original.assignments)

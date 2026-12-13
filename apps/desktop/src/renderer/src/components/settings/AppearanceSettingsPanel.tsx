@@ -7,10 +7,12 @@ import {
   LIST_PAGE_SIZES,
   PRIVACY_MODE_SCOPES,
   normalizeListPageSize,
+  normalizeVideoBadges,
   type ListLoadMode,
   type ListPageSize,
   type PrivacyModeScope,
-  type SettingsSnapshot
+  type SettingsSnapshot,
+  type VideoBadgeSettings
 } from '@shared/settingsTypes'
 import {
   MAX_AVATAR_FACE_RATIO,
@@ -113,7 +115,7 @@ type AppearanceSettingsPatch = Partial<Pick<
   SettingsSnapshot,
   | 'videoDetailUseFirstSampleBackground'
   | 'actressDetailUseFirstGalleryBackground'
-  | 'showVideoResourceTypeBadges'
+  | keyof VideoBadgeSettings
   | 'listLoadMode'
   | 'listPageSize'
   | 'closeToTray'
@@ -292,6 +294,16 @@ export default function AppearanceSettingsPanel(props: AppearancePanelProps): JS
   return <ThemeSettings {...props} />
 }
 
+const BADGE_OPTIONS: { key: keyof VideoBadgeSettings; title: string; description: string }[] = [
+  { key: 'showVideoUnscrapedBadge', title: '未刮削', description: '标出尚未刮削的厂商影片' },
+  { key: 'showVideoScrapeIssues', title: '刮削提醒', description: '显示待确认或刮削失败，优先显示待确认' },
+  { key: 'showVideoEditionBadges', title: '版本内容', description: '显示默认版的有码、无码或破解无码，另有破解版本时提示「有破解」' },
+  { key: 'showVideoQualityBadge', title: '清晰度', description: '显示默认版的清晰度，各盘不同时显示「混合」' },
+  { key: 'showVideoVrBadge', title: 'VR', description: '仅在默认版为 VR 时显示' },
+  { key: 'showVideoVersionCount', title: '版本数量', description: '有多个播放版本时显示数量，同一版本的分盘合并计数' },
+  { key: 'showVideoResourceTypeBadges', title: '资源类型', description: '优先显示主资源类型，更多类型以 +N 收起' }
+]
+
 function ThemeSettings({ settings, appearance, onAppearanceChange, onPatchSettings }: AppearancePanelProps): JSX.Element {
   const {
     mode,
@@ -300,12 +312,14 @@ function ThemeSettings({ settings, appearance, onAppearanceChange, onPatchSettin
     setListLoadMode,
     listPageSize,
     setListPageSize,
-    syncResourceTypeBadges
+    syncVideoBadges
   } = useDisplayMode()
 
-  const toggleResourceTypeBadges = async (checked: boolean): Promise<void> => {
-    const saved = await onPatchSettings({ showVideoResourceTypeBadges: checked })
-    if (saved !== false) syncResourceTypeBadges(checked)
+  const badges = normalizeVideoBadges(settings)
+  const toggleBadge = async (key: keyof VideoBadgeSettings, checked: boolean): Promise<void> => {
+    const patch = { [key]: checked }
+    const saved = await onPatchSettings(patch)
+    if (saved !== false) syncVideoBadges(patch)
   }
 
   const changeListLoadMode = async (next: ListLoadMode): Promise<void> => {
@@ -330,12 +344,6 @@ function ThemeSettings({ settings, appearance, onAppearanceChange, onPatchSettin
 
       <SettingsCard title="影片卡片" hint="调整卡片显示和列表加载方式，更改立即生效。">
         <SettingsToggleList>
-          <SettingsSwitchRow
-            title="显示资源类型标签"
-            description="最多显示两个类型，其余以 +N 收起"
-            checked={settings.showVideoResourceTypeBadges}
-            onChange={(checked) => void toggleResourceTypeBadges(checked)}
-          />
           <div className={styles.coverRow}>
             <span className={styles.coverCopy}>
               <span className={styles.coverTitle}>封面比例</span>
@@ -409,6 +417,15 @@ function ThemeSettings({ settings, appearance, onAppearanceChange, onPatchSettin
               ))}
             </SelectControl>
           </div>
+        </SettingsToggleList>
+      </SettingsCard>
+
+      <SettingsCard as="section" title="影片卡片标签" hint="更改立即生效，仅影响这台电脑。个人拍摄影片不显示刮削状态和版本内容。">
+        <SettingsToggleList>
+          {BADGE_OPTIONS.map(({ key, title, description }) => (
+            <SettingsSwitchRow key={key} title={title} description={description}
+              checked={badges[key]} onChange={checked => void toggleBadge(key, checked)} />
+          ))}
         </SettingsToggleList>
       </SettingsCard>
 

@@ -5,7 +5,7 @@ import type { AppIpcContract } from '@shared/appIpcContract'
 import { IPC, type IpcChannel } from '@shared/ipc-channels'
 import type { LibraryScanLatestSnapshot } from '@shared/libraryTypes'
 import { appIpcSchemas } from './ipcCommandSchemas'
-import { registerScanLatestHandler, registerScanAuditReadHandlers, registerScanAuditRevealHandler, runScanThroughBackend, abortRemoteCatalogScanWait, requestCatalogScanCancel, importManualThroughBackend, renameThroughBackend, resolvePendingScanThroughBackend, resolveResourceIdentityThroughBackend, auditGetThroughBackend, auditPageThroughBackend, auditViewPageThroughBackend, getPendingScanThroughBackend, listPendingScansThroughBackend, pagePendingScanQueueThroughBackend, countPendingScanQueueThroughBackend, pendingAuditPresenceThroughBackend } from './scanHandlers'
+import { registerScanLatestHandler, registerScanAuditReadHandlers, registerScanAuditRevealHandler, runScanThroughBackend, abortRemoteCatalogScanWait, requestCatalogScanCancel, importManualThroughBackend, renameThroughBackend, resolvePendingScanThroughBackend, auditGetThroughBackend, auditPageThroughBackend, auditViewPageThroughBackend, getPendingScanThroughBackend, listPendingScansThroughBackend, pagePendingScanQueueThroughBackend, countPendingScanQueueThroughBackend, pendingAuditPresenceThroughBackend } from './scanHandlers'
 import type { CatalogBackend } from '../application/catalogBackend'
 import { isStructuredError } from '@shared/protocol/errors'
 import { SCAN_AUDIT_READ_LIMITS } from '../services/scanAuditReadPolicy'
@@ -42,19 +42,17 @@ describe('scan latest IPC handler', () => {
 
 it('bounds the combined audit presence request and validates its library',()=>{
  const schema=appIpcSchemas[IPC.PENDING_AUDIT_PRESENCE]
- assert.equal(schema.safeParse([1,{groupIds:[1],identityIds:[2],scrapeIds:[3]}]).success,true)
- for(const args of [[0,{groupIds:[],identityIds:[],scrapeIds:[]}],[1,{groupIds:Array(51).fill(1),identityIds:Array(50).fill(1),scrapeIds:[]}],[1,{groupIds:[Number.MAX_SAFE_INTEGER+1],identityIds:[],scrapeIds:[]}],[1,{groupIds:[],identityIds:[],scrapeIds:[],sql:'anything'}]])assert.equal(schema.safeParse(args).success,false)
+ assert.equal(schema.safeParse([1,{groupIds:[1],scrapeIds:[3]}]).success,true)
+ for(const args of [[0,{groupIds:[],scrapeIds:[]}],[1,{groupIds:Array(51).fill(1),scrapeIds:Array(50).fill(1)}],[1,{groupIds:[Number.MAX_SAFE_INTEGER+1],scrapeIds:[]}],[1,{groupIds:[],scrapeIds:[],sql:'anything'}]])assert.equal(schema.safeParse(args).success,false)
 })
 
 it('bounds scan pages and validates scoped detail and anchor inputs',()=>{
  const page=appIpcSchemas[IPC.PENDING_SCAN_QUEUE_PAGE]
- assert.equal(page.safeParse([{limit:100,offset:0,libraryId:1,anchor:{kind:'identity',id:2}}]).success,true)
- for(const query of [{limit:101},{offset:-1},{libraryId:0},{anchor:{kind:'bad',id:1}},{anchor:{kind:'group',id:Number.MAX_SAFE_INTEGER+1}},{sql:'SELECT *'}])assert.equal(page.safeParse([query]).success,false)
- for(const channel of [IPC.PENDING_SCAN_GET,IPC.PENDING_RESOURCE_IDENTITY_GET]){
-  assert.equal(appIpcSchemas[channel].safeParse([1,2]).success,true)
-  assert.equal(appIpcSchemas[channel].safeParse([0,2]).success,false)
-  assert.equal(appIpcSchemas[channel].safeParse([1,-1]).success,false)
- }
+ assert.equal(page.safeParse([{limit:100,offset:0,libraryId:1,anchor:{kind:'group',id:2}}]).success,true)
+ for(const query of [{limit:101},{offset:-1},{libraryId:0},{anchor:{kind:'identity',id:1}},{anchor:{kind:'group',id:Number.MAX_SAFE_INTEGER+1}},{sql:'SELECT *'}])assert.equal(page.safeParse([query]).success,false)
+ assert.equal(appIpcSchemas[IPC.PENDING_SCAN_GET].safeParse([1,2]).success,true)
+ assert.equal(appIpcSchemas[IPC.PENDING_SCAN_GET].safeParse([0,2]).success,false)
+ assert.equal(appIpcSchemas[IPC.PENDING_SCAN_GET].safeParse([1,-1]).success,false)
  assert.equal(appIpcSchemas[IPC.PENDING_SCAN_QUEUE_COUNT].safeParse([undefined]).success,true)
  assert.equal(appIpcSchemas[IPC.PENDING_SCAN_QUEUE_COUNT].safeParse([0]).success,false)
 })
@@ -87,7 +85,7 @@ it('routes combined view pages with trusted budgets and preserves query and resu
     search: '空 格', locale: 'zh-hans-cn', limit: 100, offset: 200,
     anchor: { kind: 'path' as const, value: 'C:\\library\\name.mp4' } }
   const expected = { snapshot, items: [{ key: 'file:7:path', title: '原文', detail: '待处理',
-    pendingTarget: { domain: 'scan' as const, id: 'identity-73' } }],
+    pendingTarget: { domain: 'scan' as const, id: '73' } }],
     auditAvailable: true, total: 235, attentionBadgeCount: 18, limit: 100, offset: 200, anchorOffset: 100 }
   const calls: unknown[] = []
   registerScanAuditReadHandlers(adapter, {
@@ -544,33 +542,6 @@ it('routes PENDING_SCAN_RESOLVE through the catalog backend with the pending Q r
   assert.deepEqual(ctx.expectedVersions.Q, { generation: 1, revision: 7 })
 })
 
-it('routes PENDING_RESOURCE_IDENTITY_RESOLVE through the catalog backend', async () => {
-  const calls: unknown[] = []
-  const backend = {
-    mode: 'remote',
-    generation: 2,
-    libraries: {
-      resolveResourceIdentity: async (input: unknown, ctx: unknown) => {
-        calls.push(['resolveResourceIdentity', input, ctx])
-        return { applied: true }
-      }
-    }
-  } as unknown as CatalogBackend
-  const result = await resolveResourceIdentityThroughBackend(backend, 1, 5, {
-    expectedRevision: 3,
-    choice: 'nfo'
-  })
-  assert.deepEqual(result, { applied: true })
-  const [, input, ctx] = calls[0] as [
-    string,
-    { identityId: number; choice: string },
-    { expectedVersions: { Q: { revision: number } } }
-  ]
-  assert.equal(input.identityId, 5)
-  assert.equal(input.choice, 'nfo')
-  assert.equal(ctx.expectedVersions.Q.revision, 3)
-})
-
 it('routes SCAN_AUDIT_GET through the catalog backend', async () => {
   const calls: unknown[] = []
   const backend = {
@@ -701,19 +672,18 @@ it('routes PENDING_AUDIT_PRESENCE through the catalog backend without frozen emp
     libraries: {
       pendingAuditPresence: async (input: unknown) => {
         calls.push(input)
-        return { groupIds: [1], identityIds: [], scrapeIds: [8] }
+        return { groupIds: [1], scrapeIds: [8] }
       }
     }
   } as unknown as CatalogBackend
   assert.deepEqual(
     await pendingAuditPresenceThroughBackend(backend, 3, {
       groupIds: [1, 2],
-      identityIds: [4],
       scrapeIds: [8]
     }),
-    { groupIds: [1], identityIds: [], scrapeIds: [8] }
+    { groupIds: [1], scrapeIds: [8] }
   )
   assert.deepEqual(calls, [
-    { libraryId: 3, groupIds: [1, 2], identityIds: [4], scrapeIds: [8] }
+    { libraryId: 3, groupIds: [1, 2], scrapeIds: [8] }
   ])
 })

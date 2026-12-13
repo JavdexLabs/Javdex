@@ -5,6 +5,10 @@
   height: 34px;
   min-width: 34px;
   min-height: 34px;
+}
+
+/* Disc controls share the interaction states but keep room for the disc number. */
+.root[data-ui] {
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;

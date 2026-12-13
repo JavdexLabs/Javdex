@@ -18,7 +18,7 @@ import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import ${JSON.stringify('/@fs'+path.join(repo,'apps/desktop/src/renderer/src/styles/global.css'))};
 window.React=React;window.__pages=[];window.__details=[];window.__fail=false;
 window.api={mediaLibraries:{list:async()=>[{id:1,name:'Synthetic'}]},actressScrape:{listConflicts:()=>{throw new Error('Full actress queue is forbidden')},pageConflicts:async()=>({items:[],total:0,offset:0}),conflictSummary:async()=>({groupCount:0})},scrape:{countPending:async()=>0,pagePending:async()=>({items:[],total:0,offset:0})},scan:{
- listPending:()=>{throw new Error('Unbounded inbox');},listPendingResourceIdentities:()=>{throw new Error('Unbounded identities')},countPendingQueue:async()=>120,
+ listPending:()=>{throw new Error('Unbounded inbox');},countPendingQueue:async()=>120,
  pagePendingQueue:async query=>{window.__pages.push(query);if(window.__fail){window.__fail=false;throw new Error('fixture failure')};
  const anchor=query.anchor?.id;const offset=anchor?Math.floor((anchor-1)/50)*50:(query.offset||0);
  return {total:120,offset,items:Array.from({length:Math.min(50,120-offset)},(_,i)=>({kind:'group',id:offset+i+1,libraryId:1,revision:1,label:i===1?'长'.repeat(128)+'…':'GROUP-'+(offset+i+1),resourceCount:2}))};},

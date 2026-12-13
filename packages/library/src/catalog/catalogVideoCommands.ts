@@ -81,13 +81,13 @@ export function createCatalogVideoCommands(videos: VideoMaintenanceService = vid
   }
   return {
     applyTranslation,
-    edit(input: EditInput, context: CatalogWriteContext) {
+    edit(input: EditInput, context: CatalogWriteContext, localCover?: Buffer) {
       return commitManageImageMutation({ ...context, operation: 'videos.edit', input }, () => {
         assertExpectedVideoVersion(input.videoId, context.expectedVersions, context.operationId, context.database)
         if (input.fields.cover) applyVideoCoverRef(input.videoId, input.fields.cover, context.expectedVersions, context.operationId, context.database, { bumpRevision: false })
         const fields = videoEditInputFromManageFields(input.fields)
         if ('coverSourcePath' in input.fields) fields.coverSourcePath = input.fields.coverSourcePath
-        const ok = videos.edit(input.videoId, fields)
+        const ok = videos.edit(input.videoId, fields, localCover)
         return { ok, videoId: input.videoId, versions: { V: readVideoAggregateVersion(input.videoId, context.database)! } }
       }, context.database)
     },

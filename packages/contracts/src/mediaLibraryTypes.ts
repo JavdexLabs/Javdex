@@ -1,6 +1,7 @@
 import type { VideoQuery } from './videoTypes'
 
 export const DEFAULT_MEDIA_LIBRARY_ID = 1 as const
+export const DEFAULT_AUTO_PERSONAL_COVER = true
 
 export const MEDIA_LIBRARY_ICONS = [
   'library',
@@ -55,14 +56,6 @@ export function mediaLibraryDefaultSorts(type?: ProductionType) {
   return MEDIA_LIBRARY_DEFAULT_SORTS.filter(sort => type !== 'personal' || sort !== 'code')
 }
 
-export interface PersonalCandidate {
-  id: number
-  rootId: number
-  name: string
-  directory: string
-  size: number | null
-}
-
 export interface PersonalCoverCommand {
   libraryId: number
   action: 'preview' | 'start' | 'cancel' | 'status'
@@ -80,15 +73,8 @@ export interface PersonalCoverProgress {
   token?: string
 }
 
-export interface PersonalReview {
-  fileIds: number[]
-  action: 'create' | 'attach' | 'relocate'
-  videoId?: number
-}
-
 export interface MediaLibrary {
-  productionType?: ProductionType
-  reviewPersonal?: boolean
+  productionType: ProductionType
   autoPersonalCover?: boolean
   personalCoverDevice?: { name: string; current: boolean; pending: number }
   id: number
@@ -165,8 +151,6 @@ export interface MediaLibrarySummary extends MediaLibrary {
 }
 
 export interface MediaLibraryDetail extends MediaLibrarySummary {
-  personalCandidates?: PersonalCandidate[]
-  hasMorePersonalCandidates?: boolean
   roots: MediaLibraryRoot[]
 }
 
@@ -197,6 +181,26 @@ export interface MediaLibraryDeletePreview {
   unrecognizedFileCount: number
   cleanupJobCount: number
   activeCleanupJobCount: number
+}
+
+export interface MediaLibraryRootRemountPreview {
+  libraryId: number
+  rootId: number
+  libraryRevision: number
+  impactRevision: string
+  path: string
+  previousDeviceId: string
+  currentDeviceId: string
+  resourceCount: number
+  pendingScanResourceCount: number
+  unrecognizedFileCount: number
+}
+
+export interface ConfirmMediaLibraryRootRemountInput {
+  libraryId: number
+  rootId: number
+  expectedRevision: number
+  expectedImpactRevision: string
 }
 
 export interface MediaLibraryRootMigrationPreview {
@@ -258,7 +262,6 @@ export interface MediaLibraryAutomaticScanState {
 
 export interface CreateMediaLibraryInput {
   productionType?: ProductionType
-  reviewPersonal?: boolean
   autoPersonalCover?: boolean
   /** Remote creation uses authorized mount selections, never desktop paths. */
   remoteRoots?: { mountSelectionId: string; relativePath?: string }[]
@@ -272,7 +275,6 @@ export interface CreateMediaLibraryInput {
 
 export interface MediaLibraryPatch {
   productionType?: ProductionType
-  reviewPersonal?: boolean
   autoPersonalCover?: boolean
   name?: string
   icon?: MediaLibraryIcon
@@ -312,8 +314,7 @@ export type CatalogScope =
 
 /** A self-consistent, detached snapshot captured when a scan run begins. */
 export interface MediaLibraryScanSnapshot {
-  readonly productionType?: ProductionType
-  readonly reviewPersonal?: boolean
+  readonly productionType: ProductionType
   readonly libraryId: number
   readonly libraryRevision: number
   readonly configRevision: number

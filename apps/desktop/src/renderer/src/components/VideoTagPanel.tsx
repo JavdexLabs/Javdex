@@ -144,12 +144,10 @@ export default function VideoTagPanel({
 
   return (
     <DetailSection className={styles.root} aria-label="影片标签" data-video-tag-panel>
-      {tags.length > 0 && (
-        <DetailSectionHead>
-          <DetailSectionTitle>标签</DetailSectionTitle>
-          <DetailSectionCount>{tags.length} 个</DetailSectionCount>
-        </DetailSectionHead>
-      )}
+      <DetailSectionHead>
+        <DetailSectionTitle>标签</DetailSectionTitle>
+        <DetailSectionCount>{tags.length} 个</DetailSectionCount>
+      </DetailSectionHead>
       <div className={styles.list}>
         {scrapedTags.map((tag) => (
           <button
@@ -183,20 +181,13 @@ export default function VideoTagPanel({
             </button>
           </span>
         ))}
-        {tags.length === 0 ? (
-          <Button variant="ghost" size="sm" aria-label="添加自定义标签" disabled={busy} onClick={() => setAddForVideoId(videoId)}>
-            <Plus {...UI_ICON} aria-hidden />添加标签
-          </Button>
-        ) : (
-          <IconButton
-            className={styles.addButton}
-            icon={<Plus {...UI_ICON} />}
-            label="添加自定义标签"
-            title="添加自定义标签"
-            disabled={busy}
-            onClick={() => setAddForVideoId(videoId)}
-          />
-        )}
+        <IconButton
+          className={styles.addButton}
+          icon={<Plus {...UI_ICON} />}
+          label="添加自定义标签"
+          disabled={busy}
+          onClick={() => setAddForVideoId(videoId)}
+        />
       </div>
 
       {addOpen && (

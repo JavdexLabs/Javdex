@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { DEFAULT_SETTINGS } from '@shared/settingsTypes'
+import { DEFAULT_SETTINGS, DEFAULT_VIDEO_BADGES, normalizeVideoBadges } from '@shared/settingsTypes'
 import {
   getSettings,
   getEffectiveLlmApiKey,
@@ -127,14 +127,27 @@ describe('settingsStore avatar composition defaults', () => {
 })
 
 describe('settingsStore video card preferences', () => {
-  it('keeps resource type badges disabled for new and existing users by default', () => {
+  it('defaults version counts and resource types to hidden when preferences are missing', () => {
     writeSettings({})
+    assert.equal(getSettings().showVideoVersionCount, false)
     assert.equal(getSettings().showVideoResourceTypeBadges, false)
   })
 
   it('preserves an explicit resource type badge preference', () => {
     writeSettings({ showVideoResourceTypeBadges: true })
     assert.equal(getSettings().showVideoResourceTypeBadges, true)
+  })
+
+  it('upgrades badge settings independently and persists each change without resetting the others', () => {
+    writeSettings({ showVideoResourceTypeBadges: true, showVideoQualityBadge: 'no', showVideoVrBadge: false })
+    const expected = { ...DEFAULT_VIDEO_BADGES, showVideoResourceTypeBadges: true, showVideoVrBadge: false }
+    assert.deepEqual(normalizeVideoBadges(getSettings()), expected)
+    for (const key of Object.keys(expected) as (keyof typeof expected)[]) {
+      expected[key] = !expected[key]
+      updateSettings({ [key]: expected[key] })
+      resetSettingsCacheForTests()
+      assert.deepEqual(normalizeVideoBadges(getSettings()), expected)
+    }
   })
 
   it('defaults video cards to portrait and preserves an explicit landscape preference', () => {

@@ -61,7 +61,7 @@ async function fixture(options: Pick<Parameters<typeof createAiSubtitleControlle
   let resolve = async (value: PlaybackSource) => ({ ...value, locator: 'https://fixture.invalid/grant?secret=renewed' })
   const controller = createAiSubtitleController({ root, runtime, native, playback: () => playback,
     background: options.background, savedFiles: options.savedFiles,
-    source: () => source, resolve: value => resolve(value), changed: () => {}, exportFile: async () => {},
+    source: id => ({ ...source, resumeKey: id }), resolve: value => resolve(value), changed: () => {}, exportFile: async () => {},
     openLog: async content => { logs.push(content) },
     acquireRuntime: async () => { await acquire(); leases++; return () => { leases-- } },
     onRuntimeChanged: listener => { runtimeChanged = listener; return () => { runtimeChanged = () => {} } },
@@ -78,7 +78,7 @@ async function fixture(options: Pick<Parameters<typeof createAiSubtitleControlle
     })) as typeof createOfflineSubtitleInference
   })
   return { controller, root, updates, removals, logs, setAudio: (value: number) => { audio = value },
-    setSession: () => { playback = { ...playback, sessionId: 'two' } },
+    setSession: (sessionId = 'two') => { playback = { ...playback, sessionId } },
     setResolve: (value: typeof resolve) => { resolve = value }, tick: () => controller.tick(playback),
     recognizes: () => recognizeCount, translations: () => translateCount, closes: () => closeCount,
     failSubtitleCommand: () => { failUpdate = true }, failManualSubtitleCommand: () => { subtitleErrors++ }, playback: () => playback,
@@ -100,6 +100,93 @@ function backgroundFixture(startForPlayback: SubtitleTasks['startForPlayback']):
     startForPlayback, subscribe: () => () => {}, observe: () => {}
   } as unknown as SubtitleTasks
 }
+
+test('a disc change keeps AI enabled but waits for the new audio, resume choice and seek before attaching once', async t => {
+  const calls: unknown[] = []
+  const background = { ...backgroundFixture(async (source, audio, duration) => {
+    calls.push([source.resumeKey, audio, duration])
+    return source.resumeKey
+  }), state: (id: string) => ({ job: { id, status: 'queued', recognizedSeconds: 4, duration: 15 }, cues: [] }) } as unknown as SubtitleTasks
+  const f = await fixture({ background })
+  t.after(f.cleanup)
+  await f.controller.command('one', { action: 'start' })
+  assert.equal(f.controller.snapshot().taskId, 'one')
+  const cleanup = f.controller.stop('two')
+  f.setSession()
+  f.playback().phase = 'opening'
+  f.tick()
+  await cleanup
+  const waiting = f.controller.snapshot()
+  assert.equal(waiting.sessionId, 'two')
+  assert.equal(waiting.enabled, true)
+  assert.equal(waiting.phase, 'preparing')
+  assert.equal(waiting.taskId, undefined)
+  assert.equal(waiting.recognizedSeconds, 0)
+  f.playback().phase = 'paused'
+  f.playback().resumePosition = 10
+  f.tick()
+  f.playback().resumePosition = null
+  f.playback().seeking = true
+  f.tick()
+  await delay(0)
+  assert.deepEqual(calls, [['one', 1, 15]])
+  f.setAudio(3); f.setDuration(40)
+  f.playback().seeking = false
+  f.tick(); f.tick()
+  await until(() => f.controller.snapshot().taskId === 'two')
+  f.tick()
+  assert.deepEqual(calls, [['one', 1, 15], ['two', 3, 40]])
+  await f.controller.stop()
+  f.setSession('unrelated'); f.tick()
+  assert.equal(f.controller.snapshot().enabled, false)
+})
+
+test('rapid disc switches discard stale subtitle lookups and an explicit stop cancels continuation', async t => {
+  let release!: (value: string | null) => void
+  const pending = new Promise<string | null>(resolve => { release = resolve })
+  const calls: string[] = []
+  const background = backgroundFixture(async source => { calls.push(source.resumeKey); return pending })
+  const f = await fixture({ background })
+  t.after(f.cleanup)
+  const start = f.controller.command('one', { action: 'start' })
+  await until(() => calls.length === 1)
+  await f.controller.stop('two')
+  f.setSession(); f.tick()
+  await until(() => calls.length === 2)
+  await f.controller.stop('three')
+  f.setSession('three')
+  assert.equal(f.controller.snapshot().enabled, true)
+  await f.controller.command('three', { action: 'stop' })
+  release('old-job'); await start
+  f.tick()
+  await f.controller.stop('four')
+  f.setSession('four'); f.tick()
+  await delay(0)
+  assert.equal(f.controller.snapshot().enabled, false)
+  assert.deepEqual(calls, ['one', 'two'])
+})
+
+test('an unavailable new disc keeps the switch on and retries only when requested', async t => {
+  let calls = 0
+  const background = { ...backgroundFixture(async source => {
+    if (++calls === 2) throw new Error('queue unavailable')
+    return source.resumeKey
+  }), state: (id: string) => ({ job: { id, status: 'queued' }, cues: [] }) } as unknown as SubtitleTasks
+  const f = await fixture({ background })
+  t.after(f.cleanup)
+  await f.controller.command('one', { action: 'start' })
+  await f.controller.stop('two')
+  f.setSession(); f.tick()
+  await until(() => f.controller.snapshot().phase === 'error')
+  assert.equal(f.controller.snapshot().enabled, true)
+  assert.equal(f.controller.snapshot().error, 'queue unavailable')
+  f.tick(); await delay(0)
+  assert.equal(calls, 2)
+  await f.controller.command('two', { action: 'retry' })
+  f.tick()
+  await until(() => f.controller.snapshot().taskId === 'two')
+  assert.equal(calls, 3)
+})
 
 test('STRM selects the saved sidecar first even without installed models and restores the prior track', async t => {
   const file = { file: 'video.zh-ja.ai.ass', output: 'bilingual' as const }
@@ -158,6 +245,16 @@ for (const mode of ['local', 'strm', 'remote'] as const) {
     assert.equal(f.recognizes(), 0)
   })
 }
+
+test('direct streams use live inference without a directory-backed subtitle job', async t => {
+  let lookups = 0
+  const f = await fixture({ mode: 'direct', background: backgroundFixture(async () => { lookups++; return null }) })
+  t.after(f.cleanup)
+  assert.equal((await f.controller.command('one', { action: 'start' })).enabled, true)
+  await until(() => f.recognizes() > 0)
+  assert.equal(lookups, 0)
+  assert.equal(f.controller.snapshot().taskId, undefined)
+})
 
 test('old business packages without subtitle storage can still use live inference', async t => {
   const background = backgroundFixture(async () => { throw structuredError('UNSUPPORTED_CAPABILITY', '旧业务包尚不支持字幕存储') })

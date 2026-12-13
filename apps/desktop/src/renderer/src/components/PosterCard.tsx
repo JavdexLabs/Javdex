@@ -11,17 +11,11 @@ import FloatingLayer from './FloatingLayer'
 import { PosterActionButton, PosterActions } from './PosterActions'
 import { prepareMediaTileAction } from './MediaTileActionButton'
 import { UI_ICON } from './iconDefaults'
-import { getVideoResourceBadgeSummary } from './videoResourceBadges'
+import { isUhdQuality, videoCardBadges } from './videoResourceBadges'
 import BuiltinPlaylistButton from './BuiltinPlaylistButton'
 import styles from './PosterCard.module.css'
 import CoverPlaceholder from './CoverPlaceholder'
 import CardSelectionButton from './CardSelectionButton'
-
-const STATUS_BADGE: Record<number, { text: string; cls: string } | null> = {
-  0: { text: '未刮削', cls: 'unscraped' },
-  1: null,
-  2: { text: '刮削失败', cls: 'failed' }
-}
 
 function formatCardReleaseDate(value: string | null | undefined): string | undefined {
   if (!value) return
@@ -82,15 +76,14 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
 }: PosterCardProps<TVideo>): JSX.Element {
   const navigate = useNavigate()
   const location = useLocation()
-  const { mode, showResourceTypeBadges } = useDisplayMode()
+  const { mode, videoBadges } = useDisplayMode()
   const cover = assetUrl(video.cover_path, 640)
   const releaseDate = formatCardReleaseDate(video.release_date)
-  const releaseDescription = releaseDate && `发行日期 ${releaseDate}`
-  const badge = !video.personal ? STATUS_BADGE[video.scraped_status] : undefined
+  const releaseDescription = releaseDate && `${video.personal ? '拍摄日期' : '发行日期'} ${releaseDate}`
   const identity = video.code || video.title || '影片 #' + video.id
-  const versionInfo = [video.original_censorship === 'censored' ? '有码' : video.original_censorship === 'uncensored' ? '无码' : null,
-    video.default_edition === 'decensored' ? '破解无码' : null, video.default_projection === 'vr' ? 'VR' : null,
-    (video.version_count ?? 0) > 1 ? `${video.version_count} 版` : null].filter(Boolean).join(' · ')
+  const { status, edition, quality, vr, alternate, count, resources, summary } = videoCardBadges(video, videoBadges)
+  const hasPlayback = Boolean(edition || quality || vr)
+  const hasExtras = Boolean(alternate || count || resources)
   const [tallCover, setTallCover] = useState<string | null>(null)
   const [failedCover, setFailedCover] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -106,7 +99,6 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
   ].filter(item => item.run)
   const hasMenu = menuItems.length > 0
   const hasActions = Boolean(builtinActions || onEdit || onRemove || hasMenu)
-  const resourceBadges = getVideoResourceBadgeSummary(video.resource_kinds ?? [])
 
   const dismissMenu = useCallback(() => {
     setMenuOpen(false)
@@ -185,7 +177,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
       data-selected={selected || undefined}
       data-menu-open={menuOpen || undefined}
       role="button"
-      aria-label={[video.code, video.title, versionInfo, badge?.text, video.has_pending_scrape && '待确认'].filter(Boolean).join(' · ')}
+      aria-label={[video.personal ? '个人拍摄' : video.code, video.title || (video.code ? undefined : identity), summary].filter(Boolean).join(' · ')}
       aria-description={releaseDescription}
       aria-pressed={selectionMode ? selected : undefined}
       tabIndex={0}
@@ -195,6 +187,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
       <div
         className={styles.thumb}
         data-mode={mode}
+        title={summary || undefined}
         data-fixed={thumbHeight != null || undefined}
         style={thumbHeight != null ? { height: thumbHeight } : undefined}
       >
@@ -212,29 +205,36 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
         ) : (
           <CoverPlaceholder><Film size={26} aria-hidden /></CoverPlaceholder>
         )}
-        {(badge || video.has_pending_scrape) && (
-          <span className={styles.statuses}>
-            {video.has_pending_scrape && <span className={styles.badge} data-pending="true">待确认</span>}
-            {badge && <span className={styles.badge} data-status={badge.cls}>{badge.text}</span>}
-          </span>
+        {status && (
+          <span aria-hidden className={styles.status} data-status={status.kind}>{status.label}</span>
         )}
-        {(versionInfo || (showResourceTypeBadges && resourceBadges.visible.length > 0)) ? (
-          <span
-            className={styles.resourceBadges}
-            title={[showResourceTypeBadges && resourceBadges.title, versionInfo].filter(Boolean).join(' · ')}
-            aria-label={showResourceTypeBadges ? `资源类型：${resourceBadges.title}` : undefined}
-          >
-            {showResourceTypeBadges && resourceBadges.visible.map((item) => (
-              <span key={item.kind} className={styles.resourceBadge}>
-                {item.label}
+        {(hasPlayback || hasExtras) && (
+          <div aria-hidden className={styles.badges}>
+            {hasPlayback && (
+              <span className={styles.band}>
+                {edition && <span>{edition}</span>}
+                {quality && (
+                  <span className={styles.quality} data-uhd={isUhdQuality(quality) || undefined}>
+                    {quality === '混合清晰度' ? '混合' : quality}
+                  </span>
+                )}
+                {vr && <span className={styles.vr}>VR</span>}
               </span>
-            ))}
-            {showResourceTypeBadges && resourceBadges.overflow > 0 ? (
-              <span className={styles.resourceBadge}>+{resourceBadges.overflow}</span>
-            ) : null}
-            {versionInfo && <span className={styles.versionInfo}>{versionInfo}</span>}
-          </span>
-        ) : null}
+            )}
+            {hasExtras && (
+              <span className={`${styles.band} ${styles.extras}`}>
+                {count && <span>{count} 版</span>}
+                {alternate && <span className={styles.alternate}>有破解</span>}
+                {resources && (
+                  <span className={styles.sources} data-long={(count ?? 0) > 9 || resources.visible[0].label.length > 2 || undefined}>
+                    <span>{resources.visible.map(item => item.label).join(' · ')}{resources.overflow > 0 && ` +${resources.overflow}`}</span>
+                    <span>{resources.visible.length + resources.overflow} 类</span>
+                  </span>
+                )}
+              </span>
+            )}
+          </div>
+        )}
         {onToggleSelect && (
           <CardSelectionButton
             visible={selected || selectionMode}
@@ -248,19 +248,19 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
             {onRemove && (
               <PosterActionButton
                 className={styles.removeAction} icon={<ListMinus {...UI_ICON} />}
-                label={`从清单移出 ${identity}`} hint="移出清单" disabled={removeDisabled}
+                label={`从清单移出 ${identity}`} disabled={removeDisabled}
                 onClick={event => { prepareMediaTileAction(event); dismissMenu(); onRemove(video) }}
               />
             )}
             {builtinActions === 'all' && <BuiltinPlaylistButton video={video} kind="favorites" />}
             {onEdit && builtinActions !== 'all' && (
               <PosterActionButton icon={<Pencil {...UI_ICON} />} label={`编辑 ${identity} 元数据`}
-                hint="编辑元数据" onClick={e => stopAndRun(e, onEdit)} />
+                onClick={e => stopAndRun(e, onEdit)} />
             )}
             {builtinActions && <BuiltinPlaylistButton video={video} kind="watch_later" />}
             {hasMenu && (
               <PosterActionButton ref={moreRef} icon={<Ellipsis {...UI_ICON} />} label={`${identity} 功能菜单`}
-                hint="更多操作" aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuOpen ? menuId : undefined}
+                aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuOpen ? menuId : undefined}
                 onClick={e => { e.stopPropagation(); setMenuOpen(open => !open) }} />
             )}
             {menuOpen && hasMenu && (
@@ -301,7 +301,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
           )}
         </div>
         <div className={styles.title} data-personal={video.personal || undefined} title={video.title ?? undefined}>
-          {video.personal ? identity : video.title || '— 待刮削 —'}
+          {video.personal ? identity : video.title || '暂无片名'}
         </div>
       </div>
     </div>

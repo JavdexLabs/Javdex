@@ -1146,6 +1146,8 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
         assert.ok(await actress.getByText('导入影片后会自动建立演员条目').isVisible())
       } else {
         await video.getByRole('img', { name: /已刮削 60%/ }).waitFor()
+        assert.ok(await video.getByText('共 175 部 · 个人拍摄 55 部').isVisible())
+        assert.ok(await video.getByText('72/120 · 60% · 未刮削 40 · 失败 8').isVisible())
         assert.ok(await actress.getByRole('img', { name: /已刮削 57%/ }).isVisible())
       }
       const metrics = await grid.evaluate(el => ({ columns: getComputedStyle(el).gridTemplateColumns,
@@ -1162,9 +1164,11 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
         assert.equal(await page.evaluate(() => window.lastNoticeAction), 'network')
       }
       if (name === 'settingsOverviewEmpty') {
+        assert.ok(await video.getByRole('button', { name: '刮削未刮削项' }).isDisabled())
+        assert.ok(await video.getByRole('button', { name: '高级刮削' }).isDisabled())
+      } else {
         await video.getByRole('button', { name: '高级刮削' }).click()
         assert.deepEqual(await page.evaluate(() => window.lastSettingsOverviewAction), ['videoAdvanced'])
-      } else {
         await video.getByRole('button', { name: '刮削未刮削项' }).click()
         assert.deepEqual(await page.evaluate(() => window.lastSettingsOverviewAction), ['videoDefault'])
       }
@@ -2197,6 +2201,9 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       const checkCardAction = async button => {
         const { width, height } = await button.boundingBox()
         assert.deepEqual([width, height], [32, 32])
+        assert.equal(await button.getAttribute('title'), '')
+        await button.hover()
+        assert.equal(await first.getByRole('tooltip').count(), 0)
       }
       assert.equal(await actions.evaluate(el => getComputedStyle(el).bottom), '6px')
       await checkCardAction(edit)
@@ -2220,8 +2227,6 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       const gap = watchBounds.x - favoriteBounds.x - favoriteBounds.width
       assert.ok(gap >= 0 && gap <= 4)
       assert.equal(moreBounds.x - watchBounds.x - watchBounds.width, gap)
-      await favorite.hover()
-      await first.getByRole('tooltip').getByText('加入收藏', { exact: true }).waitFor()
       await favorite.click()
       const removeFavorite = first.getByRole('button', { name: '移出收藏', exact: true })
       await removeFavorite.waitFor()
@@ -2239,7 +2244,8 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       assert.equal(await page.getByText('TEST-1 已加入稍后观看', { exact: true }).count(), 0)
       assert.equal(await first.getByRole('button', { name: '编辑 TEST-1 元数据', exact: true }).count(), 0)
       await page.keyboard.press('Tab')
-      await first.getByRole('tooltip').getByText('更多操作', { exact: true }).waitFor()
+      assert.ok(await more.evaluate(el => el.matches(':focus-visible')))
+      assert.equal(await first.getByRole('tooltip').count(), 0)
       await page.keyboard.press('Enter')
       const firstItem = page.getByRole('menuitem', { name: '编辑元数据', exact: true })
       await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem')

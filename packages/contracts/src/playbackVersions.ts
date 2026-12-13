@@ -1,5 +1,5 @@
-import { DIRECT_ID_BATCH_MAX } from './protocol/limits'
 import { z } from 'zod'
+import type { VideoDetail } from './videoTypes'
 
 export const playbackPlanSchema = z
   .object({
@@ -64,16 +64,43 @@ export function groupPlayback<T extends PlaybackRow>(rows: readonly T[]): T[][] 
   )
 }
 
+// Orientation is irrelevant. Keep standard width labels on cropped widescreen releases.
+export function resolutionQuality(width: number, height: number): string {
+  const long = Math.max(width, height)
+  const short = Math.min(width, height)
+  if (long === 7680 || long === 8192 || short === 4320) return '8K'
+  if (long === 3840 || long === 4096 || short === 2160) return '4K'
+  if (long === 2560 || long === 2048 || short === 1440) return '2K'
+  if (long === 1920 && short < 1080) return '1080p'
+  if (long === 1280 && short < 720) return '720p'
+  return short + 'p'
+}
+
 export function playbackTitle(rows: readonly PlaybackRow[], index: number): string {
-  const first = rows[0]
-  const qualities = new Set(rows.map((r) => r.quality).filter(Boolean))
-  const labels = [
-    first.version_label,
-    first.edition === 'original' ? '原版' : first.edition === 'decensored' ? '破解无码' : null,
-    first.projection === 'flat' ? '平面' : first.projection === 'vr' ? 'VR' : null,
-    qualities.size > 1 ? '混合清晰度' : first.quality
-  ]
-  return labels.filter(Boolean).join(' · ') || '版本 ' + (index + 1)
+  return rows[0].version_label?.trim() || '版本 ' + (index + 1)
+}
+
+export function playbackEditionLabel(
+  video: Pick<VideoDetail, 'original_censorship' | 'personal'>,
+  edition: string | null | undefined
+): string | undefined {
+  if (video.personal) return
+  if (video.original_censorship === 'uncensored') return '无码'
+  if (edition === 'decensored') return '破解无码'
+  if (edition === 'original' && video.original_censorship === 'censored') return '有码'
+}
+
+export function playbackTags(
+  video: Pick<VideoDetail, 'original_censorship' | 'personal'>,
+  row: PlaybackRow,
+  quality = row.quality?.trim()
+): string[] {
+  const tags: string[] = []
+  const edition = playbackEditionLabel(video, row.edition)
+  if (edition) tags.push(edition)
+  if (quality) tags.push(quality)
+  if (row.projection === 'vr') tags.push('VR')
+  return tags
 }
 
 export function missingParts(rows: readonly PlaybackRow[]): number[] {
@@ -94,12 +121,3 @@ export function playbackDraft(rows: readonly PlaybackRow[]): PlaybackVersion[] {
 export function playbackSnapshot(rows: readonly PlaybackRow[], original?: PlaybackPlan['original']): string {
   return JSON.stringify([original ?? null, rows.find((r) => r.is_primary)?.id, playbackDraft(rows)])
 }
-
-export const personalReviewSchema = z
-  .object({
-    libraryId: z.number().int().positive(),
-    fileIds: z.array(z.number().int().positive()).min(1).max(DIRECT_ID_BATCH_MAX),
-    action: z.enum(['create', 'attach', 'relocate']),
-    videoId: z.number().int().positive().optional()
-  })
-  .strict()

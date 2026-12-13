@@ -5,6 +5,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { chromium } from 'playwright-core'
+import { standaloneVersion } from './web-resource-fixture.mjs'
 import { keyboardJourney, tabTo } from './web-keyboard-journey.mjs'
 
 // Run after web:build. Safe synthetic catalog; never connects to a personal library.
@@ -87,10 +88,10 @@ try {
             { id: 2, name: '示例男演员', gender: 'male', avatar: null },
             { id: 3, name: '未知演员', gender: null, avatar: 'data:image/png;base64,broken' }
           ], tags: [], cover: '/preview-fixture-cover', images: ['/preview-fixture-landscape', '/preview-fixture-portrait', '/preview-fixture-broken'], resources: [
-            { id: 1, name: '主资源', kind: 'local', mime: 'video/mp4', isPrimary: true, playable: true, reason: null },
-            { id: 2, name: '其他资源', kind: 'local', mime: null, isPrimary: false, playable: false, reason: '浏览器不支持此格式', downloadUrl: '/api/videos/17/media/2?download=1' },
-            { id: 3, name: '网页资源', kind: 'web', isPrimary: false, playable: false, reason: '请在新窗口打开', link: 'https://example.com/watch?id=17' },
-            { id: 4, name: '备用链接', kind: 'web', isPrimary: false, playable: false, reason: null, link: 'https://example.com/alternate' }
+            { id: 1, ...standaloneVersion(1), name: '主资源', kind: 'local', mime: 'video/mp4', isPrimary: true, playable: true, reason: null },
+            { id: 2, ...standaloneVersion(2, 2), name: '其他资源', kind: 'local', mime: null, isPrimary: false, playable: false, reason: '浏览器不支持此格式', downloadUrl: '/api/videos/17/media/2?download=1' },
+            { id: 3, ...standaloneVersion(3, 3), name: '网页资源', kind: 'web', isPrimary: false, playable: false, reason: '请在新窗口打开', link: 'https://example.com/watch?id=17' },
+            { id: 4, ...standaloneVersion(4, 4), name: '备用链接', kind: 'web', isPrimary: false, playable: false, reason: null, link: 'https://example.com/alternate' }
           ] }
       return route.fulfill({ json })
     })

@@ -12,7 +12,7 @@ import { isStructuredError, structuredError } from '@shared/protocol/errors'
 import { resourceLocatorRevision } from '@library/catalog/catalogPlay'
 import { readCatalogIdentity } from '@library/catalog/catalogIdentity'
 import { getVideoResourceInLibrary } from '@library/db/videoRepo'
-import { inspectManagedSubtitleAnchor } from '@library/scan/subtitleAnchor'
+import { inspectManagedMediaAnchor } from '@library/scan/managedMediaAnchor'
 import {
   assertSubtitleFileOwner, assertUniqueSubtitleStem, discoverSubtitleFiles, inspectSubtitleOutput, inspectSubtitleOutputs,
   matchesSubtitle, publishSubtitleFile, subtitleOutputPath
@@ -25,7 +25,7 @@ function anchor(input: PlayGrantInput, db: Database.Database) {
     throw structuredError('INVALID_INPUT', '影片资源不属于当前媒体库')
   }
   if (resourceLocatorRevision(resource) !== input.locatorRevision) throw structuredError('VERSION_CONFLICT', '影片资源已变化，请重新检查')
-  try { return inspectManagedSubtitleAnchor(resource) }
+  try { return inspectManagedMediaAnchor(resource) }
   catch { throw structuredError('FILE_ACCESS_DENIED', '影片或 STRM 源文件不可用，请检查媒体目录权限并重新扫描') }
 }
 
@@ -238,7 +238,7 @@ export async function publishManageSubtitle(input: WriteSubtitleSidecar, db: Dat
       await publishSubtitleFile(filename, input.content, input.replaceRevision, async () => { await verify() })
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
-      if (code === 'EEXIST') throw structuredError('VERSION_CONFLICT', '同名字幕已存在，生成结果可另存')
+      if (code === 'EEXIST' || code === 'ESTALE') throw structuredError('VERSION_CONFLICT', '同名字幕已存在或已变化，生成结果可另存')
       if (code) throw structuredError('FILE_ACCESS_DENIED', '无法写入影片目录，请检查权限和磁盘空间')
       throw error
     }

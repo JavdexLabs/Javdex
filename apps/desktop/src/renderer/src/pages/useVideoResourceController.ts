@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import type { LastVideoResourceRemovalMode, VideoResource, VideoResourceDetail } from '@shared/videoTypes'
 import type { VideoLifecycleResult } from '@shared/videoLifecycleTypes'
 import { api } from '../api'
+import { canMoveResourceIndividually } from '../components/videoResourcePresentation'
 
 interface Options {
   scopeKey: string
@@ -62,7 +63,7 @@ export function useVideoResourceController({ scopeKey, videoId, libraryId, notif
       await api.videos.setPrimaryResource(libraryId, videoId, resourceId)
       invalidateVideos()
       if (request !== generation.current) return
-      notify('已设为主资源', 'success')
+      notify('已设为默认版本', 'success')
       refresh()
     } catch (e) {
       if (request !== generation.current) return
@@ -154,13 +155,7 @@ export function useVideoResourceController({ scopeKey, videoId, libraryId, notif
   }
 
   const openResourceMove = (resource: VideoResourceDetail): void => {
-    if (resource.kind === 'local' || resource.strm_source_path) {
-      notify(
-        '本地与 STRM 资源按来源目录管理，请到当前媒体库设置的“来源”页迁移整个根目录',
-        'info'
-      )
-      return
-    }
+    if (!canMoveResourceIndividually(resource)) return
     moveSession.current += 1
     setMoveResourceTarget(resource)
   }
@@ -203,7 +198,7 @@ export function useVideoResourceController({ scopeKey, videoId, libraryId, notif
       invalidateVideos()
       if (request !== generation.current || session !== editorRequest.current) return
       closeResourceEditor()
-      notify('本地资源标签已更新', 'success')
+      notify('资源名称已更新', 'success')
       refresh()
     } catch (error) {
       if (request !== generation.current || session !== editorRequest.current) return

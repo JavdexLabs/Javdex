@@ -230,6 +230,21 @@ function createDependencies(calls: string[]): MediaLibraryHandlerTestDependencie
 }
 
 describe('media-library IPC schemas', () => {
+  it('accepts only a scoped remount preview and its frozen confirmation without renderer paths or device IDs', () => {
+    const preview = mediaLibraryIpcSchemas[IPC.MEDIA_LIBRARY_ROOT_REMOUNT_PREVIEW]
+    const confirm = mediaLibraryIpcSchemas[IPC.MEDIA_LIBRARY_ROOT_REMOUNT_CONFIRM]
+    const scope = { libraryId: 1, rootId: 8 }
+    const input = { ...scope, expectedRevision: 1, expectedImpactRevision: 'a'.repeat(64) }
+    assert.deepEqual(preview.parse([scope]), [scope])
+    assert.deepEqual(confirm.parse([input]), [input])
+    assert.equal(confirm.safeParse([scope]).success, false)
+    assert.equal(confirm.safeParse([{ ...input, expectedImpactRevision: 'old' }]).success, false)
+    for (const invalid of [{ path: '/other' }, { deviceId: '999' }, { rootId: 0 }]) {
+      assert.equal(preview.safeParse([{ ...scope, ...invalid }]).success, false)
+      assert.equal(confirm.safeParse([{ ...input, ...invalid }]).success, false)
+    }
+  })
+
   it('accepts a remote mount name and rejects mixed host-path authority', () => {
     const schema = mediaLibraryIpcSchemas[IPC.MEDIA_LIBRARY_ROOT_ADD]
     const input = { libraryId: 1, expectedRevision: 3, root: { mountSelectionId: 'library', relativePath: 'Films/Sub', state: 'active' } }
@@ -548,6 +563,18 @@ function registerTestHandlers(
 }
 
 describe('media-library IPC handlers', () => {
+  it('rejects local mount checks and confirmation without local desktop ports', () => {
+    const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>()
+    const adapter = createMediaLibraryCommandAdapter((channel, handler) => handlers.set(channel, handler))
+    registerMediaLibraryHandlers(backendFromDeps(createDependencies([])), undefined, adapter)
+    const scope = { libraryId: 1, rootId: 8 }
+    const event = {} as IpcMainInvokeEvent
+    assert.throws(() => handlers.get(IPC.MEDIA_LIBRARY_ROOT_REMOUNT_PREVIEW)?.(event, scope), /仅本机资料库/)
+    assert.throws(() => handlers.get(IPC.MEDIA_LIBRARY_ROOT_REMOUNT_CONFIRM)?.(event, {
+      ...scope, expectedRevision: 1, expectedImpactRevision: 'a'.repeat(64)
+    }), /仅本机资料库/)
+  })
+
   it('registers the complete contract and forwards validated arguments', async () => {
     const registrations = new Map<
       string,

@@ -1,5 +1,5 @@
 import { PLAYBACK_FILTERS } from '../videoTypes'
-import { playbackPlanSchema, personalReviewSchema } from '../playbackVersions'
+import { playbackPlanSchema } from '../playbackVersions'
 import { backupRequestSchema } from '../protocol/backup'
 import { actressProfileEditFieldsSchema } from '../actressEditContract'
 import { z } from 'zod'
@@ -228,10 +228,7 @@ const actressScrapeFieldsSchema = z
     (values) => new Set(values).size === values.length,
     'actress scrape fields must be unique'
   )
-const pendingScanAnchorSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('group'), id: idSchema }).strict(),
-  z.object({ kind: z.literal('identity'), id: idSchema }).strict()
-])
+const pendingScanAnchorSchema = z.object({ kind: z.literal('group'), id: idSchema }).strict()
 const scanAuditViewAnchorSchema = z.discriminatedUnion('kind', [
   z
     .object({
@@ -245,7 +242,6 @@ const scanAuditViewAnchorSchema = z.discriminatedUnion('kind', [
 const pendingAuditIdListsSchema = z
   .object({
     groupIds: z.array(idSchema).max(100).default([]),
-    identityIds: z.array(idSchema).max(100).default([]),
     scrapeIds: z.array(idSchema).max(100).default([])
   })
   .strict()
@@ -657,7 +653,7 @@ export const MANAGE_OPERATION_INPUTS = {
     })
     .strict(),
   'videos.getResource': z
-    .object({ libraryId: idSchema, videoId: idSchema, resourceId: idSchema })
+    .object({ libraryId: idSchema, videoId: idSchema, resourceId: idSchema, includeFileRevision: z.boolean().optional() })
     .strict(),
   'videos.updateResource': z
     .object({
@@ -1140,11 +1136,10 @@ export const MANAGE_OPERATION_INPUTS = {
       message: '清单导入至少需要一个影片或导入条目。'
     }),
   'libraries.list': z.object({ includeArchived: z.boolean().optional() }).strict(),
-  'libraries.get': z.object({ libraryId: idSchema, candidateOffset: z.number().int().nonnegative().safe().optional() }).strict(),
+  'libraries.get': z.object({ libraryId: idSchema }).strict(),
   'libraries.create': z
     .object({
       productionType: z.enum(['studio', 'personal']).optional(),
-      reviewPersonal: z.boolean().optional(),
       autoPersonalCover: z.boolean().optional(),
       name: limitedTextSchema.min(1),
       icon: z.string().max(40).optional(),
@@ -1166,12 +1161,10 @@ export const MANAGE_OPERATION_INPUTS = {
       z.object({ kind: z.literal('upload'), uploadId: uuidSchema }).strict()
     ])
   }),
-  'libraries.reviewFiles': personalReviewSchema,
   'libraries.update': z
     .object({
       libraryId: idSchema,
       productionType: z.enum(['studio', 'personal']).optional(),
-      reviewPersonal: z.boolean().optional(),
       autoPersonalCover: z.boolean().optional(),
       name: limitedTextSchema.min(1).optional(),
       icon: z.string().max(40).optional(),
@@ -1287,7 +1280,7 @@ export const MANAGE_OPERATION_INPUTS = {
     })
     .strict()
     .refine(
-      (value) => value.groupIds.length + value.identityIds.length + value.scrapeIds.length <= 100,
+      (value) => value.groupIds.length + value.scrapeIds.length <= 100,
       'pending audit ids must total at most 100'
     ),
   'pendingScan.queuePage': z
@@ -1301,14 +1294,6 @@ export const MANAGE_OPERATION_INPUTS = {
   'pendingScan.get': z.object({ groupId: idSchema }).strict(),
   'pendingScan.list': z.object({ libraryId: idSchema.optional() }).strict(),
   'pendingScan.resolve': pendingScanResolutionSchema,
-  'pendingResourceIdentity.get': z.object({ identityId: idSchema }).strict(),
-  'pendingResourceIdentity.list': z.object({ libraryId: idSchema.optional() }).strict(),
-  'pendingResourceIdentity.resolve': z
-    .object({
-      identityId: idSchema,
-      choice: z.enum(['filename', 'nfo', 'discard'])
-    })
-    .strict(),
   'nfo.getOptions': emptyInput,
   'nfo.updatePreferences': nfoPreferencesSchema,
   'nfo.plan': nfoPreferencesSchema

@@ -213,7 +213,11 @@ function AppContent(): JSX.Element {
                         <Route path={ROUTE_SEGMENT.detailActress} element={<ActressDetailPage fromVideo />} />
                       </Route>
                     </Route>
-                    <Route path={ROUTE_PATH.tasks} element={<TaskCenterPage />} />
+                    <Route path={ROUTE_PATH.tasks} element={<TaskCenterPage />}>
+                      <Route path={ROUTE_SEGMENT.scanTaskVideo} element={<DetailPage />}>
+                        <Route path={ROUTE_SEGMENT.detailActress} element={<ActressDetailPage fromVideo />} />
+                      </Route>
+                    </Route>
                     <Route path="*" element={<Navigate to={ROUTE_PATH.home} replace />} />
                   </Routes>
                   </Layout>

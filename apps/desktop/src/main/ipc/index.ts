@@ -48,7 +48,7 @@ export function registerIpcHandlers(
   getWindow: () => BrowserWindow | null,
   isTrustedUrl: (url: string) => boolean,
   options: RegisterIpcHandlersOptions
-): void {
+): { stopPlaylistImport: () => Promise<void> } {
   const ctx: IpcContext = { getWindow }
   configureIpcSecurity({ getWindow: () => options.isDesktopLocked() ? null : getWindow(), isTrustedUrl })
 
@@ -77,7 +77,7 @@ export function registerIpcHandlers(
   registerPluginDevHandlers(ctx)
   registerLibraryCuratorHandlers(options.backend)
   registerAgentMetadataHandlers(ctx, options.backend)
-  registerPlaylistImportHandlers(ctx, {
+  const stopPlaylistImport = registerPlaylistImportHandlers(ctx, {
     backend: options.backend,
     workStore: options.workStore
   })
@@ -88,4 +88,5 @@ export function registerIpcHandlers(
   const openBuiltin = registerBuiltinPlayback(options.backend, getWindow, options.settings, recentStarted, watchLaterRemoved)
   registerPlayerHandlers(options.backend, options.settings, openBuiltin, recentStarted, watchLaterRemoved)
   bindMainWindow(getWindow())
+  return { stopPlaylistImport }
 }

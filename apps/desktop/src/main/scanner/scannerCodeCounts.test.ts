@@ -114,7 +114,8 @@ it('matches memory counts and audits across pages, roots, duplicates, invalid ST
     assert.deepEqual(current.tempTables(), [])
     assert.ok(current.db.prepare("SELECT id FROM videos WHERE code='VALID-002'").get(), 'multiple invalid STRMs must not force valid local confirmation')
     assert.ok(current.db.prepare("SELECT id FROM videos WHERE code='NFO-003'").get())
-    assert.equal(current.db.prepare("SELECT id FROM videos WHERE code='CON-004'").get(), undefined)
+    assert.ok(current.db.prepare("SELECT id FROM videos WHERE code='CON-004'").get(), 'a conflicting NFO must not block import by filename')
+    assert.equal(current.db.prepare("SELECT id FROM videos WHERE code='OTHER-005'").get(), undefined)
     return { result: toScanCompletionResult(result), audits: current.audits() }
   }
   assert.deepEqual(await run('summary'), await run('detailed'))

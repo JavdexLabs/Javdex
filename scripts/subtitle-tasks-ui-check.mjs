@@ -159,7 +159,44 @@ try {
   await remotePage.getByRole('button', { name: '播放设置中的字幕管理', exact: true }).click()
   await remoteDialog.getByRole('article', { name: 'ABC-123.zh.srt' }).waitFor()
   await remotePage.close()
-  console.log('Subtitle management passed: wide and narrow workflows, local and remote entry points, light and dark previews, resource menu/focus, associations, AI creation/save/removal and stable layout (synthetic RPC).')
+  for (const [width, height, theme] of [[1440, 900, 'light'], [1000, 640, 'glass-night'], [1000, 720, 'glass-day']]) {
+    const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' })
+    page.setDefaultTimeout(5000)
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/subtitle-tasks.html?scene=batch&theme=${theme}`)
+    const dialog = page.getByRole('dialog', { name: '批量生成 AI 字幕' })
+    const policy = dialog.getByRole('group', { name: '已有字幕', exact: true })
+    const skip = policy.getByRole('button', { name: '跳过' }), overwrite = policy.getByRole('button', { name: '覆盖' })
+    const submit = dialog.getByRole('button', { name: /加入队列/ })
+    assert.equal(await skip.getAttribute('aria-pressed'), 'true')
+    assert.equal(await submit.innerText(), '加入队列（1）')
+    await overwrite.click()
+    assert.equal(await dialog.getByText('将覆盖', { exact: true }).count(), 2)
+    assert.equal(await submit.innerText(), '加入队列（3 部，覆盖 2 部）')
+    await dialog.getByRole('checkbox', { name: /覆盖并重新生成 DEMO-1/ }).click()
+    await dialog.getByText('已单独调整 1 部').waitFor()
+    assert.equal(await submit.innerText(), '加入队列（2 部，覆盖 1 部）')
+    assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth))
+    await dialog.getByRole('button', { name: '仅日语' }).click()
+    assert.equal(await submit.innerText(), '加入队列（3）')
+    await dialog.getByRole('button', { name: '日中双语' }).click()
+    assert.equal(await overwrite.getAttribute('aria-pressed'), 'true')
+    assert.equal(await submit.innerText(), '加入队列（3 部，覆盖 2 部）')
+    await skip.click()
+    assert.equal(await submit.innerText(), '加入队列（1）')
+    const useOverwrite = theme !== 'glass-day'
+    if (useOverwrite) {
+      await overwrite.click()
+      await dialog.getByRole('button', { name: 'DEMO-2 音轨' }).click()
+      await page.getByRole('option', { name: '第二音轨' }).click()
+    }
+    await submit.click()
+    await dialog.getByRole('heading', { name: (useOverwrite ? 3 : 1) + ' 部影片已加入字幕队列' }).waitFor()
+    assert.deepEqual(await page.evaluate(() => window.subtitleCommands.map(({ videoId, existingPolicy, output, audioIndex }) =>
+      [videoId, existingPolicy, output, audioIndex])), (useOverwrite ? [1, 2, 3] : [3]).map(id =>
+      [id, useOverwrite ? 'overwrite' : 'skip', 'bilingual', id === 2 ? 2 : 1]))
+    await page.close()
+  }
+  console.log('Subtitle management passed: wide and narrow workflows, local and remote entry points, light and dark previews, resource menu/focus, associations, AI creation/save/removal, batch skip/overwrite and stable layout (synthetic RPC).')
 } finally {
   await browser?.close(); await server?.close()
   if (path.dirname(temporary) !== path.resolve(os.tmpdir())) throw new Error('Unexpected fixture directory')

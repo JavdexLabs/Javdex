@@ -141,7 +141,6 @@ export const CATALOG_METHODS = {
   libraries: {
     coverTargets: true,
     fillCover: true,
-    reviewFiles: true,
     list: true,
     get: true,
     browseMount: true,
@@ -168,14 +167,11 @@ export const CATALOG_METHODS = {
     listPendingScans: true,
     pagePendingScanQueue: true,
     countPendingScanQueue: true,
-    getPendingResourceIdentity: true,
-    listPendingResourceIdentities: true,
     pendingAuditPresence: true,
     previewRenameFile: true,
     renameFile: true,
     importManual: true,
     resolvePendingScan: true,
-    resolveResourceIdentity: true,
   },
   nfo: {
     getOptions: true,

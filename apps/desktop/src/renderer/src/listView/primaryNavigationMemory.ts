@@ -50,7 +50,9 @@ function facetRoot(pathname: string): string | null {
 }
 
 export function primaryListRoot(pathname: string): string | null {
-  if (pathname === ROUTE_PATH.tasks) return ROUTE_PATH.tasks
+  if (pathname === ROUTE_PATH.tasks || matchPath({ path: ROUTE_PATH.scanTaskVideoStack, end: false }, pathname)) {
+    return ROUTE_PATH.tasks
+  }
   if (pathname === ROUTE_PATH.home || parseHomeVideoPath(pathname)) return ROUTE_PATH.home
   if (pathname === ROUTE_PATH.search || parseSearchVideoPath(pathname)) return ROUTE_PATH.search
   const mediaLibrary = parseMediaLibraryRoute(pathname)

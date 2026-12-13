@@ -50,7 +50,7 @@ import { videoQueryService } from './services/videoQueryService'
 import { createRemotePersonalCoverQueue } from './application/remotePersonalCovers'
 import { createPersonalCoverQueue } from '@library/catalog/personalCovers'
 import { capturePersonalCover } from './player/personalCoverCapture'
-import { builtinPlaybackBusy, disposeBuiltinPlayback, stopBuiltinPlayback } from './player/desktopPlayback'
+import { builtinPlaybackBusy, disposeBuiltinPlayback, handlePlaybackWindowClose, stopBuiltinPlayback } from './player/desktopPlayback'
 import { prepareLinuxPlaybackDevice } from './player/linuxPlaybackDevice'
 import { captureInitialLocalModelMode, closeLocalModels } from './services/localModels/desktopLocalModels'
 
@@ -60,6 +60,7 @@ let shutdownReady = false
 let desktopRuntime: DesktopRuntime | null = null
 let personalCovers: ReturnType<typeof createPersonalCoverQueue | typeof createRemotePersonalCoverQueue> | undefined
 let stopMetadataTranslation: (() => void) | undefined
+let ipcHandlers: ReturnType<typeof registerIpcHandlers> | undefined
 let startupTask: Promise<void> | undefined
 let bootstrapStarted = false
 let desktopReady = false
@@ -162,6 +163,7 @@ function createWindow(rendererEntryUrl = resolveRendererEntryUrl()): void {
   })
   window.on('close', (event) => {
     if (event.defaultPrevented || shutdownInProgress) return
+    if (handlePlaybackWindowClose(event)) return
     if (!getSettings().closeToTray || !hasAppTray()) {
       closing = true
       return
@@ -325,7 +327,7 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
     personalCovers = runtime.mode === 'local'
       ? createPersonalCoverQueue(coverHost)
       : createRemotePersonalCoverQueue(runtime.backend, coverHost)
-    registerIpcHandlers(
+    ipcHandlers = registerIpcHandlers(
       () => mainWindow,
       (url) => isSameRendererLocation(url, rendererEntryUrl),
       {
@@ -351,6 +353,8 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
           runtime.mode === 'local'
             ? {
                 personalCovers: personalCovers?.command,
+                previewRootRemount: mediaLibraryService.previewRootRemount,
+                confirmRootRemount: mediaLibraryService.confirmRootRemount,
                 previewRootMigration: (input) => mediaLibraryService.previewRootMigration(input),
                 migrateRoot: (input) => mediaLibraryService.migrateRoot(input)
               }
@@ -402,6 +406,7 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
       let readerTerminationFailed = false
       return Promise.allSettled([
         playbackDisposal,
+        ipcHandlers?.stopPlaylistImport(),
         closeLocalModels(),
         personalCovers?.stop(),
         scanCoordinator.stopAndDrain(),

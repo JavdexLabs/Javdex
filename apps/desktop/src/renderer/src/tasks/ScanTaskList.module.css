@@ -43,7 +43,7 @@
 
 .main {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 46% minmax(140px, 0.5fr);
+  grid-template-columns: minmax(0, 1fr) 44% minmax(224px, 0.5fr);
   align-items: center;
   gap: var(--form-section-gap);
   min-height: 92px;
@@ -162,13 +162,17 @@
   font-size: 11px;
 }
 
-.stop { gap: 4px; }
+.stop, .start { gap: 4px; }
+
+.start { white-space: nowrap; }
 
 .actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  column-gap: var(--form-label-gap);
+  display: grid;
+  grid-template-columns: auto auto auto;
+  place-items: center end;
+  justify-content: end;
+  column-gap: 4px;
+  white-space: nowrap;
 }
 
 .link {
@@ -189,7 +193,11 @@
 .link:active { background: var(--surface-selected); }
 .link:focus-visible { outline: var(--focus-outline); }
 .link > svg { flex-shrink: 0; }
-.pending { color: var(--text-warning); }
+
+.pending {
+  grid-column: 1 / -1;
+  color: var(--text-warning);
+}
 .pending > span { font-weight: 600; }
 
 .alert {
@@ -220,6 +228,7 @@
   .row { margin-inline: var(--form-section-gap); }
 
   .main {
+    grid-template-columns: minmax(0, 1fr) 44% 200px;
     gap: var(--form-label-gap);
     min-height: 84px;
     padding-block: var(--form-label-gap);
@@ -240,7 +249,7 @@
   }
 }
 
-@container scan-tasks (width < 710px) {
+@container scan-tasks (width < 780px) {
   .main {
     grid-template-columns: minmax(0, 1fr) auto;
     row-gap: var(--form-section-gap);
@@ -251,16 +260,10 @@
     grid-column: 1 / -1;
     grid-row: 2;
   }
-
-  .actions {
-    flex-direction: column;
-    align-items: flex-end;
-  }
 }
 
 @container scan-tasks (width < 420px) {
   .main { grid-template-columns: minmax(0, 1fr); }
-  .actions { flex-direction: row; }
 }
 
 .issue {
@@ -323,3 +326,49 @@
   line-height: 1.6;
   color: var(--text-secondary);
 }
+
+.breadcrumb, .path, .detailActions {
+  display: flex;
+  align-items: center;
+  gap: var(--form-field-gap);
+}
+
+.breadcrumb > .heading {
+  border-inline-start: 1px solid var(--border-subtle);
+  padding-inline-start: var(--form-section-gap);
+}
+
+.settings {
+  grid-column: 3;
+  color: var(--text-secondary);
+}
+
+.path > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.issueDetail > strong {
+  display: block;
+  margin-top: var(--form-label-gap);
+}
+
+.detailSummary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 48%;
+  gap: var(--form-section-gap);
+  align-items: center;
+  padding-block: var(--form-section-gap);
+}
+
+@container scan-tasks (width < 840px) {
+  .detailSummary { grid-template-columns: minmax(0, 1fr); }
+}
+
+.detailSheet, .detailContent {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+.detailContent { padding-bottom: var(--form-field-gap); }

@@ -890,12 +890,14 @@ export class PluginDeveloper {
 
   private restoreSession(
     runId: AgentRunId,
-    state: PluginDeveloperProductState
+    state: PluginDeveloperProductState,
+    frozenContextWindow: number
   ): PluginDevSession {
     if (!supportsProductStateVersion(state.schemaVersion) || !state.input || !state.package) {
       throw new Error('PluginDeveloper 产品快照版本不兼容')
     }
     const session = createSession(state.input, runId)
+    if (state.input.maxContextTokens === undefined) session.limits.maxContextTokens = frozenContextWindow
     session.status = state.status
     session.phase = state.phase
     session.step = state.step
@@ -997,7 +999,7 @@ export class PluginDeveloper {
       try {
         const state = record.productState as PluginDeveloperProductState
         if (state.recoveryBlocked) continue
-        const session = this.restoreSession(record.id, state)
+        const session = this.restoreSession(record.id, state, record.configSnapshot.model.descriptor.contextWindow)
         this.materializeWorkspace(session, state.input, 'preserve-frozen')
         active = {
           input: structuredClone(state.input),
@@ -1075,7 +1077,7 @@ export class PluginDeveloper {
     if (!supportsProductStateVersion(state.schemaVersion) || state.recoveryBlocked) {
       throw new Error(state.recoveryBlocked ? '会话恢复已被阻止' : '会话快照版本不兼容')
     }
-    const session = this.restoreSession(runId, state)
+    const session = this.restoreSession(runId, state, record.configSnapshot.model.descriptor.contextWindow)
     try {
       this.materializeWorkspace(session, state.input, 'preserve-frozen')
     } catch (error) {
@@ -1400,6 +1402,7 @@ export class PluginDeveloper {
         session,
         (event) => this.emitDomainEvent(active, event)
       )
+      if (input.maxContextTokens === undefined) session.limits.maxContextTokens = resolved.model.model.contextWindow
       active.frozenModel = frozenModelSummary(resolved.revision, resolved.model.model)
       active.tools = resolved.tools
       await agentExecution.openRun({

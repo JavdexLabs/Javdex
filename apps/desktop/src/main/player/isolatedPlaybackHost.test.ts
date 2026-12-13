@@ -1,3 +1,4 @@
+import { createLiveCoverFrames } from './liveCoverFrame'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { EventEmitter } from 'node:events'
@@ -30,6 +31,7 @@ function fixture(mode: 'gpu' | 'cpu' = 'gpu', gpuInfo?: () => Promise<unknown>, 
     setInterval: (callback: () => void) => { intervals.push(callback); return { unref() {} } }, clearInterval() {},
     setTimeout: (callback: () => void) => { timeouts.push(callback); return { unref() {} } }, console,
     clearTimeout() {}, require(name: string) {
+      if (name === './liveCoverFrame') return { createLiveCoverFrames }
       if (name === 'electron') return { app: { getAppPath: () => '/fixture', getGPUInfo: gpuInfo }, utilityProcess: { fork: () => { forks++; return child } }, MessageChannelMain: class { port1 = { close() {} }; port2 = { close() {} } } }
       if (name === 'node:path') return path
       if (name === 'node:crypto') return { randomUUID: () => `11111111-1111-4111-8111-${String(++uuids).padStart(12, '0')}` }
@@ -300,3 +302,18 @@ for (const platform of ['darwin', 'win32'] as const) {
     assert.throws(f.host.inspect, /CPU/)
   })
 }
+
+test('cover pixels go only to the pending request and never to host diagnostics', async t => {
+  const f = fixture()
+  t.after(f.host.destroy)
+  f.emit({ type: 'ready' })
+  const capture = f.host.captureCover()
+  const state = { alive: true, coverId: 1, coverPixels: Uint8Array.of(1, 2, 3) }
+  f.emit({ type: 'state', state })
+  assert.deepEqual(await capture, Buffer.from([1, 2, 3]))
+  assert.equal('coverPixels' in f.host.inspect(), false)
+  assert.equal('coverId' in f.host.state(), false)
+  const cancelled = f.host.captureCover()
+  f.host.destroy()
+  await assert.rejects(cancelled)
+})

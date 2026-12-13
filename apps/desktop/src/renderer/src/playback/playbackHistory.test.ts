@@ -332,3 +332,14 @@ test('reconnecting ignores an old snapshot response and obsolete cleanup cannot 
   assert.equal(f.marker(), null)
   f.playback.abandon()
 })
+
+test('switching discs retains the viewing entry and Back docks the new decoder', () => {
+  const f = fixture()
+  f.playback.observe(f.state('fullscreen'))
+  const before = f.playback.view().activation
+  f.playback.observe({ ...f.state('fullscreen', 'opening', 'two'), previousDiscSessionId: 'one' })
+  assert.equal(f.length(), 2)
+  assert.equal(f.playback.view().activation, before)
+  f.pop()
+  assert.deepEqual(f.commands, [{ id: 'two', value: { kind: 'presentation', value: 'docked' } }])
+})

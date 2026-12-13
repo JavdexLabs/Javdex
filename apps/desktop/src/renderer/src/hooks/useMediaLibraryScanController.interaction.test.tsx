@@ -148,7 +148,7 @@ it('retries a failed page through the real header controller without issuing the
  window.requestAnimationFrame=callback=>setTimeout(()=>callback(0),0) as unknown as number
  window.cancelAnimationFrame=id=>clearTimeout(id)
  const noSelect=()=>undefined
- function Integrated(){current=hook(1,{loadLatest:true});return current.latest?.summary?<Panel summary={current.latest.summary} revision={current.latestRevision} onRefreshHistory={current.refreshLatest} selected={null} onSelect={noSelect} onOpenVideo={noSelect} onOpenPending={noSelect}/>:null}
+ function Integrated(){current=hook(1,{loadLatest:true});return current.latest?.summary?<Panel summary={current.latest.summary} revision={current.latestRevision} onRefreshHistory={current.refreshLatest} onOpenVideo={noSelect} onOpenPending={noSelect}/>:null}
  client=new QueryClient({defaultOptions:{queries:{retry:false}}})
  await act(async()=>{renderer=TestRenderer.create(<QueryClientProvider client={client}><Integrated/></QueryClientProvider>)})
  requests[0].resolve({summary,snapshot:{libraryId:1,runId:'old',finishedAt:summary.finishedAt},unrecognizedCount:0});await flush()

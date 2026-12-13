@@ -58,7 +58,6 @@ export default function BuiltinPlaylistButton({ video, kind }: { video: VideoCar
   return (
     <PosterActionButton
       label={label}
-      hint={busy ? `正在更新${name}…` : label}
       className={kind === 'favorites' ? styles.favorite : styles.watch}
       aria-pressed={selected}
       aria-disabled={busy}

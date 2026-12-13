@@ -49,10 +49,6 @@ interface LegacyCoordinatorDependencies {
   getMinImportDurationMinutes?: () => number
   getAutoMergeSameCodeResources?: () => boolean
   getAutoImportLocalNfo?: () => boolean
-  reconcilePendingResourceIdentities?: (
-    roots: string[],
-    inspectPath: (filePath: string) => 'present' | 'missing' | 'unknown'
-  ) => { removed: number }
   shouldAutoDeleteResourceLessVideos?: () => boolean
   deleteResourceLessVideos?: () => number
   listResourceLessVideos?: () => Array<Pick<Video, 'id' | 'code' | 'title'>>
@@ -106,6 +102,7 @@ function createTestScanCoordinator(
   const coordinator = createScanCoordinator({
     auditStorage: 'json',
     readScanSnapshot: () => ({
+      productionType: 'studio',
       libraryId: 1,
       libraryRevision: rootsBound ? 2 : 1,
       configRevision: 7,
@@ -183,14 +180,6 @@ function createTestScanCoordinator(
         }),
         inspectPath
       ) ?? { removedResources: 0, removedGroups: 0 },
-    reconcilePendingResourceIdentities: (_libraryId, rootIds, inspectPath) =>
-      dependencies.reconcilePendingResourceIdentities?.(
-        rootIds.flatMap((rootId: number) => {
-          const rootPath = rootPathById(rootId)
-          return rootPath ? [rootPath] : []
-        }),
-        inspectPath
-      ) ?? { removed: 0 },
     recoverPendingPathCleanups: () =>
       dependencies.recoverPendingPathCleanups?.() ?? { recovered: 0, waiting: 0 },
     listPendingPathCleanups: () =>
@@ -461,22 +450,6 @@ describe('ScanCoordinator', () => {
     })
 
     await coordinator.run()
-  })
-
-  it('reconciles resource identity pending rows only under roots proven safe after traversal', async () => {
-    const reconciled: string[][] = []
-    const coordinator = createTestScanCoordinator({
-      getConfiguredFolders: () => ['/online', '/offline'],
-      inspectFolder: async (folder) => folder === '/online',
-      scanFolders: async () => emptyScanResult(),
-      reconcilePendingResourceIdentities: (roots) => {
-        reconciled.push(roots)
-        return { removed: 0 }
-      }
-    })
-
-    await coordinator.run()
-    assert.deepEqual(reconciled, [['/online']])
   })
 
   it('preserves offline roots and removes only missing local resources under accessible roots', async () => {
@@ -1297,7 +1270,7 @@ function matchingRoot(id: number, rootPath: string, realPath = rootPath): MediaL
 }
 function matchingCoordinator(roots: MediaLibraryRoot[], overrides: Partial<ScanCoordinatorDependencies>) {
   return createTestScanCoordinator({ getConfiguredFolders: () => roots.map(root => root.path) }, {
-    readScanSnapshot: () => Object.freeze({ libraryId: 1, libraryRevision: 1, configRevision: 1, capturedAt: '2026-08-10',
+    readScanSnapshot: () => Object.freeze({ productionType: 'studio', libraryId: 1, libraryRevision: 1, configRevision: 1, capturedAt: '2026-08-10',
       config: Object.freeze({ ...DEFAULT_MEDIA_LIBRARY_CONFIG, libraryId: 1, revision: 1 }),
       roots: Object.freeze(roots.map(root => Object.freeze(root))) }),
     ...overrides

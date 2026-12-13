@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { normalizeLocalPathIdentity } from '@library/localPathIdentity'
+import { LEGACY_CLEANUP_JOB_ID_PREFIX, LEGACY_CLEANUP_WAITING_ERROR } from '@shared/legacyLibraryCleanup'
 import { DEFAULT_MEDIA_LIBRARY_ID, type MediaLibraryRoot } from '@shared/mediaLibraryTypes'
 import { closeDatabase, getDb, initDatabaseAtPath } from './database'
 import { ensureVideoMembership } from './libraryMembershipRepo'
@@ -16,6 +17,7 @@ import {
   addMediaLibraryRoot,
   archiveMediaLibrary,
   bindOnlineMediaLibraryRootIdentities,
+  confirmMediaLibraryRootRemount,
   createMediaLibrary,
   deleteMediaLibrary,
   deleteMediaLibraryRoot,
@@ -24,6 +26,7 @@ import {
   listMediaLibraryAutomaticScanStates,
   listMediaLibraries,
   previewMediaLibraryDeletion,
+  previewMediaLibraryRootRemount,
   readMediaLibraryScanSnapshot,
   restoreMediaLibrary,
   updateMediaLibrary,
@@ -218,25 +221,12 @@ describe('mediaLibraryRepo', () => {
     insert.run(library.id, 'PENDING-A')
     insert.run(library.id, 'PENDING-B')
     insert.run(DEFAULT_MEDIA_LIBRARY_ID, 'PENDING-DEFAULT')
-    getDb()
-      .prepare(
-        `INSERT INTO pending_resource_identities (
-           library_id, root_id, file_path, normalized_path, source_kind,
-           filename_code, nfo_code, revision
-         ) VALUES (?, ?, ?, ?, 'local', 'FILE-001', 'NFO-002', 1)`
-      )
-      .run(
-        library.id,
-        library.roots[0].id,
-        path.join(library.roots[0].path, 'FILE-001.mp4'),
-        normalizeLocalPathIdentity(path.join(library.roots[0].path, 'FILE-001.mp4'))
-      )
 
     const byId = new Map(listMediaLibraries().map((item) => [item.id, item]))
     assert.equal(byId.get(library.id)?.rootCount, 2)
-    assert.equal(byId.get(library.id)?.pendingScanGroupCount, 3)
+    assert.equal(byId.get(library.id)?.pendingScanGroupCount, 2)
     assert.equal(byId.get(DEFAULT_MEDIA_LIBRARY_ID)?.pendingScanGroupCount, 1)
-    assert.equal(getMediaLibraryDetail(library.id)?.pendingScanGroupCount, 3)
+    assert.equal(getMediaLibraryDetail(library.id)?.pendingScanGroupCount, 2)
   })
 
   it('keeps library and config revisions independent and rejects stale writes', () => {
@@ -353,6 +343,125 @@ describe('mediaLibraryRepo', () => {
     })
     assert.equal(enabled.state, 'active')
     assert.equal(getMediaLibrary(first.id)?.revision, 2)
+  })
+
+  it('explicitly confirms a device-only remount, preserving root ownership and enabling the root', async () => {
+    setupDb()
+    const library = createMediaLibrary({
+      name: 'Remount',
+      roots: [{ path: makeDirectory('network') }]
+    })
+    const [root] = library.roots
+    const scope = { libraryId: library.id, rootId: root.id }
+    const db = getDb()
+    for (const kind of ['resource', 'pending', 'unrecognized'] as const) {
+      seedContinuityOwnedData({ libraryId: library.id, root, kind, key: kind })
+    }
+    updateMediaLibraryRoot({ ...scope, expectedRevision: library.revision, patch: { state: 'disabled' } })
+    const disabledRevision = getMediaLibrary(library.id)!.revision
+    const records = () => ['video_resources', 'pending_scan_resources', 'library_unrecognized_files'].map(
+      table => db.prepare(`SELECT * FROM ${table} WHERE root_id = ?`).all(root.id)
+    )
+    const before = records()
+    assert.equal(await previewMediaLibraryRootRemount(scope), null)
+    const previous = (BigInt(root.deviceId!) + 1n).toString()
+    db.prepare('UPDATE media_library_roots SET device_id = ? WHERE id = ?').run(previous, root.id)
+    assert.throws(() => updateMediaLibraryRoot({
+      ...scope, expectedRevision: disabledRevision, patch: { state: 'active' }
+    }), hasCode('VALIDATION_FAILED'))
+    const preview = await previewMediaLibraryRootRemount(scope)
+    assert.ok(preview)
+    assert.equal(preview.previousDeviceId, previous)
+    assert.equal(preview.currentDeviceId, root.deviceId)
+    assert.deepEqual([preview.resourceCount, preview.pendingScanResourceCount, preview.unrecognizedFileCount], [1, 1, 1])
+    assert.equal(getMediaLibraryDetail(library.id)?.roots[0].state, 'disabled')
+    const input = { ...scope, expectedRevision: preview.libraryRevision, expectedImpactRevision: preview.impactRevision }
+    const confirmed = confirmMediaLibraryRootRemount(input)
+    assert.equal(confirmed.state, 'active')
+    assert.equal(confirmed.id, root.id)
+    assert.equal(confirmed.deviceId, root.deviceId)
+    assert.equal(confirmed.inode, root.inode)
+    assert.equal(getMediaLibrary(library.id)?.revision, disabledRevision + 1)
+    assert.deepEqual(records(), before)
+    assert.equal(fs.readFileSync(path.join(root.path, 'resource.mp4'), 'utf8'), 'resource')
+    assert.equal(await previewMediaLibraryRootRemount(scope), null)
+    assert.throws(() => confirmMediaLibraryRootRemount(input), hasCode('REVISION_CONFLICT'))
+  })
+
+  it('rejects stale mount and ownership previews, offline paths and replaced directories', async () => {
+    setupDb()
+    const library = createMediaLibrary({ name: 'Stale', roots: [{ path: makeDirectory('stale') }] })
+    const [root] = library.roots
+    const scope = { libraryId: library.id, rootId: root.id }
+    const setDevice = getDb().prepare('UPDATE media_library_roots SET device_id = ? WHERE id = ?')
+    const previous = (BigInt(root.deviceId!) + 1n).toString()
+    setDevice.run(previous, root.id)
+    const preview = await previewMediaLibraryRootRemount(scope)
+    assert.ok(preview)
+    const input = { ...scope, expectedRevision: library.revision, expectedImpactRevision: preview.impactRevision }
+    assert.throws(() => confirmMediaLibraryRootRemount({ ...input, expectedImpactRevision: '0'.repeat(64) }),
+      hasCode('REVISION_CONFLICT'))
+    seedContinuityOwnedData({ libraryId: library.id, root, kind: 'resource', key: 'NEW' })
+    assert.throws(() => confirmMediaLibraryRootRemount(input), hasCode('REVISION_CONFLICT'))
+    const latest = await previewMediaLibraryRootRemount(scope)
+    assert.ok(latest)
+    input.expectedImpactRevision = latest.impactRevision
+    setDevice.run(root.deviceId, root.id)
+    assert.throws(() => confirmMediaLibraryRootRemount(input), hasCode('REVISION_CONFLICT'))
+    setDevice.run(previous, root.id)
+    moveRootAside(root.path, 'stale', false)
+    assert.equal(await previewMediaLibraryRootRemount(scope), null)
+    assert.throws(() => confirmMediaLibraryRootRemount(input), hasCode('REVISION_CONFLICT'))
+    fs.mkdirSync(root.path)
+    assert.equal(await previewMediaLibraryRootRemount(scope), null)
+    assert.throws(() => confirmMediaLibraryRootRemount(input), hasCode('REVISION_CONFLICT'))
+    assert.equal(getMediaLibrary(library.id)?.revision, library.revision)
+    assert.equal(getMediaLibraryDetail(library.id)?.roots[0].deviceId, previous)
+  })
+
+  it('respects queued scans and legacy cleanup intents on disabled roots', async () => {
+    setupDb()
+    const library = createMediaLibrary({ name: 'Waiting', roots: [{ path: makeDirectory('waiting'), state: 'disabled' }] })
+    const [root] = library.roots
+    const db = getDb()
+    db.prepare('UPDATE media_library_roots SET device_id = ? WHERE id = ?')
+      .run((BigInt(root.deviceId!) + 1n).toString(), root.id)
+    const scope = { libraryId: library.id, rootId: root.id }
+    const preview = await previewMediaLibraryRootRemount(scope)
+    assert.ok(preview)
+    const input = { ...scope, expectedRevision: library.revision, expectedImpactRevision: preview.impactRevision }
+    db.prepare(`INSERT INTO library_scan_runs (id, library_id, config_revision, trigger, status, started_at)
+                VALUES ('scan', ?, 1, 'manual', 'queued', CURRENT_TIMESTAMP)`).run(library.id)
+    assert.throws(() => confirmMediaLibraryRootRemount(input), hasCode('LIBRARY_BUSY'))
+    db.prepare("DELETE FROM library_scan_runs WHERE id = 'scan'").run()
+    db.prepare(`INSERT INTO library_root_cleanup_jobs (
+      id, library_id, root_id, state, requested_at, last_error, root_path, normalized_root_path, config_revision
+    ) VALUES (?, ?, ?, 'failed', CURRENT_TIMESTAMP, ?, ?, ?, 1)`)
+      .run(LEGACY_CLEANUP_JOB_ID_PREFIX + root.id, library.id, root.id, LEGACY_CLEANUP_WAITING_ERROR,
+        root.path, root.normalizedPath)
+    assert.equal(await previewMediaLibraryRootRemount(scope), null)
+    assert.throws(() => confirmMediaLibraryRootRemount(input), hasCode('REVISION_CONFLICT'))
+    assert.equal(getMediaLibraryDetail(library.id)?.roots[0].state, 'disabled')
+  })
+
+  it('does not reclaim an overlapping root or a root pending removal through remount confirmation', async () => {
+    setupDb()
+    const folder = makeDirectory('shared')
+    const library = createMediaLibrary({ name: 'First', roots: [{ path: folder, state: 'disabled' }] })
+    const [root] = library.roots
+    const scope = { libraryId: library.id, rootId: root.id }
+    const db = getDb()
+    db.prepare('UPDATE media_library_roots SET device_id = ? WHERE id = ?')
+      .run((BigInt(root.deviceId!) + 1n).toString(), root.id)
+    const preview = await previewMediaLibraryRootRemount(scope)
+    assert.ok(preview)
+    const input = { ...scope, expectedRevision: library.revision, expectedImpactRevision: preview.impactRevision }
+    createMediaLibrary({ name: 'Second', roots: [{ path: makeDirectory('shared', 'nested') }] })
+    assert.throws(() => confirmMediaLibraryRootRemount(input), hasCode('ROOT_OVERLAP'))
+    assert.equal(getMediaLibraryDetail(library.id)?.roots[0].state, 'disabled')
+    db.prepare("UPDATE media_library_roots SET state = 'pending_removal' WHERE id = ?").run(root.id)
+    assert.equal(await previewMediaLibraryRootRemount(scope), null)
+    assert.throws(() => confirmMediaLibraryRootRemount(input), hasCode('LIBRARY_BUSY'))
   })
 
   it('preserves continuity-owned root identities while allowing empty roots to rebind', () => {
@@ -1235,21 +1344,6 @@ describe('mediaLibraryRepo', () => {
       )
     database
       .prepare(
-        `INSERT INTO pending_resource_identities (
-           library_id, root_id, file_path, normalized_path, source_kind,
-           filename_code, nfo_code, revision, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, 'local', 'FILE-001', 'NFO-002', 1, ?, ?)`
-      )
-      .run(
-        library.id,
-        rootId,
-        path.join(rootPath, 'identity.mp4'),
-        normalizeLocalPathIdentity(path.join(rootPath, 'identity.mp4')),
-        timestamp,
-        timestamp
-      )
-    database
-      .prepare(
         `INSERT INTO library_unrecognized_files (
            library_id, root_id, file_path, normalized_path, reason, scan_run_id, last_seen_at
          ) VALUES (?, ?, ?, ?, ?, ?, ?)`
@@ -1297,8 +1391,8 @@ describe('mediaLibraryRepo', () => {
       membershipCount: 2,
       resourceCount: 2,
       exclusiveVideoCount: 1,
-      pendingScanGroupCount: 2,
-      pendingScanResourceCount: 2,
+      pendingScanGroupCount: 1,
+      pendingScanResourceCount: 1,
       scanRunCount: 1,
       activeScanRunCount: 0,
       unrecognizedFileCount: 1,

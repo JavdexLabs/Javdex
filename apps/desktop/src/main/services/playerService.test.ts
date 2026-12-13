@@ -80,10 +80,10 @@ describe('PlayerService', () => {
     assert.equal(spawned.length, 1)
   })
 
-  it('keeps non-file links external even when built-in playback is preferred', async () => {
+  it('keeps web pages external even when built-in playback is preferred', async () => {
     const opened: string[] = []
     const service = createPlayerService({
-      getMediaLibrary: () => ({ status: 'active' }) as never, getVideoResourceInLibrary: () => resource(),
+      getMediaLibrary: () => ({ status: 'active' }) as never, getVideoResourceInLibrary: () => resource({ kind: 'web' }),
       readPlayerPreference: async () => 'builtin', openBuiltin: async () => { throw new Error('Unexpected native call') },
       openExternal: async url => { opened.push(url) }
     })
@@ -211,19 +211,33 @@ describe('PlayerService', () => {
     assert.deepEqual(revealed, [sourcePath])
   })
 
-  it('opens the primary direct resource with the system URL handler', async () => {
-    const opened: string[] = []
+  for (const mode of ['local', 'remote'] as const) it(`routes ${mode} video links to the native player without browser fallback`, async () => {
+    const link = resource()
+    const targets: unknown[] = []
+    let starts = 0
+    let preference: 'builtin' | 'external' = 'builtin'
     const service = createPlayerService({
       getMediaLibrary: () => ({ status: 'active' }) as never,
       getVideoById: () => ({ id: 7, code: 'ABC-123' }) as never,
-      getPrimaryVideoResource: () => resource(),
-      openExternal: async (url) => {
-        opened.push(url)
-      }
+      getPrimaryVideoResource: () => link, getVideoResourceInLibrary: () => link,
+      catalog: mode === 'remote' ? { mode, queries: {
+        getVideo: async () => ({ resources: [link] }), getResource: async () => link
+      } } as never : undefined,
+      readPlayerPreference: async () => preference,
+      openBuiltin: async target => {
+        targets.push(target)
+        return targets.length === 2 ? { ok: false, error: 'Native unavailable' } : { ok: true }
+      },
+      openExternal: async () => assert.fail('Video links must not be sent to a browser'),
+      externalStarted: async () => { starts++ }
     })
-
     assert.deepEqual(await service.playVideo(1, 7), { ok: true })
-    assert.deepEqual(opened, ['https://cdn.example/movie.mp4?token=secret'])
+    assert.deepEqual(await service.openResource(1, 3, 7), { ok: false, error: 'Native unavailable' })
+    preference = 'external'
+    assert.deepEqual(await service.openResource(1, 3, 7), { ok: true })
+    assert.deepEqual(targets, Array(3).fill({ libraryId: 1, videoId: 7, resourceId: 3 }))
+    assert.equal((await service.openResource(1, 3, 7, 'external')).ok, false)
+    assert.equal(starts, 0)
   })
 
   it('reports a system open failure and does not try another resource', async () => {
@@ -231,7 +245,7 @@ describe('PlayerService', () => {
     const service = createPlayerService({
       getMediaLibrary: () => ({ status: 'active' }) as never,
       getVideoById: () => ({ id: 7, code: 'ABC-123' }) as never,
-      getPrimaryVideoResource: () => resource(),
+      getPrimaryVideoResource: () => resource({ kind: 'web' }),
       openExternal: async () => {
         calls += 1
         throw new Error('No URL handler for https://cdn.example/movie.mp4?token=secret')
@@ -440,6 +454,7 @@ describe('PlayerService', () => {
     const spawned: string[][] = []
     let granted = 0
     const service = createPlayerService({
+      readPlayerPreference: async () => 'external',
       catalog: {
         mode: 'remote',
         queries: {

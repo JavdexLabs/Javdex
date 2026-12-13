@@ -36,18 +36,13 @@ export function bindPlaylistImportRendererLifecycle(
   })
 }
 
-export function registerPlaylistImportHandlers(
-  ctx: IpcContext,
-  options: { backend: CatalogBackend; workStore: DesktopWorkStoreHandle }
-): void {
-  const modulePromise = createPlaylistImportModule({
-    catalog: options.backend,
-    database:
-      options.backend.mode === 'remote' ? () => options.workStore.database() : getDb
-  })
-  const boundOwners = new WeakSet<WebContents>()
+export function createPlaylistImportLifecycle(
+  modulePromise: Promise<Pick<PlaylistImportModule, 'snapshot' | 'control'>>
+) {
+  let stopped = false
   let disconnectCancellation = Promise.resolve()
   const rendererDisconnected = (): void => {
+    if (stopped) return
     disconnectCancellation = disconnectCancellation
       .then(() => modulePromise)
       .then(cancelForegroundPlaylistImport)
@@ -55,6 +50,28 @@ export function registerPlaylistImportHandlers(
         console.error('Failed to cancel foreground playlist import:', error)
       })
   }
+  return {
+    rendererDisconnected,
+    stop() {
+      // Electron may destroy the window after the catalog and work store have closed.
+      rendererDisconnected()
+      stopped = true
+      return disconnectCancellation
+    }
+  }
+}
+
+export function registerPlaylistImportHandlers(
+  ctx: IpcContext,
+  options: { backend: CatalogBackend; workStore: DesktopWorkStoreHandle }
+): () => Promise<void> {
+  const modulePromise = createPlaylistImportModule({
+    catalog: options.backend,
+    database:
+      options.backend.mode === 'remote' ? () => options.workStore.database() : getDb
+  })
+  const boundOwners = new WeakSet<WebContents>()
+  const { rendererDisconnected, stop } = createPlaylistImportLifecycle(modulePromise)
   const bindCurrentRenderer = (): void => bindPlaylistImportRendererLifecycle(
     ctx.getWindow()?.webContents,
     boundOwners,
@@ -85,4 +102,5 @@ export function registerPlaylistImportHandlers(
   appCommandAdapter.register(IPC.PLAYLIST_IMPORT_CONTROL, async (runId, command) =>
     (await modulePromise).control(runId, command)
   )
+  return stop
 }

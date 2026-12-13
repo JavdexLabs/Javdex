@@ -2,6 +2,8 @@ import { pruneEmptyVideoMembership } from '@library/db/libraryMembershipRepo'
 import path from 'node:path'
 import type Database from 'better-sqlite3'
 import { structuredError } from '@shared/protocol/errors'
+import type { VideoResource } from '@shared/videoTypes'
+import { selectPrimaryVideoResourceCandidate } from '@shared/videoResourcePromotion'
 import { resolveMediaLibraryRootIdentity } from '@library/mediaLibraryRootPath'
 import { buildVideoResourceSourceIdentity } from '@library/videoResourceIdentity'
 
@@ -37,14 +39,6 @@ function validateMappings(
   return { mapped, errors }
 }
 
-const PRIMARY_KIND_ORDER: Record<string, number> = {
-  local: 0,
-  direct: 1,
-  magnet: 2,
-  ed2k: 3,
-  web: 4
-}
-
 const EXPORT_DELETE_TABLES = [
   'catalog_one_time_tokens',
   'catalog_writer_credentials',
@@ -58,9 +52,7 @@ const EXPORT_DELETE_TABLES = [
   'pending_actress_scrapes',
   'pending_actress_name_claims',
   'pending_scan_resources',
-  'personal_scan_candidates',
   'pending_scan_groups',
-  'pending_resource_identities',
   'pending_local_file_deletions',
   'library_unrecognized_files',
   'library_scan_runs',
@@ -122,23 +114,15 @@ function joinOnTarget(rootPath: string, relative: string, sourcePlatform: string
 }
 
 function promotePrimary(database: Database.Database, libraryId: number, videoId: number): void {
+  const remaining = database
+    .prepare('SELECT * FROM video_resources WHERE library_id = ? AND video_id = ?')
+    .all(libraryId, videoId) as VideoResource[]
+  if (remaining.some(row => row.is_primary && !row.is_missing && (row.part_number ?? 1) === 1)) return
+  // Mapped files still carry source-host paths here. Only use catalog eligibility.
+  const next = selectPrimaryVideoResourceCandidate(remaining, () => true)
   database
     .prepare('UPDATE video_resources SET is_primary = 0 WHERE library_id = ? AND video_id = ?')
     .run(libraryId, videoId)
-  const remaining = database
-    .prepare(
-      `SELECT id, kind, add_time FROM video_resources
-        WHERE library_id = ? AND video_id = ?`
-    )
-    .all(libraryId, videoId) as Array<{ id: number; kind: string; add_time: string }>
-  remaining.sort((left, right) => {
-    const kindDelta =
-      (PRIMARY_KIND_ORDER[left.kind] ?? 9) - (PRIMARY_KIND_ORDER[right.kind] ?? 9)
-    if (kindDelta !== 0) return kindDelta
-    if (left.add_time !== right.add_time) return left.add_time < right.add_time ? -1 : 1
-    return left.id - right.id
-  })
-  const next = remaining[0]
   if (next) {
     database.prepare('UPDATE video_resources SET is_primary = 1 WHERE id = ?').run(next.id)
   }

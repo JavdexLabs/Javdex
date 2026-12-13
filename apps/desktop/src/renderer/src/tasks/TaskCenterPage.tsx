@@ -1,8 +1,10 @@
 import { useState, type ReactNode } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Captions, FolderSearch, Languages, ListChecks, Search } from 'lucide-react'
 import { api } from '../api'
+import ListDetailShell from '../components/ListDetailShell'
+import { ROUTE_MATCH, ROUTE_PATH } from '../listView/routePaths'
 import ScrollViewport from '../components/ScrollViewport'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
 import { useBatchScrapeActivity } from '../hooks/useBatchScrapeActivity'
@@ -12,7 +14,7 @@ import { playbackTime } from '../playback/playbackTime'
 import { useTaskCenterData } from './useTaskCenterData'
 import { scanKeys } from '../query/queryKeys'
 import TaskCenterFrame from './TaskCenterFrame'
-import { parseTaskTab, taskCenterPath, type TaskTab } from './taskCenterRoutes'
+import { parseScanTaskLibrary, parseScanTaskVideoPath, parseTaskTab, taskCenterPath, type TaskTab } from './taskCenterRoutes'
 import { subtitleIsRunning, subtitleProgress, type SubtitleTaskFilter } from './taskCenterState'
 import { ScrapeTaskList } from './TaskPanels'
 import ScanTaskList from './ScanTaskList'
@@ -35,8 +37,17 @@ function OverviewRow({ icon, title, hint, children, state, tab, warning = false,
 }
 
 export default function TaskCenterPage(): JSX.Element {
+  const { pathname } = useLocation()
+  const stack = parseScanTaskVideoPath(pathname)
+  if (pathname !== ROUTE_PATH.tasks && !stack) return <Navigate to={taskCenterPath('scan')} replace />
+  return <ListDetailShell list={<TaskCenterContent stackLibraryId={stack?.libraryId} />}
+    detailMatchPath={ROUTE_MATCH.scanTaskVideoStack} detailMatchEnd={false} />
+}
+
+function TaskCenterContent({ stackLibraryId }: { stackLibraryId?: number }): JSX.Element {
   const location = useLocation(), navigate = useNavigate()
-  const tab = parseTaskTab(location.search)
+  const tab = stackLibraryId ? 'scan' : parseTaskTab(location.search)
+  const scanLibraryId = stackLibraryId ?? parseScanTaskLibrary(location.search)
   const queryClient = useQueryClient()
   const data = useTaskCenterData()
   const { catalogReadsEnabled, session } = useDesktopSession()
@@ -69,7 +80,7 @@ export default function TaskCenterPage(): JSX.Element {
   const rawFilter = new URLSearchParams(location.search).get('status')
   const filter: SubtitleTaskFilter = rawFilter === 'attention' || rawFilter === 'finished' ? rawFilter : 'active'
   return <TaskCenterFrame tab={tab} onRefresh={() => void refresh()} refreshing={refreshing}>
-    <ScrollViewport key={tab} variant={tab === 'translation' || tab === 'subtitles' ? 'fill' : 'scroll'} className={styles.body}>
+    <ScrollViewport key={scanLibraryId ?? tab} variant={tab === 'translation' || tab === 'subtitles' ? 'fill' : 'scroll'} className={styles.body}>
       {tab === 'overview' && <>
         <div className={styles.overview}>
           <div className={styles.overviewHead}><span>任务概览</span><span>
@@ -115,7 +126,7 @@ export default function TaskCenterPage(): JSX.Element {
         </div>
         <p className={styles.notice}>任务可在对应分类中暂停、继续或查看结果。任务关闭应用后的恢复方式以各分类说明为准。</p>
       </>}
-      {tab === 'scan' && <ScanTaskList
+      {tab === 'scan' && <ScanTaskList detailLibraryId={scanLibraryId}
         libraries={data.libraries.data ?? []} loading={data.libraries.isPending || scans.isPending}
         error={data.libraries.isError || scans.isError} active={scans.data ?? []} refresh={refresh}
       />}

@@ -1942,9 +1942,14 @@ describe('VideoMaintenanceService', () => {
       url: 'https://example.com/watch/secondary',
       kind: 'web'
     }).resource
+    getDb().prepare("UPDATE video_resources SET version_key='disc', part_number=2, quality='4K' WHERE id=?")
+      .run(secondary.id)
 
     const result = videos.splitResource(1, secondary.id)
 
+    assert.deepEqual(getDb().prepare(
+      'SELECT version_key, part_number, grouping_locked, quality FROM video_resources WHERE id=?'
+    ).get(secondary.id), { version_key: null, part_number: null, grouping_locked: 1, quality: '4K' })
     assert.notEqual(result.videoId, 1)
     assert.equal(result.resourceId, secondary.id)
     assert.deepEqual(

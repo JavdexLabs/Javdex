@@ -195,6 +195,8 @@ export interface VideoEditInput {
   tags?: string[]
   actressesFemale?: string[]
   actressesMale?: string[]
+  /** Desktop-only opaque reference, consumed before mapping to a catalog operation. */
+  coverFrameId?: string
   coverSourcePath?: string
   removeCover?: boolean
   links?: RelatedLinkInput[]

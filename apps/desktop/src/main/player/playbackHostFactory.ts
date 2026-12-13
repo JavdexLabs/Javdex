@@ -19,6 +19,7 @@ export interface PlaybackHostBridge {
   create(bounds: { x: number; y: number; width: number; height: number; scale?: number }): void
   setBounds(bounds: { x: number; y: number; width: number; height: number; scale?: number }): void
   setVisible(visible: boolean): void
+  captureCover?(): Promise<Buffer>
   command(args: string[], generatedSubtitle?: boolean): void
   generatedSubtitles?(operation: 'update' | 'visible' | 'clear', document: string, visible: boolean, revision: number): void
   render(): void

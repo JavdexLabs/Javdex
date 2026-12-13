@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from 'react'
+import { useEffect, useState, type ChangeEvent } from 'react'
 import type { MediaLibrarySummary } from '@shared/mediaLibraryTypes'
 import type { VideoLifecycleImpact, VideoLifecycleResult } from '@shared/videoLifecycleTypes'
 import type { VideoResourceDetail } from '@shared/videoTypes'
@@ -7,6 +7,7 @@ import Button from './Button'
 import { AppFormField } from './FormPrimitives'
 import Modal from './Modal'
 import SelectControl from './SelectControl'
+import { resourceMoveTargets } from './videoResourcePresentation'
 import styles from './VideoResourceMoveModal.module.css'
 
 interface VideoResourceMoveModalProps {
@@ -32,7 +33,8 @@ export default function VideoResourceMoveModal({
   onCancel,
   onMoved
 }: VideoResourceMoveModalProps): JSX.Element {
-  const [libraries, setLibraries] = useState<MediaLibrarySummary[]>([])
+  const [source, setSource] = useState<MediaLibrarySummary>()
+  const [targets, setTargets] = useState<MediaLibrarySummary[]>([])
   const [targetLibraryId, setTargetLibraryId] = useState<number | null>(null)
   const [impact, setImpact] = useState<VideoLifecycleImpact | null>(null)
   const [operationId, setOperationId] = useState<string | null>(null)
@@ -48,10 +50,9 @@ export default function VideoResourceMoveModal({
       .list()
       .then((items) => {
         if (cancelled) return
-        const active = items.filter(
-          (library) => library.productionType !== 'personal' && library.id !== sourceLibraryId && library.status === 'active'
-        )
-        setLibraries(items)
+        const active = resourceMoveTargets(items, sourceLibraryId)
+        setSource(items.find(library => library.id === sourceLibraryId))
+        setTargets(active)
         setTargetLibraryId(active[0]?.id ?? null)
       })
       .catch((loadError) => {
@@ -65,14 +66,6 @@ export default function VideoResourceMoveModal({
     }
   }, [sourceLibraryId])
 
-  const targets = useMemo(
-    () =>
-      libraries.filter(
-        (library) => library.productionType !== 'personal' && library.id !== sourceLibraryId && library.status === 'active'
-      ),
-    [libraries, sourceLibraryId]
-  )
-  const source = libraries.find((library) => library.id === sourceLibraryId)
   const target = targets.find((library) => library.id === targetLibraryId)
   const targetAlreadyHasMembership = Boolean(
     impact?.libraries.some((library) => library.libraryId === targetLibraryId)

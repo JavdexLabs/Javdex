@@ -4,6 +4,7 @@ import { afterEach, before, it } from 'node:test'
 import React from 'react'
 import TestRenderer, { act } from 'react-test-renderer'
 import type { TagOptionsPage, TagOptionsQuery } from '@shared/commonTypes'
+import type { VideoTag } from '@shared/videoTypes'
 import { renderedText } from '../test/renderedText'
 
 function deferred<T>() {
@@ -44,8 +45,8 @@ let Modal: typeof import('./Modal')['default']
 before(async () => { Panel = (await import('./VideoTagPanel')).default; Modal = (await import('./Modal')).default })
 let viewport = continuousViewport()
 let renderer: TestRenderer.ReactTestRenderer | undefined
-async function show(videoId = 1) {
-  const element = <Panel videoId={videoId} tags={[]} expectedVersions={{ V: { generation: 1, revision: 1 } }} onFilterTag={() => {}} onChanged={() => changed.push(videoId)} />
+async function show(videoId = 1, tags: VideoTag[] = []) {
+  const element = <Panel videoId={videoId} tags={tags} expectedVersions={{ V: { generation: 1, revision: 1 } }} onFilterTag={() => {}} onChanged={() => changed.push(videoId)} />
   await act(async () => {
     if (renderer) renderer.update(element)
     else renderer = TestRenderer.create(element, { createNodeMock: viewport.createNodeMock })
@@ -81,6 +82,17 @@ async function debounce() { await act(async () => { await new Promise(done => se
 afterEach(async () => {
   await act(async () => renderer?.unmount())
   renderer = undefined; viewport=continuousViewport(); requests.length = 0; writes.length = 0; changed.length = 0
+})
+
+it('keeps the heading, count and icon button when the first tag is added or the last is removed', async () => {
+  const tag: VideoTag = { id: 1, name: '旅行', origin: 'manual', source: null }
+  for (const tags of [[], [tag], []]) {
+    await show(1, tags)
+    const panel = renderer!.root.findByType('section')
+    assert.equal(renderedText(panel.findByType('h2')), '标签')
+    assert.equal(renderedText(panel), `标签${tags.length} 个${tags.length ? tag.name : ''}`)
+    assert.equal(button('添加自定义标签').props['data-ui'], 'icon-button')
+  }
 })
 
 it('loads only on open, renders at most one page, and selects an existing tag by ID', async () => {

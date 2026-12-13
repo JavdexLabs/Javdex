@@ -1,23 +1,29 @@
 import type Database from 'better-sqlite3'
 import type { LibraryOverviewStats } from '@shared/libraryTypes'
 import { getDb } from './database'
+import { BATCH_SCRAPE_ELIGIBLE_SQL, personalVideoSql } from './videoPredicates'
 
 export function getLibraryOverviewStats(
   database: Database.Database = getDb()
 ): LibraryOverviewStats {
   const db = database
 
-  let unscraped = 0
-  let scraped = 0
-  let failed = 0
-  const videoRows = db
-    .prepare('SELECT scraped_status AS status, COUNT(*) AS n FROM videos GROUP BY scraped_status')
-    .all() as Array<{ status: number; n: number }>
-  for (const row of videoRows) {
-    if (row.status === 0) unscraped = row.n
-    else if (row.status === 1) scraped = row.n
-    else if (row.status === 2) failed = row.n
-  }
+  const videos = db
+    .prepare(
+      `SELECT COUNT(*) AS total,
+              COUNT(*) FILTER (WHERE personal) AS personal,
+              COUNT(*) FILTER (WHERE eligible) AS eligible,
+              COUNT(*) FILTER (WHERE status = 1 AND NOT personal) AS scraped,
+              COUNT(*) FILTER (WHERE status = 0 AND eligible) AS unscraped,
+              COUNT(*) FILTER (WHERE status = 2 AND NOT personal) AS failed
+       FROM (
+         SELECT v.scraped_status AS status,
+                CASE WHEN v.code = '' THEN ${personalVideoSql('v')} ELSE 0 END AS personal,
+                ${BATCH_SCRAPE_ELIGIBLE_SQL} AS eligible
+         FROM videos v
+       )`
+    )
+    .get() as LibraryOverviewStats['videos']
 
   const actressRow = db
     .prepare(
@@ -70,12 +76,7 @@ export function getLibraryOverviewStats(
     .get() as { director: number; maker: number; publisher: number; series: number }
 
   return {
-    videos: {
-      total: unscraped + scraped + failed,
-      scraped,
-      unscraped,
-      failed
-    },
+    videos,
     actresses: {
       total: actressRow.total,
       female: actressRow.female,

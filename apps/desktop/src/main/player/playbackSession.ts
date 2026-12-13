@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { adjacentDisc, discSeekOffset, discSeekPosition, type PlaybackDisc } from '@shared/playbackDiscs'
 import type { PlaybackControl, PlaybackSnapshot, PlaybackTarget, PlaybackViewport, PlaybackTrack } from '@shared/desktop/playback'
 import type { NativePlayback, NativePlaybackState } from './nativePlayback'
 import type { PlaybackSource } from './playbackSource'
@@ -21,13 +22,19 @@ function tracks(raw: NativePlaybackState): PlaybackTrack[] {
       selected: item.selected === true }]
   })
 }
+interface DiscSeek {
+  offset: number
+  paused: boolean
+  duration: number | null
+}
 interface Dependencies {
   native: NativePlayback
   prepareNative?(): Promise<void>
   resolve(target: PlaybackTarget): Promise<PlaybackSource>
+  discs?(source: PlaybackSource): Promise<PlaybackDisc[]>
   validate(source: PlaybackSource): Promise<void>
   release?(source: PlaybackSource): void
-  ending?(): void
+  ending?(nextDiscSessionId?: string): void
   changed(state: PlaybackSnapshot | null): void
   presentation(value: PlaybackSnapshot['presentation']): void
   started(source: PlaybackSource): Promise<void>
@@ -50,6 +57,7 @@ export function createPlaybackSession(deps: Dependencies) {
   let sourceOwned = false
   let snapshot: PlaybackSnapshot | null = null
   let generation = 0
+  let opening = false
   let sequence = -1
   let started = false
   let sample: { position: number; frames: number } | null = null
@@ -58,16 +66,18 @@ export function createPlaybackSession(deps: Dependencies) {
   let lastProgressSave = 0
   let savedProgress = ''
   let pendingSeek: { target: number; requestedAt: number } | null = null
+  let discSeek: DiscSeek | null = null
   let subtitleRefresh: { id: number; target: number; requestedAt: number } | null = null
   let openedAt = 0
   let initializing = false
   const now = deps.now ?? Date.now
   const publish = (): void => { deps.changed(snapshot ? structuredClone(snapshot) : null) }
-  function destroySource(): void {
+  function destroySource(nextDiscSessionId?: string): void {
+    discSeek = null
     if (!source || !sourceOwned) { deps.native.destroy(); return }
     const previous = source
     sourceOwned = false
-    try { deps.ending?.() }
+    try { deps.ending?.(nextDiscSessionId) }
     finally { try { deps.native.destroy() } finally { deps.release?.(previous) } }
   }
   function saveProgress(force = false): void {
@@ -87,6 +97,7 @@ export function createPlaybackSession(deps: Dependencies) {
   function stop(): void {
     // Cancel an in-flight open even when there is no player UI to tear down.
     generation++
+    opening = false
     if (!snapshot) return
     saveProgress(true)
     destroySource()
@@ -98,6 +109,7 @@ export function createPlaybackSession(deps: Dependencies) {
   }
   function fail(message: string): void {
     if (!snapshot) return
+    cancelDiscChange()
     destroySource(); deps.awake(false)
     deps.focusControls?.()
     snapshot.phase = 'error'; snapshot.error = message; snapshot.paused = true
@@ -128,6 +140,45 @@ export function createPlaybackSession(deps: Dependencies) {
     snapshot.recordingProgress = false; snapshot.resumePosition = null; snapshot.progressError = null
     publish()
   }
+  function cancelDiscChange(): void {
+    if (!snapshot?.switchingDisc) return
+    generation++
+    snapshot.switchingDisc = false
+  }
+  async function changeDisc(state: PlaybackSnapshot, choice?: { resourceId: number } | { offset: number }): Promise<void> {
+    const resourceId = choice && 'resourceId' in choice ? choice.resourceId : undefined
+    const offset = choice && 'offset' in choice ? choice.offset : undefined
+    if (!source?.disc || !deps.discs || opening || state.switchingDisc || resourceId === state.target.resourceId) return
+    const request = ++generation
+    const active = source
+    const { paused, duration } = state
+    state.switchingDisc = true
+    state.discNotice = null
+    publish()
+    try {
+      // Re-read the version: it may have been reorganized while this disc was playing.
+      const discs = await deps.discs(active)
+      if (request !== generation) return
+      const backwards = offset != null && offset < 0
+      const disc = resourceId == null ? adjacentDisc(discs, active.target.resourceId, backwards ? -1 : 1) : discs.find(d => d.id === resourceId)
+      if (typeof disc === 'string' || !disc?.playable) {
+        if (typeof disc === 'string') state.discNotice = disc
+        else if (resourceId != null) state.discNotice = '所选分盘不可用，请重新选择'
+        if (backwards) seek(0)
+        else if (offset != null && duration != null) seek(duration)
+        return
+      }
+      const step = offset == null ? undefined : { offset, paused, duration: disc.durationSeconds }
+      await open({ ...state.target, resourceId: disc.id }, request, { previous: state, disc, automatic: resourceId == null, step })
+    } catch (error) {
+      if (request === generation && snapshot === state) state.discNotice = playbackFailure(error).message
+    } finally {
+      if (request === generation && snapshot === state) {
+        state.switchingDisc = false
+        publish()
+      }
+    }
+  }
   function control(id: string, command: PlaybackControl): void {
     const state = current(id)
     if (command.kind === 'stop') { stop(); return }
@@ -143,6 +194,15 @@ export function createPlaybackSession(deps: Dependencies) {
       deps.presentation(command.value); publish(); return
     }
     if (state.phase === 'error') throw new Error('请关闭后重新检查所选资源')
+    if (command.kind === 'autoAdvance') {
+      state.autoAdvance = command.enabled
+      if (!command.enabled) cancelDiscChange()
+      publish(); return
+    }
+    if (command.kind === 'disc') {
+      if (state.phase !== 'opening') void changeDisc(state, command)
+      return
+    }
     if (command.kind === 'resume') {
       if (state.resumePosition == null || state.phase === 'opening') return
       if (command.choice === 'continue' && !state.seekable) throw new Error('此资源暂不能续播，可选择从头播放')
@@ -162,9 +222,23 @@ export function createPlaybackSession(deps: Dependencies) {
     if (command.kind === 'track' && command.id !== null && !state.tracks.some(track => track.id === command.id && track.type === command.type)) {
       throw new Error('所选轨道已不可用')
     }
+    const position = pendingSeek?.target ?? state.position
+    if (command.kind === 'seek' && command.relative && state.seekable && position != null
+      && state.autoAdvance && source?.disc && deps.discs && !opening) {
+      const offset = discSeekOffset(position, state.duration, command.seconds)
+      if (offset != null && (offset >= 0 || source.disc.number > 1)) {
+        // A held arrow key must not cancel and restart the same lookup on every repeat.
+        void changeDisc(state, { offset })
+        return
+      }
+    }
+    if (command.kind === 'seek' || command.kind === 'restart' || command.kind === 'pause') {
+      cancelDiscChange()
+      state.discNotice = null
+    }
     if (command.kind === 'seek') {
       if (!state.seekable) throw new Error('此资源暂不能定位')
-      const seconds = command.relative ? (pendingSeek?.target ?? state.position ?? 0) + command.seconds : command.seconds
+      const seconds = command.relative ? (position ?? 0) + command.seconds : command.seconds
       seek(Math.max(0, Math.min(state.duration ?? seconds, seconds)))
     } else if (command.kind === 'restart') {
       seek(0)
@@ -191,62 +265,88 @@ export function createPlaybackSession(deps: Dependencies) {
       if (command.kind === 'pause' && command.paused) saveProgress(true)
     }
   }
+  async function open(target: PlaybackTarget, request: number, change?: {
+    previous: PlaybackSnapshot; disc: PlaybackDisc; automatic: boolean; step?: DiscSeek
+  }): Promise<boolean> {
+    if (source && snapshot && snapshot.phase !== 'error' && source.target.resourceId === target.resourceId
+      && source.target.libraryId === target.libraryId && source.target.videoId === target.videoId) {
+      await deps.validate(source)
+      if (request !== generation || !snapshot) return false
+      control(snapshot.sessionId, { kind: 'presentation', value: 'expanded' }); return true
+    }
+    if (deps.prepareNative) {
+      await deps.prepareNative()
+      if (request !== generation) return false
+    }
+    const resolved = await deps.resolve(target)
+    let adopted = false
+    try {
+      if (request !== generation) return false
+      if (change && (resolved.identityKey !== source?.identityKey || !resolved.disc ||
+        resolved.disc.version !== source.disc?.version || resolved.disc.number !== change.disc.partNumber)) {
+        throw new PlaybackFailure('identity')
+      }
+      const rememberedVolume = change ? null : await deps.readVolume?.()
+      if (request !== generation) return false
+      let progress: { enabled: boolean; point: ResumePoint | null } = { enabled: false, point: null }
+      let progressError: string | null = null
+      if (deps.progress) {
+        try { progress = await deps.progress.prepare(resolved) }
+        catch { progressError = '无法读取本机续播记录，本次从头播放且不保存进度' }
+      }
+      if (request !== generation) return false
+      saveProgress(true)
+      const sessionId = randomUUID()
+      destroySource(change ? sessionId : undefined); deps.awake(false)
+      source = resolved; sequence = -1; started = false; initializing = false; sample = null; validation = null; lastValidation = now(); openedAt = now()
+      sourceOwned = true; adopted = true
+      lastProgressSave = now(); savedProgress = ''; pendingSeek = null; subtitleRefresh = null
+      const volume = change?.previous.volume ?? rememberedVolume ?? 50
+      const muted = change?.previous.muted ?? false
+      const speed = change?.previous.speed ?? 1
+      const presentation = change?.previous.presentation ?? 'expanded'
+      const resumePosition = progress.enabled && !change?.automatic ? progress.point?.position ?? null : null
+      // Load paused so a backward step cannot briefly play the beginning of the previous disc.
+      discSeek = change?.step ?? null
+      const paused = resumePosition != null || discSeek != null
+      snapshot = {
+        sessionId, target: { ...target }, title: resolved.title, source: resolved.mode,
+        ...(change && { previousDiscSessionId: change.previous.sessionId }),
+        autoAdvance: change?.previous.autoAdvance ?? true,
+        presentation, presentationRevision: 0, phase: 'opening', paused, seeking: false,
+        position: null, duration: null, seekable: false, volume, muted, speed,
+        subtitleDelay: null, subtitleSize: null,
+        tracks: [], chapters: [], error: null,
+        resumePosition, recordingProgress: progress.enabled, progressError,
+        info: { videoCodec: null, audioCodec: null, width: null, height: null, hardwareDecoder: null, audioOutput: null, droppedFrames: null }
+      }
+      try {
+        deps.native.create()
+        deps.native.command({ kind: 'volume', value: volume })
+        deps.native.load(resolved.locator, { paused: paused || muted || speed !== 1 })
+        if (muted) deps.native.command({ kind: 'mute', muted })
+        if (speed !== 1) deps.native.command({ kind: 'speed', value: speed })
+        if (!paused && (muted || speed !== 1)) deps.native.command({ kind: 'pause', paused: false })
+        // Synchronous OS/native loading can delay create before the first
+        // tick. The async host initialization has its own bounded deadline.
+        openedAt = now()
+        if (!change) deps.presentation(presentation)
+        publish(); return true
+      } catch {
+        const error = new PlaybackFailure('runtime')
+        fail(error.message)
+        throw error
+      }
+    } finally { if (!adopted) deps.release?.(resolved) }
+  }
   return {
     snapshot: (): PlaybackSnapshot | null => snapshot ? structuredClone(snapshot) : null,
     async open(target: PlaybackTarget): Promise<boolean> {
+      cancelDiscChange()
       const request = ++generation
-      if (source && snapshot && snapshot.phase !== 'error' && source.target.resourceId === target.resourceId
-        && source.target.libraryId === target.libraryId && source.target.videoId === target.videoId) {
-        await deps.validate(source)
-        if (request !== generation || !snapshot) return false
-        control(snapshot.sessionId, { kind: 'presentation', value: 'expanded' }); return true
-      }
-      if (deps.prepareNative) {
-        await deps.prepareNative()
-        if (request !== generation) return false
-      }
-      const resolved = await deps.resolve(target)
-      let adopted = false
-      try {
-        if (request !== generation) return false
-        const volume = await deps.readVolume?.() ?? 50
-        if (request !== generation) return false
-        let progress: { enabled: boolean; point: ResumePoint | null } = { enabled: false, point: null }
-        let progressError: string | null = null
-        if (deps.progress) {
-          try { progress = await deps.progress.prepare(resolved) }
-          catch { progressError = '无法读取本机续播记录，本次从头播放且不保存进度' }
-        }
-        if (request !== generation) return false
-        saveProgress(true)
-        destroySource(); deps.awake(false)
-        source = resolved; sequence = -1; started = false; initializing = false; sample = null; validation = null; lastValidation = now(); openedAt = now()
-        sourceOwned = true; adopted = true
-        lastProgressSave = now(); savedProgress = ''; pendingSeek = null; subtitleRefresh = null
-        const resumePosition = progress.enabled ? progress.point?.position ?? null : null
-        snapshot = {
-          sessionId: randomUUID(), target: { ...target }, title: resolved.title, source: resolved.mode,
-          presentation: 'expanded', presentationRevision: 0, phase: 'opening', paused: resumePosition != null, seeking: false,
-          position: null, duration: null, seekable: false, volume, muted: false, speed: 1,
-          subtitleDelay: null, subtitleSize: null,
-          tracks: [], chapters: [], error: null,
-          resumePosition, recordingProgress: progress.enabled, progressError,
-          info: { videoCodec: null, audioCodec: null, width: null, height: null, hardwareDecoder: null, audioOutput: null, droppedFrames: null }
-        }
-        try {
-          deps.native.create()
-          deps.native.command({ kind: 'volume', value: volume })
-          deps.native.load(resolved.locator, { paused: resumePosition != null })
-          // Synchronous OS/native loading can delay create before the first
-          // tick. The async host initialization has its own bounded deadline.
-          openedAt = now()
-          deps.presentation('expanded'); publish(); return true
-        } catch {
-          const error = new PlaybackFailure('runtime')
-          fail(error.message)
-          throw error
-        }
-      } finally { if (!adopted) deps.release?.(resolved) }
+      opening = true
+      try { return await open(target, request) }
+      finally { if (request === generation) opening = false }
     },
     control,
     fail,
@@ -281,12 +381,14 @@ export function createPlaybackSession(deps: Dependencies) {
       const state = snapshot
       const activeSource = source
       const previousPhase = state.phase
+      const wasSeeking = state.seeking
       const raw = deps.native.read()
       if (!raw.alive) { fail(new PlaybackFailure('native').message); return }
       if (raw.error) {
         const reason = raw.errorKind ?? 'load'
-        const strmLoadFailed = activeSource.mode === 'strm' && (reason === 'load' || reason === 'format' || reason === 'streams')
-        fail(new PlaybackFailure(strmLoadFailed ? 'strmLoad' : reason).message)
+        const streamError = activeSource.mode === 'strm' ? 'strmLoad' : activeSource.mode === 'direct' ? 'directLoad' : null
+        const loadFailed = reason === 'load' || reason === 'format' || reason === 'streams'
+        fail(new PlaybackFailure(streamError && loadFailed ? streamError : reason).message)
         return
       }
       // A replacement decoder can report loadedFiles=0 until its load replies.
@@ -302,6 +404,17 @@ export function createPlaybackSession(deps: Dependencies) {
       if (pendingSeek != null && now() - pendingSeek.requestedAt >= 20000) { fail(new PlaybackFailure('seekTimeout').message); return }
       state.seeking = raw.seeking === true || pendingSeek != null
       state.seekable = raw.seekable === true
+      if (discSeek && raw.loadedFiles) {
+        const step = discSeek
+        discSeek = null
+        const target = discSeekPosition(step.offset, state.duration ?? step.duration)
+        if (target == null || (target > 0 && !state.seekable)) {
+          state.discNotice = '此分盘暂不能定位，已暂停在开头'
+        } else {
+          if (target > 0) seek(target)
+          if (!step.paused) commandNative({ kind: 'pause', paused: false })
+        }
+      }
       state.volume = finite(raw.volume) ?? state.volume; state.muted = raw.mute ?? false; state.speed = finite(raw.speed) ?? state.speed
       state.subtitleDelay = finite(raw['sub-delay']); state.subtitleSize = finite(raw['sub-font-size'])
       state.tracks = tracks(raw)
@@ -344,6 +457,10 @@ export function createPlaybackSession(deps: Dependencies) {
           if (source === activeSource) fail(playbackFailure(error, 'identity').message)
         }).finally(() => { if (validation === check) validation = null })
         validation = check
+      }
+      if (state.phase === 'ended' && (previousPhase === 'playing' || previousPhase === 'buffering')
+        && !wasSeeking && !state.seeking && state.resumePosition == null && state.autoAdvance && activeSource.disc) {
+        void changeDisc(state)
       }
       if (snapshot === state) publish()
     },

@@ -1,0 +1,135 @@
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.controls > button,
+.heading > button,
+.list > button,
+.dialog > .toggle {
+  min-width: 48px;
+  min-height: 48px;
+  white-space: nowrap;
+}
+
+.icon {
+  width: 18px;
+  height: 18px;
+}
+
+.dialog {
+  width: min(340px, calc(100% - 32px));
+  max-height: calc(100dvh - 48px);
+  overflow: hidden;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+}
+
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dialog::backdrop {
+  background: color-mix(in srgb, var(--surface-base) 72%, transparent);
+}
+
+.heading,
+.dialog > .toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+
+.heading > h2 {
+  margin: 0;
+  padding-inline-start: 12px;
+  font-size: 17px;
+}
+
+.heading > button,
+.list > button,
+.dialog > .toggle {
+  border-color: transparent;
+  background: transparent;
+}
+
+.list {
+  display: grid;
+  gap: 4px;
+  margin: 0 -4px;
+  padding: 4px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.list > button {
+  justify-content: flex-start;
+}
+
+.list > button[aria-pressed='true'] {
+  background: var(--surface-selected);
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.mark {
+  display: inline-flex;
+  width: 18px;
+}
+
+.time {
+  margin-inline-start: auto;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.dialog > .toggle {
+  position: relative;
+  padding-block: 8px;
+}
+
+.toggle::before {
+  content: '';
+  position: absolute;
+  inset: -6px 10px auto;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.toggle > span {
+  display: flex;
+  width: 38px;
+  padding: 3px;
+  border-radius: 16px;
+  background: var(--text-muted);
+}
+
+.toggle > span::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--surface-panel);
+}
+
+.toggle[aria-checked='true'] > span {
+  background: var(--text-accent);
+  justify-content: flex-end;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .heading > button:hover,
+  .list > button:where(:enabled):hover,
+  .dialog > .toggle:hover {
+    background: var(--surface-control-hover);
+  }
+}

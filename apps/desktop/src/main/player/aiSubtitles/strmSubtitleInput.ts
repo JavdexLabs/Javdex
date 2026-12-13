@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { createServer, request as requestHttp, type IncomingMessage, type ServerResponse } from 'node:http'
 import { request as requestHttps } from 'node:https'
 import { pipeline } from 'node:stream/promises'
-import { strmPlaybackUrl } from '../strmPlayback'
+import { playbackStreamUrl } from '../strmPlayback'
 
 const redirects = new Set([301, 302, 303, 307, 308])
 const responseHeaders = ['content-type', 'content-length', 'accept-ranges', 'content-range', 'etag', 'last-modified'] as const
@@ -19,21 +19,21 @@ async function readMedia(url: URL, method: string, headers: Record<string, strin
     if (!redirects.has(upstream.statusCode ?? 0)) return upstream
     upstream.destroy()
     if (!upstream.headers.location) break
-    url = new URL(strmPlaybackUrl(new URL(upstream.headers.location, url).href))
+    url = new URL(playbackStreamUrl(new URL(upstream.headers.location, url).href))
   }
-  throw new Error('STRM 重定向无效')
+  throw new Error('视频流重定向无效')
 }
 
 export async function assertSeekableStrm(locator: string, signal: AbortSignal): Promise<void> {
   try {
-    const response = await readMedia(new URL(strmPlaybackUrl(locator)), 'GET', { range: 'bytes=1-1', 'accept-encoding': 'identity' }, signal)
+    const response = await readMedia(new URL(playbackStreamUrl(locator)), 'GET', { range: 'bytes=1-1', 'accept-encoding': 'identity' }, signal)
     response.destroy()
     if (response.statusCode !== 206 || !/^bytes 1-1\/[1-9]\d*$/i.test(response.headers['content-range'] ?? '')) {
       throw new Error('无有效的字节范围响应')
     }
   } catch {
     signal.throwIfAborted()
-    throw new Error('STRM 直链不可定位，请检查访问权限、证书和字节范围支持')
+    throw new Error('视频流不可定位，请检查访问权限、证书和字节范围支持')
   }
 }
 
@@ -61,10 +61,10 @@ async function forwardMedia(url: URL, method: 'GET' | 'HEAD', request: IncomingM
   await pipeline(upstream, response)
 }
 
-/** Keep the STRM URL in the main process and let the audio tools read only the scoped local URL. */
+/** Keep the stream URL in the main process and let the audio tools read only the scoped local URL. */
 export async function withStrmSubtitleInput<T>(locator: string, signal: AbortSignal, read: (input: string) => Promise<T>): Promise<T> {
   signal.throwIfAborted()
-  const url = new URL(strmPlaybackUrl(locator))
+  const url = new URL(playbackStreamUrl(locator))
   const route = `/${randomUUID()}/media`
   const server = createServer((request, response) => {
     const address = server.address()

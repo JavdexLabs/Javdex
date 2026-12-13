@@ -10,6 +10,7 @@ import { UI_ICON } from '../../components/iconDefaults'
 import { useToast } from '../../components/Toast'
 import { useDesktopSession } from '../../desktop/DesktopSessionContext'
 import { moveMenuItemFocus } from '../../lib/menuNavigation'
+import { scanCompletionNotice } from '../../mediaLibraryScanState'
 import { canRunMediaLibraryScan } from '../../mediaLibrarySettingsState'
 import { scanKeys } from '../../query/queryKeys'
 import styles from './LibraryActionsMenu.module.css'
@@ -78,13 +79,8 @@ export default function LibraryActionsMenu({ library, disabled, onSettings }: {
     toast.show(`正在扫描${name}，可在任务中心查看进度`, 'info', key)
     try {
       const result = await api.scan.run(library.id)
-      if (result.cancelled) {
-        toast.show(`${name}扫描已取消`, 'info', key)
-      } else if (result.failed || result.offlineFolders.length) {
-        toast.show(`${name}扫描结束，部分文件或目录未能处理，请在任务中心查看详情`, 'info', key)
-      } else {
-        toast.show(cleanupOnly ? `${name}清理完成` : `${name}扫描完成，新导入 ${result.imported} 部`, 'success', key)
-      }
+      const notice = scanCompletionNotice(library, result)
+      toast.show(notice.message, notice.tone, key)
     } catch (error) {
       toast.show(`${name}扫描失败，${error instanceof Error ? error.message : String(error)}`, 'error', key)
     } finally {

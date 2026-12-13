@@ -58,6 +58,8 @@ export const videoSchema = z.object({
   version_count: z.number().optional(),
   default_edition: z.string().nullable().optional(),
   default_projection: z.string().nullable().optional(),
+  default_quality: z.string().nullable().optional(),
+  has_other_decensored: z.boolean().optional(),
   personal: z.boolean().optional(),
   id: z.number(),
   code: z.string(),
@@ -96,6 +98,7 @@ export const videoSchema = z.object({
 export const videoCardSchema = videoSchema.pick({
   personal: true,
   original_censorship: true, version_count: true, default_edition: true, default_projection: true,
+  default_quality: true, has_other_decensored: true,
   id: true, code: true, title: true, cover_path: true, scraped_status: true,
   has_pending_scrape: true, resource_kinds: true, is_favorite: true, is_watch_later: true
 }).extend({

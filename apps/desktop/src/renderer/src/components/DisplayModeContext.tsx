@@ -1,5 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  DEFAULT_VIDEO_BADGES,
+  normalizeVideoBadges,
+  type VideoBadgeSettings,
   normalizeCoverDisplayMode,
   normalizeCoverSizePreset,
   normalizeListLoadMode,
@@ -23,8 +26,8 @@ interface DisplayModeCtx {
   listPageSize: ListPageSize
   setListPageSize: (size: ListPageSize) => void
   persistListPageSize: (size: ListPageSize) => Promise<boolean>
-  showResourceTypeBadges: boolean
-  syncResourceTypeBadges: (show: boolean) => void
+  videoBadges: VideoBadgeSettings
+  syncVideoBadges: (patch: Partial<VideoBadgeSettings>) => void
 }
 
 const LEGACY_STORAGE_KEY = 'coverDisplayMode'
@@ -39,8 +42,8 @@ const Ctx = createContext<DisplayModeCtx>({
   listPageSize: 100,
   setListPageSize: () => {},
   persistListPageSize: async () => true,
-  showResourceTypeBadges: false,
-  syncResourceTypeBadges: () => {}
+  videoBadges: DEFAULT_VIDEO_BADGES,
+  syncVideoBadges: () => {}
 })
 
 export function useDisplayMode(): DisplayModeCtx {
@@ -125,7 +128,7 @@ export function DisplayModeProvider({ children }: { children: ReactNode }): JSX.
   const [coverSize, , loadCoverSize, persistCoverSize] = useSavedPreference<CoverSizePreset>('md', saveCoverSize, reportCoverError)
   const [listPageSize, setListPageSize, loadPageSize, persistListPageSize] = useSavedPreference<ListPageSize>(100, savePageSize)
   const [listLoadMode, setListLoadModeState] = useState<ListLoadMode>('scroll')
-  const [showResourceTypeBadges, setShowResourceTypeBadges] = useState(false)
+  const [badgeOverrides, setBadgeOverrides] = useState<Partial<VideoBadgeSettings>>({})
   const touchedLoadMode = useRef(false)
 
   useEffect(() => {
@@ -134,7 +137,8 @@ export function DisplayModeProvider({ children }: { children: ReactNode }): JSX.
       .get()
       .then(async (settings) => {
         if (!active) return
-        setShowResourceTypeBadges(settings.showVideoResourceTypeBadges)
+        // A save from Appearance may finish before the initial read.
+        setBadgeOverrides(current => ({ ...normalizeVideoBadges(settings), ...current }))
         loadCoverSize(normalizeCoverSizePreset(settings.coverSizePreset))
         loadPageSize(normalizeListPageSize(settings.listPageSize))
         if (!touchedLoadMode.current) setListLoadModeState(normalizeListLoadMode(settings.listLoadMode))
@@ -153,10 +157,7 @@ export function DisplayModeProvider({ children }: { children: ReactNode }): JSX.
         clearLegacyCoverMode()
         loadCoverMode(fromSettings)
       })
-      .catch(() => {
-        if (!active) return
-        setShowResourceTypeBadges(false)
-      })
+      .catch(() => { /* Retain defaults and any already saved changes. */ })
     return () => {
       active = false
     }
@@ -167,8 +168,8 @@ export function DisplayModeProvider({ children }: { children: ReactNode }): JSX.
     setListLoadModeState(normalizeListLoadMode(next))
   }, [])
 
-  const syncResourceTypeBadges = useCallback((show: boolean): void => {
-    setShowResourceTypeBadges(show)
+  const syncVideoBadges = useCallback((patch: Partial<VideoBadgeSettings>): void => {
+    setBadgeOverrides(current => ({ ...current, ...patch }))
   }, [])
 
   useEffect(() => {
@@ -195,8 +196,8 @@ export function DisplayModeProvider({ children }: { children: ReactNode }): JSX.
         listPageSize,
         setListPageSize,
         persistListPageSize,
-        showResourceTypeBadges,
-        syncResourceTypeBadges
+        videoBadges: { ...DEFAULT_VIDEO_BADGES, ...badgeOverrides },
+        syncVideoBadges
       }}
     >
       {children}

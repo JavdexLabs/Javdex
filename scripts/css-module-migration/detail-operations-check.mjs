@@ -49,14 +49,8 @@ export async function checkDetailOperations({ page, name, width, theme, output }
       return tail.toString().endsWith('.mp4') && tail.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1
     }), 'The filename extension stays visible')
   }
-  const switchSource = source.getByRole('button', { name: '切换资源（3）', exact: true })
-  assert.equal(await source.getByRole('button').count(), last ? 0 : 1)
+  assert.equal(await source.getByRole('button').count(), 0)
   await snapshot('page')
-  if (!last) {
-    await switchSource.press('Enter')
-    const resources = page.getByRole('region', { name: '影片资源', exact: true })
-    assert.ok(await resources.evaluate(node => node === document.activeElement), 'Resource switching focuses the list')
-  }
   if (last) {
     if (!strm) {
       const playButtons = [
@@ -127,17 +121,17 @@ export async function checkDetailOperations({ page, name, width, theme, output }
     await dialog.getByRole('button', { name: '取消', exact: true }).click()
     await page.getByRole('button', { name: '关闭', exact: true }).click()
 
-    await resourceMenu(0, '编辑标签')
-    dialog = page.getByRole('dialog', { name: /^编辑本地资源/ })
-    const label = dialog.getByRole('textbox')
-    await label.fill('新的本地资源标签')
+    await resourceMenu(0, '编辑名称')
+    dialog = page.getByRole('dialog', { name: /^编辑资源名称/ })
+    const resourceName = dialog.getByRole('textbox', { name: '资源名称' })
+    await resourceName.fill('制作特辑')
     await snapshot('label-draft')
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
     await page.waitForFunction(() => window.lastDetailCommand?.name === 'label')
-    assert.deepEqual(await page.evaluate(() => window.lastDetailCommand.input), [3, 1, 11, '新的本地资源标签'])
+    assert.deepEqual(await page.evaluate(() => window.lastDetailCommand.input), [3, 1, 11, '制作特辑'])
     await snapshot('label-busy')
     await rejectCommand()
-    assert.equal(await label.inputValue(), '新的本地资源标签')
+    assert.equal(await resourceName.inputValue(), '制作特辑')
     await snapshot('label-error')
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
     await page.evaluate(() => window.resolveDetailCommand(true))

@@ -20,6 +20,7 @@ export interface SharedTextureProducer {
   nextFrame(): unknown
   requestSelfTest(): void
   releaseFrame(sequence: number): void
+  captureCover?(): Promise<Buffer>
   command(args: string[], generated?: boolean): void
   generatedSubtitles(operation: 'update' | 'visible' | 'clear', document: string, visible: boolean, revision: number): void
   state(): NativePlaybackState
@@ -281,6 +282,7 @@ export function createNativeSharedTextureBridge(native: SharedTextureProducer, w
       if (requested !== value) waitingSince = value ? Date.now() : null
       requested = value; visibility()
     },
+    captureCover: () => native.captureCover!(),
     command(args: string[], generated = false): void {
       native.command(args, generated)
       if (!generated && (['loadfile', 'seek', 'stop'].includes(args[0]) || args[0] === 'set' && ['pause', 'speed'].includes(args[1]))) flush()

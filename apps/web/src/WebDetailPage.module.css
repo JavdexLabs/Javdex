@@ -72,11 +72,16 @@
   overflow-wrap: anywhere;
 }
 
-.playerShell {
+.playerShell:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 12px;
   margin-bottom: 16px;
 }
 
-.playerShell video {
+.playerShell > video {
+  grid-column: 1 / -1;
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;
@@ -87,14 +92,6 @@
 
 .playerCaption {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  margin-top: 10px;
-}
-
-.playing {
-  display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 3px;
   font-size: 13px;
@@ -103,29 +100,33 @@
   overflow-wrap: anywhere;
 }
 
-.version {
-  color: var(--text-primary);
-  font-weight: 600;
+.playerShell:fullscreen {
+  grid-template-rows: minmax(0, 1fr) auto;
+  padding: 0 12px max(10px, env(safe-area-inset-bottom));
+  background: var(--surface-panel);
 }
 
-.disc {
-  display: inline-block;
-  margin-right: 6px;
-  color: var(--text-accent);
-  font-variant-numeric: tabular-nums;
+.playerShell:fullscreen > video {
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+}
+
+.playerShell:fullscreen > .playerCaption {
+  min-width: 0;
+  max-height: 4em;
+  overflow: hidden;
+}
+
+.notice {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 13px;
 }
 
 .filename {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.nextPart[data-variant] {
-  min-height: 48px;
-  padding-inline: 12px;
-  color: var(--text-accent);
-  font-size: 14px;
   white-space: nowrap;
 }
 

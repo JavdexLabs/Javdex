@@ -3,6 +3,7 @@ import { modelState } from '../ui-regression/local-models.mjs'
 import { createRoot } from 'react-dom/client'
 import { createHashRouter, RouterProvider } from 'react-router-dom'
 import { DEFAULT_SETTINGS } from '@shared/settingsTypes'
+import { DEFAULT_MODEL_CONTEXT_TOKENS } from '@shared/modelManagementTypes'
 import { EMPTY_DESKTOP_SESSION } from '@shared/desktop/session'
 import { DESKTOP_CAPABILITY_ACTIONS } from '@shared/desktop/capabilities'
 import { DEFAULT_MEDIA_LIBRARY_CONFIG } from '@shared/mediaLibraryTypes'
@@ -47,12 +48,15 @@ const videos = Array.from({ length: 48 }, (_, index) => ({
   preferredLibraryId: 3, membershipAddedAt: '2026-09-30',
   libraries: [{ libraryId: 3, name: library.name, icon: library.icon, color: library.color }]
 }))
+const playlistVideos = videos.map(video => video.id === 2
+  ? { ...video, personal: true, code: '', title: '海边散步', scraped_status: 0, release_date: null }
+  : video)
 const actresses = Array.from({ length: 96 }, (_, index) => ({
   id: index + 1, main_name: `样式验收演员 ${index + 1}：长名称`, avatar_path: null,
   gender: index % 2 ? 'male' : 'female', scraped_status: index % 3, video_count: index + 1,
   revision: 1, avatar_fingerprint: null
 }))
-const overview = { videos: { total: 48, scraped: 16, unscraped: 16, failed: 16 },
+const overview = { videos: { total: 455, personal: 55, eligible: 400, scraped: 400, unscraped: 0, failed: 0 },
   actresses: { total: 96, female: 48, male: 48, scraped: 32, unscraped: 32, failed: 32 },
   playlists: 4, tags: 0, galleryAssets: 0, facets: { directors: 4, makers: 4, publishers: 4, series: 4 } }
 const classifications = Array.from({ length: 48 }, (_, index) => ({ id: index + 1,
@@ -102,9 +106,6 @@ const scanGroup = { id: 11, libraryId: 3, normalizedCode: 'FIX-001', revision: 1
     filePath: `/fixture/扫描资料/较长中文目录/用于检查资源归属与路径换行/FIX-001-${index + 1}.mp4`,
     sourceKind: 'local', targetKind: null, targetDisplay: null, displayName: `FIX-001-合成资源-${index + 1}.mp4`,
     sizeBytes: 2147483648, durationSeconds: 7200, fileMtimeMs: null })) }
-const resourceIdentity = { id: 12, libraryId: 3, rootId: 1, sourceKind: 'local', targetKind: null,
-  targetDisplay: null, displayName: 'FIX-001-待确认番号的较长文件名.mp4', filenameCode: 'FIX-001',
-  nfoCode: 'NFO-002', revision: 1, createdAt: '2026-09-30', updatedAt: '2026-09-30' }
 const pendingScrape = { id: 21, videoId: 1, revision: 1, selectedFields: ['title', 'summary'],
   applicableFields: ['title', 'summary'], updateMode: 'fillEmpty', warnings: [],
   createdAt: '2026-09-30', updatedAt: '2026-09-30', stagedBytes: 0,
@@ -126,8 +127,7 @@ const conflictGroup = { status: 'conflict', normalizedName: '合成共享名称'
     fieldImpacts: [], fieldImpactsWhenAssignedToCandidate: [], willApplyAfterDecision: true,
     remainingConflictCountAfterDecision: 0 }] }
 const scanQueue = [
-  { id: 11, libraryId: 3, revision: 1, label: 'FIX-001', kind: 'group', resourceCount: 8 },
-  { id: 12, libraryId: 3, revision: 1, label: 'FIX-001 / NFO-002', kind: 'identity', displayName: resourceIdentity.displayName }
+  { id: 11, libraryId: 3, revision: 1, label: 'FIX-001', kind: 'group', resourceCount: 8 }
 ]
 const scrapeQueue = [{ id: 21, videoId: 1, revision: 1, code: 'FIX-001', candidateCount: 4, sourceCount: 1, stagedCoverPath: null }]
 const conflictQueue = [{ normalizedName: conflictGroup.normalizedName, displayName: conflictGroup.displayName,
@@ -176,6 +176,8 @@ const definitions = {
   desktop: { pointerTiming: async () => ({ doubleClickMs: 500, source: 'chromium' }) },
   metadataTranslation: { onApplied: subscribe, list: async () => ({ attention: 0 }) },
   playback: { observation: async () => ({ snapshot: null, revision: 0 }), onChanged: subscribe,
+    probeResolution: async command => command.action === 'cancel' ? null
+      : new Promise(resolve => { window.fixtureFinishResolution = resolve }),
     onAiSubtitleChanged: subscribe, subtitleTasks: async () => ({ tasks: [], error: null }) },
   recentPlayback: { onChanged: subscribe, metadata: async () => ({ id: 0, name: '最近播放',
     local_kind: 'recently_played', system_kind: null, video_count: 0, contains_video: false,
@@ -207,10 +209,11 @@ const definitions = {
       assignments: ['app-default', 'plugin-developer', 'library-curator'].map(workloadId => ({
         workloadId, model: workloadId === 'app-default' ? { mode: 'explicit', modelRef: '' } : { mode: 'inherit-default' },
         runtime: { thinkingLevel: 'medium', maxTokens: 0, timeoutMs: 120000 },
-        limits: { maxTurns: 0, maxContextTokens: 128000 }, resolution: { ready: false, reason: '未配置模型' }
+        limits: { maxTurns: 0, maxContextTokens: DEFAULT_MODEL_CONTEXT_TOKENS }, resolution: { ready: false, reason: '未配置模型' }
       })) }
     } },
   videos: { list: async (_scope, query) => catalog(videos, query), years: async () => [2026],
+    organize: async () => true,
     get: async (_scope, id) => detail({ ...videoDetail, id, external_stats: id === videoDetail.id ? videoDetail.external_stats : [],
       resources: videoDetail.resources.map(resource => ({ ...resource, video_id: id })) },
       scenario === 'stack-video' && id === 2 ? state : catalogState) },
@@ -218,7 +221,7 @@ const definitions = {
     metadata: async () => detail({ id: 1, generation: 1, revision: 1,
       name: '样式验收清单详情：较长中文名称', description: '用于检查真实清单详情与连续影片列表。',
       preview_cover_path: null, cover_path: null, links: [], created_at: '2026-09-30', updated_at: null }),
-    videoPage: async (_id, query) => videoPage(query) },
+    videoPage: async (_id, query) => videoPage(query, playlistVideos) },
   directors: { page: async query => catalog(classifications, query), get: async () => detail(classificationDetail) },
   series: { page: async query => catalog(classifications, query), get: async () => detail(classificationDetail) },
   organizations: { page: async query => catalog(classifications, query), get: async () => detail(classificationDetail) },
@@ -248,7 +251,7 @@ const definitions = {
     onAvatarAutoCropRequest: subscribe, batchCount: async () => 48 },
   scan: { getActive: async () => [], pagePendingQueue: async query => catalog(pendingScenario ? scanQueue : [], query, {}, pendingScenario ? 'ready' : catalogState),
     countPendingQueue: async () => pendingScenario ? scanQueue.length : 0,
-    getPendingGroup: async () => detail(scanGroup), getPendingIdentity: async () => detail(resourceIdentity),
+    getPendingGroup: async () => detail(scanGroup),
     getAuditHeader: async () => null, onProgress: subscribe, onStateChanged: subscribe },
   batchScrape: { getState: async () => ({ kind: null, progress: null, recoverable: true }) },
   assetCrypto: { onProgress: subscribe, setEnabled: forbidWrite },
@@ -273,8 +276,8 @@ const definitions = {
   webAccess: { status: async () => ({ enabled: false, running: false, port: 8096, username: 'viewer',
     hasPassword: false, urls: [], devices: [], players: [], pairingUntil: 0, pairingActivity: [], sessions: 0, error: null }) }
 }
-if (scenario === 'catalog-disconnected') {
-  let sessionState = 'disconnected'
+if (scenario === 'catalog-disconnected' || scenario === 'catalog-remote') {
+  let sessionState = scenario === 'catalog-remote' ? 'available' : 'disconnected'
   let generation = 2
   let catalogId = 'fixture'
   let nextCatalogId = catalogId

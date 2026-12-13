@@ -61,7 +61,7 @@ import type {
 } from '../../../../packages/contracts/src/nfoExportIpcContract'
 import type { GlobalSearchInput, HomeDiscoveryInput } from '../../../../packages/contracts/src/catalogTypes'
 import type { CatalogScope, CreateMediaLibraryInput } from '../../../../packages/contracts/src/mediaLibraryTypes'
-import type { MigrateMediaLibraryRootInput } from '../../../../packages/contracts/src/mediaLibraryTypes'
+import type { ConfirmMediaLibraryRootRemountInput, MigrateMediaLibraryRootInput } from '../../../../packages/contracts/src/mediaLibraryTypes'
 import type { ExpectedVersions } from '../../../../packages/contracts/src/protocol/versions'
 import type {
   LastVideoResourceRemovalMode,
@@ -102,7 +102,6 @@ import type {
 import type { PendingVideoScrapeConfirmInput, PendingVideoScrapePageQuery } from '../../../../packages/contracts/src/videoScrapeTypes'
 import type {
   LibraryScanEvent,
-  PendingResourceIdentityResolution,
   PendingScanGroupResolution
 } from '../../../../packages/contracts/src/libraryTypes'
 import type { BatchProgress } from '../../../../packages/contracts/src/batchScrapeTypes'
@@ -242,7 +241,7 @@ const api = {
   mediaLibraries: {
     list: (input?: MediaLibraryListInput) =>
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_LIST, input),
-    get: (libraryId: number, candidateOffset?: number) => invokeMediaLibrary(IPC.MEDIA_LIBRARY_GET, libraryId, candidateOffset),
+    get: (libraryId: number) => invokeMediaLibrary(IPC.MEDIA_LIBRARY_GET, libraryId),
     browseMount: (input: BrowseMediaMountInput) =>
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_MOUNT_BROWSE, input),
     create: (input: CreateMediaLibraryInput) =>
@@ -250,8 +249,6 @@ const api = {
     onPersonalCoversChanged: (cb: (libraryId: number) => void) => onAppEvent(IPC.PERSONAL_COVERS_CHANGED, cb),
     personalCovers: (input: import('@shared/mediaLibraryTypes').PersonalCoverCommand) =>
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_PERSONAL_COVERS, input),
-    reviewFiles: (input: import('@shared/mediaLibraryTypes').PersonalReview & { libraryId: number }) =>
-      invokeMediaLibrary(IPC.MEDIA_LIBRARY_REVIEW_FILES, input),
     update: (input: UpdateMediaLibraryInput) =>
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_UPDATE, input),
     updateConfig: (input: UpdateMediaLibraryConfigInput) =>
@@ -266,6 +263,10 @@ const api = {
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_ROOT_REMOVE_PREVIEW, input),
     cancelRootRemoval: (input: CancelMediaLibraryRootRemovalInput) =>
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_ROOT_REMOVE_CANCEL, input),
+    previewRootRemount: (input: { libraryId: number; rootId: number }) =>
+      invokeMediaLibrary(IPC.MEDIA_LIBRARY_ROOT_REMOUNT_PREVIEW, input),
+    confirmRootRemount: (input: ConfirmMediaLibraryRootRemountInput) =>
+      invokeMediaLibrary(IPC.MEDIA_LIBRARY_ROOT_REMOUNT_CONFIRM, input),
     previewRootMigration: (input: MediaLibraryRootMigrationPreviewInput) =>
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_ROOT_MIGRATE_PREVIEW, input),
     migrateRoot: (input: MigrateMediaLibraryRootInput) =>
@@ -407,26 +408,12 @@ const api = {
     pagePendingQueue: (query: PendingScanQueueQuery) => invokeApp(IPC.PENDING_SCAN_QUEUE_PAGE, query),
     countPendingQueue: (libraryId?: number) => invokeApp(IPC.PENDING_SCAN_QUEUE_COUNT, libraryId),
     getPendingGroup: (libraryId: number, groupId: number) => invokeApp(IPC.PENDING_SCAN_GET, libraryId, groupId),
-    getPendingIdentity: (libraryId: number, identityId: number) => invokeApp(IPC.PENDING_RESOURCE_IDENTITY_GET, libraryId, identityId),
     listPending: (libraryId: number) => invokeApp(IPC.PENDING_SCAN_LIST, libraryId),
     resolvePending: (
       libraryId: number,
       groupId: number,
       resolution: PendingScanGroupResolution
     ) => invokeApp(IPC.PENDING_SCAN_RESOLVE, libraryId, groupId, resolution),
-    listPendingResourceIdentities: (libraryId: number) =>
-      invokeApp(IPC.PENDING_RESOURCE_IDENTITY_LIST, libraryId),
-    resolvePendingResourceIdentity: (
-      libraryId: number,
-      identityId: number,
-      resolution: PendingResourceIdentityResolution
-    ) =>
-      invokeApp(
-        IPC.PENDING_RESOURCE_IDENTITY_RESOLVE,
-        libraryId,
-        identityId,
-        resolution
-      ),
     onProgress: (cb: (event: LibraryScanProgressEvent) => void) =>
       onAppEvent(IPC.SCAN_PROGRESS, cb),
     onStateChanged: (cb: (event: LibraryScanEvent) => void) =>
@@ -483,7 +470,8 @@ const api = {
         resourceId,
         label
       ),
-    organize: (plan: import('@shared/playbackVersions').PlaybackPlan) => invokeVideo(IPC.VIDEO_ORGANIZE, plan),
+    organize: (plan: import('@shared/playbackVersions').PlaybackPlan, expectedVersions: ExpectedVersions) =>
+      invokeVideo(IPC.VIDEO_ORGANIZE, plan, expectedVersions),
     setPrimaryResource: (libraryId: number, videoId: number, resourceId: number) =>
       invokeVideo(IPC.VIDEO_RESOURCE_SET_PRIMARY, libraryId, videoId, resourceId),
     removeResource: (
@@ -884,6 +872,9 @@ const api = {
     open: (target: import('@shared/desktop/playback').PlaybackTarget) => invokeApp(IPC.PLAYBACK_OPEN, target),
     snapshot: async () => (await invokeApp(IPC.PLAYBACK_SNAPSHOT)).snapshot,
     observation: () => invokeApp(IPC.PLAYBACK_SNAPSHOT),
+    probeResolution: (command: import('@shared/desktop/playback').ResolutionProbeCommand) =>
+      invokeApp(IPC.PLAYBACK_PROBE_RESOLUTION, command),
+    coverFrame: (command: import('@shared/desktop/playback').CoverFrameCommand) => invokeApp(IPC.PLAYBACK_COVER_FRAME, command),
     control: (sessionId: string, command: import('@shared/desktop/playback').PlaybackControl) => invokeApp(IPC.PLAYBACK_CONTROL, sessionId, command),
     viewport: (viewport: import('@shared/desktop/playback').PlaybackViewport) => invokeApp(IPC.PLAYBACK_VIEWPORT, viewport),
     subtitle: (sessionId: string) => invokeApp(IPC.PLAYBACK_SUBTITLE, sessionId),

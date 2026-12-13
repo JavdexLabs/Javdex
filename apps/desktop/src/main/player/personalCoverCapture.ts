@@ -3,25 +3,27 @@ import path from 'node:path'
 import { app, utilityProcess } from 'electron'
 import sharp from 'sharp'
 import { isPersonalCoverSource } from './personalCoverSource'
+import { isDecoderStream } from './strmPlayback'
 import { runtimePath } from './playbackHostFactory'
 
 const maxBytes = 1280 * 1280 * 4 + 4
 
-export async function encodePersonalCover(data: Buffer): Promise<Buffer | null> {
+export async function encodePersonalCover(data: Buffer, thumbnail = false): Promise<Buffer | null> {
   if (!data.length) return null
   if (data.length < 4 || data.length > maxBytes) throw new Error('取帧大小无效')
   const width = data.readUInt16BE(0)
   const height = data.readUInt16BE(2)
   if (!width || !height || width > 1280 || height > 1280 || data.length !== width * height * 4 + 4)
     throw new Error('取帧尺寸无效')
-  return sharp(data.subarray(4), { raw: { width, height, channels: 4 } })
-    .jpeg({ quality: 85 })
-    .toBuffer()
+  const image = sharp(data.subarray(4), { raw: { width, height, channels: 4 } })
+  if (thumbnail) image.resize(256, 256, { fit: 'inside', withoutEnlargement: true })
+  return image.jpeg({ quality: 85 }).toBuffer()
 }
 
-export async function capturePersonalCover(file: string, signal: AbortSignal): Promise<Buffer | null> {
+export async function capturePersonalCover(file: string, signal: AbortSignal, mode: 'file' | 'stream' = 'file'): Promise<Buffer | null> {
   signal.throwIfAborted()
-  if (!isPersonalCoverSource(file)) throw new Error('无效的取帧来源')
+  const stream = mode === 'stream'
+  if (stream ? !isDecoderStream(file) : !isPersonalCoverSource(file)) throw new Error('无效的取帧来源')
   const bytes = await new Promise<Buffer>((resolve, reject) => {
     let settled = false
     let kill: (() => void) | undefined
@@ -39,7 +41,7 @@ export async function capturePersonalCover(file: string, signal: AbortSignal): P
     signal.addEventListener('abort', abort, { once: true })
     try {
       if (process.platform === 'linux') {
-        const child = spawn(runtimePath(), ['--personal-cover'], { stdio: ['pipe', 'pipe', 'ignore'] })
+        const child = spawn(runtimePath(), [stream ? '--personal-stream-cover' : '--personal-cover'], { stdio: ['pipe', 'pipe', 'ignore'] })
         kill = () => {
           if (child.exitCode === null) child.kill('SIGKILL')
         }
@@ -58,7 +60,7 @@ export async function capturePersonalCover(file: string, signal: AbortSignal): P
       } else {
         const child = utilityProcess.fork(
           path.join(app.getAppPath(), 'out/main/personalCoverHost.js'),
-          [runtimePath()],
+          [runtimePath(), stream ? 'streamCapture' : 'capture'],
           { serviceName: 'Javdex Cover', stdio: 'ignore' }
         )
         kill = () => {

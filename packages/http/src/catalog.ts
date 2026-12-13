@@ -1,4 +1,4 @@
-import { groupPlayback, playbackTitle } from '@shared/playbackVersions'
+import { groupPlayback, playbackTags, playbackTitle } from '@shared/playbackVersions'
 import path from 'node:path'
 import type { ImageThumbnailSize } from '@shared/imageVariants'
 import type Database from 'better-sqlite3'
@@ -14,7 +14,7 @@ import { isPersonalVideo } from '@library/db/playbackVersions'
 import { getVideoDetail } from '@library/db/videoRepo'
 import { createHomeDiscoveryRepo } from '@library/db/homeDiscoveryRepo'
 import { createAuthorizedMediaLibraryRootFileInspector } from '@library/scan/mediaLibraryRootFileGuard'
-import { inspectManagedSubtitleAnchor } from '@library/scan/subtitleAnchor'
+import { inspectManagedMediaAnchor } from '@library/scan/managedMediaAnchor'
 import { mediaAssetStore } from '@library/mediaAssetStore'
 import { VIDEO_MIMES, WebError } from './http'
 
@@ -181,7 +181,7 @@ export class WebCatalog {
         const title = playbackTitle(group, index)
         return group.map((row,i) => {
           const next = group[i+1]
-          return { row, versionTitle: title,
+          return { row, versionGroupId: group[0].id, versionTitle: title,
             nextPartId: next && !next.is_missing && next.part_number === (row.part_number ?? 1)+1 ? next.id : null }
         })
       }))
@@ -203,7 +203,7 @@ export class WebCatalog {
         .filter((a) => a.type === 'sample' && a.local_path)
         .slice(0, 80)
         .map((a) => `/api/videos/${id}/images/${a.id}`),
-      resources: ordered.map(({row: r, versionTitle, nextPartId}, index) => {
+      resources: ordered.map(({row: r, versionGroupId, versionTitle, nextPartId}, index) => {
         const target = r.kind === 'direct' ? externalTarget(r.locator) : null
         const mime =
           VIDEO_MIMES[
@@ -224,7 +224,7 @@ export class WebCatalog {
         return {
           id: r.id,
           libraryId: r.library_id,
-          versionTitle, partNumber: r.part_number ?? null, nextPartId,
+          versionGroupId, versionTitle, versionTags: playbackTags(video, r), partNumber: r.part_number ?? null, nextPartId,
           isPrimary: Boolean(r.is_primary),
           name: r.display_name?.trim() || (r.kind === 'local' ? r.locator.split(/[\\/]/).pop() : null) || `资源 ${index + 1}`,
           kind: r.kind,
@@ -285,7 +285,7 @@ export class WebCatalog {
     if (options?.strm && isHttpStrmResource(resource)) {
       const redirect = externalTarget(resource.locator)
       if (!redirect) throw new WebError(404, 'STRM 资源暂不可用')
-      const { file, stat } = inspectManagedSubtitleAnchor(resource)
+      const { file, stat } = inspectManagedMediaAnchor(resource)
       return { file, stat, mime: 'application/octet-stream', redirect } as const
     }
     if (resource.kind === 'direct' && !download) {

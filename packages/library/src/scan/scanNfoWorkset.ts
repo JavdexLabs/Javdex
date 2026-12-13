@@ -8,10 +8,7 @@ import type { DirectoryVideoIdentitySummary } from '@library/nfo/directoryVideoI
 export interface ScanNfoPreflight {
   artworkOnly?: boolean
   anchor: LocalNfoAnchor
-  filenameCode: string | null
-  nfoCode: string | null
   effectiveCode: string | null
-  identityConflict: boolean
   inspection: LocalNfoIdentityInspection
 }
 export interface ScanNfoVideoBatch { code: string; anchors: LocalNfoAnchor[] }
@@ -199,7 +196,7 @@ function workset(storage: Storage, roots: readonly Readonly<MediaLibraryRoot>[],
       const row = storage.preflightGet(key)
       if (!row) return
       const value = JSON.parse(row.body) as Body
-      if (value.identityConflict || (value.inspection.status !== 'found' && !value.artworkOnly)) return
+      if (value.inspection.status !== 'found' && !value.artworkOnly) return
       storage.transaction(() => storage.enqueue(videoId, encodedCode, key))
     }) },
     sealQueue() { checked(() => { mutate('queue'); state = 'sealed' }) },

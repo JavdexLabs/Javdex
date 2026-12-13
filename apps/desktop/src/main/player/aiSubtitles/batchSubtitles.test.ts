@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { CatalogBackend } from '../../application/catalogBackend'
 import type { AiRuntimePaths } from '../../services/localModels/runtimeInstaller'
+import { batchSubtitleSubmitArgs } from '../playbackSchemas'
 import { createPlaybackSourceResolver } from '../playbackSource'
 import { createBatchSubtitles, suggestedSubtitleAudio } from './batchSubtitles'
 import { subtitleOutputPath } from './subtitleFiles'
@@ -36,22 +37,25 @@ test('batch preview and commit use scoped identities, recheck files and tracks, 
     queries: {
       getVideo: async ({ scope, videoId }: { scope: { libraryId: number }; videoId: number }) => {
         assert.equal(scope.libraryId, 1)
-        return { id: videoId, code: 'CODE-' + videoId, resources: resources.filter(r => r.video_id === videoId) }
+        const identity = videoId === 1 ? { code: '', title: '旅行' } : { code: 'CODE-' + videoId }
+        return { id: videoId, ...identity, resources: resources.filter(r => r.video_id === videoId) }
       },
       getResource: async ({ resourceId }: { resourceId: number }) => resources.find(r => r.id === resourceId)
     }
   }
   const catalog = backend as unknown as CatalogBackend
   const enqueued: string[] = []
+  const policies: Array<string | undefined> = []
   let leases = 0
   let mediaAudio = [track(1, 'eng'), track(2, 'jpn')]
   const service = createBatchSubtitles({ backend: catalog, resolver: createPlaybackSourceResolver(catalog),
     paths: () => ({ asrVersion: 'a', translationVersion: 't' }) as AiRuntimePaths,
     acquire: async () => { leases++; return () => { leases-- } },
     inspectMedia: async () => { assert.equal(leases, 1); return { duration: 10, audio: mediaAudio } },
-    queue: { matchingJobs: async () => [], enqueueBatchItem: async (_s, _audio, _dur, _out, title) => {
+    queue: { matchingJobs: async () => [], enqueueBatchItem: async (_s, _audio, _dur, _out, { title, existingPolicy }) => {
       assert.equal(leases, 1)
       enqueued.push(title)
+      policies.push(existingPolicy)
       return { id: 'test', outcome: 'queued', message: '已加入队列' }
     } }
   })
@@ -59,6 +63,7 @@ test('batch preview and commit use scoped identities, recheck files and tracks, 
   const preview = (videoId: number, resourceId: number | null = null) => service.preview(ctx, 1, videoId, resourceId)
   assert.equal((await preview(1)).resourceId, null)
   const selected = await preview(1, 12)
+  assert.equal(selected.code, '旅行')
   assert.equal(selected.suggestedAudio, 2)
   assert.equal((await preview(1, 99)).resourceId, null)
   assert.match((await preview(3)).error ?? '', /没有可生成字幕/)
@@ -83,8 +88,20 @@ test('batch preview and commit use scoped identities, recheck files and tracks, 
   await fs.appendFile(subtitleOutputPath(resources[3].locator, 'japanese'), 'edited')
   assert.match((await service.submit(ctx, 1, 'japanese', [replace]))[0].message, /原字幕已变化/)
   assert.match((await service.submit(ctx, 1, 'bilingual', [replace]))[0].message, /原字幕已变化/)
+  const overwrite = { ...second, audioIndex: 1, existingPolicy: 'overwrite' as const }
+  assert.equal((await service.submit(ctx, 1, 'japanese', [{ ...overwrite, existingPolicy: 'skip' }]))[0].outcome, 'skipped')
+  const args = batchSubtitleSubmitArgs.parse([ctx, 1, 'japanese', [overwrite]])
+  assert.equal((await service.submit(...args))[0].outcome, 'queued')
+  assert.deepEqual(policies, [undefined, undefined, 'overwrite'])
+  for (const invalid of [{ ...overwrite, existingPolicy: 'other' }, { ...overwrite, replaceRevision: existing.revision }]) {
+    assert.equal(batchSubtitleSubmitArgs.safeParse([ctx, 1, 'japanese', [invalid]]).success, false)
+  }
   await fs.unlink(resources[1].locator)
-  assert.equal((await preview(1)).resourceId, 12)
+  const personal = await preview(1)
+  assert.equal(personal.resourceId, 12)
+  const item = { ...first, signature: personal.signature, audioIndex: 1 }
+  assert.equal((await service.submit(ctx, 1, 'bilingual', [item]))[0].outcome, 'queued')
+  assert.equal(enqueued.at(-1), '旅行 · disc-b.mp4')
   backend.generation++
   await assert.rejects(preview(2), /已切换/)
   backend.mode = 'remote'

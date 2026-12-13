@@ -100,6 +100,7 @@ export default function SelectControl({
   buttonClassName,
   menuMinWidth = 132,
   'aria-label': ariaLabel,
+  'aria-invalid': ariaInvalid,
   'aria-describedby': ariaDescribedBy
 }: SelectControlProps): JSX.Element {
   const controlSurface = useContext(ControlSurfaceContext)
@@ -250,6 +251,7 @@ export default function SelectControl({
         disabled={disabled}
         title={title}
         aria-label={ariaLabel}
+        aria-invalid={ariaInvalid}
         aria-describedby={describedBy || undefined}
         aria-haspopup="listbox"
         aria-expanded={open}

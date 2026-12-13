@@ -365,6 +365,17 @@
   gap: 8px;
 }
 
+.conflict {
+  background: var(--surface-control);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control, var(--radius-md));
+}
+
+.conflict > div > .confirmText {
+  margin-top: 2px;
+  user-select: text;
+}
+
 .footnote {
   display: flex;
   align-items: flex-start;

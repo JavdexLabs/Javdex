@@ -140,11 +140,11 @@ it('uses monotonic native query plans without per-page sorting for every cleanup
   })
   const pages=createScanCleanupPages(db,libraryId),signal=new AbortController().signal
   try {
-    for(const kind of ['resources','pendingScan','pendingIdentity','pendingGroups','memberships','unrecognized'] as CleanupCandidates[]) {
+    for(const kind of ['resources','pendingScan','pendingGroups','memberships','unrecognized'] as CleanupCandidates[]) {
       await pages.each(kind,signal,operation=>db.transaction(operation)(),()=>{},()=>{})
     }
-    assert.equal(plans.length,6)
-    for(const table of ['video_resources','pending_scan_resources','pending_resource_identities','pending_scan_groups']) {
+    assert.equal(plans.length,5)
+    for(const table of ['video_resources','pending_scan_resources','pending_scan_groups']) {
       assert.match((prepare('SELECT sql FROM sqlite_master WHERE name=?').get(table) as {sql:string}).sql,/AUTOINCREMENT/)
     }
   }finally{pages.dispose()}
@@ -157,8 +157,6 @@ function seedMissingAndPending() {
   const group=Number(db.prepare("INSERT INTO pending_scan_groups(library_id,normalized_code) VALUES(?,'PENDING')").run(libraryId).lastInsertRowid)
   db.prepare("INSERT INTO pending_scan_resources(library_id,group_id,root_id,file_path,normalized_path) VALUES(?,?,?,?,?)")
     .run(libraryId,group,root.id,path.join(root.path,'pending.mp4'),path.join(root.path,'pending.mp4'))
-  db.prepare("INSERT INTO pending_resource_identities(library_id,root_id,file_path,normalized_path,source_kind,filename_code,nfo_code) VALUES(?,?,?,?,'local','A','B')")
-    .run(libraryId,root.id,path.join(root.path,'identity.mp4'),path.join(root.path,'identity.mp4'))
   return root
 }
 
@@ -169,7 +167,7 @@ it('publishes earlier pending and missing-resource commits when the later member
     BEGIN SELECT RAISE(ABORT,'membership stage failed');END;`)
   const coordinator=createScanCoordinator({createRunId:()=> 'stage-partial',scanFolders:async scope=>empty(scope)})
   await assert.rejects(coordinator.run({libraryId}),/membership stage failed/)
-  for(const table of ['pending_scan_resources','pending_resource_identities','video_resources']) {
+  for(const table of ['pending_scan_resources','video_resources']) {
     assert.equal((db.prepare('SELECT COUNT(*) AS n FROM '+table+' WHERE library_id=?').get(libraryId) as {n:number}).n,0)
   }
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM library_video_memberships WHERE library_id=?').get(libraryId) as {n:number}).n,count)
@@ -262,17 +260,14 @@ it('keeps the next resource cleanup page when a root goes offline between commit
       sizeBytes: 1
     })
   }
-  let inspections = 0
   const coordinator = createScanCoordinator({
     createRunId: () => 'umount-between-pages',
     scanFolders: async (scope) => empty(scope),
-    inspectRoot: async () => {
-      inspections += 1
-      return inspections < 6
-    }
+    // The root goes offline as soon as the first page commits, independently of other cleanup stages.
+    inspectRoot: async () => db.prepare('SELECT COUNT(*) FROM video_resources WHERE library_id = ?')
+      .pluck().get(libraryId) !== 1
   })
   const result = await coordinator.run({ libraryId })
-  assert.ok(inspections >= 6, `inspections=${inspections}`)
   assert.equal(result.removed, SCAN_CLEANUP_PAGE_SIZE)
   assert.equal(result.offlineFolders.length, 1)
   assert.equal(

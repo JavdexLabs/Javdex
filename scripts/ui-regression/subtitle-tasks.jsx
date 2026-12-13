@@ -5,7 +5,6 @@ import '../../apps/desktop/src/renderer/src/styles/global.css'
 import { applyTheme } from '../../apps/desktop/src/renderer/src/theme'
 import layout from '../../apps/desktop/src/renderer/src/components/Layout.module.css'
 import { DesktopSessionContext } from '../../apps/desktop/src/renderer/src/desktop/DesktopSessionContext'
-import SubtitleTasksButton from '../../apps/desktop/src/renderer/src/playback/SubtitleTasksButton'
 
 window.React = React
 window.subtitleCommands = []
@@ -28,6 +27,17 @@ let files = [
   { path: 'D:/Subtitles/旧目录/ABC-123.en.srt', name: 'ABC-123.en.srt', source: 'linked', available: false, error: '文件不存在或无法读取' }
 ]
 window.api = { playback: {
+  batchSubtitleContext: async () => 'a'.repeat(64),
+  batchSubtitlePreview: async (_token, _libraryId, videoId) => ({
+    videoId, code: 'DEMO-' + videoId, resourceId: videoId, signature: 'b'.repeat(64),
+    resources: [{ id: videoId, name: 'DEMO-' + videoId + '.mp4', primary: true }],
+    audio: window.audioTracks, suggestedAudio: 1, jobs: [],
+    existingFiles: videoId <= 2 ? { bilingual: { name: 'DEMO-' + videoId + '.zh-ja.ai.ass', revision: 'c'.repeat(64) } } : {}
+  }),
+  batchSubtitleSubmit: async (_token, _libraryId, output, items) => {
+    window.subtitleCommands.push(...items.map(item => ({ ...item, output })))
+    return items.map(({ videoId }) => ({ videoId, outcome: 'queued', message: '已加入队列' }))
+  },
   subtitleTasks: async requested => {
     window.subtitleTaskTarget = requested
     return { tasks, error: null }
@@ -61,15 +71,19 @@ window.api = { playback: {
     window.subtitleCommands.push(command)
     if (command.action === 'enqueue') tasks = [{ ...command, id: 'fixture', title: '演示影片与较长的资源名称，用于检查窄窗口布局',
       status: 'awaiting-save', duration: 90, recognizedSeconds: 90, translatedSeconds: 90, outputName: null,
-      error: '同名字幕已存在，请另存或在保存对话框中确认替换' }]
+      error: '影片目录暂不可写，请重试或另存' }]
     if (command.action === 'retry-save') tasks = tasks.map(task => ({ ...task, status: 'completed', error: null, outputName: 'ABC-123.zh-ja.ai.ass' }))
     if (command.action === 'remove') tasks = []
     return { tasks, error: null }
   }
 } }
 applyTheme(params.get('theme') || 'slate')
+const { default: BatchSubtitleModal } = await import('../../apps/desktop/src/renderer/src/playback/BatchSubtitleModal')
+const { default: SubtitleTasksButton } = await import('../../apps/desktop/src/renderer/src/playback/SubtitleTasksButton')
 const { VideoDetailSecondaryMeta } = await import('../../apps/desktop/src/renderer/src/components/VideoDetailMeta')
-const content = <div className={layout.shell}><div className={layout.root}>
+const content = params.get('scene') === 'batch'
+  ? <BatchSubtitleModal libraryId={1} videoIds={[1, 2, 3]} onClose={() => {}} />
+  : <div className={layout.shell}><div className={layout.root}>
   <aside className={layout.sidebar} aria-hidden="true" />
   <main className={layout.main}>
     <VideoDetailSecondaryMeta video={{ resources: [resource] }} onAddResource={() => {}} onRemoveResource={() => {}} />

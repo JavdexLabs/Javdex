@@ -241,7 +241,6 @@ test('C1-C7 contract expansions accept intended fields and reject unbounded dump
     parseManageInput('pendingAudit.presence', {
       libraryId: 3,
       groupIds: [1, 2],
-      identityIds: [4],
       scrapeIds: [8]
     }).success,
     true

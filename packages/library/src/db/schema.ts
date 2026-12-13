@@ -424,6 +424,7 @@ CREATE INDEX IF NOT EXISTS idx_pending_scan_groups_library_updated
 ${MEDIA_LIBRARY_PENDING_SCAN_RESOURCES_SCHEMA_SQL}
 `
 
+/** Historical v15 migration only. Retired in v23. */
 export const PENDING_RESOURCE_IDENTITIES_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS pending_resource_identities (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1712,8 +1713,6 @@ CREATE INDEX IF NOT EXISTS idx_actress_gallery_assets_actress_id
 
 ${MEDIA_LIBRARY_PENDING_SCAN_SCHEMA_SQL}
 
-${PENDING_RESOURCE_IDENTITIES_SCHEMA_SQL}
-
 ${PENDING_VIDEO_SCRAPES_SCHEMA_SQL}
 
 ${MEDIA_LIBRARY_SCAN_SCHEMA_SQL}
@@ -1742,7 +1741,6 @@ ${BUILTIN_PLAYLIST_SEEDS_SQL}
 export const LIBRARY_PLAYBACK_MIGRATION_SQL = `
 ALTER TABLE media_libraries ADD COLUMN production_type TEXT NOT NULL DEFAULT 'studio'
   CHECK(production_type IN ('studio','personal'));
-ALTER TABLE media_libraries ADD COLUMN review_personal INTEGER NOT NULL DEFAULT 0 CHECK(review_personal IN (0,1));
 ALTER TABLE videos ADD COLUMN original_censorship TEXT CHECK(original_censorship IN ('censored','uncensored'));
 ALTER TABLE video_resources ADD COLUMN version_key TEXT;
 ALTER TABLE video_resources ADD COLUMN version_label TEXT;
@@ -1753,19 +1751,6 @@ ALTER TABLE video_resources ADD COLUMN quality TEXT;
 ALTER TABLE video_resources ADD COLUMN grouping_locked INTEGER NOT NULL DEFAULT 0 CHECK(grouping_locked IN (0,1));
 ALTER TABLE video_resources ADD COLUMN is_missing INTEGER NOT NULL DEFAULT 0 CHECK(is_missing IN (0,1));
 CREATE INDEX idx_playback_member ON video_resources(library_id,video_id,version_key,part_number);
-
-CREATE TABLE personal_scan_candidates (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  library_id INTEGER NOT NULL,
-  root_id INTEGER NOT NULL,
-  path TEXT NOT NULL,
-  size_bytes INTEGER NOT NULL,
-  mtime_ms INTEGER NOT NULL,
-  duration_seconds INTEGER,
-  title TEXT,
-  UNIQUE(library_id, path),
-  FOREIGN KEY(root_id,library_id) REFERENCES media_library_roots(id,library_id) ON DELETE CASCADE
-);
 
 CREATE TRIGGER personal_single_library BEFORE INSERT ON library_video_memberships
 WHEN NOT EXISTS (SELECT 1 FROM library_video_memberships WHERE library_id=NEW.library_id AND video_id=NEW.video_id)

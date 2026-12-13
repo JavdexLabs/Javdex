@@ -93,6 +93,7 @@ div.toggles {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--form-label-gap);
+  margin-block-start: var(--form-label-gap);
   padding: var(--form-label-gap) var(--form-field-gap);
   border-radius: var(--radius-md);
   background: var(--surface-control);

@@ -52,7 +52,7 @@ export default function PersonalCoverPanel({
       icon={Images}
       hint={
         <>
-          优先读取本地图片，缺图时从默认版首盘选帧。跳过链接、STRM 和 VR。封面随资料库共享和备份。
+          优先读取本地图片，缺图时从默认版首盘选帧。支持视频文件、STRM 和视频直链，跳过 VR。封面随资料库共享和备份。
           {remote && '本机读取远程片段并上传封面，自动补图设备不变。取消后，待补影片会在重连时继续。'}
         </>
       }

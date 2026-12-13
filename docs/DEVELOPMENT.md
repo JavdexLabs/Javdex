@@ -32,9 +32,9 @@ Linux Electron 图片元数据读取和缩略图使用 Sharp 官方 WASM 后端�
 
 读取时用 `videos.cardsByIds` 分批获取当前卡片字段，再按本机播放时间排序、筛选和分页。资料库确认影片已删除时清理对应记录。远程查询只传按 ID 排序的编号。服务端离线或查询失败时保留本机记录，恢复连接后再读取卡片。
 
-历史版本中，v0.6.2 使用 schema 15，v0.7.x 使用 schema 16，v0.8.0 使用 schema 19：17 引入 catalog 身份、写入凭据和操作回执；18 引入图片上传及关联实体版本保护；19 引入持久任务表。0.7.x 升级至 0.8.0 时执行 16 → 19，已有相同结构不重复升级。0.9.0 至 0.9.3 使用 **schema 21**。0.9.4 新增的 **schema 22** 在 `media_library_configs` 中增加默认关闭的 `use_filename_as_code`，保留已有设置和配置修订号。开发版 **schema 23** 为旧库设置厂商制作类型，按明确的文件名和目录证据整理连续分盘。具体迁移以 [migrations.ts](../packages/library/src/db/migrations.ts) 为准。
+历史版本中，v0.6.2 使用 schema 15，v0.7.x 使用 schema 16，v0.8.0 使用 schema 19：17 引入 catalog 身份、写入凭据和操作回执；18 引入图片上传及关联实体版本保护；19 引入持久任务表。0.7.x 升级至 0.8.0 时执行 16 → 19，已有相同结构不重复升级。0.9.0 至 0.9.3 使用 **schema 21**。0.9.4 新增的 **schema 22** 在 `media_library_configs` 中增加默认关闭的 `use_filename_as_code`，保留已有设置和配置修订号。0.9.5-beta.2 仍使用 schema 22。开发版一次升级到 **schema 23**，为旧库设置厂商制作类型，按文件名和目录证据整理连续分盘，并移除文件名与 NFO 番号冲突的待确认表。迁移不访问媒体文件，下次扫描会按现有规则重新识别。具体迁移以 [migrations.ts](../packages/library/src/db/migrations.ts) 为准。
 
-已运行旧开发分支的数据库不属于已发布升级路径。旧不完整 schema 16 与开发 schema 17/18 会明确拒绝打开，保持数据和版本不变；使用匹配的开发构建或升级前备份处理，不要手动降低 `user_version`。合并迁移不会替用户改写已有开发数据库。正式 17 仍靠协议表结构识别，不能仅靠 `user_version = 17` 接受历史实验快照。
+已运行旧开发分支的数据库不属于已发布升级路径。旧不完整 schema 16、开发 schema 17/18 以及仍含 NFO 冲突待办表的开发 schema 23 会明确拒绝打开，保持数据和版本不变；使用匹配的开发构建或升级前备份处理，不要手动降低 `user_version`。合并迁移不会替用户改写已有开发数据库。正式 17 仍靠协议表结构识别，不能仅靠 `user_version = 17` 接受历史实验快照。
 
 旧性能报告和原始证据中的 V17/V18 编号保留为当时的历史记录；当前迁移以 `packages/library/src/db/migrations.ts` 为准。回归测试使用从官方 v0.6.2 冻结的 schema SQL，验证数据保留、DDL 一致性及各阶段失败回滚。
 
@@ -90,6 +90,8 @@ node scripts/run-electron-tests.mjs packages/library/src/nfo/nfoArtifactCodec.te
 云端模型协议在 `packages/contracts/src/llmProviders.ts` 统一声明，Agent 流式请求仍由 Pi 处理。Pi 0.84.2 的 Gemini 适配器没有自定义 fetch 入口，构建与测试加载器通过 `scripts/pi-google-transport.mjs` 对固定版本进行小范围网络透传补丁：把 Javdex 的 fetch 注入每个 Google SDK 客户端的 `apiClient.apiCall`，保持原生消息转换、工具调用和流式解析，不修改全局 fetch 或 `node_modules`。补丁匹配失败会中止构建；升级 Pi／Google SDK 时须复核该私有入口，并运行 Pi 原生协议测试和 `check-built-pi-runtime.mjs` 的 Responses／Gemini 构建产物验证。
 
 内置云端模型的核对依据见 [云端模型目录](CLOUD_MODEL_CATALOG.md)。修改预设时同步递增 `BUILT_IN_LLM_CATALOG_VERSION`；配置文件的 `builtinCatalogVersion` 记录已应用的目录版本，缺失时视为旧目录。首次读取旧目录时，按连接的 providerId 和模型 ID 判断内置模型是否过时：仍在目录中的记录保持内置；退出目录且无用途引用的记录删除；有用途引用的记录转为手动模型，保留身份、能力覆盖和用途绑定。引用按显式 modelRef 判断，包括 app-default（其继承用途自然保留）；用户手动模型不参与自动删除。随后按连接和模型 ID 去重添加新预设，不改已有连接；原子写入成功后才缓存结果。同版本启动不再次添加已删除的手动模型。预设可声明模型级协议（如 OpenAI Responses），发现列表沿用连接协议，生成测试与实际调用使用模型有效协议。
+
+目录版本 2 一次更新外部模型上下文和单次输出预算。外部模型的默认上下文和各用途的默认上限提升为 256,000 token。[已核实支持 32K 输出的预设](CLOUD_MODEL_CATALOG.md#单次输出预算)仅在原输出基准为 16,384 时更新为 32,768。旧目录中，外部模型基准值和用途上限恰好为 128,000 时才升级。旧用途未记录该值是否手动填写，升级后再次设为 128,000 会保留。模型级手动覆盖始终优先，标记为本地的连接沿用 128,000 的模型默认值。实际窗口取模型窗口与用途上限的较小值。
 
 仅调整新连接的默认协议或地址时，不触发目录刷新，也不覆盖已保存连接。MiniMax 新连接使用 Anthropic Messages；同一连接内的新模型沿用该连接协议，不强制将已有 Chat 连接的模型切换为 Messages。MiniMax 的连接测试与短文本翻译预留思考预算；Pi 注册该供应商时允许无签名 thinking 块，工具后续轮次及恢复保持其内容类型。
 
@@ -292,7 +294,7 @@ RPATH/RUNPATH 只允许位于运行库内的 `$ORIGIN` 相对目录，RUNPATH �
 
 `npm run test:playback:remote:connection` 是无媒体的开发启动检查：真实 Node 业务宿主经临时 HTTPS 网关完成统一配对，桌面 runtime 重开后复用原凭据且不打开本地资料库。它使用生产配对与代理实现，但不提供 Linux manager、环境查询或升级接口，不替代 Docker 更新检查、原生媒体或系统密钥存储 GUI 验收；PR 在 `server:build` 后执行。
 
-`node scripts/playback-close-acceptance.mjs` 检查播放中正常关闭主窗口：窗口确实销毁，进程退出前内核已释放，随后应用正常退出。不要把清理移到可能被否决的 `close` 事件；本机实测还发现该事件中拆除活跃原生视图会让窗口留存。Windows 为 `closed` 清理保留私有隐藏 drawable/context，实际接受关闭时内核仍存活，原窗口销毁后内核释放、零窗口正常退出已通过；不用独立可见播放窗口代替主窗口嵌入。
+`node scripts/playback-close-acceptance.mjs` 检查系统关闭按钮。展开播放或全屏暂停时，窗口应保留在原页面，播放会话和内核应释放。开启托盘后，再次关窗应隐藏主窗口。关闭托盘并收起播放器到底栏后，脚本继续验证正常关窗、内核释放与应用退出。普通关窗仍由 `closed` 清理，避免在可能被否决的 `close` 中提前拆除活跃视图。Windows 为 `closed` 清理保留私有隐藏 drawable/context。
 
 macOS 另可运行 `node scripts/macos-playback-quit-acceptance.mjs <合成媒体> cpu|gpu|recovery`，验证播放期间主动退出整个应用；`recovery` 用例在 GPU 宿主退出并自动回退到 CPU 后退出。CPU 用例确认当前视频消费者的解绑回执、正常退出以及隔离播放宿主退出。它不替代上述可能被否决的普通窗口关闭检查。
 

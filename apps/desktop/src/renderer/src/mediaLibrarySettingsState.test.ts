@@ -16,6 +16,7 @@ import {
 } from './mediaLibrarySettingsState'
 
 const library: MediaLibraryDetail = {
+  productionType: 'studio',
   id: 2,
   name: '本地影片',
   icon: 'hard-drive',
@@ -52,14 +53,34 @@ const library: MediaLibraryDetail = {
 }
 
 describe('media-library settings state', () => {
-  it('only persists the local opt-in when requested and can turn it off', () => {
-    const draft = { ...createMediaLibraryDraft(), name:'个人', productionType:'personal' as const }
-    assert.equal(buildCreateMediaLibraryInput(draft).autoPersonalCover, undefined)
-    assert.equal(buildCreateMediaLibraryInput({...draft, autoPersonalCover:true}).autoPersonalCover, true)
-    const original = {...library,productionType:'personal' as const,autoPersonalCover:true}
-    const current = identityDraftFromLibrary(original)
-    assert.equal(buildMediaLibraryIdentityPatch(original,current), null)
-    assert.deepEqual(buildMediaLibraryIdentityPatch(original,{...current,autoPersonalCover:false}),{autoPersonalCover:false})
+  it('defaults to automatic covers for personal libraries and submits explicit opt-outs locally and remotely', () => {
+    const draft = { ...createMediaLibraryDraft(), name: '个人', productionType: 'personal' as const }
+    const remoteRoots = [{ mountSelectionId: 'media' }]
+    assert.equal(buildCreateMediaLibraryInput(draft).autoPersonalCover, true)
+    assert.equal(buildCreateMediaLibraryInput(draft, []).autoPersonalCover, true)
+    const disabled = { ...draft, roots: ['媒体目录'], autoPersonalCover: false }
+    assert.equal(buildCreateMediaLibraryInput(disabled).autoPersonalCover, false)
+    const remote = buildCreateMediaLibraryInput(disabled, remoteRoots)
+    assert.equal(remote.autoPersonalCover, false)
+    assert.deepEqual(remote.remoteRoots, remoteRoots)
+    assert.ok(!('roots' in remote))
+  })
+
+  it('applies the cover default on conversion and preserves saved preferences on later edits', () => {
+    const personal = { ...identityDraftFromLibrary(library), productionType: 'personal' as const }
+    assert.equal(personal.autoPersonalCover, true)
+    assert.deepEqual(buildMediaLibraryIdentityPatch(library, { ...personal, autoPersonalCover: false }), {
+      productionType: 'personal', autoPersonalCover: false
+    })
+    for (const enabled of [false, true]) {
+      const original = { ...library, productionType: 'personal' as const, autoPersonalCover: enabled }
+      const current = identityDraftFromLibrary(original)
+      assert.equal(current.autoPersonalCover, enabled)
+      assert.equal(buildMediaLibraryIdentityPatch(original, current), null)
+      assert.deepEqual(buildMediaLibraryIdentityPatch(original, { ...current, autoPersonalCover: !enabled }), {
+        autoPersonalCover: !enabled
+      })
+    }
   })
 
   it('preserves the assigned desktop on unrelated edits and explicitly requests a takeover', () => {
@@ -85,6 +106,7 @@ describe('media-library settings state', () => {
     empty.config.defaultVideoScraper = ' example '
     assert.deepEqual(buildCreateMediaLibraryInput(empty), {
       name: '新媒体库',
+      productionType: 'studio',
       icon: 'library',
       color: 'slate',
       config: { ...empty.config, defaultVideoScraper: 'example' },

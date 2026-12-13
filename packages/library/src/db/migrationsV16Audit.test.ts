@@ -98,7 +98,8 @@ function comparableSchema(db: Database.Database): SchemaRow[] {
 function assertUpgrade(db: Database.Database, before: ReturnType<typeof snapshot>) {
   migrateDatabase(db)
   assert.equal(db.pragma('user_version', { simple: true }), CURRENT_SCHEMA_VERSION)
-  assert.deepEqual(legacyRows(snapshot(db, before.map(table => table.name)), before), before)
+  const retained = before.filter(table => table.name !== 'pending_resource_identities')
+  assert.deepEqual(legacyRows(snapshot(db, retained.map(table => table.name)), retained), retained)
   checkIntegrity(db)
   const fresh = new Database(':memory:')
   try {
@@ -134,7 +135,6 @@ it('adds combined V16 to the released V15 schema without rewriting any legacy da
       'catalog_writer_credentials',
       'library_scan_audit_entries',
       'library_scan_audit_manifests',
-      'personal_scan_candidates'
     ])
     for (const table of added.filter(row => row.type === 'table')) {
       assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM ${quote(table.name)}`).get() as { n: number }).n, 0)
@@ -145,7 +145,7 @@ it('adds combined V16 to the released V15 schema without rewriting any legacy da
     ])
     assert.deepEqual(
       schema(db).filter(row => !changedSchema.has(row.name) && oldSchema.some(old => old.name === row.name)),
-      oldSchema.filter(row => !changedSchema.has(row.name))
+      oldSchema.filter(row => row.tbl_name !== 'pending_resource_identities' && !changedSchema.has(row.name))
     )
     assert.deepEqual(auditBytes(), originalBytes)
     // A second startup must remain data- and schema-idempotent.

@@ -9,11 +9,12 @@ import {
   BUILT_IN_LLM_PROVIDER_BY_ID,
   BUILT_IN_LLM_PROVIDERS,
   BUILT_IN_LLM_CATALOG_VERSION,
+  LLM_OUTPUT_32K,
   LLM_PROVIDER_PROTOCOLS,
+  type LlmProviderProtocol,
   isLlmProviderProtocol,
   llmProtocolToRuntimeApi,
   llmRuntimeApiToProtocol,
-  type LlmProviderProtocol,
   buildLlmProviderViewModels,
   inferLlmModelKind,
   isReservedLlmProviderId,
@@ -23,6 +24,7 @@ import {
 import type { AppSettings } from '@shared/settingsTypes'
 import { llmRequestEndpoints } from '../services/llmClient'
 import {
+  DEFAULT_MODEL_CONTEXT_TOKENS,
   MODEL_MANAGEMENT_SCHEMA_VERSION,
   type ManagedModel,
   type ManagedModelConnection,
@@ -62,7 +64,7 @@ import type { CredentialLease, ResolvedModelAccess } from './types'
 
 const CONFIG_FILE = 'ai-configuration.json'
 const SETTINGS_BACKUP_FILE = 'settings.llm-v1.backup.json'
-const MODEL_CONTEXT_DEFAULT = 128_000
+const LOCAL_MODEL_CONTEXT_TOKENS = 128_000
 const MODEL_OUTPUT_DEFAULT = 16_384
 const LEASE_TTL_MS = 5 * 60 * 1000
 const DEFAULT_RUNTIME = {
@@ -271,22 +273,36 @@ function cacheCompatibility(
   }
 }
 
+function defaultOutputTokens(connection: ManagedModelConnection, modelId: string, reportedLimit?: number): number {
+  if (connection.local) return MODEL_OUTPUT_DEFAULT
+  let limit = reportedLimit
+  if (limit === undefined) {
+    const provider = BUILT_IN_LLM_PROVIDER_BY_ID.get(connection.providerId)
+    // A custom gateway can expose the same model IDs with different limits.
+    if (provider && URL.parse(connection.baseUrl)?.origin === new URL(provider.defaultBaseUrl).origin) {
+      limit = provider.models.find(model => model.id === modelId)?.verifiedOutputTokens
+    }
+  }
+  if (limit === undefined) return MODEL_OUTPUT_DEFAULT
+  return limit >= LLM_OUTPUT_32K ? LLM_OUTPUT_32K : Math.min(limit, MODEL_OUTPUT_DEFAULT)
+}
+
 function defaultMetadata(
-  providerId: string,
-  protocol: LlmProviderProtocol,
-  agentCompatible: boolean,
-  checkedAt: string
+  connection: ManagedModelConnection,
+  modelId: string,
+  checkedAt: string,
+  { protocol = connection.protocol, reportedLimit }: { protocol?: LlmProviderProtocol; reportedLimit?: number } = {}
 ): ModelRuntimeMetadata {
   return {
     api: llmProtocolToRuntimeApi(protocol),
-    contextWindow: MODEL_CONTEXT_DEFAULT,
-    maxTokens: MODEL_OUTPUT_DEFAULT,
+    contextWindow: connection.local ? LOCAL_MODEL_CONTEXT_TOKENS : DEFAULT_MODEL_CONTEXT_TOKENS,
+    maxTokens: defaultOutputTokens(connection, modelId, reportedLimit),
     capabilities: {
-      tools: agentCompatible,
+      tools: connection.agentCompatible,
       vision: 'unknown',
       reasoning: 'unknown'
     },
-    cache: cacheCompatibility(providerId, protocol, checkedAt)
+    cache: cacheCompatibility(connection.providerId, protocol, checkedAt)
   }
 }
 
@@ -327,6 +343,11 @@ function selectionForProviderModel(
   )?.id
 }
 
+// Old assignments stored a number without recording whether it was explicitly chosen.
+function upgradeContextLimit(tokens: number): number {
+  return tokens === 128_000 ? DEFAULT_MODEL_CONTEXT_TOKENS : tokens
+}
+
 function workloadAssignment(
   workloadId: Exclude<ModelWorkloadId, 'app-default'>,
   settings: AppSettings
@@ -338,9 +359,9 @@ function workloadAssignment(
     limits: workloadId === 'plugin-developer'
       ? {
           maxTurns: settings.pluginDevAgentMaxTurns,
-          maxContextTokens: settings.pluginDevAgentMaxContextTokens
+          maxContextTokens: upgradeContextLimit(settings.pluginDevAgentMaxContextTokens)
         }
-      : { maxTurns: 0, maxContextTokens: MODEL_CONTEXT_DEFAULT }
+      : { maxTurns: 0, maxContextTokens: DEFAULT_MODEL_CONTEXT_TOKENS }
   }
 }
 
@@ -381,12 +402,7 @@ export function migrateModelManagementDocument(
         name: model.name,
         kind: 'chat',
         builtin: model.builtin === true,
-        baseline: defaultMetadata(
-          provider.id,
-          model.protocol ?? connection.protocol,
-          connection.agentCompatible,
-          checkedAt
-        )
+        baseline: defaultMetadata(connection, model.id, checkedAt, { protocol: model.protocol })
       })
     }
   }
@@ -405,7 +421,7 @@ export function migrateModelManagementDocument(
         name: settings.defaultLlmModelId,
         kind: 'chat',
         builtin: false,
-        baseline: defaultMetadata(savedConnection.providerId, savedConnection.protocol, savedConnection.agentCompatible, checkedAt)
+        baseline: defaultMetadata(savedConnection, settings.defaultLlmModelId, checkedAt)
       })
     }
   }
@@ -424,7 +440,7 @@ export function migrateModelManagementDocument(
       workloadId: 'app-default',
       model: { mode: 'explicit', modelRef: defaultRef },
       runtime: { ...DEFAULT_RUNTIME },
-      limits: { maxTurns: 0, maxContextTokens: MODEL_CONTEXT_DEFAULT }
+      limits: { maxTurns: 0, maxContextTokens: DEFAULT_MODEL_CONTEXT_TOKENS }
     },
     workloadAssignment('plugin-developer', settings),
     workloadAssignment('library-curator', settings)
@@ -769,9 +785,24 @@ export class ModelManagementModule {
 
   /** Retire unused presets while keeping referenced models and user-managed choices. */
   private refreshBuiltInCatalog(document: ModelManagementDocument): boolean {
-    const refreshModels = (document.builtinCatalogVersion ?? 0) < BUILT_IN_LLM_CATALOG_VERSION
+    const catalogVersion = document.builtinCatalogVersion ?? 0
+    const refreshModels = catalogVersion < BUILT_IN_LLM_CATALOG_VERSION
     let changed = refreshModels
     const checkedAt = this.dependencies.now().toISOString()
+    if (catalogVersion < 2) {
+      const connections = new Map(document.connections.map(item => [item.id, item]))
+      for (const model of document.models) {
+        const connection = connections.get(model.connectionId)
+        if (!connection || connection.local) continue
+        model.baseline.contextWindow = upgradeContextLimit(model.baseline.contextWindow)
+        if (model.baseline.maxTokens === MODEL_OUTPUT_DEFAULT) {
+          model.baseline.maxTokens = defaultOutputTokens(connection, model.modelId)
+        }
+      }
+      for (const { limits } of document.assignments) {
+        limits.maxContextTokens = upgradeContextLimit(limits.maxContextTokens)
+      }
+    }
     if (refreshModels) {
       const referenced = new Set(document.assignments.flatMap(assignment =>
         assignment.model.mode === 'explicit' ? [assignment.model.modelRef] : []
@@ -814,7 +845,7 @@ export class ModelManagementModule {
         document.models.push({
           id: modelRef(provider.id, model.id), connectionId: connection.id,
           modelId: model.id, name: model.name, kind: 'chat', builtin: true,
-          baseline: defaultMetadata(provider.id, model.protocol ?? connection.protocol, connection.agentCompatible, checkedAt)
+          baseline: defaultMetadata(connection, model.id, checkedAt, { protocol: model.protocol })
         })
         changed = true
       }
@@ -968,6 +999,15 @@ export class ModelManagementModule {
         agentCompatible: builtIn?.agentCompatible ?? input.agentCompatible !== false,
         enabled: input.enabled !== false
       }
+      const endpointChanged = existing && (existing.baseUrl !== next.baseUrl || existing.local !== next.local)
+      if (endpointChanged) {
+        for (const model of document.models) {
+          if (model.connectionId !== next.id) continue
+          if (model.baseline.maxTokens === MODEL_OUTPUT_DEFAULT || model.baseline.maxTokens === LLM_OUTPUT_32K) {
+            model.baseline.maxTokens = defaultOutputTokens(next, model.modelId)
+          }
+        }
+      }
       if (existing) Object.assign(existing, next)
       else document.connections.push(next)
       const connectionContractChanged = !existing ||
@@ -1029,12 +1069,9 @@ export class ModelManagementModule {
         name,
         kind: 'chat',
         builtin: false,
-        baseline: defaultMetadata(
-          connection.providerId,
-          connection.protocol,
-          connection.agentCompatible,
-          this.dependencies.now().toISOString()
-        )
+        baseline: defaultMetadata(connection, id, this.dependencies.now().toISOString(), {
+          reportedLimit: command.verifiedOutputTokens
+        })
       })
       return undefined
     }
@@ -1227,7 +1264,8 @@ const productionTransport: ProviderTransportPort = {
     return models.map((model) => ({
       id: model.id,
       name: model.name,
-      kind: inferLlmModelKind(model)
+      kind: inferLlmModelKind(model),
+      ...(model.verifiedOutputTokens !== undefined ? { verifiedOutputTokens: model.verifiedOutputTokens } : {})
     }))
   },
   test(config, signal) {

@@ -87,6 +87,7 @@ export interface NativePlayback {
   renderPolling?: boolean
   create(): void
   load(locator: string, options?: { paused: boolean }): void
+  captureCover?(): Promise<Buffer>
   command(command: PlaybackControl): void
   read(): NativePlaybackState
   viewport(rect: { x: number; y: number; width: number; height: number }, visible: boolean, state: PlaybackSnapshot): void

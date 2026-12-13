@@ -50,7 +50,7 @@ export interface CatalogQueries {
 }
 
 export interface CatalogVideoCommands {
-  edit: Command<'videos.edit'>
+  edit: (input: CatalogOperationInput<'videos.edit'>, ctx: MutationContext, localCover?: Buffer) => Promise<CatalogOperationResults['videos.edit']>
   applyTranslation: Command<'videos.applyTranslation'>
   translationTargets: Query<'videos.translationTargets'>
   clearMeta: Command<'videos.clearMeta'>
@@ -178,7 +178,6 @@ export interface CatalogLibraryCommands {
   create: Command<'libraries.create'>
   coverTargets: Query<'libraries.coverTargets'>
   fillCover: Command<'libraries.fillCover'>
-  reviewFiles: Command<'libraries.reviewFiles'>
   update: Command<'libraries.update'>
   updateConfig: Command<'libraries.updateConfig'>
   addRoot: Command<'libraries.addRoot'>
@@ -201,22 +200,18 @@ export interface CatalogLibraryCommands {
   listPendingScans: Query<'pendingScan.list'>
   pagePendingScanQueue: Query<'pendingScan.queuePage'>
   countPendingScanQueue: Query<'pendingScan.queueCount'>
-  getPendingResourceIdentity: Query<'pendingResourceIdentity.get'>
-  listPendingResourceIdentities: Query<'pendingResourceIdentity.list'>
   pendingAuditPresence: (
     input: {
       libraryId: number
       groupIds: number[]
-      identityIds: number[]
       scrapeIds: number[]
     },
     ctx?: CatalogQueryContext
-  ) => Promise<{ groupIds: number[]; identityIds: number[]; scrapeIds: number[] }>
+  ) => Promise<{ groupIds: number[]; scrapeIds: number[] }>
   previewRenameFile: Query<'files.renamePreview'>
   renameFile: Command<'files.rename'>
   importManual: Command<'files.importManual'>
   resolvePendingScan: Command<'pendingScan.resolve'>
-  resolveResourceIdentity: Command<'pendingResourceIdentity.resolve'>
 }
 
 export interface CatalogNfoCommands {

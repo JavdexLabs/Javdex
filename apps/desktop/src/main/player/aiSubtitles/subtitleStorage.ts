@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import type { SubtitleFilesSnapshot, SubtitleOutput, SubtitleOutputs } from '@shared/desktop/subtitleTasks'
 import type { PlaybackSource } from '../playbackSource'
 import type { CatalogBackend } from '../../application/catalogBackend'
-import { inspectManagedSubtitleAnchor } from '@library/scan/subtitleAnchor'
+import { inspectManagedMediaAnchor } from '@library/scan/managedMediaAnchor'
 import { assertUniqueSubtitleStem, discoverSubtitleFiles, inspectSubtitleOutputs, subtitleOutputPath } from '@library/sidecarSubtitles'
 import { MANAGE_SUBTITLE_MAX_BYTES } from '@shared/protocol/subtitles'
 import { isStructuredError, structuredError } from '@shared/protocol/errors'
@@ -34,7 +34,7 @@ export function createSubtitleStorage(backend: CatalogBackend) {
     if (source.mode === 'local') return { file: source.locator, revision: undefined }
     const resource = await backend.queries.getResource(source.target)
     if (!resource) throw new Error('STRM 资源已不可用')
-    const resolved = inspectManagedSubtitleAnchor(resource)
+    const resolved = inspectManagedMediaAnchor(resource)
     await assertUniqueSubtitleStem(resolved.file)
     return resolved
   }

@@ -3,6 +3,7 @@ import type { Dispatch, SetStateAction, ChangeEvent } from 'react'
 import type { NavigateFunction } from 'react-router-dom'
 import {
   Archive,
+  ArrowRight,
   Clock,
   FolderOpen,
   FolderPlus,
@@ -13,17 +14,15 @@ import {
   Trash2
 } from 'lucide-react'
 import { AUTO_SCAN_INTERVAL_MINUTES } from '@shared/settingsTypes'
-import type {
-  LibraryScanMetricKey,
-  LibraryScanSummary
-} from '@shared/libraryTypes'
+import type { LibraryScanSummary } from '@shared/libraryTypes'
 import {
   MEDIA_LIBRARY_COLORS,
   mediaLibraryDefaultSorts,
   MEDIA_LIBRARY_ICONS,
   type MediaLibraryConfigValues,
   type MediaLibraryDetail,
-  type MediaLibraryRoot
+  type MediaLibraryRoot,
+  type MediaLibraryRootRemountPreview
 } from '@shared/mediaLibraryTypes'
 import Button from '../components/Button'
 import { AppFormChoiceGroup, AppFormField, AppFormSection } from '../components/FormPrimitives'
@@ -33,11 +32,9 @@ import SelectControl from '../components/SelectControl'
 import MediaLibraryProductionField from '../components/MediaLibraryProductionField'
 import SettingsSwitchRow from '../components/SettingsSwitchRow'
 import SettingsToggleList from '../components/SettingsToggleList'
-import LibraryScanAuditPanel from '../components/settings/LibraryScanAuditPanel'
 import MediaLibraryScanRunButton from '../components/settings/MediaLibraryScanRunButton'
 import {
   SettingsEmptyPanel,
-  SettingsDisclosure,
   SettingsNumberStepper,
   SettingsSectionBlock,
   SettingsStatusPill
@@ -49,14 +46,8 @@ import {
   type MediaLibraryIdentityDraft
 } from '../mediaLibrarySettingsState'
 import { SCAN_TRIGGER_LABEL, formatScanTime } from '../mediaLibraryScanState'
-import { mediaLibraryVideoDetailPath } from '../listView/mediaLibraryRoutes'
-import {
-  pendingCenterPath,
-  type PendingItemKey
-} from '../listView/pendingRoutes'
+import { scanTaskDetailPath } from '../tasks/taskCenterRoutes'
 import styles from './MediaLibrarySettingsPage.module.css'
-import { api } from '../api'
-import { useDesktopSession } from '../desktop/DesktopSessionContext'
 
 const SCAN_STATUS_LABEL: Record<LibraryScanSummary['status'], string> = {
   success: '成功',
@@ -107,120 +98,23 @@ type UpdateConfigImmediately = <Key extends keyof MediaLibraryConfigValues>(
 
 type ScanController = ReturnType<typeof useMediaLibraryScanController>
 
-export function scanAuditPendingCenterPath(
-  libraryId: number,
-  target: PendingItemKey
-): string {
-  return pendingCenterPath({
-    type: target.domain,
-    item: target,
-    ...(target.domain === 'scan' ? { libraryId } : {})
-  })
-}
-
-function ScanHistorySummary({
-  summary,
-  revision,
-  onRefreshHistory,
-  selected,
-  onSelect,
-  onOpenPending,
-  onOpenVideo
-}: {
-  summary: LibraryScanSummary
-  revision: number
-  onRefreshHistory: () => Promise<void>
-  selected: LibraryScanMetricKey | null
-  onSelect: (key: LibraryScanMetricKey | null) => void
-  onOpenPending: (target: PendingItemKey) => void
-  onOpenVideo: (videoId: number) => void
-}): JSX.Element {
-  const { capabilities } = useDesktopSession()
+function ScanHistorySummary({ summary }: { summary: LibraryScanSummary }): JSX.Element {
   return (
     <div className={styles.scanHistorySummary}>
-      <div className={styles.scanHistorySummaryHead}>
-        <div>
-          <strong>{SCAN_TRIGGER_LABEL[summary.trigger]}扫描</strong>
-          <span>
-            {formatScanTime(summary.startedAt)} 至 {formatScanTime(summary.finishedAt)}
-          </span>
-        </div>
-        <SettingsStatusPill
-          status={
-            summary.status === 'failed' ||
-            summary.status === 'completed_with_errors'
-              ? 'warning'
-              : summary.status
-          }
-        >
-          {SCAN_STATUS_LABEL[summary.status]}
-        </SettingsStatusPill>
-      </div>
-      <SettingsDisclosure title={`扫描明细 · ${summary.scannedFiles} 个文件`}
-        defaultOpen={summary.status !== 'success' || summary.failedFiles > 0 || summary.pendingScanGroups > 0 || summary.pendingScanResources > 0}>
-        <LibraryScanAuditPanel
-          summary={summary}
-          revision={revision}
-          onRefreshHistory={onRefreshHistory}
-          selected={selected}
-          onSelect={onSelect}
-          onOpenPending={onOpenPending}
-          onOpenVideo={onOpenVideo}
-        />
-      </SettingsDisclosure>
-      {summary.offlineFolders.length > 0 ? (
-        <div className={`${styles.scanHistoryDetail} ${styles.warningDetail}`}>
-          <strong>{summary.offlineFolders.length} 个离线目录</strong>
-          {summary.offlineFolders.map((folder) => (
-            <div className={styles.scanHistoryPathDetail} key={folder}>
-              <span className="copyable-text" title={folder}>
-                {folder}
-              </span>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => void navigator.clipboard.writeText(folder)}
-              >
-                复制路径
-              </Button>
-              {capabilities.revealLocalFile.allowed ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() =>
-                    void api.scan.revealAuditFile(summary.libraryId, folder)
-                  }
-                >
-                  在文件夹中显示
-                </Button>
-              ) : null}
-            </div>
-          ))}
-        </div>
-      ) : null}
-      {(summary.strmFailures?.length ?? 0) > 0 ||
-      (summary.omittedStrmFailures ?? 0) > 0 ? (
-        <div className={`${styles.scanHistoryDetail} ${styles.warningDetail}`}>
-          <strong>STRM 失败项</strong>
-          {summary.strmFailures?.map((failure) => (
-            <span
-              className="copyable-text"
-              key={`${failure.sourcePath}:${failure.code}`}
-            >
-              {failure.sourcePath} · {failure.message}
-            </span>
-          ))}
-          {(summary.omittedStrmFailures ?? 0) > 0 ? (
-            <span>另有 {summary.omittedStrmFailures} 项未显示</span>
-          ) : null}
-        </div>
-      ) : null}
-      {summary.errorSummary ? (
-        <div className={`${styles.scanHistoryDetail} ${styles.errorDetail}`}>
-          <strong>错误摘要</strong>
-          <span className="copyable-text">{summary.errorSummary}</span>
-        </div>
-      ) : null}
+      <strong>{SCAN_TRIGGER_LABEL[summary.trigger]}扫描</strong>
+      <SettingsStatusPill
+        status={
+          summary.status === 'failed' ||
+          summary.status === 'completed_with_errors'
+            ? 'warning'
+            : summary.status
+        }
+      >
+        {SCAN_STATUS_LABEL[summary.status]}
+      </SettingsStatusPill>
+      <span>{summary.scannedFiles.toLocaleString('zh-CN')} 个文件</span>
+      {summary.offlineFolders.length > 0 && <span>{summary.offlineFolders.length} 个离线目录</span>}
+      <span>{formatScanTime(summary.startedAt)} 至 {formatScanTime(summary.finishedAt)}</span>
     </div>
   )
 }
@@ -234,7 +128,7 @@ export function OverviewSettingsTab({
   saveIdentity
 }: {
   remoteMode?: boolean
-  productionType?: MediaLibraryIdentityDraft['productionType']
+  productionType: MediaLibraryIdentityDraft['productionType']
   identityDraft: MediaLibraryIdentityDraft
   setIdentityDraft: Dispatch<SetStateAction<MediaLibraryIdentityDraft | null>>
   formDisabled: boolean
@@ -251,7 +145,7 @@ export function OverviewSettingsTab({
       <MediaLibraryProductionField
         remoteMode={remoteMode}
         draft={identityDraft}
-        current={productionType ?? 'studio'}
+        current={productionType}
         disabled={formDisabled}
         onChange={(patch) => setIdentityDraft((old) => old && ({ ...old, ...patch }))}
       />
@@ -343,6 +237,8 @@ export function SourcesSettingsTab({
   library,
   formDisabled,
   addRoots,
+  remounts,
+  requestRootRemount,
   requestRootMigration,
   toggleRoot,
   requestRootRemoval,
@@ -352,6 +248,8 @@ export function SourcesSettingsTab({
   library: MediaLibraryDetail
   formDisabled: boolean
   addRoots: () => Promise<void>
+  remounts: ReadonlyMap<number, MediaLibraryRootRemountPreview>
+  requestRootRemount: (preview: MediaLibraryRootRemountPreview) => void
   requestRootMigration: (root: MediaLibraryRoot) => Promise<void>
   toggleRoot: (root: MediaLibraryRoot) => Promise<void>
   requestRootRemoval: (root: MediaLibraryRoot) => Promise<void>
@@ -387,73 +285,82 @@ export function SourcesSettingsTab({
         </SettingsEmptyPanel>
       ) : (
         <div className={styles.rootList}>
-          {library.roots.map((root) => (
-            <div className={styles.rootRow} key={root.id}>
-              <FolderOpen
-                className={styles.rootIcon}
-                {...UI_ICON_SM}
-                aria-hidden
-              />
-              <span className={styles.rootCopy}>
-                <span
-                  className={`${styles.rootPath} copyable-text`}
-                  title={root.path}
-                >
-                  {root.path}
-                </span>
-                <span className={styles.rootMeta}>
-                  <span className={styles.rootState} data-state={root.state}>
-                    {ROOT_STATUS_LABELS[root.state]}
+          {library.roots.map((root) => {
+            const remount = remoteMode ? undefined : remounts.get(root.id)
+            const needsConfirmation = remount && (
+              remount.resourceCount + remount.pendingScanResourceCount + remount.unrecognizedFileCount > 0
+            )
+            return (
+              <div className={styles.rootRow} key={root.id}>
+                <FolderOpen
+                  className={styles.rootIcon}
+                  {...UI_ICON_SM}
+                  aria-hidden
+                />
+                <span className={styles.rootCopy}>
+                  <span
+                    className={`${styles.rootPath} copyable-text`}
+                    title={root.path}
+                  >
+                    {root.path}
                   </span>
-                  {root.realPath == null && root.state !== 'archived'
-                    ? ' · 当前不可访问'
-                    : ''}
+                  <span className={styles.rootMeta}>
+                    <span className={styles.rootState} data-state={remount ? 'remount' : root.state}>
+                      {ROOT_STATUS_LABELS[root.state]}{remount && ' · 挂载设备号已变化'}
+                    </span>
+                    {root.realPath == null && root.state !== 'archived'
+                      ? ' · 当前不可访问'
+                      : ''}
+                  </span>
                 </span>
-              </span>
-              <span className={styles.rootActions}>
-                {root.state === 'active' || root.state === 'disabled' ? (
-                  <>
-                    {!remoteMode && library.productionType !== 'personal' ? (
-                      <Button
-                        size="sm"
-                        disabled={formDisabled}
-                        onClick={() => void requestRootMigration(root)}
-                      >
-                        迁移
-                      </Button>
-                    ) : null}
+                <span className={styles.rootActions}>
+                  {root.state === 'active' || root.state === 'disabled' ? (
+                    <>
+                      {!remoteMode && library.productionType !== 'personal' ? (
+                        <Button
+                          size="sm"
+                          disabled={formDisabled}
+                          onClick={() => void requestRootMigration(root)}
+                        >
+                          迁移
+                        </Button>
+                      ) : null}
+                      {(!remount || root.state === 'active') && (
+                        <Button size="sm" disabled={formDisabled} onClick={() => void toggleRoot(root)}>
+                          {root.state === 'active' ? '停用' : '启用'}
+                        </Button>
+                      )}
+                      {remount && (
+                        <Button size="sm" disabled={formDisabled} onClick={() => requestRootRemount(remount)}>
+                          重新确认挂载
+                        </Button>
+                      )}
+                    </>
+                  ) : null}
+                  {!needsConfirmation && root.state !== 'pending_removal' &&
+                  root.state !== 'archived' ? (
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={formDisabled}
+                      onClick={() => void requestRootRemoval(root)}
+                    >
+                      移除
+                    </Button>
+                  ) : null}
+                  {root.state === 'pending_removal' ? (
                     <Button
                       size="sm"
                       disabled={formDisabled}
-                      onClick={() => void toggleRoot(root)}
+                      onClick={() => void cancelRootRemoval(root)}
                     >
-                      {root.state === 'active' ? '停用' : '启用'}
+                      取消移除（保持停用）
                     </Button>
-                  </>
-                ) : null}
-                {root.state !== 'pending_removal' &&
-                root.state !== 'archived' ? (
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    disabled={formDisabled}
-                    onClick={() => void requestRootRemoval(root)}
-                  >
-                    移除
-                  </Button>
-                ) : null}
-                {root.state === 'pending_removal' ? (
-                  <Button
-                    size="sm"
-                    disabled={formDisabled}
-                    onClick={() => void cancelRootRemoval(root)}
-                  >
-                    取消移除（保持停用）
-                  </Button>
-                ) : null}
-              </span>
-            </div>
-          ))}
+                  ) : null}
+                </span>
+              </div>
+            )
+          })}
         </div>
       )}
     </section>
@@ -465,8 +372,6 @@ export function ScanSettingsTab({
   library,
   scan,
   latestScanSummary,
-  selectedScanMetric,
-  setSelectedScanMetric,
   configDraft,
   updateConfigImmediately,
   formDisabled,
@@ -476,8 +381,6 @@ export function ScanSettingsTab({
   library: MediaLibraryDetail
   scan: ScanController
   latestScanSummary: LibraryScanSummary | null
-  selectedScanMetric: LibraryScanMetricKey | null
-  setSelectedScanMetric: Dispatch<SetStateAction<LibraryScanMetricKey | null>>
   configDraft: MediaLibraryConfigValues
   updateConfigImmediately: UpdateConfigImmediately
   formDisabled: boolean
@@ -553,7 +456,12 @@ export function ScanSettingsTab({
         >
           <div className={styles.scanHistoryHead}>
             <h5 id="library-last-scan-title">最近一次扫描</h5>
-            <span>只保留最近一次手动或后台扫描的审计摘要。</span>
+            {!scan.latestLoading && !scan.latestError && latestScanSummary && (
+              <Button size="sm" variant="ghost" className={styles.scanDetailsLink} title="在任务中心查看扫描明细"
+                onClick={() => navigate(scanTaskDetailPath(libraryId))}>
+                查看扫描明细<ArrowRight {...UI_ICON_SM} />
+              </Button>
+            )}
           </div>
           {scan.latestLoading ? (
             <SettingsEmptyPanel variant="compact">正在加载扫描记录…</SettingsEmptyPanel>
@@ -563,19 +471,7 @@ export function ScanSettingsTab({
               <Button size="sm" onClick={() => void scan.refreshLatest()}>重试</Button>
             </SettingsEmptyPanel>
           ) : latestScanSummary ? (
-            <ScanHistorySummary
-              summary={latestScanSummary}
-              revision={scan.latestRevision}
-              onRefreshHistory={scan.refreshLatest}
-              selected={selectedScanMetric}
-              onSelect={setSelectedScanMetric}
-              onOpenVideo={(videoId) =>
-                navigate(mediaLibraryVideoDetailPath(libraryId, videoId))
-              }
-              onOpenPending={(target) =>
-                navigate(scanAuditPendingCenterPath(libraryId, target))
-              }
-            />
+            <ScanHistorySummary summary={latestScanSummary} />
           ) : (
             <SettingsEmptyPanel variant="compact">尚无扫描记录</SettingsEmptyPanel>
           )}
@@ -763,7 +659,7 @@ export function DisplaySettingsTab({
   formDisabled,
   productionType
 }: {
-  productionType?: MediaLibraryIdentityDraft['productionType']
+  productionType: MediaLibraryIdentityDraft['productionType']
   configDraft: MediaLibraryConfigValues
   updateConfigDraft: UpdateConfigDraft
   formDisabled: boolean

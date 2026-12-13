@@ -1,28 +1,51 @@
 .modal { container: batch-dialog / inline-size; }
 
-.output, .outputTitle, .rowTitle, .filename, .check, .bulk, .notes, .resultBanner {
+.output, .outputTitle, .rowTitle, .filename, .check, .notes, .resultBanner {
   display: flex;
   align-items: center;
 }
 
-.output {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--form-field-gap);
-  padding: 10px 12px;
+.settings {
+  padding-inline: var(--form-field-gap);
   margin-bottom: var(--form-section-gap);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-elevated);
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-sheet, var(--surface-elevated));
+  box-shadow: var(--shadow-sheet, none);
+}
+
+.output {
+  justify-content: space-between;
+  gap: var(--form-field-gap);
+  padding-block: 10px;
+}
+
+.output + .output {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.selector {
+  max-width: 176px;
+}
+
+.exceptions {
+  margin-inline-start: var(--form-label-gap);
+  font-size: 12px;
+  color: var(--text-accent);
+  font-weight: 400;
 }
 
 .outputTitle {
   gap: 9px;
   font-size: 13px;
 }
-.outputTitle > svg { color: var(--text-accent); }
 
-.destination, .notes, .bulk, .detail, .filename {
+.outputTitle > svg {
+  flex-shrink: 0;
+  color: var(--text-accent);
+}
+
+.destination, .notes, .detail, .filename {
   color: var(--text-secondary);
   font-size: 12px;
 }
@@ -172,18 +195,12 @@
 }
 .status[data-kind='failed'], .state[role='alert'] > svg { color: var(--text-danger); }
 
-.bulk, .notes {
+.notes {
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
+  margin: var(--form-field-gap) 2px 0;
 }
-
-.bulk {
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--border-subtle);
-  background: var(--surface-elevated);
-}
-.notes { margin: var(--form-field-gap) 2px 0; }
 
 .resultBanner {
   padding: 14px;
@@ -230,6 +247,13 @@
 .empty { min-height: var(--empty-inline-min-h); }
 
 @container batch-dialog (max-width: 430px) {
+  .output {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--form-label-gap);
+  }
+  .selector { max-width: none; }
+
   .row {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 6px;

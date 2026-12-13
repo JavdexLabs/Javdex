@@ -190,7 +190,7 @@ export default function PlayerSettingsPanel(): JSX.Element {
                 </Button>
               </div> : null}
               <p id={playerProgramHintId} className={styles.playerNote}>{useSystemPlayer
-                ? '本机视频按文件关联打开，STRM 链接由系统默认应用打开。'
+                ? '本机视频按文件关联打开，STRM 链接由系统默认应用打开。视频直链使用内置播放器。'
                 : remoteCatalog ? '远程原片需要能打开网络取流链接的播放器。'
                 : missingPlayerPath ? '请选择程序或输入绝对路径。'
                 : '本机视频统一交给指定程序打开。'}</p>
@@ -213,7 +213,7 @@ export default function PlayerSettingsPanel(): JSX.Element {
           </div>
         </div>
         <p id={playerHintId} className={styles.playerFooter}><Info {...UI_ICON_SM} />
-          <span>STRM 视频流可用内置播放器或手动指定的网络播放器打开。</span>
+          <span>视频直链和 STRM 视频流可用内置播放器或手动指定的网络播放器打开。</span>
         </p>
       </SettingsCard>
       {clearProgress && <Modal title="清除全部本机续播进度" layout="impact" confirmText="清除进度" danger onCancel={() => setClearProgress(false)}

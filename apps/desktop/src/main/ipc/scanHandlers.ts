@@ -8,7 +8,6 @@ import { IPC } from '@shared/ipc-channels'
 import type {
   ManualImportResult,
   PendingAuditIds,
-  PendingResourceIdentityResolution,
   PendingScanGroupResolution,
   PendingScanQueueQuery,
   RenameImportResult,
@@ -124,23 +123,6 @@ export async function resolvePendingScanThroughBackend(
   )
 }
 
-export async function resolveResourceIdentityThroughBackend(
-  backend: CatalogBackend,
-  libraryId: number,
-  identityId: number,
-  resolution: PendingResourceIdentityResolution
-) {
-  return backend.libraries.resolveResourceIdentity(
-    {
-      libraryId,
-      identityId,
-      choice: resolution.choice,
-      expectedRevision: resolution.expectedRevision
-    },
-    ipcMutation(undefined, pendingResolveVersions(resolution.expectedRevision))
-  )
-}
-
 export function auditGetThroughBackend(backend: CatalogBackend, libraryId: number) {
   return backend.libraries.auditGet({ libraryId })
 }
@@ -210,21 +192,6 @@ export function countPendingScanQueueThroughBackend(
   libraryId?: number
 ) {
   return backend.libraries.countPendingScanQueue(libraryId == null ? {} : { libraryId })
-}
-
-export function getPendingResourceIdentityThroughBackend(
-  backend: CatalogBackend,
-  libraryId: number,
-  identityId: number
-) {
-  return backend.libraries.getPendingResourceIdentity({ libraryId, identityId })
-}
-
-export function listPendingResourceIdentitiesThroughBackend(
-  backend: CatalogBackend,
-  libraryId: number
-) {
-  return backend.libraries.listPendingResourceIdentities({ libraryId })
 }
 
 export function pendingAuditPresenceThroughBackend(
@@ -433,22 +400,11 @@ export function registerScanHandlers(ctx: IpcContext, backend: CatalogBackend): 
   appCommandAdapter.register(IPC.PENDING_SCAN_GET, (libraryId, groupId) =>
     getPendingScanThroughBackend(backend, libraryId, groupId)
   )
-  appCommandAdapter.register(IPC.PENDING_RESOURCE_IDENTITY_GET, (libraryId, identityId) =>
-    getPendingResourceIdentityThroughBackend(backend, libraryId, identityId)
-  )
   appCommandAdapter.register(IPC.PENDING_SCAN_LIST, (libraryId) =>
     listPendingScansThroughBackend(backend, libraryId)
   )
   appCommandAdapter.register(IPC.PENDING_SCAN_RESOLVE, (libraryId, groupId, resolution) =>
     resolvePendingScanThroughBackend(backend, libraryId, groupId, resolution)
-  )
-  appCommandAdapter.register(IPC.PENDING_RESOURCE_IDENTITY_LIST, (libraryId) =>
-    listPendingResourceIdentitiesThroughBackend(backend, libraryId)
-  )
-  appCommandAdapter.register(
-    IPC.PENDING_RESOURCE_IDENTITY_RESOLVE,
-    (libraryId, identityId, resolution) =>
-      resolveResourceIdentityThroughBackend(backend, libraryId, identityId, resolution)
   )
 
   appCommandAdapter.register(IPC.FILE_RENAME, (libraryId, rootId, oldPath, newName) =>

@@ -6,13 +6,12 @@ import { getDb } from '@library/db/database'
 import { ownerKey, pendingKey } from '@library/db/personalCoverSettings'
 import { mediaAssetStore } from '@library/mediaAssetStore'
 import { personalCoverFromSidecars } from '@library/nfo/localNfoSourceAdapter'
-import { createAuthorizedMediaLibraryRootFileInspector } from '@library/scan/mediaLibraryRootFileGuard'
 import { subscribePersonalImports } from '@library/scan/personalFiles'
 import { maintenanceTaskGate } from '@library/scan/maintenanceTaskGate'
 import { applyVideoCoverRef, commitManageImageMutation } from './catalogImageApply'
 import { commitCatalogMutation, type CatalogMutationRequest } from './catalogOperations'
 import { resourceLocatorRevision } from './catalogPlay'
-import { selection, targets, type Target } from './personalCovers'
+import { inspectCoverFile, matchesCoverFile, selection, targets, type Target } from './personalCovers'
 
 // Only the server's writer connection owns these hooks. The marks themselves
 // survive a restart. Removing a cover (even an already empty one) is a user choice.
@@ -33,7 +32,7 @@ export function watchRemoteCoverImports(db: Database.Database) {
 
 function locatorRevision(t: Target) {
   return resourceLocatorRevision({
-    kind: 'local',
+    kind: t.kind,
     locator: t.locator,
     root_id: t.rootId,
     size_bytes: t.size,
@@ -88,8 +87,7 @@ function current(input: Fill, deviceId: string, expected: CatalogMutationRequest
     locatorRevision(t) !== input.locatorRevision
   )
     return
-  const { stat } = createAuthorizedMediaLibraryRootFileInspector()(libraryId, t.rootId, t.locator)
-  if ((t.size != null && stat.size !== t.size) || (t.mtime != null && Math.round(stat.mtimeMs) !== t.mtime))
+  if (!matchesCoverFile(t, inspectCoverFile(t)))
     throw structuredError('VERSION_CONFLICT', '源文件有变化，请先重新扫描')
   return t
 }

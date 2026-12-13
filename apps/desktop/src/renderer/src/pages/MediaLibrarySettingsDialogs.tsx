@@ -6,6 +6,7 @@ import type {
   MediaLibraryDetail,
   MediaLibraryRoot,
   MediaLibraryRootMigrationPreview,
+  MediaLibraryRootRemountPreview,
   MediaLibrarySummary
 } from '@shared/mediaLibraryTypes'
 import ConfirmModal from '../components/ConfirmModal'
@@ -18,6 +19,7 @@ export type MediaLibrarySettingsBusyAction =
   | 'config'
   | 'add-root'
   | 'root-state'
+  | 'remount-root'
   | 'remove-root'
   | 'cancel-root-removal'
   | 'migrate-root-preview'
@@ -44,6 +46,53 @@ export interface RootMigrationState {
   root: MediaLibraryRoot
   targetLibraryId: number
   preview: MediaLibraryRootMigrationPreview | null
+}
+
+export function RootRemountDialog({
+  preview, busy, disabled, onCancel, onConfirm
+}: {
+  preview: MediaLibraryRootRemountPreview
+  busy: boolean
+  disabled: boolean
+  onCancel: () => void
+  onConfirm: () => void
+}): JSX.Element {
+  return (
+    <ConfirmModal
+      title="重新确认挂载"
+      size="md"
+      confirmText="确认并启用"
+      busy={busy}
+      confirmDisabled={disabled}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    >
+      <div className={styles.confirmBody}>
+        <p className={`${styles.remountPath} copyable-text`}>{preview.path}</p>
+        <p className={styles.confirmText}>
+          路径和目录编号一致，设备号由 {preview.previousDeviceId} 变为 {preview.currentDeviceId}。
+          请确认当前挂载的是原来的磁盘或网络共享。
+        </p>
+        <dl className={styles.impactGrid}>
+          <div className={styles.impactItem}>
+            <dt className={styles.impactTerm}>影片资源</dt>
+            <dd className={styles.impactValue}>{preview.resourceCount}</dd>
+          </div>
+          <div className={styles.impactItem}>
+            <dt className={styles.impactTerm}>待确认资源</dt>
+            <dd className={styles.impactValue}>{preview.pendingScanResourceCount}</dd>
+          </div>
+          <div className={styles.impactItem}>
+            <dt className={styles.impactTerm}>无法识别记录</dt>
+            <dd className={styles.impactValue}>{preview.unrecognizedFileCount}</dd>
+          </div>
+        </dl>
+        <p className={styles.migrationNotice}>
+          确认后将更新设备号并启用目录，保留所有关联记录。下次扫描时再同步文件变化。
+        </p>
+      </div>
+    </ConfirmModal>
+  )
 }
 
 export function MediaLibrarySettingsDialogs({

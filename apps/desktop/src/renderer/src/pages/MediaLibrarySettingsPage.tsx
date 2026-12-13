@@ -1,5 +1,4 @@
 import PersonalCoverPanel from '../components/PersonalCoverPanel'
-import PersonalFileReview from '../components/PersonalFileReview'
 import {
   useEffect,
   useMemo,
@@ -7,13 +6,13 @@ import {
   useState,
   type KeyboardEventHandler
 } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
-import type { LibraryScanMetricKey } from '@shared/libraryTypes'
 import {
   type MediaLibraryConfigValues,
   type MediaLibraryDeletePreview,
   type MediaLibraryRoot,
+  type MediaLibraryRootRemountPreview,
   type MediaLibrarySummary
 } from '@shared/mediaLibraryTypes'
 import { api } from '../api'
@@ -69,6 +68,7 @@ import {
 } from './MediaLibrarySettingsTabs'
 import {
   MediaLibrarySettingsDialogs,
+  RootRemountDialog,
   type MediaLibrarySettingsBusyAction,
   type RootMigrationState,
   type RootRemovalState
@@ -123,6 +123,24 @@ export function MediaLibrarySettingsContent({
     loadLatest: catalogReadsEnabled && tab === 'sources'
   })
   const library = libraryQuery.data ?? null
+  // Keep potentially slow network probes out of the invalidations awaited by settings writes.
+  const mountRoots = catalogReadsEnabled && session.mode === 'local' && tab === 'sources' &&
+    library?.status === 'active'
+    ? library.roots.filter(root => (root.state === 'active' || root.state === 'disabled') && root.deviceId && root.inode)
+    : []
+  const mountQueries = useQueries({
+    queries: mountRoots.map(root => ({
+      queryKey: ['library-root-mount', libraryId, root.id, library?.revision],
+      queryFn: () => api.mediaLibraries.previewRootRemount({ libraryId, rootId: root.id }),
+      refetchOnWindowFocus: 'always' as const,
+      gcTime: 0,
+      retry: false
+    }))
+  })
+  const remounts = new Map<number, MediaLibraryRootRemountPreview>()
+  for (const { data } of mountQueries) {
+    if (data && data.libraryRevision === library?.revision) remounts.set(data.rootId, data)
+  }
   const identityForm = useSettingsDraft<MediaLibraryIdentityDraft | null>(
     library ? identityDraftFromLibrary(library) : null, library != null
   )
@@ -135,6 +153,7 @@ export function MediaLibrarySettingsContent({
   const [busy, setBusy] = useState<MediaLibrarySettingsBusyAction>(null)
   const mutationBusyRef = useRef(false)
   const [rootRemoval, setRootRemoval] = useState<RootRemovalState | null>(null)
+  const [rootRemount, setRootRemount] = useState<MediaLibraryRootRemountPreview | null>(null)
   const [rootMigration, setRootMigration] = useState<RootMigrationState | null>(
     null
   )
@@ -145,12 +164,6 @@ export function MediaLibrarySettingsContent({
   const [deleteConfirmation, setDeleteConfirmation] = useState('')
   const [deletePreview, setDeletePreview] =
     useState<MediaLibraryDeletePreview | null>(null)
-  const [selectedScanMetric, setSelectedScanMetric] =
-    useState<LibraryScanMetricKey | null>(null)
-
-  useEffect(() => {
-    setSelectedScanMetric(null)
-  }, [libraryId])
 
   const refreshSurfaces = async (): Promise<void> => {
     await Promise.all([
@@ -164,11 +177,12 @@ export function MediaLibrarySettingsContent({
   const refetchLibrary = libraryQuery.refetch
   const previousScan = useRef(scan.running)
   useEffect(() => {
-    if (previousScan.current && !scan.running && library?.productionType === 'personal') {
-      void refetchLibrary()
+    if (previousScan.current && !scan.running) {
+      if (library?.productionType === 'personal') void refetchLibrary()
+      void queryClient.invalidateQueries({ queryKey: ['library-root-mount', libraryId] })
     }
     previousScan.current = scan.running
-  }, [scan.running, library?.productionType, refetchLibrary])
+  }, [scan.running, library?.productionType, refetchLibrary, queryClient, libraryId])
 
   const runMutation = async (
     action: Exclude<MediaLibrarySettingsBusyAction, null>,
@@ -304,7 +318,7 @@ export function MediaLibrarySettingsContent({
   const toggleRoot = async (root: MediaLibraryRoot): Promise<void> => {
     if (!library || (root.state !== 'active' && root.state !== 'disabled'))
       return
-    await runMutation(
+    const succeeded = await runMutation(
       'root-state',
       root.state === 'active' ? '来源目录已停用' : '来源目录已启用',
       () =>
@@ -315,6 +329,26 @@ export function MediaLibrarySettingsContent({
           patch: { state: root.state === 'active' ? 'disabled' : 'active' }
         })
     )
+    if (!succeeded) void queryClient.invalidateQueries({ queryKey: ['library-root-mount', libraryId, root.id] })
+  }
+
+  const confirmRootRemount = async (): Promise<void> => {
+    if (!rootRemount || busy || scan.running) return
+    const succeeded = await runMutation(
+      'remount-root',
+      '挂载已确认，来源目录已启用',
+      () => api.mediaLibraries.confirmRootRemount({
+        libraryId,
+        rootId: rootRemount.rootId,
+        expectedRevision: rootRemount.libraryRevision,
+        expectedImpactRevision: rootRemount.impactRevision
+      })
+    )
+    setRootRemount(null)
+    if (!succeeded) {
+      void refetchLibrary()
+      void queryClient.invalidateQueries({ queryKey: ['library-root-mount', libraryId, rootRemount.rootId] })
+    }
   }
 
   const requestRootRemoval = async (root: MediaLibraryRoot): Promise<void> => {
@@ -701,21 +735,19 @@ export function MediaLibrarySettingsContent({
           {tab === 'sources' && library.productionType === 'personal' && library.status === 'active' && (
             <PersonalCoverPanel remote={session.mode === 'remote'} key={`covers-${library.id}`} libraryId={library.id} disabled={formDisabled || scan.running} />
           )}
-          {tab === 'sources' && library.productionType === 'personal' &&
-            <PersonalFileReview key={`files-${library.id}`} library={library} disabled={formDisabled || scan.running} refresh={refreshSurfaces} />}
           {tab === 'sources' ? (
             <SourcesAndScanSettingsTab
               libraryId={libraryId}
               library={library}
               scan={scan}
               latestScanSummary={latestScanSummary}
-              selectedScanMetric={selectedScanMetric}
-              setSelectedScanMetric={setSelectedScanMetric}
               configDraft={configDraft}
               updateConfigImmediately={updateConfigImmediately}
               formDisabled={formDisabled}
               navigate={navigate}
               addRoots={addRoots}
+              remounts={remounts}
+              requestRootRemount={setRootRemount}
               requestRootMigration={requestRootMigration}
               toggleRoot={toggleRoot}
               requestRootRemoval={requestRootRemoval}
@@ -775,6 +807,15 @@ export function MediaLibrarySettingsContent({
           })()} />
       ) : null}
 
+      {rootRemount && (
+        <RootRemountDialog
+          preview={rootRemount}
+          busy={busy === 'remount-root'}
+          disabled={scan.running}
+          onCancel={() => setRootRemount(null)}
+          onConfirm={() => void confirmRootRemount()}
+        />
+      )}
       <MediaLibrarySettingsDialogs
         rootRemoval={rootRemoval}
         setRootRemoval={setRootRemoval}

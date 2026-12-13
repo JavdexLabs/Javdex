@@ -643,7 +643,6 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
       browseMount: q('libraries.browseMount'),
       coverTargets: q('libraries.coverTargets'),
       fillCover: m('libraries.fillCover'),
-      reviewFiles: m('libraries.reviewFiles'),
       create: m('libraries.create'),
       update: (input, ctx) => {
         const { expectedRevision, ...rest } = input as CatalogOperationInput<'libraries.update'> & { expectedRevision?: number }
@@ -811,18 +810,10 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
       listPendingScans: q('pendingScan.list'),
       pagePendingScanQueue: q('pendingScan.queuePage'),
       countPendingScanQueue: q('pendingScan.queueCount'),
-      getPendingResourceIdentity: (input, ctx) =>
-        query(
-          'pendingResourceIdentity.get',
-          { identityId: (input as { identityId: number }).identityId },
-          ctx?.signal
-        ),
-      listPendingResourceIdentities: q('pendingResourceIdentity.list'),
       pendingAuditPresence: (input, ctx) => {
         const local = (input ?? {}) as {
           libraryId: number
           groupIds?: number[]
-          identityIds?: number[]
           scrapeIds?: number[]
         }
         return query(
@@ -830,7 +821,6 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
           {
             libraryId: local.libraryId,
             groupIds: local.groupIds ?? [],
-            identityIds: local.identityIds ?? [],
             scrapeIds: local.scrapeIds ?? []
           },
           ctx?.signal
@@ -856,18 +846,6 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
           qPending(local.expectedRevision, ctx)
         )
       },
-      resolveResourceIdentity: (input, ctx) => {
-        const local = input as {
-          identityId: number
-          choice: 'filename' | 'nfo' | 'discard'
-          expectedRevision?: number
-        }
-        return mutate(
-          'pendingResourceIdentity.resolve',
-          { identityId: local.identityId, choice: local.choice },
-          qPending(local.expectedRevision, ctx)
-        )
-      }
     },
     nfo: {
       getOptions: q('nfo.getOptions'),

@@ -12,7 +12,10 @@ const root = path.resolve(
 const readme = process.argv.includes("--readme");
 const social = process.argv.includes("--social");
 if (readme && social) throw new Error("Choose either --readme or --social");
-const profile = path.join(root, "output/playwright/website-product-profile", ...(social ? ["social"] : []));
+const profile = path.join(
+  root, "output/playwright/website-product-profile",
+  social ? "social" : readme ? "readme" : "",
+);
 const screenshots = social ? path.join(profile, "screenshots") : path.join(
   root,
   readme ? "docs/images" : "website/assets/screenshots",
@@ -49,19 +52,34 @@ const films = [
     "一场大雨让两条陌生的旅途在旧车站交汇，未能寄出的信终于有了归处。",
   ],
 ];
-await mkdir(path.join(profile, "media_assets/covers"), { recursive: true });
+const artwork = path.join(root, "website/assets/artwork");
+const covers = path.join(profile, "media_assets/covers");
+await mkdir(covers, { recursive: true });
 await mkdir(screenshots, { recursive: true });
 for (const [key] of films) {
-  for (const type of ["Cover", "Bg"]) {
-    await copyFile(
-      path.join(root, `website/assets/artwork/${key}${type}.webp`),
-      path.join(profile, `media_assets/covers/${key}${type}.webp`),
-    );
+  for (const type of readme ? ["Bg"] : ["Cover", "Bg"]) {
+    const file = `${key}${type}.webp`;
+    await copyFile(path.join(artwork, file), path.join(covers, file));
   }
+}
+if (readme) {
+  // Match the desktop's 800:538 jackets, keeping the titles on the right.
+  const { default: sharp } = await import("sharp");
+  for (const [key] of films) {
+    await sharp(path.join(artwork, `${key}Cover.webp`))
+      .resize(1200, 807, { position: "right" })
+      .webp({ lossless: true })
+      .toFile(path.join(covers, `${key}Cover.webp`));
+  }
+  await sharp(path.join(artwork, "forestCover.webp"))
+    .extract({ left: 1020, top: 58, width: 490, height: 490 })
+    .toFile(path.join(covers, "lin.webp"));
 }
 await writeFile(
   path.join(profile, "settings.json"),
-  JSON.stringify({ theme: "light", coverDisplayMode: "portrait" }),
+  JSON.stringify(readme
+    ? { appearanceMode: "glass", glassTone: "day", coverDisplayMode: "landscape", coverSizePreset: "md" }
+    : { theme: "light", coverDisplayMode: "portrait" }),
 );
 const env = { ...process.env, JAVDEX_TEST_USER_DATA: profile };
 delete env.ELECTRON_RUN_AS_NODE;
@@ -72,12 +90,15 @@ const app = await _electron.launch({
 try {
   const page = await app.firstWindow();
   await page.waitForLoadState("domcontentloaded");
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0].setContentSize(1440, 850),
-  );
+  async function resize(width, height) {
+    await app.evaluate(({ BrowserWindow }, [w, h]) =>
+      BrowserWindow.getAllWindows()[0].setContentSize(w, h), [width, height]);
+  }
+  if (readme) await resize(1280, 752);
+  else await resize(1440, 850);
   await page.waitForFunction(() => !!window.api);
   const playlistId = await app.evaluate(
-    ({ app }, { root, films, social }) => {
+    ({ app }, { root, films, social, readme }) => {
       const require = globalThis.captureRequire;
       const db = new (require(root + "/node_modules/better-sqlite3"))(
         require("node:path").join(app.getPath("userData"), "data/library.db"),
@@ -171,16 +192,28 @@ try {
         for (let id = 1; id <= 30; id++) db.prepare("UPDATE videos SET release_date=? WHERE id=?")
           .run(`2025-06-${String(31 - id).padStart(2, "0")}`, id);
       })();
+      if (readme) db.transaction(() => {
+        db.prepare("UPDATE actresses SET avatar_path='covers/lin.webp' WHERE id=1").run();
+        db.prepare("INSERT OR IGNORE INTO video_tag(video_id,tag_id) VALUES(3,1),(3,2)").run();
+        const update = db.prepare(
+          "UPDATE video_resources SET kind='direct', locator=?, display_name=?, quality=? WHERE library_id=1 AND video_id=?",
+        );
+        films.forEach(([key, title], i) => {
+          update.run(`https://example.com/demo/${key}.mp4`, `${title}.mp4`, i % 2 ? "1080p" : "4K", i + 1);
+        });
+        db.prepare("UPDATE video_resources SET version_label='影院版' WHERE library_id=1 AND video_id=3").run();
+      })();
       db.close();
       return playlistId;
     },
-    { root, films, social },
+    { root, films, social, readme },
   );
   await page.reload();
-  async function route(route, name) {
+  async function route(route, name, theme) {
     await page.evaluate((value) => {
       location.hash = value;
     }, route);
+    if (theme) await page.locator(`html[data-theme="${theme}"]`).waitFor();
     await page.waitForTimeout(700);
     await page.evaluate(async () => {
       const images = [...document.images];
@@ -194,21 +227,19 @@ try {
     });
     await page.screenshot({
       path: path.join(screenshots, `${name}.png`),
-      scale: "css",
+      scale: readme ? "device" : "css",
     });
   }
-  await route("/libraries/1", "library");
+  await route("/libraries/1", "library", readme ? "glass-day" : undefined);
   if (social) {
     console.log("Captured social-preview library with fictional demonstration data.");
   } else if (readme) {
     await page.evaluate(() =>
-      window.api.settings.update({ theme: "graphite" }),
+      window.api.settings.update({ glassTone: "night" }),
     );
     await page.reload();
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0].setContentSize(1440, 980),
-    );
-    await route("/libraries/1/video/3", "video-detail");
+    await resize(1280, 1024);
+    await route("/libraries/1/video/3", "video-detail", "glass-night");
     console.log("Captured current README library and film detail views.");
   } else {
     await route("/libraries/1/video/1", "video-detail");

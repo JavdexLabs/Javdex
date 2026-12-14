@@ -30,10 +30,10 @@ describe('scraper pre-login session', () => {
     tempRoot = null
   })
 
-  it('opens each enabled plugin homepage once then skips later ensures', async () => {
+  it('opens default JavDB and explicitly enabled JavLibrary only once per session', async () => {
     updateSettings({
       scraperPluginPreLogin: {
-        video: { JavDB: true, JavLibrary: true },
+        video: { JavLibrary: true },
         actress: {}
       }
     })

@@ -641,7 +641,7 @@ function normalizePreLoginMap(value: unknown): Record<string, boolean> {
   if (!value || typeof value !== 'object') return {}
   const out: Record<string, boolean> = {}
   for (const [name, enabled] of Object.entries(value as Record<string, unknown>)) {
-    if (enabled === true) out[name] = true
+    if (typeof enabled === 'boolean') out[name] = enabled
   }
   return out
 }

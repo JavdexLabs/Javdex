@@ -892,8 +892,14 @@ export function delayForPlugin(kind: ScraperPluginKind, name: string): ScraperPl
   )
 }
 
-export function preLoginEnabledForPlugin(kind: ScraperPluginKind, name: string): boolean {
-  return getSettings().scraperPluginPreLogin[kind][name] === true
+export function preLoginEnabledForPlugin(
+  kind: ScraperPluginKind,
+  name: string,
+  source: ScraperPluginDescriptor['source'] = 'builtin'
+): boolean {
+  const configured = getSettings().scraperPluginPreLogin[kind][name]
+  if (typeof configured === 'boolean') return configured
+  return source === 'builtin' && kind === 'video' && name === 'JavDB'
 }
 
 function withPluginPreLogin(descriptor: ScraperPluginDescriptor): ScraperPluginDescriptor {
@@ -901,7 +907,7 @@ function withPluginPreLogin(descriptor: ScraperPluginDescriptor): ScraperPluginD
   return {
     ...descriptor,
     preLoginAvailable,
-    preLogin: preLoginAvailable && preLoginEnabledForPlugin(descriptor.kind, descriptor.name)
+    preLogin: preLoginAvailable && preLoginEnabledForPlugin(descriptor.kind, descriptor.name, descriptor.source)
   }
 }
 
@@ -934,13 +940,10 @@ function updatePluginPreLogin(
     throw new Error('该插件没有可用的网站主页，无法开启预登入')
   }
   const settings = getSettings()
-  const next = { ...settings.scraperPluginPreLogin[kind] }
-  if (enabled) next[name] = true
-  else delete next[name]
   updateSettings({
     scraperPluginPreLogin: {
       ...settings.scraperPluginPreLogin,
-      [kind]: next
+      [kind]: { ...settings.scraperPluginPreLogin[kind], [name]: enabled }
     }
   })
 }

@@ -144,12 +144,34 @@ describe('scraperPluginService', () => {
     assert.equal(builtInDescriptor('video', 'MetaTube').preLoginAvailable, false)
     assert.equal(builtInDescriptor('actress', 'Xslist').preLoginAvailable, true)
     assert.equal(builtInDescriptor('actress', 'Gfriends').preLoginAvailable, false)
-    updateScraperPluginConfig('video', 'JavDB', { preLogin: true })
-    assert.equal(builtInDescriptor('video', 'JavDB').preLogin, true)
     assert.throws(
       () => updateScraperPluginConfig('video', 'MetaTube', { preLogin: true }),
       /网站主页/
     )
+  })
+
+  it('defaults only bundled JavDB to pre-login and remembers an explicit opt-out across restarts', () => {
+    assert.equal(builtInDescriptor('video', 'JavDB').preLogin, true)
+    assert.equal(builtInDescriptor('video', 'JavLibrary').preLogin, false)
+    assert.equal(builtInDescriptor('actress', 'Xslist').preLogin, false)
+    assert.equal(getSettings().scraperPluginPreLogin.video.JavDB, undefined)
+
+    updateScraperPluginConfig('video', 'JavDB', { preLogin: false })
+    updateScraperPluginConfig('video', 'JavDB', { delay: { minMs: 1000, maxMs: 2000 } })
+    resetSettingsCacheForTests()
+    assert.equal(builtInDescriptor('video', 'JavDB').preLogin, false)
+    updateScraperPluginConfig('video', 'JavDB', { preLogin: true })
+    resetSettingsCacheForTests()
+    assert.equal(builtInDescriptor('video', 'JavDB').preLogin, true)
+  })
+
+  it('does not enable pre-login for a custom copy of JavDB with the same homepage', async () => {
+    const copy = await installScraperPluginPackage({
+      ...readScraperPluginPackage('video', 'JavDB'),
+      name: 'JavDB-custom'
+    })
+    assert.equal(copy.preLoginAvailable, true)
+    assert.equal(copy.preLogin, false)
   })
 
   it('drops unknown actress supported field ids from packages', async () => {

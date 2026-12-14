@@ -6,6 +6,10 @@
 
 [Infuse Direct Mode 实机验收](jellyfin-infuse-direct-mode.md)记录桌面本地模式、独立服务端和 Jellyfin 对照实例的真机状态。
 
+## 0.10.1 Beta
+
+0.10.1-beta.1 于 2026-12-15 公开预发布。记录涵盖以 0.10.0 为基线的检视、个人库清理保护、系统默认播放器下的 STRM 播放验证、macOS ARM64 打包重试和公开升级包验签。[Beta 1 发布审计](v0.10.1-beta.1-release-audit.md)
+
 ## 0.10.0 正式发布
 
 0.10.0 于 2026-12-13 正式发布。记录涵盖以 0.9.4 为基线的检视、schema 22 到 23 的迁移、Windows 短路径测试修正、四平台桌面打包和双架构服务端验证。[发布审计](v0.10.0-release-audit.md)

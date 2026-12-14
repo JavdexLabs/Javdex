@@ -61,8 +61,16 @@ window.api = { playback: {
     if (!files.some(file => file.path === added.path)) files = [...files, added]
     return { files, error: null }
   },
-  prepareSubtitles: async () => {
+  cancelSubtitleInspection: async id => {
+    window.cancelledInspection = id
+    window.releaseInspection?.()
+  },
+  prepareSubtitles: async (_target, id) => {
     window.preparations++
+    if (window.delayInspection) {
+      window.pendingInspection = id
+      await new Promise(resolve => { window.releaseInspection = resolve })
+    }
     if (window.modelUnavailable) return { duration: null, audio: [], subtitles: [], existingFiles: {},
       error: 'AI 模型尚未准备，请先安装模型', requiresModelSetup: true }
     return { duration: 90, audio: window.audioTracks, subtitles: ['ABC-123.zh.srt'], existingFiles: window.existingOutputs ?? {}, error: null }

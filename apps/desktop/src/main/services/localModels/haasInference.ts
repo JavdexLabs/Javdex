@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { haasSpeechRegions, haasVadOptions, readHaasPcm } from './haasAudio'
+import { haasSpeechRegions, haasVadOptions, readMonoPcm } from './haasAudio'
 import { createHaasWorker, type HaasSegment } from './haasWorker'
 import { LocalModelProcessFailure, runLocalModelProcess } from './processRunner'
 import type { AiRuntimePaths } from './runtimeInstaller'
@@ -81,7 +81,7 @@ export function createHaasRecognizer(paths: AiRuntimePaths, run = runLocalModelP
 
   async function recognize(wav: string, signal: AbortSignal, useVad: boolean, report: Report): Promise<HaasSegment[]> {
     signal.throwIfAborted()
-    const pcm = readHaasPcm(await fs.readFile(wav, { signal }))
+    const pcm = readMonoPcm(await fs.readFile(wav, { signal }))
     if (!pcm.length) return []
     const regions = useVad
       ? haasSpeechRegions(await run(executable, ['vad', vad, '--format', 'json', '--device', 'CPU', '--threads', '1',

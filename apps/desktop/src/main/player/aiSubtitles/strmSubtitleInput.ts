@@ -1,70 +1,49 @@
 import { randomUUID } from 'node:crypto'
-import { createServer, request as requestHttp, type IncomingMessage, type ServerResponse } from 'node:http'
-import { request as requestHttps } from 'node:https'
-import { pipeline } from 'node:stream/promises'
-import { playbackStreamUrl } from '../strmPlayback'
+import { once } from 'node:events'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { StrmSubtitleSource, streamError, type SubtitleStreamError } from './strmSubtitleSource'
 
-const redirects = new Set([301, 302, 303, 307, 308])
-const responseHeaders = ['content-type', 'content-length', 'accept-ranges', 'content-range', 'etag', 'last-modified'] as const
-
-async function readMedia(url: URL, method: string, headers: Record<string, string>, signal: AbortSignal): Promise<IncomingMessage> {
-  for (let remaining = 10; remaining >= 0; remaining--) {
-    const upstream = await new Promise<IncomingMessage>((resolve, reject) => {
-      const request = url.protocol === 'https:'
-        ? requestHttps(url, { method, headers, signal, rejectUnauthorized: true }, resolve)
-        : requestHttp(url, { method, headers, signal }, resolve)
-      request.once('error', reject)
-      request.end()
-    })
-    if (!redirects.has(upstream.statusCode ?? 0)) return upstream
-    upstream.destroy()
-    if (!upstream.headers.location) break
-    url = new URL(playbackStreamUrl(new URL(upstream.headers.location, url).href))
-  }
-  throw new Error('视频流重定向无效')
-}
-
-export async function assertSeekableStrm(locator: string, signal: AbortSignal): Promise<void> {
-  try {
-    const response = await readMedia(new URL(playbackStreamUrl(locator)), 'GET', { range: 'bytes=1-1', 'accept-encoding': 'identity' }, signal)
-    response.destroy()
-    if (response.statusCode !== 206 || !/^bytes 1-1\/[1-9]\d*$/i.test(response.headers['content-range'] ?? '')) {
-      throw new Error('无有效的字节范围响应')
-    }
-  } catch {
-    signal.throwIfAborted()
-    throw new Error('视频流不可定位，请检查访问权限、证书和字节范围支持')
-  }
-}
-
-async function forwardMedia(url: URL, method: 'GET' | 'HEAD', request: IncomingMessage, response: ServerResponse, signal: AbortSignal): Promise<void> {
+async function forwardMedia(source: StrmSubtitleSource, request: IncomingMessage, response: ServerResponse, signal: AbortSignal): Promise<void> {
   const disconnected = new AbortController()
   response.once('close', () => disconnected.abort())
-  const headers: Record<string, string> = { 'accept-encoding': 'identity' }
-  for (const name of ['range', 'if-range'] as const) {
-    const value = request.headers[name]
-    if (typeof value === 'string') headers[name] = value
-  }
-  const upstream = await readMedia(url, method, headers, AbortSignal.any([signal, disconnected.signal]))
-  const status = upstream.statusCode ?? 502
-  if ((status !== 200 && status !== 206 && status !== 416) ||
-      (upstream.headers['content-encoding'] && upstream.headers['content-encoding'] !== 'identity')) {
-    upstream.destroy()
-    response.writeHead(status >= 400 ? status : 502).end()
+  const active = AbortSignal.any([signal, disconnected.signal])
+  const range = request.headers.range
+  const match = range && /^bytes=(\d+)-(\d*)$/i.exec(range)
+  const start = match ? Number(match[1]) : 0
+  const end = Math.min(match?.[2] ? Number(match[2]) : source.size - 1, source.size - 1)
+  if ((range && !match) || !Number.isSafeInteger(start) || start > end) {
+    response.writeHead(416, { 'content-range': 'bytes */' + source.size }).end()
     return
   }
-  for (const name of responseHeaders) {
-    const value = upstream.headers[name]
-    if (value) response.setHeader(name, value)
+  const headers = {
+    'content-type': 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store',
+    'content-length': end - start + 1,
+    ...(range && { 'content-range': 'bytes ' + start + '-' + end + '/' + source.size })
   }
-  response.writeHead(status, { 'cache-control': 'no-store' })
-  await pipeline(upstream, response)
+  if (request.method === 'HEAD') {
+    response.writeHead(range ? 206 : 200, headers).end()
+    return
+  }
+  // Keep the initial seek inexpensive, then amortize request overhead for continuous reads.
+  let blockSize = 64 * 1024
+  for (let at = start; at <= end;) {
+    const bytes = await source.read(at, Math.min(end, at + blockSize - 1), active)
+    active.throwIfAborted()
+    if (!response.headersSent) response.writeHead(range ? 206 : 200, headers)
+    if (!response.write(bytes)) await once(response, 'drain', { signal: active })
+    at += bytes.length
+    blockSize = Math.min(blockSize * 4, 2 * 1024 * 1024)
+  }
+  response.end()
 }
 
 /** Keep the stream URL in the main process and let the audio tools read only the scoped local URL. */
-export async function withStrmSubtitleInput<T>(locator: string, signal: AbortSignal, read: (input: string) => Promise<T>): Promise<T> {
+export async function withStrmSubtitleInput<T>(source: StrmSubtitleSource, signal: AbortSignal, read: (input: string) => Promise<T>): Promise<T> {
   signal.throwIfAborted()
-  const url = new URL(playbackStreamUrl(locator))
+  await source.check(signal)
+  let failure: SubtitleStreamError | undefined
+  const lifetime = new AbortController()
+  const active = AbortSignal.any([signal, lifetime.signal])
   const route = `/${randomUUID()}/media`
   const server = createServer((request, response) => {
     const address = server.address()
@@ -73,8 +52,9 @@ export async function withStrmSubtitleInput<T>(locator: string, signal: AbortSig
       response.writeHead(403).end()
       return
     }
-    void forwardMedia(url, request.method, request, response, signal).catch(() => {
-      if (response.destroyed) return
+    void forwardMedia(source, request, response, active).catch(error => {
+      if (response.destroyed || active.aborted) return
+      failure ??= streamError(error, active)
       if (response.headersSent) response.destroy()
       else response.writeHead(502).end()
     })
@@ -88,8 +68,15 @@ export async function withStrmSubtitleInput<T>(locator: string, signal: AbortSig
       })
     })
     signal.throwIfAborted()
-    return await read(`http://127.0.0.1:${port}${route}`)
+    const result = await read(`http://127.0.0.1:${port}${route}`)
+    signal.throwIfAborted()
+    // Some demuxers exit successfully after a truncated input. Never publish partial audio.
+    if (failure) throw failure
+    return result
+  } catch (error) {
+    throw failure ?? streamError(error, signal)
   } finally {
+    lifetime.abort()
     const closed = new Promise<void>(resolve => server.close(() => resolve()))
     server.closeAllConnections()
     await closed

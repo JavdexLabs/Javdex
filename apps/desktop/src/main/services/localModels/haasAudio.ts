@@ -8,8 +8,8 @@ export const haasVadOptions = ['--threshold', '0.5', '--min-silence-duration-ms'
   '--speech-pad-ms', '0', '--max-speech-duration-s', String(longestRegionSeconds - paddingSeconds - paddingSeconds)]
 
 /** FFmpeg writes PCM16 mono WAV with optional RIFF chunks before the samples. */
-export function readHaasPcm(wav: Buffer): Buffer {
-  const invalid = () => new Error('Haas 语音识别需要 16 kHz 单声道 PCM 音频')
+export function readMonoPcm(wav: Buffer): Buffer {
+  const invalid = () => new Error('语音识别需要 16 kHz 单声道 PCM 音频')
   if (wav.length < 12 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') throw invalid()
   let pcmFormat = false
   for (let offset = 12; offset + 8 <= wav.length;) {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createSubtitleScheduler, type SubtitleSchedulerState } from './subtitleScheduler'
+import { SubtitleStreamError } from './strmSubtitleSource'
 import type { SubtitleChunk } from './subtitleCache'
 
 async function until(predicate: () => boolean): Promise<void> {
@@ -85,4 +86,28 @@ test('time endpoints follow the seek range and partial translation without bridg
     assert.equal(states.at(-1)?.translatedUntil, null)
     assert.equal(states.at(-1)?.recognizedSeconds, 30, 'cached work remains, but is not coverage at the new position')
   } finally { await scheduler.stop() }
+})
+
+test('stream failure stops further chunk requests until retry, preserving earlier results', async () => {
+  const starts: number[] = []
+  const states: SubtitleSchedulerState[] = []
+  const scheduler = createSubtitleScheduler(120, {
+    read: async () => null,
+    write: async () => {},
+    recognize: async start => {
+      starts.push(start)
+      if (starts.length === 2) throw new SubtitleStreamError('视频流访问被拒绝（HTTP 403）')
+      return []
+    },
+    translate: async cues => cues,
+    changed: state => states.push(state)
+  }, false)
+  scheduler.start()
+  await until(() => !!states.at(-1)?.finished)
+  assert.deepEqual(starts, [0, 30])
+  assert.match(states.at(-1)!.error!, /403/)
+  scheduler.retry()
+  await until(() => states.at(-1)?.recognizedSeconds === 120)
+  assert.deepEqual(starts, [0, 30, 30, 60, 90])
+  await scheduler.stop()
 })

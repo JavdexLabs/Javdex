@@ -881,11 +881,13 @@ const api = {
     aiSubtitleSnapshot: () => invokeApp(IPC.PLAYBACK_AI_SUBTITLE_SNAPSHOT),
     subtitleTasks: (target?: import('@shared/desktop/playback').PlaybackTarget) => invokeApp(IPC.SUBTITLE_TASKS_SNAPSHOT, target),
     batchSubtitleContext: () => invokeApp(IPC.SUBTITLE_BATCH_CONTEXT),
-    batchSubtitlePreview: (context: string, libraryId: number, videoId: number, resourceId: number | null) =>
-      invokeApp(IPC.SUBTITLE_BATCH_PREVIEW, context, libraryId, videoId, resourceId),
+    batchSubtitlePreview: (context: string, libraryId: number, videoId: number, resourceId: number | null, requestId: string = crypto.randomUUID()) =>
+      invokeApp(IPC.SUBTITLE_BATCH_PREVIEW, context, libraryId, videoId, resourceId, requestId),
     batchSubtitleSubmit: (context: string, libraryId: number, output: import('@shared/desktop/subtitleTasks').SubtitleOutput, items: import('@shared/desktop/subtitleTasks').BatchSubtitleItem[]) =>
       invokeApp(IPC.SUBTITLE_BATCH_SUBMIT, context, libraryId, output, items),
-    prepareSubtitles: (target: import('@shared/desktop/playback').PlaybackTarget) => invokeApp(IPC.SUBTITLE_TASKS_PREPARE, target),
+    cancelSubtitleInspection: (requestId: string) => invokeApp(IPC.SUBTITLE_INSPECTION_CANCEL, requestId),
+    prepareSubtitles: (target: import('@shared/desktop/playback').PlaybackTarget, requestId: string = crypto.randomUUID()) =>
+      invokeApp(IPC.SUBTITLE_TASKS_PREPARE, target, requestId),
     subtitleTaskCommand: (command: import('@shared/desktop/subtitleTasks').SubtitleTaskCommand) => invokeApp(IPC.SUBTITLE_TASKS_COMMAND, command),
     subtitleFiles: (target: import('@shared/desktop/playback').PlaybackTarget) => invokeApp(IPC.SUBTITLE_FILES_LIST, target),
     associateSubtitleFiles: (target: import('@shared/desktop/playback').PlaybackTarget) => invokeApp(IPC.SUBTITLE_FILES_ADD, target),

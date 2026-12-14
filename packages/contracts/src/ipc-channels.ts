@@ -359,6 +359,7 @@ export const IPC = {
   SUBTITLE_BATCH_CONTEXT: 'subtitles:batch-context',
   SUBTITLE_BATCH_PREVIEW: 'subtitles:batch-preview',
   SUBTITLE_BATCH_SUBMIT: 'subtitles:batch-submit',
+  SUBTITLE_INSPECTION_CANCEL: 'subtitles:inspection-cancel',
   SUBTITLE_TASKS_PREPARE: 'subtitles:prepare',
   SUBTITLE_TASKS_COMMAND: 'subtitles:command',
   SUBTITLE_FILES_LIST: 'subtitles:files-list',

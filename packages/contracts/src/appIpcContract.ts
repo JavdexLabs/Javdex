@@ -465,9 +465,10 @@ export interface AppIpcContract {
   [IPC.PLAYBACK_AI_SUBTITLE_SNAPSHOT]: { args: []; result: import('./desktop/aiSubtitles').AiSubtitleSnapshot }
   [IPC.SUBTITLE_TASKS_SNAPSHOT]: { args: [target?: import('./desktop/playback').PlaybackTarget]; result: import('./desktop/subtitleTasks').SubtitleTasksSnapshot }
   [IPC.SUBTITLE_BATCH_CONTEXT]: { args: []; result: string }
-  [IPC.SUBTITLE_BATCH_PREVIEW]: { args: [context: string, libraryId: number, videoId: number, resourceId: number | null]; result: import('./desktop/subtitleTasks').BatchSubtitlePreview }
+  [IPC.SUBTITLE_BATCH_PREVIEW]: { args: [context: string, libraryId: number, videoId: number, resourceId: number | null, requestId: string]; result: import('./desktop/subtitleTasks').BatchSubtitlePreview }
   [IPC.SUBTITLE_BATCH_SUBMIT]: { args: [context: string, libraryId: number, output: import('./desktop/subtitleTasks').SubtitleOutput, items: import('./desktop/subtitleTasks').BatchSubtitleItem[]]; result: import('./desktop/subtitleTasks').BatchSubtitleResult[] }
-  [IPC.SUBTITLE_TASKS_PREPARE]: { args: [target: import('./desktop/playback').PlaybackTarget]; result: import('./desktop/subtitleTasks').SubtitlePreparation }
+  [IPC.SUBTITLE_INSPECTION_CANCEL]: { args: [requestId: string]; result: void }
+  [IPC.SUBTITLE_TASKS_PREPARE]: { args: [target: import('./desktop/playback').PlaybackTarget, requestId: string]; result: import('./desktop/subtitleTasks').SubtitlePreparation }
   [IPC.SUBTITLE_TASKS_COMMAND]: { args: [command: import('./desktop/subtitleTasks').SubtitleTaskCommand]; result: import('./desktop/subtitleTasks').SubtitleTasksSnapshot }
   [IPC.SUBTITLE_FILES_LIST]: { args: [target: import('./desktop/playback').PlaybackTarget]; result: import('./desktop/subtitleTasks').SubtitleFilesSnapshot }
   [IPC.SUBTITLE_FILES_ADD]: { args: [target: import('./desktop/playback').PlaybackTarget]; result: import('./desktop/subtitleTasks').SubtitleFilesSnapshot | null }

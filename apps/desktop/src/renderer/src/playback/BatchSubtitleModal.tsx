@@ -3,6 +3,7 @@ import { Captions, Check, CircleAlert, Files, FileVideo, ListChecks, ListVideo }
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import type { BatchSubtitleItem, BatchSubtitlePreview, BatchSubtitleResult, ExistingSubtitlePolicy, SubtitleOutput } from '@shared/desktop/subtitleTasks'
+import { useSubtitleInspection } from './useSubtitleInspection'
 import { api } from '../api'
 import Modal from '../components/Modal'
 import Button from '../components/Button'
@@ -85,6 +86,7 @@ export default function BatchSubtitleModal({ libraryId, videoIds, onClose }: {
   const filterBar = useRef<HTMLDivElement>(null)
   const resultHeading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { if (results) resultHeading.current?.focus() }, [results])
+  const inspection = useSubtitleInspection()
   const live = useRef(false)
   useEffect(() => {
     live.current = true
@@ -95,14 +97,16 @@ export default function BatchSubtitleModal({ libraryId, videoIds, onClose }: {
       const prepared: Row[] = []
       for (const id of videoIds) {
         if (cancelled) return
-        prepared.push(prepareRow(await api.playback.batchSubtitlePreview(token, libraryId, id, null), 'skip'))
+        const preview = await inspection.run(request => api.playback.batchSubtitlePreview(token, libraryId, id, null, request))
+        if (!preview || cancelled) return
+        prepared.push(prepareRow(preview, 'skip'))
         if (!cancelled) setChecked(prepared.length)
       }
       if (!cancelled) { setRows(prepared); setContext(token) }
     }
     void check().catch(cause => { if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause)) })
-    return () => { cancelled = true; live.current = false }
-  }, [libraryId, videoIds, attempt])
+    return () => { cancelled = true; live.current = false; inspection.cancel() }
+  }, [libraryId, videoIds, attempt, inspection])
 
   function update(id: number, change: Partial<Row>): void {
     // A row can leave the active filter as soon as its missing choice is made.
@@ -115,8 +119,8 @@ export default function BatchSubtitleModal({ libraryId, videoIds, onClose }: {
   async function changeFile(id: number, resourceId: number): Promise<void> {
     setEditing(true)
     try {
-      const preview = await api.playback.batchSubtitlePreview(context, libraryId, id, resourceId)
-      if (live.current) update(id, { ...prepareRow(preview, policy), error: preview.error, resumeId: undefined })
+      const preview = await inspection.run(request => api.playback.batchSubtitlePreview(context, libraryId, id, resourceId, request))
+      if (preview && live.current) update(id, { ...prepareRow(preview, policy), error: preview.error, resumeId: undefined })
     } catch (cause) {
       if (live.current) setError(cause instanceof Error ? cause.message : String(cause))
     } finally { if (live.current) setEditing(false) }
@@ -177,7 +181,7 @@ export default function BatchSubtitleModal({ libraryId, videoIds, onClose }: {
           <Button variant="primary" onClick={retry}>重新检查</Button></>}
     </> : undefined}>
     {error ? <div className={styles.state} role="alert"><CircleAlert size={26} /><strong>无法完成检查</strong><span>{error}</span></div> :
-      !context ? <div className={styles.state} role="status"><ListVideo size={28} /><strong>正在检查影片文件和音轨</strong>
+      !context ? <div className={styles.state} role="status"><ListVideo size={28} /><strong>正在检查影片文件和音轨</strong><span>播放期间暂停检查网络片源</span>
         <progress max={Math.max(videoIds.length, 1)} value={checked} aria-label="影片检查进度" /><span>{checked} / {videoIds.length} 部</span>
       </div> : results ? <>
         <div className={styles.resultBanner} data-tone={failed ? 'warning' : accepted ? 'success' : 'neutral'}>

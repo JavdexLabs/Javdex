@@ -41,6 +41,7 @@ export interface SubtitleFileView {
 }
 export interface SubtitleFilesSnapshot { files: SubtitleFileView[]; error: string | null; serverSide?: boolean; readOnly?: boolean }
 export interface SubtitlePreparation {
+  streamRevision?: string
   duration: number | null
   error: string | null
   requiresModelSetup?: boolean
@@ -50,7 +51,7 @@ export interface SubtitlePreparation {
 }
 export type SubtitleTaskCommand =
   | { action: 'bulk'; operation: SubtitleBulkOperation; ids: string[] }
-  | { action: 'enqueue'; target: PlaybackTarget; audioIndex: number; output: 'bilingual' | 'japanese'; replaceRevision?: string }
+  | { action: 'enqueue'; streamRevision?: string; target: PlaybackTarget; audioIndex: number; output: 'bilingual' | 'japanese'; replaceRevision?: string }
   | { action: 'resolve-conflict'; id: string; decision: 'overwrite' | 'discard'; revision: string }
   | { action: 'resume' | 'pause' | 'retry-save' | 'save-as' | 'export-srt' | 'remove' | 'delete-output'; id: string }
 

@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import { readStreamRevision, SubtitleStreamError } from './strmSubtitleSource'
 import { test } from 'node:test'
 import fs from 'node:fs/promises'
 import os from 'node:os'
@@ -56,8 +59,14 @@ async function fixture(storage?: SubtitleStorage) {
 test('single remote STRM generation uses the checkpoint queue and retains results when a saved file is deleted', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-remote-strm-queue-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const server = createServer((_, res) => res.writeHead(206, { etag: '"fixture"', 'content-range': 'bytes 1-1/100' }).end('x'))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  t.after(() => { server.close(); server.closeAllConnections() })
   const source: PlaybackSource = { title: 'STRM', mediaName: 'MOVIE.strm', target: { libraryId: 1, videoId: 2, resourceId: 3 },
-    mode: 'strm', locator: 'https://media.invalid/get?signature=private', identityKey: 'remote', revision: '1', resumeKey: 'strm-v1' }
+    mode: 'strm', locator: 'http://127.0.0.1:' + address.port + '/get?signature=private', identityKey: 'remote', revision: '1', resumeKey: 'strm-v1' }
   const audioReads: string[] = [], publications: string[] = []
   let disconnected = false, anchorRevision = 'a'.repeat(64), changeDuringProbe = false
   let state = ''
@@ -83,7 +92,7 @@ test('single remote STRM generation uses the checkpoint queue and retains result
         probe: async (url: string) => {
           audioReads.push(url)
           if (changeDuringProbe) anchorRevision = 'c'.repeat(64)
-          return { index: 1, identity: 'audio' }
+          return { index: 1, identity: 'audio', streamRevision: await readStreamRevision(url, AbortSignal.timeout(5000)) }
         },
         recognize: async (url: string, _index: number, start: number, end: number) => {
           audioReads.push(url)
@@ -859,4 +868,70 @@ test('removing an attached paused task clears its display and restores the previ
     display.tick(playback)
     assert.equal(removed, 1)
   } finally { await display.close(); await f.cleanup() }
+})
+
+test('a resumed STRM job refuses new remote content under the same anchor and never publishes mixed cues', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-stream-revision-'))
+  let version = 'old'
+  const server = createServer((_, res) => {
+    res.writeHead(206, { etag: '"' + version + '"', 'content-range': 'bytes 1-1/20000' }).end('x')
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  const source: PlaybackSource = { title: 'STRM', mediaName: 'sample.strm', target: { libraryId: 1, videoId: 2, resourceId: 3 },
+    mode: 'strm', locator: 'http://127.0.0.1:' + address.port + '/entry?secret=test', identityKey: 'test', revision: '1', resumeKey: 'stable' }
+  const publications: string[] = [], reads: number[] = []
+  let interrupt = true
+  const open = () => createSubtitleTasks({ root, cacheRoot: path.join(root, 'cache'), resolve: async () => source,
+    validate: async () => {}, acquireRuntime: async () => () => {},
+    runtime: { installed: async () => true, paths: () => ({ asrVersion: 'asr', translationVersion: 'tr' }) as AiRuntimePaths },
+    storage: {
+      inspect: async () => ({ files: {}, anchorRevision: 'same-anchor' }), readSaved: async () => [],
+      publishRemote: async (_source, _output, _anchor, content) => {
+        publications.push(content)
+        return { name: 'sample.ja.ai.ass' }
+      }
+    },
+    inference: () => ({
+      probe: async (url, index, signal) => {
+        const streamRevision = await readStreamRevision(url, signal)
+        return { index, identity: 'same-track-' + streamRevision, streamRevision }
+      },
+      recognize: async (_url, _index, start, end) => {
+        if (start === 30 && interrupt) throw new SubtitleStreamError('interrupted')
+        reads.push(start)
+        return [{ start, end, japanese: version }]
+      },
+      translate: async cues => cues, close: async () => {}, translateText: async () => ''
+    })
+  })
+  let tasks = open()
+  t.after(async () => {
+    await tasks.close()
+    server.close(); server.closeAllConnections()
+    await fs.rm(root, { recursive: true, force: true })
+  })
+  const id = await tasks.enqueue(source, 1, 60, 'japanese')
+  await until(() => tasks.state(id)?.job.status === 'failed')
+  assert.equal(tasks.state(id)?.job.recognizedSeconds, 30)
+  await tasks.close()
+  const manifest = await fs.readFile(path.join(root, 'tasks.json'), 'utf8')
+  assert.doesNotMatch(manifest, /127\.0\.0\.1|secret|same-track|old/)
+  assert.match(JSON.parse(manifest).jobs[0].streamRevision, /^[0-9a-f]{64}$/)
+  tasks = open()
+  version = 'new'
+  interrupt = false
+  await tasks.action(id, 'resume')
+  await until(() => tasks.state(id)?.job.status === 'failed')
+  assert.match(tasks.state(id)?.job.error ?? '', /内容已变化/)
+  assert.deepEqual(reads, [0])
+  assert.deepEqual(publications, [])
+  version = 'old'
+  await tasks.action(id, 'resume')
+  await until(() => tasks.state(id)?.job.status === 'completed')
+  assert.deepEqual(reads, [0, 30])
+  assert.equal(publications.length, 1)
+  assert.doesNotMatch(publications[0], /new/)
 })

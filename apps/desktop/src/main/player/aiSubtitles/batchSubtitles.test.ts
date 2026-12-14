@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { CatalogBackend } from '../../application/catalogBackend'
 import type { AiRuntimePaths } from '../../services/localModels/runtimeInstaller'
+import { streamAccess } from '../streamAccess'
 import { batchSubtitleSubmitArgs } from '../playbackSchemas'
 import { createPlaybackSourceResolver } from '../playbackSource'
 import { createBatchSubtitles, suggestedSubtitleAudio } from './batchSubtitles'
@@ -106,5 +107,60 @@ test('batch preview and commit use scoped identities, recheck files and tracks, 
   await assert.rejects(preview(2), /已切换/)
   backend.mode = 'remote'
   assert.notEqual(await service.start(), ctx)
+  assert.equal(leases, 0)
+})
+
+test('a paused STRM preview leaves the batch probe available to local files', async () => {
+  const backend = { mode: 'local', identity: { mode: 'local', catalogId: 'test' }, session: () => ({ state: 'available' }),
+    queries: { getVideo: async () => ({ id: 2, code: 'T', resources: [
+      { id: 3, library_id: 1, kind: 'web', strm_source_path: 'T.strm', display_locator: 'T.strm' },
+      { id: 4, library_id: 1, kind: 'local', display_locator: 'T.mp4' }
+    ] }) } } as unknown as CatalogBackend
+  const resolver = {
+    resolve: async (target: { resourceId: number }) => ({ target, mode: target.resourceId === 3 ? 'strm' : 'local',
+      locator: target.resourceId === 3 ? 'https://gateway.invalid/media' : 'T.mp4', resumeKey: String(target.resourceId) }),
+    validate: async () => {}, release: () => {}
+  } as unknown as ReturnType<typeof createPlaybackSourceResolver>
+  const reads: string[] = []
+  const service = createBatchSubtitles({ backend, resolver, paths: () => ({} as AiRuntimePaths),
+    acquire: async () => () => {}, storage: { inspect: async () => ({ files: {} }) },
+    inspectMedia: async (_, url) => { reads.push(url); return { duration: 60, audio: [track(1, 'ja')] } },
+    queue: { matchingJobs: async () => [], enqueueBatchItem: async () => assert.fail() } })
+  const ctx = await service.start()
+  streamAccess.playback(true)
+  const paused = service.preview(ctx, 1, 2, 3)
+  const local = service.preview(ctx, 1, 2, 4)
+  try {
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(reads, ['T.mp4'])
+  } finally { streamAccess.playback(false) }
+  assert.equal((await local).suggestedAudio, 1)
+  assert.equal((await paused).suggestedAudio, 1)
+  assert.deepEqual(reads, ['T.mp4', 'https://gateway.invalid/media'])
+})
+
+test('closing a batch inspection aborts its probe, releases its lease and never queues an item', async () => {
+  const backend = { mode: 'local', identity: { mode: 'local', catalogId: 'test' }, session: () => ({ state: 'available' }),
+    queries: { getVideo: async () => ({ id: 2, code: 'T', resources: [
+      { id: 3, library_id: 1, kind: 'web', strm_source_path: '/media/T.strm', display_locator: 'T.strm', is_primary: 1 }
+    ] }) } } as unknown as CatalogBackend
+  const media = { target: { libraryId: 1, videoId: 2, resourceId: 3 }, mode: 'strm',
+    locator: 'https://gateway.invalid/media', resumeKey: 'resume', mediaName: 'T.strm' }
+  const resolver = { resolve: async () => media, validate: async () => {}, release: () => {} } as unknown as ReturnType<typeof createPlaybackSourceResolver>
+  let leases = 0, began!: () => void
+  const started = new Promise<void>(done => { began = done })
+  const service = createBatchSubtitles({ backend, resolver, paths: () => ({} as AiRuntimePaths),
+    acquire: async () => { leases++; return () => { leases-- } },
+    storage: { inspect: async () => ({ files: {}, anchorRevision: 'a' }) },
+    inspectMedia: async (_, _url, signal) => new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason))
+      began()
+    }), queue: { matchingJobs: async () => [], enqueueBatchItem: async () => assert.fail() } })
+  const ctx = await service.start()
+  const controller = new AbortController()
+  const result = service.preview(ctx, 1, 2, null, controller.signal)
+  await started
+  controller.abort()
+  await assert.rejects(result, { name: 'AbortError' })
   assert.equal(leases, 0)
 })

@@ -3,6 +3,7 @@ import path from 'node:path'
 import { app, utilityProcess } from 'electron'
 import { runtimePath } from './playbackHostFactory'
 import { isPersonalCoverSource } from './personalCoverSource'
+import { streamAccess } from './streamAccess'
 import { isDecoderStream } from './strmPlayback'
 import { encodePersonalCover } from './personalCoverCapture'
 
@@ -11,6 +12,21 @@ const linuxModes = { picker: '--pick-cover', streamPicker: '--pick-stream-cover'
 
 /** One decoder per editor. The renderer can never supply a path or an mpv command. */
 export function createCoverPickerClient(file: string, mode: keyof typeof linuxModes = 'picker') {
+  if (mode === 'picker') return openClient(file, mode)
+  if (!isDecoderStream(file)) throw new Error('无法读取视频来源')
+  // Open the native process only after the gateway slot is available.
+  let client: ReturnType<typeof openClient> | undefined
+  const lifetime = new AbortController()
+  const run = <T>(read: (client: ReturnType<typeof openClient>) => Promise<T>) =>
+    streamAccess.run(file, 'interactive', lifetime.signal, () => read(client ??= openClient(file, mode)))
+  return {
+    close() { lifetime.abort(); client?.close() },
+    resolution: () => run(reader => reader.resolution()),
+    read: (command: string, thumbnail?: boolean) => run(reader => reader.read(command, thumbnail))
+  }
+}
+
+function openClient(file: string, mode: keyof typeof linuxModes) {
   const streamProbe = mode === 'streamProbe'
   if (mode === 'picker' ? !isPersonalCoverSource(file) : !isDecoderStream(file)) throw new Error('无法读取视频来源')
   let pending: ((data?: Uint8Array) => void) | undefined

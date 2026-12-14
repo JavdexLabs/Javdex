@@ -201,7 +201,7 @@ export function createAiSubtitleController(deps: Dependencies) {
     log.clear(); logSession = id
     log.write('开始 AI 字幕', { audioIndex: selected, translationModel: runtimePaths.translationModelId ?? 'qwen3' })
     const engine = (deps.inference ?? createOfflineSubtitleInference)(runtimePaths, workRoot, {
-      strmInput: source.mode === 'strm' || source.mode === 'direct',
+      strmInput: source.mode === 'strm' || source.mode === 'direct', duration: playback.duration, realtime: true,
       log: (stage, value) => { if (task === generation && !generation.signal.aborted) log.write(stage, value) }
     })
     inference = engine

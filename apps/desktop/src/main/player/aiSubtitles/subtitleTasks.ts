@@ -10,6 +10,8 @@ import type { PlaybackSource } from '../playbackSource'
 import { playbackTargetSchema } from '../playbackSchemas'
 import { atomicWrite } from '../../utils/atomicWrite'
 import type { AiRuntimePaths } from '../../services/localModels/runtimeInstaller'
+import { readStreamRevision } from './strmSubtitleSource'
+import { subtitleProbeKey } from './subtitleProbe'
 import { createOfflineSubtitleInference } from './offlineInference'
 import { createSubtitleCache, subtitleCacheKey } from './subtitleCache'
 import { createSubtitleScheduler, type SubtitleSchedulerState } from './subtitleScheduler'
@@ -17,10 +19,12 @@ import { renderSubtitleAss, renderSubtitleSrt, type SubtitleCue } from './subtit
 import { inspectSubtitleOutput, inspectSubtitleOutputs, normalizeSubtitlePath as normalized, publishSubtitleFile, subtitleOutputPath } from './subtitleFiles'
 import type { SubtitleStorage } from './subtitleStorage'
 
+const changedStream = '视频流内容已变化，请重新检查音轨并创建新任务'
 const MAX_MANIFEST_BYTES = 8 * 1024 * 1024
 const jobSchema = z.object({
   id: z.string().uuid(), title: z.string(), target: playbackTargetSchema,
   resourceKey: z.string(), fileIdentity: z.string().optional(), revision: z.string(),
+  streamRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   anchorRevision: z.string().optional(), remoteOutputName: z.string().optional(), remote: z.literal(true).optional(),
   audioIndex: z.number().int().nonnegative(), output: z.enum(['bilingual', 'japanese']),
   asrVersion: z.string(), translationVersion: z.string(), duration: z.number().positive().max(604800),
@@ -33,7 +37,7 @@ const jobSchema = z.object({
   saveConflict: z.object({ name: z.string(), revision: z.string().regex(/^[a-f0-9]{64}$/) }).strict().optional()
 }).strict()
 type Job = z.infer<typeof jobSchema>
-type BatchOptions = Pick<BatchSubtitleItem, 'resumeId' | 'replaceRevision' | 'existingPolicy'> & { title: string; anchorRevision?: string }
+type BatchOptions = Pick<BatchSubtitleItem, 'resumeId' | 'replaceRevision' | 'existingPolicy'> & { title: string; anchorRevision?: string; streamRevision?: string }
 class SubtitleTargetChanged extends Error {
   constructor(readonly file: SubtitleOutputs[SubtitleOutput]) {
     super(!file ? '原字幕已移除，请重试保存' : file.revision ? '原字幕已变化，请重新确认保存方式' : '同名路径不是普通文件，请另存字幕')
@@ -199,12 +203,19 @@ export function createSubtitleTasks(deps: Dependencies) {
     results.set(job.id, cues)
     return cues
   }
+  async function validateStream(job: Job, source: PlaybackSource, signal?: AbortSignal): Promise<void> {
+    if (source.mode !== 'strm') return
+    if (!job.streamRevision) throw new Error('旧任务缺少视频流版本，请另存结果或重新生成')
+    const revision = await readStreamRevision(source.locator, signal ?? AbortSignal.timeout(30000))
+    if (revision !== job.streamRevision) throw new Error(changedStream)
+  }
   async function save(job: Job, selected?: { filename: string; replace: boolean; srt?: boolean }, signal?: AbortSignal,
     replaceRevision = job.replaceRevision): Promise<void> {
     const cues = await loadCues(job)
     const body = selected?.srt ? renderSubtitleSrt(cues, job.output) : renderSubtitleAss(cues, job.output)
     const source = selected && (job.remote || job.anchorRevision) ? undefined : await resolve(job, 'metadata')
     if (!selected && !source) throw new Error('缺少字幕保存资源')
+    if (!selected && source) await validateStream(job, source, signal)
     const destination = !selected && source ? await checkedOutput(job, source, signal) : undefined
     // Batch consent is for this resource's automatic output only. Re-read the current
     // regular file's revision before publishing, including after pause or restart.
@@ -322,9 +333,23 @@ export function createSubtitleTasks(deps: Dependencies) {
       const paths = deps.runtime.paths(), [asr, translation] = modelIdentity(paths)
       if (asr !== job.asrVersion || (job.output === 'bilingual' && translation !== job.translationVersion))
         throw new Error('模型配置已变化，请切回任务创建时的模型，或创建新任务')
-      engine = (deps.inference ?? createOfflineSubtitleInference)(paths, path.join(deps.root, job.id, 'work'), { strmInput: media.mode === 'strm' })
+      engine = (deps.inference ?? createOfflineSubtitleInference)(paths, path.join(deps.root, job.id, 'work'), {
+        strmInput: media.mode === 'strm', probeKey: subtitleProbeKey(media, job.anchorRevision), duration: job.duration, realtime: priority === job.id
+      })
       const stream = await engine.probe(media.locator, job.audioIndex, signal)
       signal.throwIfAborted()
+      if (job.streamRevision && job.streamRevision !== stream.streamRevision) {
+        results.delete(job.id); progress.delete(job.id)
+        throw new Error(changedStream)
+      }
+      if (stream.streamRevision) {
+        // Pre-versioned checkpoints have no proof of content. Never mix them with the new key.
+        if (!job.streamRevision && job.cacheKey) {
+          results.delete(job.id); progress.delete(job.id)
+          job.recognizedSeconds = 0; job.translatedSeconds = 0
+        }
+        job.streamRevision = stream.streamRevision
+      }
       job.cacheKey = subtitleCacheKey(media, job.anchorRevision ? JSON.stringify([stream.identity, job.anchorRevision]) : stream.identity, asr)
       await persist()
       const cache = createSubtitleCache(checkpointRoot(job), job.cacheKey, true, translation)
@@ -449,16 +474,19 @@ export function createSubtitleTasks(deps: Dependencies) {
     await persist(); notify(); kick()
   }
   async function enqueue(source: PlaybackSource, audioIndex: number, duration: number, output: SubtitleOutput,
-    batch?: BatchOptions,
-    preparedAnchorRevision?: string, playbackCurrent?: () => boolean): Promise<{ id: string | null; outcome: BatchSubtitleResult['outcome']; message: string }> {
+    batch?: BatchOptions, prepared?: { anchorRevision?: string; streamRevision?: string; playbackCurrent?: () => boolean }
+  ): Promise<{ id: string | null; outcome: BatchSubtitleResult['outcome']; message: string }> {
     return exclusive(async () => {
       await deps.validate(source)
       if (!await deps.runtime.installed()) throw new Error('请先准备字幕模型与运行环境')
       const [asrVersion, translationVersion] = modelIdentity(deps.runtime.paths())
       const outputState = await inspect(source)
-      const expectedAnchor = batch?.anchorRevision ?? preparedAnchorRevision
+      const playbackCurrent = prepared?.playbackCurrent
+      const expectedAnchor = batch?.anchorRevision ?? prepared?.anchorRevision
       if (expectedAnchor && expectedAnchor !== outputState.anchorRevision) throw new Error('影片文件已变化，请重新检查')
+      const streamRevision = batch?.streamRevision ?? prepared?.streamRevision
       const matching = jobs.filter(job => !job.skippedExisting && job.resourceKey === source.resumeKey && job.anchorRevision === outputState.anchorRevision
+        && (!streamRevision || job.streamRevision === streamRevision || (!job.cacheKey && !job.streamRevision))
         && job.audioIndex === audioIndex && matchesModel(job, asrVersion, translationVersion))
       const old = matching.filter(job => job.output === output).at(-1)
       if (playbackCurrent) {
@@ -468,6 +496,7 @@ export function createSubtitleTasks(deps: Dependencies) {
         }
         const reusable = old ?? matching.at(-1)
         if (reusable) {
+          if (streamRevision && !reusable.streamRevision && !reusable.cacheKey) reusable.streamRevision = streamRevision
           await loadCues(reusable)
           return { id: reusable.id, outcome: 'resumed', message: '正在显示已有任务' }
         }
@@ -489,8 +518,9 @@ export function createSubtitleTasks(deps: Dependencies) {
         if (!replaceRevision && old && (!batch.resumeId || !['paused', 'failed'].includes(old.status))) return skip('已有任务，请在任务中心查看')
       }
       if (old && !replaceRevision) {
-        if (!batch) await loadCues(old)
-        else {
+        if (!batch) {
+          if (source.mode !== 'strm') await loadCues(old)
+        } else {
           old.title = batch.title
           old.existingPolicy = batch.existingPolicy
           if (batch.existingPolicy) delete old.replaceRevision
@@ -504,7 +534,7 @@ export function createSubtitleTasks(deps: Dependencies) {
       const job: Job = { id: randomUUID(), title: batch?.title ?? source.title, target: source.target, resourceKey: source.resumeKey,
         revision: source.revision, fileIdentity: source.fileIdentity, audioIndex, output, asrVersion, translationVersion,
         duration, status: 'queued', recognizedSeconds: 0, translatedSeconds: 0, error: null, outputPath: destination, outputHash: null, cacheKey: null, replaceRevision,
-        existingPolicy: batch?.existingPolicy, anchorRevision: outputState.anchorRevision,
+        streamRevision, existingPolicy: batch?.existingPolicy, anchorRevision: outputState.anchorRevision,
         ...(destination ? {} : { remote: true, remoteOutputName: path.basename(subtitleOutputPath(source.mediaName || 'AI 字幕', output)) }) }
       jobSchema.parse(job)
       const nextJobs = [...jobs, job]
@@ -536,20 +566,30 @@ export function createSubtitleTasks(deps: Dependencies) {
       const { anchor } = await inspect(source)
       return subtitleOutputPath(anchor ?? source.mediaName ?? 'AI 字幕', job.output)
     },
-    async enqueue(source: PlaybackSource, audioIndex: number, duration: number, output: SubtitleOutput = 'bilingual', replaceRevision?: string, anchorRevision?: string): Promise<string> {
-      const result = await enqueue(source, audioIndex, duration, output, replaceRevision ? { title: source.title, replaceRevision } : undefined, anchorRevision)
+    async enqueue(source: PlaybackSource, audioIndex: number, duration: number, output: SubtitleOutput = 'bilingual', replaceRevision?: string, anchorRevision?: string, streamRevision?: string): Promise<string> {
+      const result = await enqueue(source, audioIndex, duration, output, replaceRevision ? { title: source.title, replaceRevision } : undefined,
+        { anchorRevision, streamRevision })
       if (result.outcome === 'skipped') throw new Error(result.message)
       return result.id!
     },
-    async startForPlayback(source: PlaybackSource, audioIndex: number, duration: number, current: () => boolean): Promise<string | null> {
-      return (await enqueue(source, audioIndex, duration, 'bilingual', undefined, undefined, current)).id
+    async startForPlayback(source: PlaybackSource, audioIndex: number, duration: number, current: () => boolean, signal?: AbortSignal): Promise<string | null> {
+      if (!current()) throw new Error('播放会话或音轨已变化')
+      // Validate before taking the queue lock. A slow gateway must not block pause/remove commands.
+      let streamRevision: string | undefined
+      if (source.mode === 'strm') {
+        await deps.validate(source)
+        if (!current()) throw new Error('播放会话或音轨已变化')
+        streamRevision = await readStreamRevision(source.locator, signal ?? AbortSignal.timeout(30000))
+      }
+      return (await enqueue(source, audioIndex, duration, 'bilingual', undefined, { playbackCurrent: current, streamRevision })).id
     },
-    async matchingJobs(source: PlaybackSource) {
+    async matchingJobs(source: PlaybackSource, streamRevision?: string) {
       await ready
       if (error) throw new Error(error)
       const [asr, translation] = modelIdentity(deps.runtime.paths())
       const { anchorRevision } = await inspect(source)
-      return jobs.filter(job => !job.skippedExisting && job.resourceKey === source.resumeKey && job.anchorRevision === anchorRevision && matchesModel(job, asr, translation)).reverse()
+      return jobs.filter(job => !job.skippedExisting && job.resourceKey === source.resumeKey && job.anchorRevision === anchorRevision
+        && (!streamRevision || job.streamRevision === streamRevision) && matchesModel(job, asr, translation)).reverse()
         .map(({ id, audioIndex, output, status }) => ({ id, audioIndex, output, status }))
     },
     enqueueBatchItem(source: PlaybackSource, audioIndex: number, duration: number, output: SubtitleOutput, options: BatchOptions) {

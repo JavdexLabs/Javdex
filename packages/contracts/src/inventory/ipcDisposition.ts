@@ -418,6 +418,7 @@ export const IPC_DISPOSITION = {
   SUBTITLE_BATCH_CONTEXT: desktop('Check local subtitle models and bind a batch to this catalog'),
   SUBTITLE_BATCH_PREVIEW: desktop('Inspect authorized local resources and audio tracks'),
   SUBTITLE_BATCH_SUBMIT: desktop('Queue explicitly selected local subtitle jobs'),
+  SUBTITLE_INSPECTION_CANCEL: desktop('Cancel a pending audio inspection by its request ID'),
   SUBTITLE_TASKS_PREPARE: desktop('Authorized local media audio inspection and subtitle discovery'),
   SUBTITLE_TASKS_COMMAND: desktop('Persistent local subtitle task lifecycle and native save dialogs'),
   SUBTITLE_FILES_LIST: desktop('Authorized local resource subtitle associations and sidecar availability'),

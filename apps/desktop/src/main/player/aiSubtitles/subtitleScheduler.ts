@@ -1,3 +1,4 @@
+import { SubtitleStreamError } from './strmSubtitleSource'
 import type { SubtitleChunk } from './subtitleCache'
 import { SUBTITLE_CHUNK_SECONDS, type SubtitleCue } from './subtitleDocument'
 
@@ -28,6 +29,7 @@ export function createSubtitleScheduler(duration: number, deps: Dependencies, tr
   let position = 0, stopped = true, loop: Promise<void> | null = null
   let active: { index: number; controller: AbortController } | null = null
   let error: string | null = null
+  let streamFailed = false
   let phase: SubtitleSchedulerState['phase'] = 'ready'
   const currentIndex = (): number => Math.min(count - 1, Math.max(0, Math.floor(position / SUBTITLE_CHUNK_SECONDS)))
   const coverageUntil = (translated: boolean): number | null => {
@@ -52,13 +54,14 @@ export function createSubtitleScheduler(duration: number, deps: Dependencies, tr
     if (stopped) return
     phase = value
     const seconds = (index: number): number => Math.min(SUBTITLE_CHUNK_SECONDS, duration - index * SUBTITLE_CHUNK_SECONDS)
-    deps.changed({ finished: attempted.size === count, phase, activeStart: active ? active.index * SUBTITLE_CHUNK_SECONDS : null, error,
+    deps.changed({ finished: streamFailed || attempted.size === count, phase, activeStart: active ? active.index * SUBTITLE_CHUNK_SECONDS : null, error,
       recognizedSeconds: [...chunks.keys()].reduce((sum, index) => sum + seconds(index), 0),
       translatedSeconds: [...chunks.values()].filter(chunk => chunk.translated).reduce((sum, chunk) => sum + seconds(chunk.index), 0),
       recognizedUntil: coverageUntil(false), translatedUntil: coverageUntil(true),
       cues: [...chunks.values()].flatMap(chunk => chunk.cues) })
   }
   const next = (): number | null => {
+    if (streamFailed) return null
     const current = currentIndex()
     for (let offset = 0; offset < count; offset++) {
       const index = (current + offset) % count
@@ -97,8 +100,16 @@ export function createSubtitleScheduler(duration: number, deps: Dependencies, tr
           signal.throwIfAborted(); chunks.set(index, chunk)
         }
         attempted.add(index); publish('ready')
-      } catch {
+      } catch (cause) {
         if (!signal.aborted && !stopped) {
+          if (cause instanceof SubtitleStreamError) {
+            // A stream-wide failure would otherwise repeat on every remaining 30-second chunk.
+            streamFailed = true
+            error = cause.message
+            active = null
+            publish('error')
+            return
+          }
           error = '部分字幕生成失败，可重试；已生成字幕保留，播放不受影响'
           attempted.add(index); publish('error')
         }
@@ -122,7 +133,7 @@ export function createSubtitleScheduler(duration: number, deps: Dependencies, tr
       if (previousIndex !== current) publish(phase)
       kick()
     },
-    retry(): void { error = null; for (const index of attempted) if (!chunks.get(index)?.translated) attempted.delete(index); kick() },
+    retry(): void { streamFailed = false; error = null; for (const index of attempted) if (!chunks.get(index)?.translated) attempted.delete(index); kick() },
     stop(): Promise<void> { stopped = true; active?.controller.abort(); return loop ?? Promise.resolve() }
   }
 }

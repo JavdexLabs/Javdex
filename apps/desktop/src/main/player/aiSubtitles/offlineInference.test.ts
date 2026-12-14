@@ -93,9 +93,9 @@ test('STRM subtitle tools use scoped byte ranges without passing the signed URL 
     if (request.url !== '/media?signature=fixture') { response.writeHead(401).end(); return }
     received.push(request.headers.range)
     if (request.headers.range === 'bytes=1-1') {
-      response.writeHead(206, { 'content-range': 'bytes 1-1/6', 'content-length': '1' }).end('a'); return
+      response.writeHead(206, { etag: '"fixture"', 'content-range': 'bytes 1-1/6', 'content-length': '1' }).end('a'); return
     }
-    response.writeHead(206, { 'content-range': 'bytes 2-5/6', 'accept-ranges': 'bytes', 'content-length': '4' }).end('wave')
+    response.writeHead(206, { etag: '"fixture"', 'content-range': 'bytes 2-5/6', 'accept-ranges': 'bytes', 'content-length': '4' }).end('wave')
   })
   const listening = once(server, 'listening')
   server.listen(0, '127.0.0.1')
@@ -132,7 +132,7 @@ test('STRM subtitle tools use scoped byte ranges without passing the signed URL 
     const signal = new AbortController().signal
     assert.equal((await inference.probe(locator, 1, signal)).index, 1)
     assert.deepEqual(await inference.recognize(locator, 1, 60, 90, signal), [{ start: 61, end: 62, japanese: 'こんにちは' }])
-    assert.deepEqual(received, ['bytes=1-1', 'bytes=2-5', 'bytes=2-5'])
+    assert.deepEqual(received, ['bytes=1-1', 'bytes=2-5'])
     for (const handle of handles) await assert.rejects(fetch(handle))
   } finally { await inference.close() }
 })

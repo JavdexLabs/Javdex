@@ -3,6 +3,7 @@ import path from 'node:path'
 import { app, utilityProcess } from 'electron'
 import sharp from 'sharp'
 import { isPersonalCoverSource } from './personalCoverSource'
+import { streamAccess } from './streamAccess'
 import { isDecoderStream } from './strmPlayback'
 import { runtimePath } from './playbackHostFactory'
 
@@ -24,6 +25,11 @@ export async function capturePersonalCover(file: string, signal: AbortSignal, mo
   signal.throwIfAborted()
   const stream = mode === 'stream'
   if (stream ? !isDecoderStream(file) : !isPersonalCoverSource(file)) throw new Error('无效的取帧来源')
+  return stream ? streamAccess.onIdle(signal, active =>
+    streamAccess.run(file, 'background', active, () => capture(file, active, true))) : capture(file, signal, false)
+}
+
+async function capture(file: string, signal: AbortSignal, stream: boolean): Promise<Buffer | null> {
   const bytes = await new Promise<Buffer>((resolve, reject) => {
     let settled = false
     let kill: (() => void) | undefined

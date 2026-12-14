@@ -3,6 +3,7 @@ import type { PlaybackTarget } from '@shared/desktop/playback'
 import type { SubtitlePreparation, SubtitleTaskCommand, SubtitleTasksSnapshot } from '@shared/desktop/subtitleTasks'
 import { Captions, Info } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { useSubtitleInspection } from './useSubtitleInspection'
 import { api } from '../api'
 import Button from '../components/Button'
 import Checkbox from '../../../../../../packages/ui/src/Checkbox'
@@ -29,6 +30,7 @@ type Props =
   | { target?: never; onClose?: never; onOpenLocalModels?: never; filter: SubtitleTaskFilter; onFilterChange(filter: SubtitleTaskFilter): void }
 
 export default function SubtitleTasksDialog({ target, onClose, onOpenLocalModels, filter, onFilterChange }: Props): JSX.Element {
+  const inspection = useSubtitleInspection()
   const countId = useId()
   const [snapshot, setSnapshot] = useState<SubtitleTasksSnapshot>({ tasks: [], error: null })
   const [loading, setLoading] = useState(true)
@@ -60,12 +62,16 @@ export default function SubtitleTasksDialog({ target, onClose, onOpenLocalModels
     if (!target) return
     setPreparing(true); setPrepared(null); setError(null); setReplaceRevision(undefined)
     try {
-      const value = await api.playback.prepareSubtitles(target)
+      const value = await inspection.run(id => api.playback.prepareSubtitles(target, id))
+      if (!value) return
       if (mounted.current) { setPrepared(value); setAudio(value.audio[0]?.index ?? 0) }
     } catch (cause) { if (mounted.current) setError(cause instanceof Error ? cause.message : '无法检查影片音轨，请检查模型运行环境') }
-    finally { if (mounted.current) setPreparing(false) }
-  }, [target])
-  useEffect(() => { if (view === 'generate') void prepare() }, [prepare, view])
+    if (mounted.current) setPreparing(false)
+  }, [target, inspection])
+  useEffect(() => {
+    if (view === 'generate') void prepare()
+    return inspection.cancel
+  }, [prepare, view, inspection])
   async function execute(command: SubtitleTaskCommand): Promise<boolean> {
     if (locked.current) return false
     locked.current = true; sequence.current++; setBusy(true); setError(null); setCommandError(null)
@@ -157,7 +163,7 @@ export default function SubtitleTasksDialog({ target, onClose, onOpenLocalModels
             覆盖并重新生成 {existing.name}
           </label> : <p className={styles.note}>{existing.name} 不是可替换的普通文件</p>)}
           <div className={styles.createAction}><Button size="sm" variant="primary" disabled={busy || preparing || prepared.duration == null || !prepared.audio.length || (!!existing && !replacing)}
-            onClick={() => void execute({ action: 'enqueue', target, audioIndex, output, replaceRevision: replacing ? replaceRevision : undefined }).then(ok => { if (ok) setReplaceRevision(undefined) })}>生成 AI 字幕</Button></div>
+            onClick={() => void execute({ action: 'enqueue', target, audioIndex, output, streamRevision: prepared?.streamRevision, replaceRevision: replacing ? replaceRevision : undefined }).then(ok => { if (ok) setReplaceRevision(undefined) })}>生成 AI 字幕</Button></div>
         </>}
       </section>}
       {error && <p className={styles.loadError} role="alert">{error}</p>}

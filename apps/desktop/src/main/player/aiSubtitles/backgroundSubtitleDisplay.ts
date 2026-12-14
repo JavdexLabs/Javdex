@@ -31,7 +31,7 @@ export function createBackgroundSubtitleDisplay(deps: Dependencies) {
   let saved: { session: string; audio: number | null | undefined; selection: Awaited<ReturnType<SavedSubtitleFiles['selectSavedAiSubtitle']>> } | null = null
   let pendingSelection: { file: string; controller: AbortController } | null = null
   let savedAvailability: { session: string; output: NonNullable<AiSubtitleSnapshot['savedSubtitle']>['output'] } | null = null
-  let starting: { session: string; audio: number | null | undefined } | null = null
+  let starting: { session: string; audio: number | null | undefined; controller: AbortController } | null = null
   let selectedSession: string | null = null, closed = false
   let display: AiSubtitleSnapshot['display'] = 'bilingual', fontSize = 42
   let first = false, document = '', rendering: Promise<void> | null = null, displayError: string | null = null
@@ -81,7 +81,7 @@ export function createBackgroundSubtitleDisplay(deps: Dependencies) {
   }
   const unsubscribe = deps.jobs.subscribe(changed)
   function detach(invalidate = true): Promise<void> {
-    if (invalidate) starting = null
+    if (invalidate) { starting?.controller.abort(); starting = null }
     if (detaching) return detaching
     pendingSelection?.controller.abort(); pendingSelection = null
     const priorSaved = saved; saved = null
@@ -100,7 +100,8 @@ export function createBackgroundSubtitleDisplay(deps: Dependencies) {
   async function start(id: string): Promise<boolean> {
     if (closed || deps.playback()?.sessionId !== id) throw new Error('播放会话已变化')
     if (attached?.session === id || saved?.session === id) return true
-    const request: NonNullable<typeof starting> = { session: id, audio: deps.native.selectedAudioStream?.() }
+    starting?.controller.abort()
+    const request: NonNullable<typeof starting> = { session: id, audio: deps.native.selectedAudioStream?.(), controller: new AbortController() }
     starting = request; selectedSession = id
     const current = (): boolean => starting === request && !closed
       && deps.playback()?.sessionId === id && deps.playback()?.phase !== 'error'
@@ -135,7 +136,7 @@ export function createBackgroundSubtitleDisplay(deps: Dependencies) {
       if (!deps.base().installed) throw new Error('请先下载离线字幕模型与运行库')
       if (duration == null) throw new Error('请等待影片加载完成')
       if (audio == null) throw new Error('请选择影片内的音轨')
-      const job = await deps.jobs.startForPlayback(source, audio, duration, current)
+      const job = await deps.jobs.startForPlayback(source, audio, duration, current, request.controller.signal)
       if (!current()) return true
       if (!job) {
         if (await selectSaved()) return true
@@ -155,7 +156,7 @@ export function createBackgroundSubtitleDisplay(deps: Dependencies) {
   }
   return {
     selectionChanged(): void {
-      starting = null; first = false; pendingSelection?.controller.abort()
+      starting?.controller.abort(); starting = null; first = false; pendingSelection?.controller.abort()
       if (saved) { saved = null; changed() }
       if (attached) void detach()
     },

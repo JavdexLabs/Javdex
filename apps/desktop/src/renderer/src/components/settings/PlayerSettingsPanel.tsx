@@ -39,6 +39,7 @@ export default function PlayerSettingsPanel(): JSX.Element {
   const externalPlayer = playerForm.draft.playerPreference === 'external'
   const remoteCatalog = savedSettings?.mode === 'remote'
   const useSystemPlayer = playerForm.draft.useSystemPlayer && !remoteCatalog
+  const manualExternal = externalPlayer && !useSystemPlayer
   const missingPlayerPath = externalPlayer && !playerForm.draft.playerPath.trim() && !useSystemPlayer
   const [clearProgress, setClearProgress] = useState(false)
   const [savingPlayer, setSavingPlayer] = useState(false)
@@ -191,23 +192,23 @@ export default function PlayerSettingsPanel(): JSX.Element {
                 </Button>
               </div> : null}
               <p id={playerProgramHintId} className={styles.playerNote}>{useSystemPlayer
-                ? '本机视频按文件关联打开，STRM 链接由系统默认应用打开。视频直链使用内置播放器。'
+                ? '本机视频按文件关联打开，STRM 和视频直链使用内置播放器。'
                 : remoteCatalog ? '远程原片需要能打开网络取流链接的播放器。'
                 : missingPlayerPath ? '请选择程序或输入绝对路径。'
                 : '本机视频统一交给指定程序打开。'}</p>
             </div>
           </div>
           <div className={styles.playerResumeRow}>
-            <SettingsSwitchRow title="保存续播进度" description={externalPlayer
-              ? '仅适用于内置播放器；外部播放器自行管理续播进度。'
-              : '续播位置仅保存在此电脑。关闭并保存后，当前播放立即停止记录，已有进度保留。'}
-              checked={playerForm.draft.resumePlayback} disabled={externalPlayer || savingPlayer || !savedSettings}
+            <SettingsSwitchRow title="保存续播进度" description={manualExternal
+              ? '仅适用于内置播放器。外部播放器自行管理续播进度。'
+              : '内置播放器的续播位置仅保存在此电脑。关闭并保存后，当前播放立即停止记录，已有进度保留。'}
+              checked={playerForm.draft.resumePlayback} disabled={manualExternal || savingPlayer || !savedSettings}
               onChange={resumePlayback => playerForm.setDraft(current => ({ ...current, resumePlayback }))} />
           </div>
           <div className={styles.playerResumeRow}>
             <SettingsSwitchRow title="网络视频进度条预览"
               description="展开或全屏时，停留在进度条上可预览远程资料库、STRM 和视频直链的画面。会额外消耗流量。"
-              checked={playerForm.draft.networkSeekPreview} disabled={externalPlayer || savingPlayer || !savedSettings}
+              checked={playerForm.draft.networkSeekPreview} disabled={manualExternal || savingPlayer || !savedSettings}
               onChange={networkSeekPreview => playerForm.setDraft(current => ({ ...current, networkSeekPreview }))} />
           </div>
           <div className={styles.playerMaintenanceRow}>

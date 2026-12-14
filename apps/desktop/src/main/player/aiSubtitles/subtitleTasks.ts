@@ -334,7 +334,8 @@ export function createSubtitleTasks(deps: Dependencies) {
       if (asr !== job.asrVersion || (job.output === 'bilingual' && translation !== job.translationVersion))
         throw new Error('模型配置已变化，请切回任务创建时的模型，或创建新任务')
       engine = (deps.inference ?? createOfflineSubtitleInference)(paths, path.join(deps.root, job.id, 'work'), {
-        strmInput: media.mode === 'strm', probeKey: subtitleProbeKey(media, job.anchorRevision), duration: job.duration, realtime: priority === job.id
+        strmInput: media.mode === 'strm', probeKey: subtitleProbeKey(media, job.anchorRevision),
+        duration: media.mode === 'strm' && !job.streamRevision ? undefined : job.duration, realtime: priority === job.id
       })
       const stream = await engine.probe(media.locator, job.audioIndex, signal)
       signal.throwIfAborted()
@@ -342,12 +343,13 @@ export function createSubtitleTasks(deps: Dependencies) {
         results.delete(job.id); progress.delete(job.id)
         throw new Error(changedStream)
       }
-      if (stream.streamRevision) {
-        // Pre-versioned checkpoints have no proof of content. Never mix them with the new key.
-        if (!job.streamRevision && job.cacheKey) {
-          results.delete(job.id); progress.delete(job.id)
-          job.recognizedSeconds = 0; job.translatedSeconds = 0
-        }
+      if (media.mode === 'strm' && !job.streamRevision) {
+        // An old task cannot establish that its duration or checkpoints belong to this stream.
+        const duration = jobSchema.shape.duration.safeParse(stream.duration)
+        if (!stream.streamRevision || !duration.success) throw new Error(changedStream)
+        results.delete(job.id); progress.delete(job.id)
+        job.recognizedSeconds = 0; job.translatedSeconds = 0
+        job.duration = duration.data
         job.streamRevision = stream.streamRevision
       }
       job.cacheKey = subtitleCacheKey(media, job.anchorRevision ? JSON.stringify([stream.identity, job.anchorRevision]) : stream.identity, asr)
@@ -439,6 +441,10 @@ export function createSubtitleTasks(deps: Dependencies) {
   function matchesModel(job: Job, asr: string, translation: string): boolean {
     return job.asrVersion === asr && (job.output === 'japanese' || job.translationVersion === translation)
   }
+  function matchesStream(job: Job, revision?: string): boolean {
+    // Only an idle legacy job without any checkpoints can adopt a newly inspected stream.
+    return job.streamRevision === revision || (!job.cacheKey && !job.streamRevision && job !== active?.job)
+  }
   async function removeCheckpoints(job: Job): Promise<void> {
     const root = path.resolve(deps.root), directory = path.resolve(root, job.id)
     if (path.dirname(directory) !== root) throw new Error('字幕任务目录无效')
@@ -485,8 +491,14 @@ export function createSubtitleTasks(deps: Dependencies) {
       const expectedAnchor = batch?.anchorRevision ?? prepared?.anchorRevision
       if (expectedAnchor && expectedAnchor !== outputState.anchorRevision) throw new Error('影片文件已变化，请重新检查')
       const streamRevision = batch?.streamRevision ?? prepared?.streamRevision
+      const bindUnstartedStream = (job: Job): boolean => {
+        if (!streamRevision || job.streamRevision) return false
+        job.duration = duration
+        job.streamRevision = streamRevision
+        return true
+      }
       const matching = jobs.filter(job => !job.skippedExisting && job.resourceKey === source.resumeKey && job.anchorRevision === outputState.anchorRevision
-        && (!streamRevision || job.streamRevision === streamRevision || (!job.cacheKey && !job.streamRevision))
+        && matchesStream(job, streamRevision)
         && job.audioIndex === audioIndex && matchesModel(job, asrVersion, translationVersion))
       const old = matching.filter(job => job.output === output).at(-1)
       if (playbackCurrent) {
@@ -496,7 +508,7 @@ export function createSubtitleTasks(deps: Dependencies) {
         }
         const reusable = old ?? matching.at(-1)
         if (reusable) {
-          if (streamRevision && !reusable.streamRevision && !reusable.cacheKey) reusable.streamRevision = streamRevision
+          if (bindUnstartedStream(reusable)) await persist()
           await loadCues(reusable)
           return { id: reusable.id, outcome: 'resumed', message: '正在显示已有任务' }
         }
@@ -518,6 +530,7 @@ export function createSubtitleTasks(deps: Dependencies) {
         if (!replaceRevision && old && (!batch.resumeId || !['paused', 'failed'].includes(old.status))) return skip('已有任务，请在任务中心查看')
       }
       if (old && !replaceRevision) {
+        bindUnstartedStream(old)
         if (!batch) {
           if (source.mode !== 'strm') await loadCues(old)
         } else {
@@ -589,7 +602,7 @@ export function createSubtitleTasks(deps: Dependencies) {
       const [asr, translation] = modelIdentity(deps.runtime.paths())
       const { anchorRevision } = await inspect(source)
       return jobs.filter(job => !job.skippedExisting && job.resourceKey === source.resumeKey && job.anchorRevision === anchorRevision
-        && (!streamRevision || job.streamRevision === streamRevision) && matchesModel(job, asr, translation)).reverse()
+        && matchesStream(job, streamRevision) && matchesModel(job, asr, translation)).reverse()
         .map(({ id, audioIndex, output, status }) => ({ id, audioIndex, output, status }))
     },
     enqueueBatchItem(source: PlaybackSource, audioIndex: number, duration: number, output: SubtitleOutput, options: BatchOptions) {

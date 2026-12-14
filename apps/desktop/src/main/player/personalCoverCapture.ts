@@ -25,8 +25,9 @@ export async function capturePersonalCover(file: string, signal: AbortSignal, mo
   signal.throwIfAborted()
   const stream = mode === 'stream'
   if (stream ? !isDecoderStream(file) : !isPersonalCoverSource(file)) throw new Error('无效的取帧来源')
-  return stream ? streamAccess.onIdle(signal, active =>
-    streamAccess.run(file, 'background', active, () => capture(file, active, true))) : capture(file, signal, false)
+  return streamAccess.onIdle(signal, active => stream
+    ? streamAccess.run(file, 'background', active, () => capture(file, active, true))
+    : capture(file, active, false))
 }
 
 async function capture(file: string, signal: AbortSignal, stream: boolean): Promise<Buffer | null> {

@@ -289,6 +289,26 @@ it('keeps a personal film if the source is back by the time cleanup checks the t
   assert.equal(videos()[0].id, id)
 })
 
+it('preserves personal records if the mount disappears during the final missing-file check', async () => {
+  const { libraryId, mount, scan, videos } = fixture()
+  const source = path.join(mount, 'camera.mp4')
+  fs.writeFileSync(source, 'video')
+  await scan()
+  const id = videos()[0].id
+  const resources = listVideoResources(libraryId, id)
+  let checks = 0
+  const rescan = personalScan(libraryId, {
+    inspectPath: () => {
+      if (++checks === 2) fs.renameSync(mount, mount + '-offline')
+      return 'missing'
+    }
+  })
+  await assert.rejects(rescan())
+  assert.equal(checks, 2)
+  assert.equal(videos()[0].id, id)
+  assert.deepEqual(listVideoResources(libraryId, id), resources)
+})
+
 async function personalVersions() {
   const { libraryId, mount, videos } = fixture()
   const scan = personalScan(libraryId)

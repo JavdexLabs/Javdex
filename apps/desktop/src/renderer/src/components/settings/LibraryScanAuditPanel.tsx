@@ -211,6 +211,7 @@ function AuditRow({
 
 export default function LibraryScanAuditPanel({
   summary,
+  personal = false,
   initialTab = 'failed',
   onOpenVideo,
   onOpenPending,
@@ -218,6 +219,7 @@ export default function LibraryScanAuditPanel({
   revision
 }: {
   summary: LibraryScanSummary
+  personal?: boolean
   onRefreshHistory: () => Promise<void>
   revision: number
   initialTab?: 'all' | 'failed'
@@ -344,7 +346,7 @@ export default function LibraryScanAuditPanel({
     ['all', '全部', totalChanges],
     ['removed', '移除资源', summary.resourcesRemoved],
     ['promoted', '提升主资源', summary.primaryResourcesPromoted],
-    ['deleted', '移出无资源成员', summary.videosDeleted]
+    ['deleted', personal ? '删除影片记录' : '移出无资源成员', summary.videosDeleted]
   ] as const
 
   return (

@@ -137,9 +137,12 @@ test('single remote STRM generation uses the checkpoint queue and retains result
     assert.equal((await tasks.snapshot()).tasks[0].status, 'awaiting-save')
     assert.equal(await start(), id)
     tasks.observe(true, null, 0)
-    const japanese = await tasks.enqueue(source, 2, 4, 'japanese')
+    const japanese = await tasks.enqueue(source, 2, 2, 'japanese')
     assert.equal(await start(2), japanese)
     assert.equal(tasks.state(japanese)?.job.status, 'queued')
+    assert.equal(tasks.state(japanese)?.job.duration, 4)
+    const queued = JSON.parse(await fs.readFile(path.join(root, 'tasks.json'), 'utf8')).jobs[1]
+    assert.equal(queued.streamRevision, await readStreamRevision(source.locator, AbortSignal.timeout(5000)))
     await tasks.action(japanese, 'remove')
     tasks.observe(false, null, 0)
     disconnected = true
@@ -870,6 +873,42 @@ test('removing an attached paused task clears its display and restores the previ
   } finally { await display.close(); await f.cleanup() }
 })
 
+test('legacy STRM tasks use the current duration and pin the stream on resubmission', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-legacy-strm-'))
+  const source: PlaybackSource = { title: 'STRM', mediaName: 'sample.strm', target: { libraryId: 1, videoId: 2, resourceId: 3 },
+    mode: 'strm', locator: 'https://example.invalid/video', identityKey: 'test', revision: '1', resumeKey: 'stable' }
+  const reads: number[] = []
+  const tasks = createSubtitleTasks({ root, cacheRoot: path.join(root, 'cache'), resolve: async () => source,
+    validate: async () => {}, acquireRuntime: async () => () => {},
+    runtime: { installed: async () => true, paths: () => ({ asrVersion: 'asr', translationVersion: 'tr' }) as AiRuntimePaths },
+    storage: { inspect: async () => ({ files: {}, anchorRevision: 'anchor' }), readSaved: async () => [],
+      publishRemote: async () => assert.fail('must revalidate before writing') },
+    inference: () => ({
+      probe: async (_url, index) => ({ index, duration: 90, identity: 'audio', streamRevision: 'b'.repeat(64) }),
+      recognize: async (_url, _index, start) => {
+        reads.push(start)
+        if (start === 60) throw new SubtitleStreamError('interrupted')
+        return []
+      },
+      translate: async cues => cues, close: async () => {}, translateText: async () => ''
+    })
+  })
+  t.after(async () => { await tasks.close(); await fs.rm(root, { recursive: true, force: true }) })
+  tasks.observe(true, null, 0)
+  const legacy = await tasks.enqueue(source, 1, 30, 'japanese')
+  const resubmitted = await tasks.enqueue(source, 2, 30, 'japanese')
+  await tasks.action(resubmitted, 'pause')
+  const preview = await tasks.matchingJobs(source, 'a'.repeat(64))
+  assert.equal(preview.find(job => job.id === resubmitted)?.status, 'paused')
+  assert.equal(await tasks.enqueue(source, 2, 60, 'japanese', undefined, 'anchor', 'a'.repeat(64)), resubmitted)
+  tasks.observe(false, null, 0)
+  await until(() => tasks.state(resubmitted)?.job.status === 'failed')
+  assert.equal(tasks.state(legacy)?.job.duration, 90)
+  assert.equal(tasks.state(resubmitted)?.job.duration, 60)
+  assert.match(tasks.state(resubmitted)?.job.error ?? '', /内容已变化/)
+  assert.deepEqual(reads, [0, 30, 60])
+})
+
 test('a resumed STRM job refuses new remote content under the same anchor and never publishes mixed cues', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-stream-revision-'))
   let version = 'old'
@@ -897,7 +936,7 @@ test('a resumed STRM job refuses new remote content under the same anchor and ne
     inference: () => ({
       probe: async (url, index, signal) => {
         const streamRevision = await readStreamRevision(url, signal)
-        return { index, identity: 'same-track-' + streamRevision, streamRevision }
+        return { index, identity: 'same-track-' + streamRevision, streamRevision, duration: 60 }
       },
       recognize: async (_url, _index, start, end) => {
         if (start === 30 && interrupt) throw new SubtitleStreamError('interrupted')

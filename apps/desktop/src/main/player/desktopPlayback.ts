@@ -14,7 +14,7 @@ import { createPlaybackSourceResolver, playbackCatalogKey, type PlaybackSource }
 import { builtinPlaybackAvailability, createLibmpvPlayback } from './libmpvPlayback'
 import { appCommandAdapter, appEventAdapter } from '../ipc/appContractAdapter'
 import { IPC } from '@shared/ipc-channels'
-import type { PlaybackRenderMode, PlaybackTarget } from '@shared/desktop/playback'
+import type { PlaybackRenderMode, PlaybackSnapshot, PlaybackTarget } from '@shared/desktop/playback'
 import type { PlayResult } from '@shared/libraryTypes'
 import type { DesktopSettingsStore } from '../application/desktopPorts'
 import { createPlaybackVolume } from './playbackVolume'
@@ -40,9 +40,11 @@ import { createSubtitleFileManagement } from './subtitleFileManagement'
 
 let active: ReturnType<typeof createPlaybackSession> | null = null
 let dispose: (() => Promise<void>) | null = null
-export function builtinPlaybackBusy(): boolean {
-  const phase = active?.snapshot()?.phase
+function playbackBusy(phase: PlaybackSnapshot['phase'] | undefined): boolean {
   return phase === 'playing' || phase === 'opening' || phase === 'buffering'
+}
+export function builtinPlaybackBusy(): boolean {
+  return playbackBusy(active?.snapshot()?.phase)
 }
 export function pauseBuiltinPlayback(): void { active?.pause() }
 export function stopBuiltinPlayback(): void { active?.stop() }
@@ -129,7 +131,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     },
     changed: state => {
       preview.update(state)
-      streamAccess.playback(state?.phase === 'opening' || state?.phase === 'playing' || state?.phase === 'buffering')
+      streamAccess.playback(playbackBusy(state?.phase))
       observationRevision++
       if (!state) void volume.flush()
       const window = getWindow()

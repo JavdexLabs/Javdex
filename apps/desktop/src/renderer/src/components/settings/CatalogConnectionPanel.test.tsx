@@ -363,7 +363,7 @@ it('switches local player sources and retains an existing manual path after save
     act(() => button('使用系统默认').props.onClick())
     assert.equal(patches.length, 0)
     assert.equal(pathInput(), undefined)
-    assert.match(textOf(tree!.root), /本机视频按文件关联打开，STRM 链接由系统默认应用打开/)
+    assert.match(textOf(tree!.root), /本机视频按文件关联打开，STRM 和视频直链使用内置播放器/)
     await act(async () => { button('保存').props.onClick() })
     assert.deepEqual(patches, [{
       playerPath: program, useSystemPlayer: true, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: true, networkSeekPreview: false
@@ -372,10 +372,16 @@ it('switches local player sources and retains an existing manual path after save
     await act(async () => { tree = TestRenderer.create(<RouterProvider router={router} />) })
     assert.equal(button('使用系统默认').props['aria-pressed'], true)
     assert.equal(pathInput(), undefined)
+    const { default: SettingsSwitchRow } = await import('../SettingsSwitchRow')
+    const preview = tree!.root.findAllByType(SettingsSwitchRow).find(node => node.props.title === '网络视频进度条预览')!
+    assert.equal(preview.props.disabled, false, 'STRM and direct links still play in the built-in player')
+    assert.equal(tree!.root.findAllByType(SettingsSwitchRow).find(node => node.props.title === '保存续播进度')!.props.disabled, false)
+    act(() => preview.props.onChange(true))
     act(() => button('手动指定').props.onClick())
     assert.equal(pathInput()?.props.value, program)
     await act(async () => { button('保存').props.onClick() })
     assert.equal(patches[1].useSystemPlayer, false)
+    assert.equal(patches[1].networkSeekPreview, true)
     assert.equal(patches[1].playerPath, program)
   } finally {
     act(() => tree?.unmount())

@@ -36,7 +36,9 @@ try {
     db.prepare("UPDATE video_resources SET kind='web', strm_source_path=locator, locator=? WHERE id=?").run(origin + '/entry', strm.resourceId)
     db.prepare("UPDATE video_resources SET kind='direct', root_id=NULL, source_identity=NULL, locator=? WHERE id=?").run(origin + '/video.mp4', direct.resourceId)
   } finally { db.close() }
-  fs.writeFileSync(path.join(directory, 'this-computer.json'), JSON.stringify({ mode: 'local', playbackVolume: 0 }))
+  fs.writeFileSync(path.join(directory, 'this-computer.json'), JSON.stringify({
+    mode: 'local', playbackVolume: 0, playerPreference: 'external', useSystemPlayer: true
+  }))
   app = await launchAcceptance(directory, 'network-preview.log')
   const page = await app.firstWindow()
   page.setDefaultTimeout(15000)
@@ -48,7 +50,8 @@ try {
     await waitForState(page, state => state.networkSeekPreview === enabled, 'preference applied live')
   }
   for (const target of [strm, direct]) {
-    const result = await page.evaluate(t => window.api.playback.open(t), target)
+    // Exercise the normal resource action, including the system-default player preference.
+    const result = await page.evaluate(t => window.api.player.openResource(t.libraryId, t.resourceId, t.videoId), target)
     assert.ok(result.ok, result.error)
     const playing = await waitForState(page, s => s?.phase === 'playing' && s.seekable && s.position > 0, 'network playback')
     assert.equal(playing.source, target === strm ? 'strm' : 'direct')

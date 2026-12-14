@@ -353,6 +353,7 @@ function ScanTaskDetail({ libraryId, knownLibrary, active, start }: {
           <LibraryScanAuditPanel
             key={summary.runId}
             summary={summary}
+            personal={library.productionType === 'personal'}
             initialTab={needsAttention ? 'failed' : 'all'}
             revision={latest.dataUpdatedAt}
             onRefreshHistory={async () => { await latest.refetch({ throwOnError: true }) }}

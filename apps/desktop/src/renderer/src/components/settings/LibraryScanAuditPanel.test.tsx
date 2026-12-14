@@ -100,6 +100,7 @@ function audit(files: LibraryScanAudit['files']): LibraryScanAudit {
 
 async function renderPanel({
   scanSummary,
+  personal,
   scanAudit,
   unrecognized = [],
   currentPendingGroupIds = new Set(),
@@ -107,6 +108,7 @@ async function renderPanel({
   onOpenPending = () => undefined
 }: {
   scanSummary: LibraryScanSummary
+  personal?: boolean
   scanAudit: LibraryScanAudit | null
   unrecognized?: LibraryScanLatestSnapshot['unrecognized']
   currentPendingGroupIds?: Set<number>
@@ -122,6 +124,7 @@ async function renderPanel({
     renderer = TestRenderer.create(
       <LibraryScanAuditPanel
         summary={scanSummary}
+        personal={personal}
         revision={1}
         onRefreshHistory={async () => undefined}
         onOpenVideo={() => undefined}
@@ -132,6 +135,14 @@ async function renderPanel({
 }
 
 describe('LibraryScanAuditPanel', () => {
+  it('labels the removal of personal records as a deletion', async () => {
+    await renderPanel({ scanSummary: summary({ videosDeleted: 1 }), personal: true, scanAudit: audit([]) })
+    const cleanup = renderer!.root.findAllByType('button').find(button => renderedText(button).includes('资源清理'))
+    assert.ok(cleanup)
+    await act(async () => { cleanup.props.onClick() })
+    assert.match(JSON.stringify(renderer?.toJSON()), /删除影片记录/)
+  })
+
   it('defaults to the attention tab even when the latest scan has no issues', async () => {
     await renderPanel({
       scanSummary: summary(),

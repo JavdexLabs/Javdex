@@ -48,6 +48,11 @@ try {
     for (const ratio of [0.004, 0.75, 0.996]) {
       // The native resize can move the slider away from the pointer after the presentation IPC.
       await waitForValue(async () => {
+        // macOS can restore the physical pointer after the fullscreen screenshot, hiding the controls.
+        if (presentation === 'fullscreen' && !await range.isVisible()) {
+          await page.mouse.move(20, (await page.evaluate(() => innerHeight)) - 10)
+          return false
+        }
         await move(ratio)
         return range.evaluate(async input => {
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))

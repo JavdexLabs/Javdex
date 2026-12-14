@@ -165,20 +165,20 @@ describe('PlayerService', () => {
     assert.equal(spawned.length, files.length)
   })
 
-  it('opens the STRM URL through the chosen player and reveals its source file', async () => {
+  for (const kind of ['web', 'direct'] as const) it(`keeps ${kind} STRM in-app with system defaults and honors a manually chosen player`, async () => {
     const builtin: unknown[] = []
     const opened: string[] = []
     const spawned: unknown[] = []
     const probed: string[] = []
     const revealed: string[] = []
-    let systemFails = false
+    let builtinFails = false
     let externalStarts = 0
     let useSystemPlayer = true
     let playerPreference: 'builtin' | 'external' = 'builtin'
     const sourcePath = '/library/ABC-001.strm'
     const strm = resource({
-      kind: 'web',
-      locator: 'https://cdn.example/play?token=a%2Fb&format=original',
+      kind,
+      locator: `https://cdn.example/play${kind === 'direct' ? '.mp4' : ''}?token=a%2Fb&format=original`,
       strm_source_path: sourcePath
     })
     const service = createPlayerService({
@@ -190,12 +190,12 @@ describe('PlayerService', () => {
       readExternalPlayer: async () => ({ playerPath: '/video/player', useSystemPlayer }),
       fileExists: filePath => { probed.push(filePath); return filePath === sourcePath },
       openPath: async () => assert.fail('Playback should open the link from the STRM resource'),
-      openBuiltin: async (target) => { builtin.push(target); return { ok: true } },
-      spawnPlayer: async (program, args) => { spawned.push({ program, args }); return { ok: true } },
-      openExternal: async url => {
-        opened.push(url)
-        if (systemFails) throw new Error('No URL handler')
+      openBuiltin: async (target) => {
+        builtin.push(target)
+        return builtinFails ? { ok: false, error: 'Native unavailable' } : { ok: true }
       },
+      spawnPlayer: async (program, args) => { spawned.push({ program, args }); return { ok: true } },
+      openExternal: async url => { opened.push(url) },
       externalStarted: async () => { externalStarts++ },
       showItemInFolder: (filePath) => revealed.push(filePath)
     })
@@ -204,22 +204,24 @@ describe('PlayerService', () => {
     assert.deepEqual(await service.openResource(strm.library_id, strm.id), { ok: true })
     assert.deepEqual(builtin, Array(2).fill({ libraryId: strm.library_id, videoId: strm.video_id, resourceId: strm.id }))
     assert.deepEqual(opened, [])
-    assert.deepEqual(await service.openResource(strm.library_id, strm.id, strm.video_id, 'external'), { ok: true })
+    const explicit = await service.openResource(strm.library_id, strm.id, strm.video_id, 'external')
+    assert.equal(explicit.ok, false)
+    assert.match(explicit.error!, /手动指定/)
     playerPreference = 'external'
     assert.deepEqual(await service.playVideo(strm.library_id, strm.video_id), { ok: true })
-    assert.deepEqual(opened, [strm.locator, strm.locator])
-
-    systemFails = true
+    builtinFails = true
     assert.deepEqual(await service.openResource(strm.library_id, strm.id), {
-      ok: false, error: '系统无法打开该资源'
+      ok: false, error: 'Native unavailable'
     })
-    assert.deepEqual(opened, [strm.locator, strm.locator, strm.locator])
+    assert.deepEqual(builtin, Array(4).fill({ libraryId: strm.library_id, videoId: strm.video_id, resourceId: strm.id }))
+    assert.deepEqual(opened, [])
     assert.deepEqual(spawned, [])
-    assert.equal(externalStarts, 2)
+    assert.equal(externalStarts, 0)
 
     useSystemPlayer = false
     assert.deepEqual(await service.playVideo(strm.library_id, strm.video_id), { ok: true })
     assert.deepEqual(spawned, [{ program: '/video/player', args: [strm.locator] }])
+    assert.equal(externalStarts, 1)
     assert.deepEqual(probed, [])
     assert.deepEqual(service.revealResource(strm.library_id, strm.id), { ok: true })
     assert.deepEqual(probed, [sourcePath])

@@ -1063,6 +1063,8 @@ export class ScanCoordinator {
       if (!removedAudit && (!collectEntries || this.dependencies.recordCleanupAudit)) {
         throw new Error('Cannot record cleanup audit for a missing video')
       }
+      // A lost mount can also produce ENOENT. Recheck its identity before the last-source cascade.
+      if (missingPolicy === 'remove') this.dependencies.authorizeRoot(libraryId, root.id, root)
       this.dependencies.removeResourceRecord(libraryId, resource.id)
       if ((!collectEntries || this.dependencies.recordCleanupAudit) && this.dependencies.getResourceById(libraryId, resource.id)) {
         throw new Error('Cleanup resource deletion did not take effect')

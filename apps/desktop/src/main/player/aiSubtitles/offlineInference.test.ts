@@ -123,14 +123,16 @@ test('STRM subtitle tools use scoped byte ranges without passing the signed URL 
     assert.equal(response.status, 206)
     assert.equal(response.headers.get('content-range'), 'bytes 2-5/6')
     const bytes = await response.text()
-    if (executable === '/probe') return JSON.stringify({ streams: [{ index: 1, codec_type: 'audio' }] })
+    if (executable === '/probe') return JSON.stringify({ format: { duration: '90' }, streams: [{ index: 1, codec_type: 'audio' }] })
     assert.equal(args[args.indexOf('-ss') + 1], '57')
     await fs.writeFile(args.at(-1)!, bytes)
     return ''
   } })
   try {
     const signal = new AbortController().signal
-    assert.equal((await inference.probe(locator, 1, signal)).index, 1)
+    const stream = await inference.probe(locator, 1, signal)
+    assert.equal(stream.index, 1)
+    assert.equal(stream.duration, 90)
     assert.deepEqual(await inference.recognize(locator, 1, 60, 90, signal), [{ start: 61, end: 62, japanese: 'こんにちは' }])
     assert.deepEqual(received, ['bytes=1-1', 'bytes=2-5'])
     for (const handle of handles) await assert.rejects(fetch(handle))

@@ -13,7 +13,7 @@ import { StrmSubtitleSource } from './strmSubtitleSource'
 import { probeSubtitleTracks, readAudio } from './subtitleProbe'
 export { inspectSubtitleMedia } from './subtitleProbe'
 
-export interface SubtitleAudioStream { index: number; identity: string; streamRevision?: string }
+export interface SubtitleAudioStream { index: number; identity: string; streamRevision?: string; duration?: number }
 export { localModelProcessEnvironment } from '../../services/localModels/processRunner'
 export function translationPrompt(japanese: string, context: string[] = []): string {
   return localSubtitleTranslationPrompt('qwen3', japanese, context)
@@ -36,7 +36,7 @@ export function createOfflineSubtitleInference(paths: AiRuntimePaths, workRoot: 
     return source
   }
   const model = paths.translationModelId ?? 'qwen3'
-  const audio = createSubtitleAudioWindow(options.duration, options.realtime)
+  let audio = createSubtitleAudioWindow(options.duration, options.realtime)
   const translator = createLocalTextInference(paths, options)
   const threads = String(Math.max(1, Math.min(6, Math.floor(os.availableParallelism() / 2))))
   let recognitionCpuReason: string | undefined
@@ -46,11 +46,12 @@ export function createOfflineSubtitleInference(paths: AiRuntimePaths, workRoot: 
   return {
     translateText: translator.translateText,
     async probe(locator: string, expectedIndex: number, signal: AbortSignal): Promise<SubtitleAudioStream> {
-      const { tracks } = await probeSubtitleTracks(run, paths, locator, signal, media(locator), options.probeKey)
+      const { tracks, duration } = await probeSubtitleTracks(run, paths, locator, signal, media(locator), options.probeKey)
       const stream = tracks.find(track => track.index === expectedIndex)
       if (!stream) throw new Error('无法匹配当前播放音轨，请重新选择音轨')
+      if (source && options.duration == null) audio = createSubtitleAudioWindow(duration, options.realtime)
       return { index: expectedIndex, identity: stream.identity,
-        ...(source && { streamRevision: source.revision }) }
+        ...(source && { streamRevision: source.revision, duration }) }
     },
     async recognize(locator: string, audioIndex: number, start: number, end: number, signal: AbortSignal): Promise<SubtitleCue[]> {
       if (!Number.isInteger(audioIndex) || audioIndex < 0 || !Number.isFinite(start) || !Number.isFinite(end)

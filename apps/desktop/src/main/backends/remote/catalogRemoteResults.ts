@@ -29,6 +29,7 @@ const booleanOperations = {
   'videos.addExistingManualTag': true,
   'videos.removeManualTag': true,
   'videos.organize': true,
+  'videos.fillMissingResourceQuality': true,
   'videos.setPrimaryResource': true,
   'actresses.edit': true,
   'actresses.clearMeta': true,

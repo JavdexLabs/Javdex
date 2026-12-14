@@ -4,6 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { closeDatabase, getDb, initDatabaseAtPath } from '@library/db/database'
+import { resourceLocatorRevision } from '@library/catalog/catalogPlay'
+import { fillMissingResourceQuality } from '@library/catalog/playbackOrganization'
 import { resetSettingsCacheForTests } from '../settings/settingsStore'
 import {
   listLocalVideoResources as listLocalVideoResourcesScoped,
@@ -656,6 +658,43 @@ describe('scanFolders', () => {
     )
   })
 
+  for (const ext of ['mp4', 'strm']) {
+    it(`preserves playback quality on rescan and grouping a later ${ext} disc`, async () => {
+      const root = makeTempRoot()
+      const library = path.join(root, 'library')
+      fs.mkdirSync(library)
+      initDatabaseAtPath(path.join(root, 'library.db'))
+      const add = (part: number) => fs.writeFileSync(path.join(library, `MIX-001-VR-CD${part}.${ext}`),
+        ext === 'strm' ? `https://example.test/watch?id=${part}` : 'video')
+      const scan = () => scanFolders([library], undefined, { readDurationSeconds: async () => 3600 })
+      add(1)
+      assert.equal((await scan()).imported, 1)
+      const videoId = listVideos({}).items[0].id
+      const [first] = listVideoResources(videoId)
+      assert.equal(first.kind, ext === 'strm' ? 'web' : 'local')
+      assert.equal(first.quality, null)
+      const input = { libraryId: TEST_LIBRARY_ID, videoId, resourceId: first.id,
+        locatorRevision: resourceLocatorRevision(first), width: 1920, height: 800 }
+      assert.equal(fillMissingResourceQuality(input), true)
+      assert.equal(fillMissingResourceQuality({ ...input, width: 3840 }), false)
+      assert.equal((await scan()).imported, 0)
+      assert.deepEqual(listVideoResources(videoId), [{ ...first, quality: '1080p' }])
+
+      add(2)
+      assert.equal((await scan()).imported, 1)
+      const parts = listVideoResources(videoId).sort((a, b) => a.part_number! - b.part_number!)
+      assert.deepEqual(parts.map(r => [r.part_number, r.quality, r.projection, r.grouping_locked]),
+        [[1, '1080p', 'vr', 0], [2, null, 'vr', 0]])
+      assert.ok(parts[0].version_key)
+      assert.equal(parts[1].version_key, parts[0].version_key)
+      assert.equal(parts[0].is_primary, 1)
+      assert.equal(fillMissingResourceQuality({ ...input, resourceId: parts[1].id }), false)
+      assert.equal(fillMissingResourceQuality({ ...input, resourceId: parts[1].id,
+        locatorRevision: resourceLocatorRevision(parts[1]), width: 3840, height: 2160 }), true)
+      assert.equal(listVideos({}).items[0].default_quality, '混合清晰度')
+    })
+  }
+
   it('imports mixed local and STRM resources into one video and keeps the local file primary', async () => {
     const root = makeTempRoot()
     const library = path.join(root, 'library')
@@ -884,8 +923,8 @@ describe('scanFolders', () => {
     const videoId = listVideos({}).items[0].id
     const original = listVideoResources(videoId)[0]
     getDb()
-      .prepare('UPDATE video_resources SET display_name = ?, size_bytes = ? WHERE id = ?')
-      .run('用户名称', 987654321, original.id)
+      .prepare('UPDATE video_resources SET display_name = ?, size_bytes = ?, quality = ? WHERE id = ?')
+      .run('用户名称', 987654321, '自定义高清', original.id)
     const newLocator = 'https://example.test/watch?id=changed'
     fs.writeFileSync(sourcePath, newLocator)
 
@@ -901,6 +940,7 @@ describe('scanFolders', () => {
     assert.equal(updated.strm_source_path, sourcePath)
     assert.equal(updated.display_name, '用户名称')
     assert.equal(updated.size_bytes, 987654321)
+    assert.equal(updated.quality, '自定义高清')
   })
 
   it('isolates invalid STRM files and retries them without replacing a bound target', async () => {

@@ -509,6 +509,7 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
       updateResource: m('videos.updateResource'),
       updateLocalResourceLabel: m('videos.updateLocalResourceLabel'),
       organize: m('videos.organize'),
+      fillMissingResourceQuality: m('videos.fillMissingResourceQuality'),
       setPrimaryResource: m('videos.setPrimaryResource'),
       removeResource: m('videos.removeResource'),
       previewRemoveFromLibrary: q('videos.previewRemoveFromLibrary'),

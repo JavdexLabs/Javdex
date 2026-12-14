@@ -68,6 +68,7 @@ export interface CatalogVideoCommands {
   updateResource: Command<'videos.updateResource'>
   updateLocalResourceLabel: Command<'videos.updateLocalResourceLabel'>
   organize: Command<'videos.organize'>
+  fillMissingResourceQuality: Command<'videos.fillMissingResourceQuality'>
   setPrimaryResource: Command<'videos.setPrimaryResource'>
   removeResource: Command<'videos.removeResource'>
   previewRemoveFromLibrary: Query<'videos.previewRemoveFromLibrary'>

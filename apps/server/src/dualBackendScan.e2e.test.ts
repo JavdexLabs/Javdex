@@ -32,6 +32,7 @@ import type { CatalogTaskSnapshot } from '@shared/protocol/tasks'
 import { waitForCatalogTask } from '../../desktop/src/main/application/catalogTaskProgress'
 import { playbackDraft, playbackSnapshot } from '@shared/playbackVersions'
 import { expectedVideoVersion } from '@shared/protocol/versions'
+import { createPlaybackSourceResolver } from '../../desktop/src/main/player/playbackSource'
 import { ipcMutation } from '../../desktop/src/main/application/mutationContext'
 import { createLocalCatalogBackend } from '../../desktop/src/main/backends/local/localCatalogBackend'
 import { createRemoteCatalogBackend } from '../../desktop/src/main/backends/remote/remoteCatalogBackend'
@@ -788,6 +789,10 @@ if (hostConfigRaw) {
           assert.equal(detail.code,'')
           assert.equal(detail.personal,true)
           assert.equal(detail.title,'周末')
+          const resolver = createPlaybackSourceResolver(backend)
+          const target = { libraryId, videoId, resourceId: detail.resources[0].id }
+          const beforeEdit = await resolver.resolve(target)
+          assert.deepEqual(beforeEdit.qualityVersion, expectedVideoVersion(detail).V)
           const versions = playbackDraft(detail.resources)
           versions[0].projection='vr'
           const plan = { libraryId, videoId, versions, original: null, snapshot: playbackSnapshot(detail.resources) }
@@ -798,6 +803,23 @@ if (hostConfigRaw) {
           await assert.rejects(backend.videos.organize({
             ...plan, snapshot: playbackSnapshot(stored.resources)
           }, ipcMutation(undefined, expectedVideoVersion(detail))), { code: 'VERSION_CONFLICT' })
+          const size = { width: 2160, height: 3840 }
+          const current = () => true
+          await assert.rejects(resolver.fillQuality(beforeEdit, size, current), { code: 'VERSION_CONFLICT' })
+          const source = await resolver.resolve(target)
+          assert.equal(await resolver.fillQuality(source, size, current), true)
+          const filled = (await backend.queries.getVideo(request))!
+          assert.equal(filled.revision, stored.revision! + 1)
+          assert.deepEqual(filled.resources, [{ ...stored.resources[0], quality: '4K' }])
+          assert.equal((await resolver.resolve(target)).qualityVersion, undefined)
+          assert.equal(await backend.videos.fillMissingResourceQuality({
+            ...target, locatorRevision: source.revision, width: 1280, height: 720
+          }, ipcMutation(undefined, expectedVideoVersion(filled))), false)
+          await backend.videos.organize({
+            ...plan, snapshot: playbackSnapshot(filled.resources)
+          }, ipcMutation(undefined, expectedVideoVersion(filled)))
+          await assert.rejects(resolver.fillQuality(source, size, current), { code: 'VERSION_CONFLICT' })
+          assert.equal((await backend.queries.getVideo(request))!.resources[0].quality, null)
         }
 
         await verifyPersonalCovers(remote, personalMount)

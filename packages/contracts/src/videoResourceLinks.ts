@@ -10,6 +10,10 @@ export function isHttpStrmResource(resource: Pick<VideoResource, 'kind' | 'strm_
   return Boolean(resource.strm_source_path) && (resource.kind === 'direct' || resource.kind === 'web')
 }
 
+export function canPlayBuiltinResource(resource: Pick<VideoResource, 'kind' | 'strm_source_path'>): boolean {
+  return resource.kind === 'local' || resource.kind === 'direct' || isHttpStrmResource(resource)
+}
+
 const DIRECT_VIDEO_EXTENSIONS = new Set([
   '.mp4',
   '.mkv',

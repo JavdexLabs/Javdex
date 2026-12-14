@@ -68,6 +68,7 @@ export const MANAGE_OPERATIONS = {
   'videos.getResource': { auth: 'manageRead', versions: ['R'], completion: 'sync', summary: 'Resource detail with display locator' },
   'videos.updateResource': { auth: 'manageWrite', versions: ['R'], completion: 'sync', summary: 'Update an external resource target' },
   'videos.updateLocalResourceLabel': { auth: 'manageWrite', versions: ['R'], completion: 'sync', summary: 'Update local/STRM display name' },
+  'videos.fillMissingResourceQuality': { auth: 'manageWrite', versions: ['V'], completion: 'sync', summary: 'Fill missing resource quality from playback dimensions' },
   'videos.organize': { auth: 'manageWrite', versions: ['V'], completion: 'sync', summary: 'Organize playback versions within a library' },
   'videos.setPrimaryResource': { auth: 'manageWrite', versions: ['R'], completion: 'sync', summary: 'Set primary resource in one library' },
   'videos.removeResource': { auth: 'manageWrite', versions: ['V', 'R'], completion: 'sync', summary: 'Remove a resource; last-resource choice is explicit' },

@@ -1,4 +1,4 @@
-import { organizeVideo } from '@library/catalog/playbackOrganization'
+import { fillMissingResourceQuality, organizeVideo } from '@library/catalog/playbackOrganization'
 import { createLocalBackup } from './localBackup'
 import { applyDesktopManagedDraft, findReadyDesktopManagedDraft, discardDesktopManagedDraft } from '../../services/agentMetadata/desktopDraftStore'
 import {
@@ -17,7 +17,7 @@ import { resolveCatalogScrapeFields } from '@library/catalog/catalogScrapeFields
 import { createCatalogVideoCommands, listTranslationTargets } from '@library/catalog/catalogVideoCommands'
 import { videoCardsByIds } from '@library/db/videoRepo'
 import { getDb } from '@library/db/database'
-import { assertExpectedVideoVersion } from '@library/catalog/catalogVideoVersion'
+import { assertExpectedVideoVersion, readVideoAggregateVersion } from '@library/catalog/catalogVideoVersion'
 import { recordActressScrapeFailure } from '@library/db/actressRepo'
 import {
   PendingScanRepoError,
@@ -294,6 +294,7 @@ export function createLocalCatalogBackend(
       return {
         ...resource,
         locatorRevision: resourceLocatorRevision(resource),
+        ...(!resource.quality?.trim() && { videoVersion: readVideoAggregateVersion(resource.video_id) ?? undefined }),
         ...(input.includeFileRevision && { fileRevision: managedMediaRevision(resource) })
       }
     },
@@ -401,6 +402,13 @@ export function createLocalCatalogBackend(
         input.resourceId,
         input.label
       )
+    },
+    async fillMissingResourceQuality(input, ctx) {
+      const db = getDb()
+      return db.transaction(() => {
+        assertExpectedVideoVersion(input.videoId, ctx.expectedVersions, ctx.operationId, db)
+        return fillMissingResourceQuality(input)
+      })()
     },
     async organize(input, ctx) {
       const db = getDb()

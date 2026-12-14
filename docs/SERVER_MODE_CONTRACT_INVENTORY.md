@@ -71,6 +71,7 @@
 
 - 个人拍摄库由服务端扫描时直接导入符合条件的新文件。缺失记录保留原绑定。桌面本地扫描与远程扫描使用同一套规则。
 - `playback:probeResolution` 仅供桌面按需探测单个资源。远程库文件复用会话级原文件播放授权。STRM 和 HTTP(S) 外部链接使用现有 `videos.getResource` 取得的地址，由桌面 libmpv 直接读取，无需服务器转发或解码。探测只更新草稿，仍通过 `videos.organize` 保存。
+- 清晰度为空时，`videos.getResource` 同时返回影片版本 `videoVersion`。内置播放用打开时的 V 调用 `videos.fillMissingResourceQuality`，仅提交库、影片、资源 ID、资源地址摘要和视频宽高。资料库在写入事务中检查版本、有效归属、资源状态和地址摘要，按尺寸生成标签，仅补空值，成功后递增 V。旧服务端未返回版本时跳过补齐，正常播放不受影响。
 - `videos.organize` 按影片版本 V 和编辑开始时的播放快照校验。提交内容必须完整覆盖当前库内这部影片的资源，主资源指向默认版首盘。个人拍摄影片通过 `videos.importResource` 手动新建时必须提供标题和播放资源。
 - 个人拍摄影片选帧时，桌面主进程可通过 `videos.getResource` 的 `includeFileRevision` 请求受管文件的版本摘要。保存前再次比对摘要，文件被替换、STRM 目标变化或无法核验时拒绝保存旧帧。普通直链只校验资源和地址。
 - 新建个人拍摄库或将空库切换为个人拍摄时，省略 `autoPersonalCover` 会默认开启自动补图并绑定当前可信设备。显式传入 `false` 可关闭。其他编辑保留原设置和执行设备。

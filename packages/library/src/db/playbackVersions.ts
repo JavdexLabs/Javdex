@@ -57,6 +57,14 @@ function normalizePrimary(db: Database.Database, rows: VideoResource[]): void {
   db.prepare('UPDATE video_resources SET is_primary=1 WHERE id=?').run(start)
 }
 
+// Compare against the exact blank value read, including NULL and legacy whitespace.
+export function fillMissingQuality(db: Database.Database, row: VideoResource, quality: string): boolean {
+  if (row.quality?.trim() || !quality.trim()) return false
+  return db.prepare(
+    'UPDATE video_resources SET quality=? WHERE id=? AND library_id=? AND video_id=? AND quality IS ?'
+  ).run(quality, row.id, row.library_id, row.video_id, row.quality ?? null).changes === 1
+}
+
 export function inferPlaybackVersions(
   db: Database.Database,
   libraryId: number,
@@ -68,14 +76,16 @@ export function inferPlaybackVersions(
     .all(libraryId, videoId) as VideoResource[]
   const groups = new Map<string, Array<{ id: number; part: number; key: string | null }>>()
   const stamp = db.prepare(
-    `UPDATE video_resources SET part_number=?, quality=?, edition=?, projection=? WHERE id=?`
+    `UPDATE video_resources SET part_number=?, edition=?, projection=? WHERE id=?`
   )
   for (const row of rows) {
     const file = row.strm_source_path ?? (row.kind === 'local' ? row.locator : null)
-    if (!file || row.grouping_locked) continue
+    if (!file) continue
     const h = fileHints(file)
+    if (h.quality) fillMissingQuality(db, row, h.quality)
+    if (row.grouping_locked) continue
     if (!row.version_key && (h.part || h.quality || h.edition || h.projection)) {
-      stamp.run(h.part, h.quality, h.edition, h.projection, row.id)
+      stamp.run(h.part, h.edition, h.projection, row.id)
     }
     if (!h.part || !h.stem) continue
     const group = groups.get(h.stem) ?? []

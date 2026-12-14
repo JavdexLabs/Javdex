@@ -175,7 +175,7 @@ const definitions = {
   tags: { filterOptions: async () => ({ items: [], hasMore: false }) },
   desktop: { pointerTiming: async () => ({ doubleClickMs: 500, source: 'chromium' }) },
   metadataTranslation: { onApplied: subscribe, list: async () => ({ attention: 0 }) },
-  playback: { observation: async () => ({ snapshot: null, revision: 0 }), onChanged: subscribe,
+  playback: { observation: async () => ({ snapshot: null, revision: 0 }), onChanged: subscribe, onQualityChanged: subscribe,
     probeResolution: async command => command.action === 'cancel' ? null
       : new Promise(resolve => { window.fixtureFinishResolution = resolve }),
     onAiSubtitleChanged: subscribe, subtitleTasks: async () => ({ tasks: [], error: null }) },

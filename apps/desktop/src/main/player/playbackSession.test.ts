@@ -8,7 +8,8 @@ import { playbackControlSchema, playbackViewportSchema } from './playbackSchemas
 
 const target: PlaybackTarget = { libraryId: 1, videoId: 2, resourceId: 3 }
 function fixture(volume?: { read(): Promise<number>; remember(value: number): void }, progress?: Parameters<typeof createPlaybackSession>[0]['progress'], prepareNative?: () => Promise<void>,
-  discs?: Parameters<typeof createPlaybackSession>[0]['discs']) {
+  discs?: Parameters<typeof createPlaybackSession>[0]['discs'],
+  qualityDetected?: Parameters<typeof createPlaybackSession>[0]['qualityDetected']) {
   const events: Array<PlaybackSnapshot | null> = []
   const loads: string[] = []
   const loadOptions: Array<{ paused: boolean } | undefined> = []
@@ -33,7 +34,7 @@ function fixture(volume?: { read(): Promise<number>; remember(value: number): vo
   let resolve = async (input: PlaybackTarget): Promise<PlaybackSource> => ({ target: input, title: 'Synthetic', mode: 'remote',
     locator: 'https://server.invalid/play?token=private', identityKey: 'catalog', revision: 'revision', resumeKey: 'resume-key' })
   let validate = async (_source: PlaybackSource): Promise<void> => {}
-  const session = createPlaybackSession({ native, prepareNative, discs,
+  const session = createPlaybackSession({ native, prepareNative, discs, qualityDetected,
     resolve: input => { resolves++; return resolve(input) }, validate: source => validate(source),
     release: source => { released.push(source) }, ending: () => { endings++ },
     changed: state => events.push(state), presentation: value => { presentations.push(value) }, started: async () => { starts++ }, awake: value => { awake.push(value) },
@@ -547,6 +548,82 @@ const twoDiscs = [
   { id: 3, partNumber: 1, durationSeconds: 120, playable: true },
   { id: 4, partNumber: 2, durationSeconds: 180, playable: true }
 ]
+function qualityFixture(missing = true) {
+  const writes: Array<{ id: number; width: number; height: number }> = []
+  const f = fixture(undefined, undefined, undefined, async () => twoDiscs, async (source, size) => {
+    writes.push({ id: source.target.resourceId, ...size })
+    if (source.target.resourceId === 3) throw new Error('maintenance busy')
+  })
+  f.resolve(async input => ({
+    target: input, title: 'Disc', mode: 'strm', locator: 'test-' + input.resourceId, identityKey: 'catalog',
+    revision: 'revision', resumeKey: 'key-' + input.resourceId, disc: { version: 'v', number: input.resourceId - 2 },
+    qualityVersion: missing ? { generation: 1, revision: 2 } : undefined
+  }))
+  let frame = 0
+  const tick = (raw: Partial<NativePlaybackState> = {}, track = {}) => {
+    frame++
+    f.raw({ 'time-pos': frame / 5, presentedFrames: frame, width: 1920, height: 800,
+      'track-list': JSON.stringify([{ type: 'video', selected: true, id: 1, ...track }]),
+      pause: false, seeking: false, initializing: false, ...raw })
+    f.session.tick()
+  }
+  return { ...f, writes, tick }
+}
+
+test('quality waits for stable moving video, ignores stills and late track changes, and writes once per disc', async () => {
+  const f = qualityFixture()
+  await f.session.open(target)
+  for (const patch of [{ pause: true }, { seeking: true }, { initializing: true }, { width: 0 }, { height: 65536 },
+    { width: 12.5 }, { 'track-list': '[]' }]) {
+    f.tick(patch)
+    f.tick(patch)
+  }
+  for (const track of [{ type: 'audio' }, { selected: false }, { image: true }, { albumart: true }]) {
+    f.tick({}, track)
+    f.tick({}, track)
+  }
+  f.tick({ width: 1280 }, { id: 2 })
+  f.tick({}, { id: 2 })
+  f.tick()
+  await Promise.resolve()
+  assert.deepEqual(f.writes, [])
+  assert.equal(f.starts(), 1)
+  f.tick()
+  f.tick({ width: 3840 })
+  f.tick({ width: 3840 })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(f.writes, [{ id: 3, width: 1920, height: 800 }])
+  assert.equal(f.session.snapshot()?.phase, 'playing')
+  assert.equal(f.loads.length, 1)
+  assert.doesNotMatch(JSON.stringify(f.events), /qualityVersion/)
+  f.session.control(f.session.snapshot()!.sessionId, { kind: 'disc', resourceId: 4 })
+  await new Promise(resolve => setImmediate(resolve))
+  f.tick({ width: 1080, height: 1920 })
+  f.tick({ width: 1080, height: 1920 })
+  await Promise.resolve()
+  assert.deepEqual(f.writes[1], { id: 4, width: 1080, height: 1920 })
+  assert.equal(f.starts(), 2)
+})
+
+test('quality skips labeled resources, stalled frames, jumps, cancelled or failed sessions', async () => {
+  for (const action of ['labeled', 'stop', 'error', 'switch'] as const) {
+    const f = qualityFixture(action !== 'labeled')
+    await f.session.open(target)
+    f.tick()
+    f.tick({ presentedFrames: 1 })
+    f.tick({ 'time-pos': 50 })
+    f.tick()
+    await Promise.resolve()
+    assert.deepEqual(f.writes, [])
+    f.tick()
+    if (action === 'stop') f.session.stop()
+    if (action === 'error') f.session.fail('load failed')
+    if (action === 'switch') await f.session.open({ ...target, resourceId: 4 })
+    await Promise.resolve()
+    assert.deepEqual(f.writes, [])
+  }
+})
+
 async function discFixture(discs: Parameters<typeof createPlaybackSession>[0]['discs'] = async () => twoDiscs) {
   const f = fixture(undefined, {
     prepare: async source => ({ enabled: true, point: source.target.resourceId === 4 ? { position: 45, duration: 180 } : null }),

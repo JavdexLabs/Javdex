@@ -27,6 +27,7 @@ window.api = {
   playback: {
     observation: async () => ({ snapshot: null, revision: 0 }),
     onChanged: () => () => {},
+    onQualityChanged: () => () => {},
     onAiSubtitleChanged: () => () => {},
     subtitleTasks: async () => ({ tasks: [], error: null })
   }

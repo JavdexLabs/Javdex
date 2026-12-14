@@ -504,6 +504,7 @@ export interface AppIpcContract {
 
 export interface AppIpcEventContract {
   [IPC.PLAYBACK_CHANGED]: import('./desktop/playback').PlaybackObservation
+  [IPC.PLAYBACK_QUALITY_CHANGED]: number
   [IPC.RECENT_PLAYBACK_CHANGED]: null
   [IPC.WATCH_LATER_REMOVED]: { playlistId: number; videoId: number }
   [IPC.METADATA_TRANSLATION_APPLIED]: null

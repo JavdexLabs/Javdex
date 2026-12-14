@@ -50,6 +50,16 @@ test('every manage operation has matching metadata and a strict input schema', (
   }
 })
 
+test('playback quality writes accept only a scoped resource revision and bounded video dimensions', () => {
+  const operation = 'videos.fillMissingResourceQuality'
+  const input = { libraryId: 1, videoId: 2, resourceId: 3, locatorRevision: 'a'.repeat(64), width: 1920, height: 800 }
+  assert.equal(parseManageInput(operation, input).success, true)
+  for (const patch of [{ locatorRevision: '' }, { width: 0 }, { height: 65536 }, { width: 1.5 },
+    { quality: '8K' }, { locator: 'https://example.test/video' }, { grouping_locked: 1 }]) {
+    assert.equal(parseManageInput(operation, { ...input, ...patch }).success, false)
+  }
+})
+
 test('organization reads accept the desktop picker and detail inputs', () => {
   assert.equal(parseManageInput('organizations.options', {}).success, true)
   assert.equal(parseManageInput('organizations.options', { search: 'Studio' }).success, true)

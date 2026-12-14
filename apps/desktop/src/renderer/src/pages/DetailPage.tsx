@@ -292,7 +292,7 @@ export default function DetailPage(): JSX.Element {
   }, [])
 
   const load = useCallback(
-    async (options?: { silent?: boolean }) => {
+    async (options?: { silent?: boolean; notifyOnError?: boolean }) => {
       if (currentDetailScopeRef.current !== detailScopeKey) return
       const silent = options?.silent ?? false
       const request = ++detailRequestRef.current
@@ -318,7 +318,7 @@ export default function DetailPage(): JSX.Element {
         if (request !== detailRequestRef.current || currentDetailScopeRef.current !== detailScopeKey) return
         const message = String((error as Error).message ?? error)
         if (!silent) setLoadError(message)
-        toastRef.current.show(message, 'error')
+        if (options?.notifyOnError !== false) toastRef.current.show(message, 'error')
       } finally {
         if (request === detailRequestRef.current && currentDetailScopeRef.current === detailScopeKey) {
           setLoading(false)
@@ -334,6 +334,9 @@ export default function DetailPage(): JSX.Element {
     window.addEventListener('video-cover-changed', refresh)
     return () => window.removeEventListener('video-cover-changed', refresh)
   }, [load, videoId])
+  useEffect(() => api.playback.onQualityChanged(id => {
+    if (id === videoId) void load({ silent: true, notifyOnError: false })
+  }), [load, videoId])
   const agentMetadata = useAgentMetadataCollector()
 
   useListSurfaceRefetch(actressStackOpen, () => {

@@ -39,6 +39,7 @@ export const CATALOG_METHODS = {
     updateResource: true,
     updateLocalResourceLabel: true,
     organize: true,
+    fillMissingResourceQuality: true,
     setPrimaryResource: true,
     removeResource: true,
     previewRemoveFromLibrary: true,

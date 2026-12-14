@@ -1,3 +1,6 @@
+import { resourceLocatorRevision } from '@library/catalog/catalogPlay'
+import { fillMissingResourceQuality } from '@library/catalog/playbackOrganization'
+import { maintenanceTaskGate } from './maintenanceTaskGate'
 import { applyBackupTransforms } from '@library/catalog/catalogBackupTransforms'
 import { previewLibraryPathRemoval, confirmLibraryPathRemoval } from './libraryPathCleanupService'
 import { createScanCoordinator, type ScanCoordinatorDependencies } from './scanCoordinator'
@@ -21,7 +24,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { closeDatabase, getDb, initDatabaseAtPath } from '@library/db/database'
-import { savePlaybackPlan } from '@library/db/playbackVersions'
+import { fillMissingQuality, inferPlaybackVersions, savePlaybackPlan } from '@library/db/playbackVersions'
 import { playbackSnapshot, playbackDraft, groupPlayback } from '@shared/playbackVersions'
 import { createLibraryLocalNfoScanService } from '@library/nfo/libraryLocalNfoScanService'
 import { ensureCatalogIdentity } from '@library/catalog/catalogIdentity'
@@ -79,6 +82,70 @@ function fixture(removeMissingPersonalResources?: boolean) {
     }[]
   return { libraryId, mount, library, scan, videos }
 }
+
+it('keeps existing quality independent of filename conflicts, manual grouping and manual clearing', async () => {
+  const { libraryId, mount, scan, videos } = fixture()
+  fs.writeFileSync(path.join(mount, 'trip-CD1-720p-破解-VR.strm'), 'https://example.test/1080p.mp4')
+  await scan()
+  const db = getDb()
+  const videoId = videos()[0].id
+  const row = () => listVideoResources(libraryId, videoId)[0]
+  const original = row()
+  assert.equal(original.quality, '720p')
+  assert.equal(original.edition, 'decensored')
+  assert.equal(original.projection, 'vr')
+
+  // An existing ungrouped resource with a conflicting file hint must also survive upgrade inference.
+  db.prepare('UPDATE video_resources SET quality=? WHERE id=?').run(' 自定高清 ', original.id)
+  inferPlaybackVersions(db, libraryId, videoId, true)
+  assert.deepEqual(row(), { ...original, quality: ' 自定高清 ' })
+  const edit = (quality: string) => {
+    const rows = [row()]
+    const versions = playbackDraft(rows)
+    versions[0].parts[0].quality = quality
+    versions[0].projection = 'flat'
+    versions[0].edition = 'original'
+    savePlaybackPlan(db, { libraryId, videoId, original: null, snapshot: playbackSnapshot(rows), versions })
+  }
+  edit('8K')
+  inferPlaybackVersions(db, libraryId, videoId)
+  assert.equal(row().quality, '8K')
+  edit('')
+  const cleared = row()
+  assert.equal(cleared.quality, null)
+  assert.equal(cleared.grouping_locked, 1)
+  inferPlaybackVersions(db, libraryId, videoId)
+  assert.deepEqual(row(), { ...cleared, quality: '720p' })
+  assert.equal(fillMissingQuality(db, cleared, '4K'), false)
+  db.prepare('UPDATE video_resources SET quality=? WHERE id=?').run(' \t ', original.id)
+  inferPlaybackVersions(db, libraryId, videoId)
+  assert.deepEqual(row(), { ...cleared, quality: '720p' })
+})
+
+it('skips playback quality while scanning or after a resource disappears, changes target or is archived', async () => {
+  const { libraryId, mount, scan, videos } = fixture(false)
+  const file = path.join(mount, 'walk.strm')
+  fs.writeFileSync(file, 'https://example.test/first')
+  await scan()
+  const videoId = videos()[0].id
+  const row = () => listVideoResources(libraryId, videoId)[0]
+  const input = { libraryId, videoId, resourceId: row().id, locatorRevision: resourceLocatorRevision(row()),
+    width: 1920, height: 1080 }
+  maintenanceTaskGate.runSync('scan', () => {
+    assert.throws(() => fillMissingResourceQuality(input), { code: 'MAINTENANCE_BUSY' })
+  })
+  assert.equal(fillMissingResourceQuality({ ...input, width: 0 }), false)
+  assert.equal(fillMissingResourceQuality({ ...input, videoId: videoId + 1 }), false)
+  getDb().prepare('UPDATE video_resources SET is_missing=1 WHERE id=?').run(input.resourceId)
+  assert.equal(fillMissingResourceQuality(input), false)
+  getDb().prepare('UPDATE video_resources SET is_missing=0, locator=? WHERE id=?')
+    .run('https://example.test/second', input.resourceId)
+  assert.equal(fillMissingResourceQuality(input), false)
+  const updated = { ...input, locatorRevision: resourceLocatorRevision(row()) }
+  archiveMediaLibrary({ libraryId, expectedRevision: getMediaLibraryDetail(libraryId)!.revision })
+  assert.equal(fillMissingResourceQuality(updated), false)
+  assert.equal(row().quality, null)
+})
 
 it('changes only empty libraries and resets production-specific scan settings', async () => {
   const { library, libraryId, mount, scan } = fixture(false)

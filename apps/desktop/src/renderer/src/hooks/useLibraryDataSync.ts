@@ -7,7 +7,7 @@ import { useBatchProgressRefresh } from './useOverviewStatsBatchRefresh'
 import { shouldRefetchLibraryOnRouteChange } from '../lib/librarySurfacePaths'
 import { publishBuiltinPlaylistMembership } from '../query/updateBuiltinPlaylistMembership'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
-import { mediaLibraryKeys, scanKeys } from '../query/queryKeys'
+import { homeKeys, mediaLibraryKeys, scanKeys, videoKeys } from '../query/queryKeys'
 import {
   invalidateAllLibraryQueries,
   invalidateActressLibraryQueries,
@@ -96,6 +96,19 @@ export function useLibraryDataSync(): void {
     onVideoBatch: handleVideoBatch,
     onActressBatch: handleActressBatch
   })
+
+  useEffect(() => api.playback.onQualityChanged(videoId => {
+    void queryClient.invalidateQueries({
+      queryKey: videoKeys.all,
+      predicate: ({ queryKey, state }) => {
+        if (queryKey[1] === 'detail') return queryKey[3] === videoId
+        if (queryKey[1] !== 'list') return false
+        const page = state.data as { items?: { id: number }[] } | undefined
+        return !page || !!page.items?.some(item => item.id === videoId)
+      }
+    })
+    void queryClient.invalidateQueries({ queryKey: homeKeys.all })
+  }), [queryClient])
 
   useEffect(() => {
     return api.mediaLibraries.onPersonalCoversChanged(syncVideoLibrary)

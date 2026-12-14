@@ -407,6 +407,7 @@ export const IPC_DISPOSITION = {
   PLAYBACK_SUBTITLE: desktop('User-selected local subtitle for the current session'),
   PLAYBACK_CLEAR_PROGRESS: desktop('Explicitly confirmed clearing of device-only resume points'),
   PLAYBACK_CHANGED: event('Credential-free playback state'),
+  PLAYBACK_QUALITY_CHANGED: event('Playback filled missing resource quality; refresh video data'),
   RECENT_PLAYBACK_METADATA: desktop('Device-only recent-playback virtual list, isolated by catalog identity'),
   RECENT_PLAYBACK_PAGE: desktop('Bounded device history snapshots; never a catalog playlist read'),
   RECENT_PLAYBACK_REMOVE: desktop('Remove one device history record without catalog mutations'),

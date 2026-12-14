@@ -151,7 +151,7 @@ export interface CatalogOperationResults {
     fields: (VideoScrapeField | ActressScrapeField)[]
   }
   'videos.sources': CatalogVideoSourcePage
-  'videos.getResource': (VideoResource & { locatorRevision: string; fileRevision?: string | null }) | null
+  'videos.getResource': (VideoResource & { locatorRevision: string; fileRevision?: string | null; videoVersion?: AggregateVersion }) | null
   'tags.list': TagListItem[]
   'tags.listManual': TagListItem[]
   'tags.labels': TagLabel[]
@@ -181,6 +181,7 @@ export interface CatalogOperationResults {
   'videos.updateResource': VideoResource
   'videos.updateLocalResourceLabel': VideoResource
   'videos.organize': boolean
+  'videos.fillMissingResourceQuality': boolean
   'libraries.coverTargets': import('@shared/manage/inputs').PersonalCoverTarget[]
   'libraries.fillCover': import('@shared/manage/inputs').PersonalCoverOutcome
   'videos.setPrimaryResource': boolean

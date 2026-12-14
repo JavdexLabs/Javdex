@@ -14,6 +14,7 @@ import { useToast } from '../components/Toast'
 import Modal from '../components/Modal'
 import PlaylistCreateModal from '../components/PlaylistCreateModal'
 import ContinuousPosterGrid from '../components/ContinuousPosterGrid'
+import { usePlaybackQualityRefresh } from '../hooks/usePlaybackQualityRefresh'
 import { useContinuousPage } from '../hooks/useContinuousPage'
 import { useRelatedVideoOffset } from '../hooks/useRelatedVideoOffset'
 import DetailScrollBody from '../components/DetailScrollBody'
@@ -183,6 +184,7 @@ export default function PlaylistDetailPage(): JSX.Element {
       : await api.playlists.videoPage(playlistId, { ...query, sortBy: videoSortBy, sortDir: videoSortDir })
     return result ? { ...result, unfilteredTotal: result.total, items: result.videos, total: result.filteredTotal } : null
   }, displayedMetadataKey.current === metadataKey, relatedOffset)
+  usePlaybackQualityRefresh(videos.items, videos.reload)
   const refreshVideos = useRef(videos.reload); refreshVideos.current = videos.reload
   useEffect(() => { alignRelated(videos.known, videos.total) }, [alignRelated, videos.known, videos.total])
 

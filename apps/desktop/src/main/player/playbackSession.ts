@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { adjacentDisc, discSeekOffset, discSeekPosition, type PlaybackDisc } from '@shared/playbackDiscs'
-import type { PlaybackControl, PlaybackSnapshot, PlaybackTarget, PlaybackViewport, PlaybackTrack } from '@shared/desktop/playback'
+import type { PlaybackControl, PlaybackSnapshot, PlaybackTarget, PlaybackViewport, PlaybackTrack, VideoResolution } from '@shared/desktop/playback'
 import type { NativePlayback, NativePlaybackState } from './nativePlayback'
 import type { PlaybackSource } from './playbackSource'
 import type { ResumePoint } from './playbackResumeStore'
@@ -11,8 +11,17 @@ function parsedList(value: string | undefined): Array<Record<string, unknown>> {
   try { const list: unknown = JSON.parse(value ?? '[]'); return Array.isArray(list) ? list.filter(item => item && typeof item === 'object').slice(0, 256) : [] }
   catch { return [] }
 }
-function tracks(raw: NativePlaybackState): PlaybackTrack[] {
-  return parsedList(raw['track-list']).flatMap(item => {
+type TrackList = Array<Record<string, unknown>>
+function videoSample(raw: NativePlaybackState, list: TrackList) {
+  const { width, height } = raw
+  if (!width || !height || !Number.isInteger(width) || !Number.isInteger(height)
+    || width < 1 || height < 1 || width > 65535 || height > 65535) return
+  const video = list.find(item => item.type === 'video' && item.selected === true)
+  if (!video || video.albumart || video.image) return
+  return { width, height, track: video.id }
+}
+function tracks(list: TrackList): PlaybackTrack[] {
+  return list.flatMap(item => {
     if ((item.type !== 'audio' && item.type !== 'sub') || typeof item.id !== 'number') return []
     const count = item['demux-channel-count']
     return [{ id: item.id, type: item.type, title: typeof item.title === 'string' ? item.title.slice(0, 256) : null,
@@ -38,6 +47,7 @@ interface Dependencies {
   changed(state: PlaybackSnapshot | null): void
   presentation(value: PlaybackSnapshot['presentation']): void
   started(source: PlaybackSource): Promise<void>
+  qualityDetected?(source: PlaybackSource, size: VideoResolution, current: () => boolean): Promise<void>
   awake(playing: boolean): void
   windowSize(): { width: number; height: number }
   focusControls?(): void
@@ -60,7 +70,8 @@ export function createPlaybackSession(deps: Dependencies) {
   let opening = false
   let sequence = -1
   let started = false
-  let sample: { position: number; frames: number } | null = null
+  let needsQuality = false
+  let sample: { position: number; frames: number; video?: ReturnType<typeof videoSample> } | null = null
   let validation: Promise<void> | null = null
   let lastValidation = 0
   let lastProgressSave = 0
@@ -299,6 +310,7 @@ export function createPlaybackSession(deps: Dependencies) {
       const sessionId = randomUUID()
       destroySource(change ? sessionId : undefined); deps.awake(false)
       source = resolved; sequence = -1; started = false; initializing = false; sample = null; validation = null; lastValidation = now(); openedAt = now()
+      needsQuality = Boolean(resolved.qualityVersion && deps.qualityDetected)
       sourceOwned = true; adopted = true
       lastProgressSave = now(); savedProgress = ''; pendingSeek = null; subtitleRefresh = null
       const volume = change?.previous.volume ?? rememberedVolume ?? 50
@@ -417,7 +429,8 @@ export function createPlaybackSession(deps: Dependencies) {
       }
       state.volume = finite(raw.volume) ?? state.volume; state.muted = raw.mute ?? false; state.speed = finite(raw.speed) ?? state.speed
       state.subtitleDelay = finite(raw['sub-delay']); state.subtitleSize = finite(raw['sub-font-size'])
-      state.tracks = tracks(raw)
+      const trackList = parsedList(raw['track-list'])
+      state.tracks = tracks(trackList)
       const refresh = subtitleRefresh
       if (refresh) {
         if (!state.paused || !state.seekable || state.phase === 'ended' || state.resumePosition != null) subtitleRefresh = null
@@ -443,12 +456,25 @@ export function createPlaybackSession(deps: Dependencies) {
       deps.awake(state.phase === 'playing')
       // Rendering a paused first frame and jumping the clock cannot prove actual playback.
       const frames = raw.submittedFrames ?? raw.presentedFrames ?? 0
-      if (!started && state.resumePosition == null && state.phase === 'playing' && !state.seeking && state.position != null) {
+      if ((!started || needsQuality) && state.resumePosition == null && state.phase === 'playing' && !state.seeking && state.position != null) {
+        const video = needsQuality && !initializing && !opening && !state.switchingDisc ? videoSample(raw, trackList) : undefined
         if (sample && frames > sample.frames && state.position > sample.position && state.position - sample.position < 2) {
-          started = true
-          void deps.started(activeSource).catch(() => { /* Playback must remain usable if optional business work fails. */ })
+          if (!started) {
+            started = true
+            void deps.started(activeSource).catch(() => { /* Playback must remain usable if optional business work fails. */ })
+          }
+          // Dimensions may arrive later than playback start. Require two matching observations on the same video track.
+          if (video && sample.video && video.track === sample.video.track
+            && video.width === sample.video.width && video.height === sample.video.height) {
+            needsQuality = false
+            const request = generation
+            const current = (): boolean => request === generation && sourceOwned && source === activeSource && snapshot === state
+            const size = { width: video.width, height: video.height }
+            void Promise.resolve().then(() => current() ? deps.qualityDetected?.(activeSource, size, current) : undefined)
+              .catch(() => { /* Optional metadata can retry on the next playback. */ })
+          }
         }
-        sample = { frames, position: state.position }
+        sample = { frames, position: state.position, video }
       } else sample = null
       saveProgress(state.phase === 'ended' || state.phase === 'paused' && previousPhase !== 'paused')
       if (!validation && now() - lastValidation >= 5000) {

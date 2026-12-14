@@ -348,6 +348,7 @@ export const IPC = {
   PLAYBACK_SUBTITLE: 'playback:subtitle',
   PLAYBACK_CLEAR_PROGRESS: 'playback:clear-progress',
   PLAYBACK_CHANGED: 'playback:changed',
+  PLAYBACK_QUALITY_CHANGED: 'playback:qualityChanged',
   RECENT_PLAYBACK_METADATA: 'recentPlayback:metadata',
   RECENT_PLAYBACK_PAGE: 'recentPlayback:page',
   RECENT_PLAYBACK_REMOVE: 'recentPlayback:remove',

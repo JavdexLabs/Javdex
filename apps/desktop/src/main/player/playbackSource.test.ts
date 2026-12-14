@@ -42,7 +42,7 @@ function fixture(locator: string, mode: 'local' | 'remote' = 'local') {
   } as unknown as CatalogBackend
   return { resolver: createPlaybackSourceResolver(backend), backend, grants, released, contexts, queries: () => queries,
     afterGrant: (callback: () => void) => { afterGrant = callback },
-    patch: (value: Partial<VideoResource>) => { row = { ...row!, ...value } },
+    patch: (value: Partial<VideoResource> & { videoVersion?: { generation: number; revision: number } }) => { row = { ...row!, ...value } },
     epoch: (value: number) => { epoch = value }, status: (value: string) => { status = value },
     sessionState: (value: typeof sessionState) => { sessionState = value },
     grant: (resourceId: number, url: string) => { grantId = resourceId; handle = url } }
@@ -64,6 +64,45 @@ function managedFixture(t: TestContext) {
   const f = fixture(file)
   f.patch({ library_id: library.id, root_id: root.id })
   return { ...f, directory, library, root, file, target: { ...target, libraryId: library.id } }
+}
+
+test('quality rejects a replaced local file or cancelled session before committing', async t => {
+  const f = managedFixture(t)
+  f.patch({ videoVersion: { generation: 1, revision: 2 } })
+  const source = await f.resolver.resolve(f.target)
+  const size = { width: 1280, height: 720 }
+  let checks = 0
+  assert.equal(await f.resolver.fillQuality(source, size, () => ++checks === 1), false)
+  fs.writeFileSync(f.file, 'replaced')
+  await assert.rejects(f.resolver.fillQuality(source, size, () => true),
+    error => error instanceof PlaybackFailure && error.code === 'identity')
+})
+
+for (const mode of ['local', 'remote'] as const) {
+  test(`quality uses only the opened ${mode} catalog identity, revision and dimensions for supported streams`, async () => {
+    const size = { width: 3840, height: 1600 }
+    const version = { generation: 2, revision: 5 }
+    for (const kind of ['local', 'web', 'direct'] as const) {
+      if (kind === 'local' && mode === 'local') continue
+      const f = fixture(kind === 'local' ? 'movie.mp4' : 'https://example.test/play?token=private', mode)
+      f.patch({ kind, videoVersion: version, projection: 'vr', strm_source_path: kind === 'web' ? 'movie.strm' : null })
+      const writes: unknown[] = []
+      f.backend.videos = { fillMissingResourceQuality: async (input, ctx) => {
+        writes.push([input, ctx.expectedVersions])
+        return true
+      } } as CatalogBackend['videos']
+      const source = await f.resolver.resolve(target)
+      assert.equal(await f.resolver.fillQuality(source, size, () => true), true)
+      assert.deepEqual(writes, [[{ ...target, locatorRevision: source.revision, ...size }, { V: version }]])
+      assert.equal(f.queries(), 1)
+      assert.equal(f.grants.length, kind === 'local' ? 1 : 0)
+      f.patch({ quality: '自定义' })
+      assert.equal((await f.resolver.resolve(target)).qualityVersion, undefined)
+      f.sessionState('authInvalid')
+      assert.equal(await f.resolver.fillQuality(source, size, () => true), false)
+      assert.equal(writes.length, 1)
+    }
+  })
 }
 
 test('a moved managed file is missing while its authorized root remains accessible', async t => {

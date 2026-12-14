@@ -3,7 +3,9 @@ import path from 'node:path'
 import { createAuthorizedMediaLibraryRootFileInspector, MediaLibraryRootFileMissingError, MediaLibraryRootFileAccessError } from '@library/scan/mediaLibraryRootFileGuard'
 import { resolveCanonicalMediaPath } from '@library/mediaLibraryRootPath'
 import { resourceLocatorRevision } from '@library/catalog/catalogPlay'
-import { canPlayBuiltinResource, canProbeResolution, playbackDiscs, type PlaybackSnapshot, type PlaybackTarget } from '@shared/desktop/playback'
+import { canPlayBuiltinResource, canProbeResolution, playbackDiscs, type PlaybackSnapshot, type PlaybackTarget, type VideoResolution } from '@shared/desktop/playback'
+import type { AggregateVersion } from '@shared/protocol/versions'
+import { ipcMutation } from '../application/mutationContext'
 import type { CatalogBackend } from '../application/catalogBackend'
 import { playbackResumeKey } from './playbackResumeStore'
 import type { VideoResource } from '@shared/videoTypes'
@@ -19,6 +21,8 @@ export interface PlaybackSource {
   locator: string
   identityKey: string
   revision: string
+  /** Only present when quality was blank at open. A subsequent manual edit invalidates this version. */
+  qualityVersion?: AggregateVersion
   /** Stable device progress key; deliberately excludes writer epoch and session generation. */
   resumeKey: string
   /** Name from the catalog, never derived from a stream URL. */
@@ -83,7 +87,7 @@ export function createPlaybackSourceResolver(backend: CatalogBackend) {
     const stream = resource.kind === 'local' ? null : isHttpStrmResource(resource) ? 'strm' as const : 'direct' as const
     return { resource, identityKey, stream }
   }
-  return {
+  const resolver = {
     async discs(source: PlaybackSource) {
       const { libraryId, videoId, resourceId } = source.target
       const detail = await backend.queries.getVideo({ scope: { kind: 'library', libraryId }, videoId })
@@ -124,8 +128,20 @@ export function createPlaybackSourceResolver(backend: CatalogBackend) {
       const mediaName = (stream ? resource.strm_source_path : resource.locator)?.split(/[/\\]/).at(-1)
       return { target, title: resource.display_name || '影片播放', mode: stream ?? backend.mode, locator, identityKey, revision, mediaName,
         coverFileRevision: resource.fileRevision,
+        ...(purpose === 'media' && !resource.quality?.trim() && resource.videoVersion && { qualityVersion: resource.videoVersion }),
         ...(resource.version_key && resource.part_number ? { disc: { version: resource.version_key, number: resource.part_number } } : {}),
         resumeKey: playbackResumeKey(backend.identity, target.resourceId, fileIdentity ? JSON.stringify([revision, fileIdentity]) : revision), fileIdentity }
+    },
+    async fillQuality(source: PlaybackSource, size: VideoResolution, current: () => boolean): Promise<boolean> {
+      const version = source.qualityVersion
+      if (!version || !current() || source.identityKey !== playbackCatalogKey(backend)) return false
+      // Only a device-local file needs a physical identity recheck here. The host
+      // validates the catalog locator and version atomically for every source.
+      if (source.mode === 'local') await resolver.validate(source)
+      if (!current() || source.identityKey !== playbackCatalogKey(backend)) return false
+      return backend.videos.fillMissingResourceQuality({
+        ...source.target, locatorRevision: source.revision, width: size.width, height: size.height
+      }, ipcMutation(undefined, { V: version }))
     },
     release(source: PlaybackSource): void {
       if (source.mode === 'remote' && source.locator) backend.releasePlayback?.(source.locator)
@@ -148,4 +164,5 @@ export function createPlaybackSourceResolver(backend: CatalogBackend) {
       }
     }
   }
+  return resolver
 }

@@ -1,5 +1,6 @@
 import { useCallback } from 'react'
 import { api } from '../api'
+import { usePlaybackQualityRefresh } from './usePlaybackQualityRefresh'
 import { useContinuousPage } from './useContinuousPage'
 
 export function useActressVideoPage(actressId: number, withCover = false, initialOffset = 0) {
@@ -8,5 +9,6 @@ export function useActressVideoPage(actressId: number, withCover = false, initia
     const page = await read(offset)
     return page ? { ...page, items: page.videos } : null
   }, true, initialOffset)
+  usePlaybackQualityRefresh(result.items, result.reload)
   return { ...result, data: result.page ? { ...result.page, videos: result.items, total: result.total } : null }
 }

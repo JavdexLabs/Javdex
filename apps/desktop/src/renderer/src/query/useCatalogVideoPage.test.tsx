@@ -9,7 +9,14 @@ import type { ScopedVideoCardPage } from '@shared/cardProjection'
 
 Object.defineProperty(globalThis,'React',{configurable:true,value:React})
 const calls:Array<{query:VideoQuery;resolve:(page:ScopedVideoCardPage)=>void;reject:(error:Error)=>void}>=[]
-Object.defineProperty(globalThis,'window',{configurable:true,value:{api:{videos:{list:(_scope:unknown,query:VideoQuery)=>new Promise<ScopedVideoCardPage>((resolve,reject)=>calls.push({query,resolve,reject}))}}}})
+let qualityChanged: ((id: number) => void) | undefined
+const playback = {
+  onQualityChanged(listener: (id: number) => void) {
+    qualityChanged = listener
+    return () => { qualityChanged = undefined }
+  }
+}
+Object.defineProperty(globalThis,'window',{configurable:true,value:{api:{playback,videos:{list:(_scope:unknown,query:VideoQuery)=>new Promise<ScopedVideoCardPage>((resolve,reject)=>calls.push({query,resolve,reject}))}}}})
 let renderer:TestRenderer.ReactTestRenderer|undefined,client:QueryClient,navigate:NavigateFunction,url=''
 let result!:ReturnType<typeof import('./useCatalogVideoPage').useCatalogVideoPage>
 let filter='A'
@@ -32,6 +39,19 @@ async function mount(initial='/director/1'){
 }
 afterEach(async()=>{await act(async()=>renderer?.unmount());client?.clear();calls.length=0;filter='A'})
 async function answer(index:number,total=125){await act(async()=>calls[index].resolve({items:Array.from({length:Math.min(60,Math.max(0,total-(calls[index].query.offset??0)))},(_,i)=>({id:(calls[index].query.offset??0)+i+1,code:"TEST",title:null,cover_path:null,scraped_status:0,preferredLibraryId:1,membershipAddedAt:"",libraries:[]})),total} as ScopedVideoCardPage));await act(async()=>{await new Promise(resolve=>setTimeout(resolve,3))})}
+it('refreshes the retained video page only when playback fills quality for a loaded card', async () => {
+  await mount()
+  await answer(0)
+  const initialUrl = url
+  act(() => qualityChanged!(120))
+  assert.equal(calls.length, 1)
+  act(() => qualityChanged!(12))
+  assert.equal(calls.length, 2)
+  await answer(1)
+  assert.equal(url, initialUrl)
+  assert.equal(result.videos.length, 60)
+})
+
 it('keeps a bounded related window, preserves URL through nested navigation, resets filters and clamps shrink',async()=>{
   await mount();assert.equal(calls[0].query.limit,60);await answer(0)
   act(()=>{result.move(60);result.window.onVisibleRange(60,70)});assert.match(url,/relatedVideoOffset=60/);await answer(1)

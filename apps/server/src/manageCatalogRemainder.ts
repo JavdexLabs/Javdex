@@ -1,4 +1,4 @@
-import { organizeVideo } from '@library/catalog/playbackOrganization'
+import { fillMissingResourceQuality, organizeVideo } from '@library/catalog/playbackOrganization'
 import { createHash } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import { getDb } from '@library/db/database'
@@ -327,6 +327,10 @@ export const remainderHandlers: Partial<Record<ManageOperationId, CatalogHandler
         versions: { V: readVideoAggregateVersion(input.videoId, args.database)! }
       }
     })
+  },
+  'videos.fillMissingResourceQuality'(args) {
+    const input = args.envelope.input as Parameters<typeof fillMissingResourceQuality>[0]
+    return videoMutation(args, input.videoId, () => fillMissingResourceQuality(input))
   },
   'videos.organize'(args) {
     const input = args.envelope.input as import('@shared/playbackVersions').PlaybackPlan

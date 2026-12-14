@@ -897,6 +897,7 @@ const api = {
     aiSubtitleCommand: (sessionId: string, command: import('@shared/desktop/aiSubtitles').AiSubtitleCommand) => invokeApp(IPC.PLAYBACK_AI_SUBTITLE_COMMAND, sessionId, command),
     onAiSubtitleChanged: (cb: (state: import('@shared/desktop/aiSubtitles').AiSubtitleSnapshot) => void) => onAppEvent(IPC.PLAYBACK_AI_SUBTITLE_CHANGED, cb),
     clearProgress: (input: import('@shared/desktop/playback').PlaybackClearProgress) => invokeApp(IPC.PLAYBACK_CLEAR_PROGRESS, input),
+    onQualityChanged: (cb: (videoId: number) => void) => onAppEvent(IPC.PLAYBACK_QUALITY_CHANGED, cb),
     onChanged: (cb: (state: import('@shared/desktop/playback').PlaybackSnapshot | null, revision: number) => void) =>
       onAppEvent(IPC.PLAYBACK_CHANGED, value => cb(value.snapshot, value.revision))
   },

@@ -1,5 +1,5 @@
 import type { PlaybackDisc } from '../playbackDiscs'
-import { isHttpStrmResource } from '../videoResourceLinks'
+import { canPlayBuiltinResource } from '../videoResourceLinks'
 import type { VideoResourceDetail } from '../videoTypes'
 
 /** Desktop only. Locators, grants and arbitrary mpv commands never cross this interface. */
@@ -11,9 +11,7 @@ export interface PlaybackTarget {
   videoId: number
   resourceId: number
 }
-export function canPlayBuiltinResource(resource: Pick<VideoResourceDetail, 'kind' | 'strm_source_path'>): boolean {
-  return resource.kind === 'local' || resource.kind === 'direct' || isHttpStrmResource(resource)
-}
+export { canPlayBuiltinResource }
 
 export function playbackDiscs(resources: VideoResourceDetail[], target: PlaybackTarget): PlaybackDisc[] {
   const rows = resources.filter(r => r.library_id === target.libraryId && r.video_id === target.videoId)

@@ -676,6 +676,10 @@ export const MANAGE_OPERATION_INPUTS = {
     })
     .strict(),
   'videos.organize': playbackPlanSchema,
+  'videos.fillMissingResourceQuality': resourceLocatorInput.extend({
+    width: z.number().int().positive().max(65535),
+    height: z.number().int().positive().max(65535)
+  }),
   'videos.setPrimaryResource': z
     .object({ libraryId: idSchema, videoId: idSchema, resourceId: idSchema })
     .strict(),

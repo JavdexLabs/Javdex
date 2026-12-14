@@ -52,7 +52,8 @@ import {
   assertExpectedPlaylistVersion,
   readActressAggregateVersion,
   readClassificationAggregateVersion,
-  readPlaylistAggregateVersion
+  readPlaylistAggregateVersion,
+  readVideoAggregateVersion
 } from '@library/catalog/catalogAggregateVersion'
 import { structuredError } from '@shared/protocol/errors'
 import type { ExpectedVersions } from '@shared/protocol/versions'
@@ -252,6 +253,7 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
     return {
       ...projectRemoteResource(input.libraryId, resource),
       locatorRevision: resourceLocatorRevision(resource),
+      ...(!resource.quality?.trim() && { videoVersion: readVideoAggregateVersion(resource.video_id, args.database) ?? undefined }),
       ...(input.includeFileRevision && { fileRevision: managedMediaRevision(resource) })
     }
   },

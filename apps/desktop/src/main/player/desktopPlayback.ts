@@ -144,6 +144,11 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
         else window.webContents.focus()
       }
     },
+    qualityDetected: async (source, size, current) => {
+      if (!await resolver.fillQuality(source, size, current) || source.identityKey !== playbackCatalogKey(backend)) return
+      const window = getWindow()
+      if (window && !window.isDestroyed()) appEventAdapter.send(window.webContents, IPC.PLAYBACK_QUALITY_CHANGED, source.target.videoId)
+    },
     started: async source => {
       const current = (): boolean => source.identityKey === playbackCatalogKey(backend)
       if (!current()) return

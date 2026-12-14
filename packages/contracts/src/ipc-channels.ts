@@ -344,6 +344,7 @@ export const IPC = {
   PLAYBACK_PROBE_RESOLUTION: 'playback:probeResolution',
   PLAYBACK_COVER_FRAME: 'playback:coverFrame',
   PLAYBACK_CONTROL: 'playback:control',
+  PLAYBACK_SEEK_PREVIEW: 'playback:seek-preview',
   PLAYBACK_VIEWPORT: 'playback:viewport',
   PLAYBACK_SUBTITLE: 'playback:subtitle',
   PLAYBACK_CLEAR_PROGRESS: 'playback:clear-progress',

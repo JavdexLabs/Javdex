@@ -14,6 +14,7 @@ export interface ThisComputerSettings {
   playbackRenderMode?: PlaybackRenderMode
   playbackVolume: number
   resumePlayback: boolean
+  networkSeekPreview?: boolean
   proxyUrl: string
   proxyUrlEnabled: boolean
   llmProxyUrl: string
@@ -28,6 +29,7 @@ export interface ThisComputerSettingsPatch {
   playerPreference?: 'external' | 'builtin'
   playbackRenderMode?: PlaybackRenderMode
   resumePlayback?: boolean
+  networkSeekPreview?: boolean
 }
 
 export interface ThisComputerSettingsUpdateResult {

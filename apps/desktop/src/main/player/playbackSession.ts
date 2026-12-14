@@ -81,6 +81,7 @@ export function createPlaybackSession(deps: Dependencies) {
   let subtitleRefresh: { id: number; target: number; requestedAt: number } | null = null
   let openedAt = 0
   let initializing = false
+  let networkSeekPreview = false
   const now = deps.now ?? Date.now
   const publish = (): void => { deps.changed(snapshot ? structuredClone(snapshot) : null) }
   function destroySource(nextDiscSessionId?: string): void {
@@ -323,6 +324,7 @@ export function createPlaybackSession(deps: Dependencies) {
       const paused = resumePosition != null || discSeek != null
       snapshot = {
         sessionId, target: { ...target }, title: resolved.title, source: resolved.mode,
+        ...(resolved.mode !== 'local' && { networkSeekPreview }),
         ...(change && { previousDiscSessionId: change.previous.sessionId }),
         autoAdvance: change?.previous.autoAdvance ?? true,
         presentation, presentationRevision: 0, phase: 'opening', paused, seeking: false,
@@ -353,6 +355,13 @@ export function createPlaybackSession(deps: Dependencies) {
   }
   return {
     snapshot: (): PlaybackSnapshot | null => snapshot ? structuredClone(snapshot) : null,
+    setNetworkSeekPreview(enabled: boolean): void {
+      networkSeekPreview = enabled
+      if (snapshot && snapshot.source !== 'local' && snapshot.networkSeekPreview !== enabled) {
+        snapshot.networkSeekPreview = enabled
+        publish()
+      }
+    },
     async open(target: PlaybackTarget): Promise<boolean> {
       cancelDiscChange()
       const request = ++generation
@@ -383,7 +392,7 @@ export function createPlaybackSession(deps: Dependencies) {
     subtitleNotice(value: string | null): void {
       if (snapshot && (snapshot.subtitleNotice ?? null) !== value) { snapshot.subtitleNotice = value; publish() }
     },
-    aiSubtitleSource(id: string): PlaybackSource {
+    currentSource(id: string): PlaybackSource {
       current(id)
       if (!source) throw new Error('播放会话已结束')
       return structuredClone(source)

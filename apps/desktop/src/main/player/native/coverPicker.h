@@ -34,7 +34,9 @@ public:
     explicit Picker(const std::string &file) : path(file) {}
     Bytes request(const std::string &command) {
         const bool probe=command=="resolution";
-        if (!decoder) decoder=openDecoder(path,true,probe);
+        const bool fast=command.rfind("preview ",0)==0;
+        const bool preview=fast || command.rfind("precise ",0)==0;
+        if (!decoder) decoder=openDecoder(path,true,probe,preview);
         auto *m=decoder.get();
         if (!m) return {};
         if (!opened) {
@@ -61,12 +63,12 @@ public:
             int paused=command!="play";
             if (mpv_set_property(m,"pause",MPV_FORMAT_FLAG,&paused)<0) return {};
         }
-        if (command.rfind("seek ",0)==0) {
+        if (preview || command.rfind("seek ",0)==0) {
             char *end=nullptr;
-            const double time=std::strtod(command.c_str()+5,&end);
+            const double time=std::strtod(command.c_str()+(preview?8:5),&end);
             if (!std::isfinite(time) || time<0 || !end || *end) return {};
             const auto target=std::to_string(std::min(time,std::max(0.0,duration-0.001)));
-            const char *seek[]={"seek",target.c_str(),"absolute+exact",nullptr};
+            const char *seek[]={"seek",target.c_str(),fast?"absolute+keyframes":"absolute+exact",nullptr};
             if (mpv_command(m,seek)<0 || !wait()) return {};
         } else if (command=="next" || command=="previous") {
             const double before=number("time-pos");

@@ -876,6 +876,7 @@ const api = {
       invokeApp(IPC.PLAYBACK_PROBE_RESOLUTION, command),
     coverFrame: (command: import('@shared/desktop/playback').CoverFrameCommand) => invokeApp(IPC.PLAYBACK_COVER_FRAME, command),
     control: (sessionId: string, command: import('@shared/desktop/playback').PlaybackControl) => invokeApp(IPC.PLAYBACK_CONTROL, sessionId, command),
+    seekPreview: (sessionId: string, seconds: number | null, exact: boolean) => invokeApp(IPC.PLAYBACK_SEEK_PREVIEW, sessionId, seconds, exact),
     viewport: (viewport: import('@shared/desktop/playback').PlaybackViewport) => invokeApp(IPC.PLAYBACK_VIEWPORT, viewport),
     subtitle: (sessionId: string) => invokeApp(IPC.PLAYBACK_SUBTITLE, sessionId),
     aiSubtitleSnapshot: () => invokeApp(IPC.PLAYBACK_AI_SUBTITLE_SNAPSHOT),

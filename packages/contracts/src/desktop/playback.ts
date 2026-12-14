@@ -96,6 +96,7 @@ export interface PlaybackSnapshot {
   target: PlaybackTarget
   title: string
   source: 'local' | 'remote' | 'strm' | 'direct'
+  networkSeekPreview?: boolean
   presentation: PlaybackPresentation
   presentationRevision: number
   phase: 'opening' | 'playing' | 'paused' | 'buffering' | 'ended' | 'error'

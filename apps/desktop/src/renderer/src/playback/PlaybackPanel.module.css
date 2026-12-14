@@ -261,10 +261,47 @@
 }
 
 .progress {
+  position: relative;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--playback-gap);
+}
+
+.seekPreview {
+  --preview-width: min(100%, var(--control-h-md) * 6);
+
+  position: absolute;
+  z-index: var(--layer-step);
+  bottom: calc(100% + var(--playback-gap));
+  left: clamp(var(--preview-width) / 2, var(--preview-x), 100% - var(--preview-width) / 2);
+  transform: translateX(-50%);
+  pointer-events: none;
+  display: grid;
+  justify-items: center;
+  gap: var(--focus-ring-space);
+  width: var(--preview-width);
+}
+
+.seekPreview > img,
+.seekPreview > span {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-elevated);
+}
+
+.seekPreview > img {
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: var(--surface-video);
+  object-fit: contain;
+}
+
+.seekPreview > span {
+  padding: var(--focus-ring-space) var(--playback-gap);
+  color: var(--text-primary);
+  background: var(--surface-popover, var(--surface-panel));
 }
 
 .progress > input {
@@ -322,6 +359,7 @@
 
 .time,
 .currentTime,
+.seekPreview,
 .volumeValue {
   font-size: 12px;
   font-variant-numeric: tabular-nums;

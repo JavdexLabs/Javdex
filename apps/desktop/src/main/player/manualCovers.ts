@@ -79,7 +79,7 @@ export function createManualCovers(backend: CatalogBackend, resolver: ReturnType
     const state = session.snapshot()
     if (!state || state.sessionId !== sessionId || state.seeking || !['paused', 'playing'].includes(state.phase) ||
         !native.captureCover) throw new Error('请等待画面加载完毕再取帧')
-    const source = session.aiSubtitleSource(sessionId)
+    const source = session.currentSource(sessionId)
     cancelCapture()
     const job: NonNullable<typeof capturing> = { id }
     capturing = job

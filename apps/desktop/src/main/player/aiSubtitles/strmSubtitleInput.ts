@@ -3,15 +3,18 @@ import { once } from 'node:events'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { StrmSubtitleSource, streamError, type SubtitleStreamError } from './strmSubtitleSource'
 
-async function forwardMedia(source: StrmSubtitleSource, request: IncomingMessage, response: ServerResponse, signal: AbortSignal): Promise<void> {
+async function forwardMedia(source: StrmSubtitleSource, request: IncomingMessage, response: ServerResponse, signal: AbortSignal, maxRange?: number): Promise<void> {
   const disconnected = new AbortController()
   response.once('close', () => disconnected.abort())
   const active = AbortSignal.any([signal, disconnected.signal])
   const range = request.headers.range
   const match = range && /^bytes=(\d+)-(\d*)$/i.exec(range)
   const start = match ? Number(match[1]) : 0
-  const end = Math.min(match?.[2] ? Number(match[2]) : source.size - 1, source.size - 1)
-  if ((range && !match) || !Number.isSafeInteger(start) || start > end) {
+  // Preview decoders typically ask for an open-ended range and then seek elsewhere.
+  // Finish each response at a bounded offset so a paused decoder cannot drain the file.
+  const end = Math.min(match?.[2] ? Number(match[2]) : source.size - 1, source.size - 1,
+    match && maxRange ? start + maxRange - 1 : Infinity)
+  if ((range && !match) || (maxRange && !match && request.method !== 'HEAD') || !Number.isSafeInteger(start) || start > end) {
     response.writeHead(416, { 'content-range': 'bytes */' + source.size }).end()
     return
   }
@@ -25,7 +28,7 @@ async function forwardMedia(source: StrmSubtitleSource, request: IncomingMessage
     return
   }
   // Keep the initial seek inexpensive, then amortize request overhead for continuous reads.
-  let blockSize = 64 * 1024
+  let blockSize = maxRange ?? 64 * 1024
   for (let at = start; at <= end;) {
     const bytes = await source.read(at, Math.min(end, at + blockSize - 1), active)
     active.throwIfAborted()
@@ -37,8 +40,9 @@ async function forwardMedia(source: StrmSubtitleSource, request: IncomingMessage
   response.end()
 }
 
-/** Keep the stream URL in the main process and let the audio tools read only the scoped local URL. */
-export async function withStrmSubtitleInput<T>(source: StrmSubtitleSource, signal: AbortSignal, read: (input: string) => Promise<T>): Promise<T> {
+/** Keep the stream URL in the main process. Media helpers receive only the scoped local URL. */
+export async function withStrmSubtitleInput<T>(source: StrmSubtitleSource, signal: AbortSignal, read: (input: string) => Promise<T>,
+  maxRange?: number): Promise<T> {
   signal.throwIfAborted()
   await source.check(signal)
   let failure: SubtitleStreamError | undefined
@@ -52,7 +56,7 @@ export async function withStrmSubtitleInput<T>(source: StrmSubtitleSource, signa
       response.writeHead(403).end()
       return
     }
-    void forwardMedia(source, request, response, active).catch(error => {
+    void forwardMedia(source, request, response, active, maxRange).catch(error => {
       if (response.destroyed || active.aborted) return
       failure ??= streamError(error, active)
       if (response.headersSent) response.destroy()

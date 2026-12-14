@@ -403,6 +403,7 @@ export const IPC_DISPOSITION = {
   PLAYBACK_PROBE_RESOLUTION: desktop('Read source dimensions of an authorized video file on request'),
   PLAYBACK_COVER_FRAME: desktop('Preview a personal video frame from an authorized desktop source'),
   PLAYBACK_CONTROL: desktop('Restricted session-scoped playback controls'),
+  PLAYBACK_SEEK_PREVIEW: desktop('Local playback timeline thumbnails for the active session'),
   PLAYBACK_VIEWPORT: desktop('Validated native viewport in the main window'),
   PLAYBACK_SUBTITLE: desktop('User-selected local subtitle for the current session'),
   PLAYBACK_CLEAR_PROGRESS: desktop('Explicitly confirmed clearing of device-only resume points'),

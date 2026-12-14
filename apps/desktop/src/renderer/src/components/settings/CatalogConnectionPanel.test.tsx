@@ -316,7 +316,7 @@ it('shows only the manual path in remote mode and preserves the local source pre
     assert.equal(pathInput().props.value, program, 'cancelling the picker retains the manual draft')
     assert.equal(patches.length, 0)
     await act(async () => { tree!.root.findAllByType('button').find(node => textOf(node) === '保存')!.props.onClick() })
-    assert.deepEqual(patches, [{ playerPath: program, useSystemPlayer: true, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: true }])
+    assert.deepEqual(patches, [{ playerPath: program, useSystemPlayer: true, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: true, networkSeekPreview: false }])
     assert.doesNotMatch(textOf(tree!.root), /待保存/)
   } finally {
     act(() => tree?.unmount())
@@ -366,7 +366,7 @@ it('switches local player sources and retains an existing manual path after save
     assert.match(textOf(tree!.root), /本机视频按文件关联打开，STRM 链接由系统默认应用打开/)
     await act(async () => { button('保存').props.onClick() })
     assert.deepEqual(patches, [{
-      playerPath: program, useSystemPlayer: true, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: true
+      playerPath: program, useSystemPlayer: true, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: true, networkSeekPreview: false
     }])
     act(() => tree!.unmount())
     await act(async () => { tree = TestRenderer.create(<RouterProvider router={router} />) })
@@ -488,6 +488,7 @@ it('shows built-in playback as the default and saves an external selection only 
     assert.equal(card.props.actions.type, SettingsFormActions)
     assert.equal(card.props.actions.props.placement, 'header')
     const recordingSwitch = () => tree!.root.findAllByType(SettingsSwitchRow).find(node => node.props.title === '保存续播进度')!
+    const previewSwitch = () => tree!.root.findAllByType(SettingsSwitchRow).find(node => node.props.title === '网络视频进度条预览')!
     assert.equal(recordingSwitch().props.checked, true)
     await act(async () => { resolveSettings(settings) })
     assert.equal(preference().props['aria-pressed'], true)
@@ -501,10 +502,14 @@ it('shows built-in playback as the default and saves an external selection only 
     assert.equal(playerCard.findAllByType('details').length, 0, 'program configuration stays visible in built-in mode')
     assert.equal(playerCard.findByProps({ placeholder: '选择程序或输入绝对路径' }).props.value, '/Applications/Player.app')
     assert.equal(patches.length, 0, 'loading the default does not save settings')
+    assert.equal(previewSwitch().props.checked, false)
+    act(() => previewSwitch().props.onChange(true))
+    assert.equal(previewSwitch().props.checked, true)
     act(() => preference('外部播放器').props.onClick())
     assert.equal(settings.playerPreference, 'builtin', 'selecting external is still a draft')
     assert.equal(patches.length, 0)
     assert.equal(recordingSwitch().props.disabled, true)
+    assert.equal(previewSwitch().props.disabled, true)
     assert.match(recordingSwitch().props.description, /外部播放器自行管理续播进度/)
     const saveButton = () => tree!.root.findAllByType('button').find(node => textOf(node) === '保存')!
     const pathInput = () => tree!.root.findByProps({ placeholder: '选择程序或输入绝对路径' })
@@ -521,7 +526,7 @@ it('shows built-in playback as the default and saves an external selection only 
     act(() => pathInput().props.onChange({ target: { value: ' /Applications/Player.app ' } }))
     assert.equal(saveButton().props.disabled, false)
     await act(async () => { tree!.root.findAllByType('button').find(node => textOf(node) === '保存')!.props.onClick() })
-    assert.deepEqual(patches, [{ playerPath: '/Applications/Player.app', useSystemPlayer: false, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: false }])
+    assert.deepEqual(patches, [{ playerPath: '/Applications/Player.app', useSystemPlayer: false, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: false, networkSeekPreview: true }])
     assert.equal(preference('外部播放器').props['aria-pressed'], true)
     assert.equal(preference().props['aria-pressed'], false)
     assert.equal(settings.playerPath, '/Applications/Player.app')

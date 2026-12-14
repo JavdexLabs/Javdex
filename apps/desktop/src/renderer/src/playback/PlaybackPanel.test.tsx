@@ -76,6 +76,7 @@ const fake = {
       return () => { changed = () => {} }
     },
     open: async (value: PlaybackTarget) => { opened.push(value); return open() },
+    seekPreview: async () => null,
     control: async (id: string, command: PlaybackControl) => { controls.push({ id, command }); await sendControl(id, command) },
     viewport: async (value: PlaybackViewport) => { viewports.push(value) }
   },
@@ -565,6 +566,53 @@ test('offers STRM alongside local files and supports session AI subtitles on see
   assert.ok(button('刷新同目录字幕'))
   await act(async () => source().props.onChange({ target: { value: '8' } }))
   assert.deepEqual(opened, [{ ...target, resourceId: 8 }])
+})
+
+test('network previews survive buffering, seeking and fullscreen, but not opt-out or docking', async t => {
+  const slider = Object.assign(new EventTarget(), {
+    max: '120', parentElement: { getBoundingClientRect: () => ({ left: 0 }) },
+    getBoundingClientRect: () => ({ left: 0, width: 132 })
+  })
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle')
+  Object.defineProperty(globalThis, 'getComputedStyle', { configurable: true, value: () => ({ getPropertyValue: () => '12px' }) })
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'getComputedStyle', previous)
+    else Reflect.deleteProperty(globalThis, 'getComputedStyle')
+  })
+  const reads: Array<number | null> = []
+  t.mock.method(fake.playback, 'seekPreview', async (_id: string, seconds: number | null) => {
+    reads.push(seconds)
+    return 'data:image/jpeg;base64,anBn'
+  })
+  await mount({ createNodeMock: element => element.props['aria-label'] === '播放进度' ? slider : null })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const state = { ...snapshot(), networkSeekPreview: true }
+  const hover = async () => {
+    await act(async () => {
+      slider.dispatchEvent(Object.assign(new Event('pointermove'), { clientX: 66 }))
+      t.mock.timers.tick(600)
+    })
+  }
+  const image = () => renderer!.root.findAllByProps({ 'data-seek-preview': '' })[0]?.findAllByType('img').length ?? 0
+  await act(async () => changed(state))
+  await hover()
+  assert.deepEqual(reads, [60])
+  assert.equal(image(), 1)
+  for (const transient of [{ phase: 'buffering' as const }, { seeking: true }, { presentation: 'fullscreen' as const }]) {
+    await act(async () => changed({ ...state, ...transient }))
+    await act(async () => changed(state))
+    await hover()
+    assert.equal(image(), 1)
+  }
+  assert.deepEqual(reads, [60])
+  for (const disabled of [{ networkSeekPreview: false }, { presentation: 'docked' as const }]) {
+    await act(async () => changed({ ...state, ...disabled }))
+    await hover()
+    assert.equal(image(), 0)
+    await act(async () => changed(state))
+    await hover()
+  }
+  assert.deepEqual(reads, [60, 60, 60])
 })
 
 test('progress arrows after a pointer seek accumulate pending targets and never change pause intent', async () => {

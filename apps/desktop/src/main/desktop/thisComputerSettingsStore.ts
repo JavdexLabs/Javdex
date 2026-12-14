@@ -13,6 +13,7 @@ export const DEFAULT_THIS_COMPUTER_SETTINGS: ThisComputerSettings = {
   playbackRenderMode: 'auto',
   playbackVolume: 50,
   resumePlayback: true,
+  networkSeekPreview: false,
   proxyUrl: '',
   proxyUrlEnabled: false,
   llmProxyUrl: '',
@@ -39,6 +40,7 @@ function normalized(value: Partial<ThisComputerSettings>): ThisComputerSettings 
     playbackVolume: typeof value.playbackVolume === 'number' && Number.isFinite(value.playbackVolume)
       ? Math.max(0, Math.min(100, value.playbackVolume)) : 50,
     resumePlayback: typeof value.resumePlayback === 'boolean' ? value.resumePlayback : true,
+    networkSeekPreview: value.networkSeekPreview === true,
     proxyUrl: typeof value.proxyUrl === 'string' ? value.proxyUrl : '',
     proxyUrlEnabled: value.proxyUrlEnabled === true,
     llmProxyUrl: typeof value.llmProxyUrl === 'string' ? value.llmProxyUrl : '',

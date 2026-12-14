@@ -21,7 +21,8 @@ function playerDraft(settings: ThisComputerSettings | null) {
     useSystemPlayer: settings?.useSystemPlayer ?? !settings?.playerPath,
     playerPreference: settings?.playerPreference ?? 'builtin',
     playbackRenderMode: settings?.playbackRenderMode ?? 'auto',
-    resumePlayback: settings?.resumePlayback ?? true
+    resumePlayback: settings?.resumePlayback ?? true,
+    networkSeekPreview: settings?.networkSeekPreview === true
   } as const
 }
 
@@ -202,6 +203,12 @@ export default function PlayerSettingsPanel(): JSX.Element {
               : '续播位置仅保存在此电脑。关闭并保存后，当前播放立即停止记录，已有进度保留。'}
               checked={playerForm.draft.resumePlayback} disabled={externalPlayer || savingPlayer || !savedSettings}
               onChange={resumePlayback => playerForm.setDraft(current => ({ ...current, resumePlayback }))} />
+          </div>
+          <div className={styles.playerResumeRow}>
+            <SettingsSwitchRow title="网络视频进度条预览"
+              description="展开或全屏时，停留在进度条上可预览远程资料库、STRM 和视频直链的画面。会额外消耗流量。"
+              checked={playerForm.draft.networkSeekPreview} disabled={externalPlayer || savingPlayer || !savedSettings}
+              onChange={networkSeekPreview => playerForm.setDraft(current => ({ ...current, networkSeekPreview }))} />
           </div>
           <div className={styles.playerMaintenanceRow}>
             <div className={styles.playerMaintenanceCopy}>

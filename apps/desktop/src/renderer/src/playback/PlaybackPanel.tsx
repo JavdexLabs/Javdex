@@ -7,6 +7,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { CurrentFrameCover } from '../components/VideoCoverPicker'
 import { useTheme } from '../components/ThemeProvider'
 import PlaybackDiscMenu from './PlaybackDiscMenu'
+import SeekPreview from './SeekPreview'
 import { canPickCover, canPlayBuiltinResource, playbackDiscs, type PlaybackControl } from '@shared/desktop/playback'
 import { discSeekOffset } from '@shared/playbackDiscs'
 import { api } from '../api'
@@ -44,6 +45,7 @@ export default function PlaybackPanel(): JSX.Element | null {
   const aiSubtitles = useAiSubtitles(state?.sessionId ?? null, state?.previousDiscSessionId)
   const [seekDraft, setSeekDraft] = useState<number | null>(null)
   const seekDraftRef = useRef<number | null>(null)
+  const seekRange = useRef<HTMLInputElement>(null)
   const pendingSeekRef = useRef<{ sessionId: string; seconds: number } | null>(null)
   const [remaining, setRemaining] = useState(false)
   const [options, setOptions] = useState(false)
@@ -514,7 +516,7 @@ export default function PlaybackPanel(): JSX.Element | null {
         data-chrome-visible={chromeShown} aria-hidden={rendererFullscreen && !chromeShown || undefined} data-playback-overlay-surface={rendererFullscreen || undefined}>
         <div className={styles.progress}>
           <span className={styles.currentTime}>{playbackTime(seekDraft ?? state.position)}</span>
-          <input className={styles.range} aria-label="播放进度" type="range" min={0} max={state.duration || 1} step={0.1} disabled={seekDisabled || !state.duration}
+          <input ref={seekRange} className={styles.range} aria-label="播放进度" type="range" min={0} max={state.duration || 1} step={0.1} disabled={seekDisabled || !state.duration}
             style={rangeFill(position, state.duration || 1)} value={position} onChange={event => { seekDraftRef.current = Number(event.target.value); setSeekDraft(seekDraftRef.current) }}
             onKeyDown={event => {
               if (event.defaultPrevented || event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey || !document.hasFocus()
@@ -538,6 +540,10 @@ export default function PlaybackPanel(): JSX.Element | null {
             onPointerDown={event => { setAdjusting(true); event.currentTarget.setPointerCapture(event.pointerId) }}
             onPointerUp={() => { setAdjusting(false); commitSeek() }} onKeyUp={commitSeek} onBlur={() => { setAdjusting(false); commitSeek() }} onPointerCancel={() => { setAdjusting(false); seekDraftRef.current = null; setSeekDraft(null) }}
             aria-valuetext={`${playbackTime(seekDraft ?? state.position)} / ${playbackTime(state.duration)}`} />
+          {state.presentation !== 'docked' && <SeekPreview key={state.sessionId} range={seekRange} sessionId={state.sessionId}
+            presentation={chromeShown && !seekDisabled && state.duration && !state.switchingDisc ? state.presentation : null}
+            suspended={state.source !== 'local' && (state.seeking || state.phase === 'buffering')}
+            images={hideCover ? null : state.source === 'local' ? 'local' : state.networkSeekPreview ? 'network' : null} />}
           <Button className={styles.time} size="sm" variant="ghost" aria-label={remaining ? '切换显示总时长' : '切换显示剩余时间'} onClick={() => setRemaining(value => !value)}>
             {remaining ? `−${playbackTime(state.duration == null || state.position == null ? null : state.duration - (seekDraft ?? state.position))}` : playbackTime(state.duration)}
           </Button>

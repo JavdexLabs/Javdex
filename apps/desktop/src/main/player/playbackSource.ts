@@ -21,6 +21,7 @@ export interface PlaybackSource {
   locator: string
   identityKey: string
   revision: string
+  projection?: VideoResource['projection']
   /** Only present when quality was blank at open. A subsequent manual edit invalidates this version. */
   qualityVersion?: AggregateVersion
   /** Stable device progress key; deliberately excludes writer epoch and session generation. */
@@ -66,13 +67,17 @@ export function createPlaybackSourceResolver(backend: CatalogBackend) {
     }
     return { locator, fileIdentity: JSON.stringify([locator, stat.dev, stat.ino, stat.size, stat.mtimeMs]) }
   }
-  const inspect = async (target: PlaybackTarget, purpose: 'media' | 'metadata' | 'resolution', checkCover = false) => {
+  const inspect = async (target: PlaybackTarget, purpose: 'media' | 'metadata' | 'resolution', checkCover = false, signal?: AbortSignal) => {
+    signal?.throwIfAborted()
     const identityKey = playbackCatalogKey(backend)
     if (backend.session().state !== 'available') throw new PlaybackFailure(backend.session().state === 'authInvalid' ? 'authorization' : 'connection')
-    const library = await backend.libraries.get({ libraryId: target.libraryId })
+    const context = signal ? { signal } : undefined
+    const library = await backend.libraries.get({ libraryId: target.libraryId }, context)
+    signal?.throwIfAborted()
     if (!library || library.status !== 'active') throw new PlaybackFailure('library')
     const resource = await backend.queries.getResource(checkCover && library.productionType === 'personal'
-      ? { ...target, includeFileRevision: true } : target)
+      ? { ...target, includeFileRevision: true } : target, context)
+    signal?.throwIfAborted()
     if (!resource || resource.is_missing || resource.id !== target.resourceId || resource.video_id !== target.videoId || resource.library_id !== target.libraryId) {
       throw new PlaybackFailure('resource')
     }
@@ -127,7 +132,7 @@ export function createPlaybackSourceResolver(backend: CatalogBackend) {
       if (identityKey !== playbackCatalogKey(backend)) throw new PlaybackFailure('identity')
       const mediaName = (stream ? resource.strm_source_path : resource.locator)?.split(/[/\\]/).at(-1)
       return { target, title: resource.display_name || '影片播放', mode: stream ?? backend.mode, locator, identityKey, revision, mediaName,
-        coverFileRevision: resource.fileRevision,
+        coverFileRevision: resource.fileRevision, projection: resource.projection,
         ...(purpose === 'media' && !resource.quality?.trim() && resource.videoVersion && { qualityVersion: resource.videoVersion }),
         ...(resource.version_key && resource.part_number ? { disc: { version: resource.version_key, number: resource.part_number } } : {}),
         resumeKey: playbackResumeKey(backend.identity, target.resourceId, fileIdentity ? JSON.stringify([revision, fileIdentity]) : revision), fileIdentity }
@@ -146,8 +151,8 @@ export function createPlaybackSourceResolver(backend: CatalogBackend) {
     release(source: PlaybackSource): void {
       if (source.mode === 'remote' && source.locator) backend.releasePlayback?.(source.locator)
     },
-    async validate(source: PlaybackSource, purpose: 'media' | 'resolution' | 'cover' = 'media'): Promise<void> {
-      const { resource, identityKey, stream } = await inspect(source.target, purpose === 'cover' ? 'media' : purpose, purpose === 'cover')
+    async validate(source: PlaybackSource, purpose: 'media' | 'resolution' | 'cover' = 'media', signal?: AbortSignal): Promise<void> {
+      const { resource, identityKey, stream } = await inspect(source.target, purpose === 'cover' ? 'media' : purpose, purpose === 'cover', signal)
       if (identityKey !== source.identityKey || (stream ?? backend.mode) !== source.mode ||
         (resource.locatorRevision ?? resourceLocatorRevision(resource)) !== source.revision) {
         throw new PlaybackFailure('identity')

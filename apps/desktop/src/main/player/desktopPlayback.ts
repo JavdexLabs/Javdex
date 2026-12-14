@@ -2,6 +2,8 @@ import { streamAccess } from './streamAccess'
 import { createSubtitleInspections } from './aiSubtitles/subtitleInspections'
 import { createResolutionProbe } from './resolutionProbe'
 import { createManualCovers } from './manualCovers'
+import { createSeekPreview } from './seekPreview'
+import { createCoverPickerClient } from './coverPickerClient'
 import { createPlaybackEngine } from './playbackEngine'
 import { app, dialog, shell, powerSaveBlocker, powerMonitor, type BrowserWindow, type Event } from 'electron'
 import path from 'node:path'
@@ -111,7 +113,10 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     ...(process.platform === 'linux' ? { prepareNative: async () => {
       if (renderMode !== 'cpu') await waitForLinuxPlaybackCompositing()
     } } : {}),
-    ending: nextDiscSessionId => { void stopSubtitles(nextDiscSessionId).catch(() => { console.warn('[playback] unable to finish subtitle cleanup') }) },
+    ending: nextDiscSessionId => {
+      preview.dispose()
+      void stopSubtitles(nextDiscSessionId).catch(() => { console.warn('[playback] unable to finish subtitle cleanup') })
+    },
     readVolume: volume.read,
     volumeChanged: volume.remember,
     progress: {
@@ -123,6 +128,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
       clear: source => progress.clearConfirmed(source.resumeKey)
     },
     changed: state => {
+      preview.update(state)
       streamAccess.playback(state?.phase === 'opening' || state?.phase === 'playing' || state?.phase === 'buffering')
       observationRevision++
       if (!state) void volume.flush()
@@ -130,6 +136,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
       if (window && !window.isDestroyed()) appEventAdapter.send(window.webContents, IPC.PLAYBACK_CHANGED, { revision: observationRevision, snapshot: state })
     },
     presentation: value => {
+      if (value === 'docked') preview.dispose()
       const window = getWindow()
       if (!window || window.isDestroyed()) return
       if (value === 'fullscreen') returnFromFullscreen = false
@@ -171,7 +178,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   const aiPaths = localAiDirectories(app.getPath('userData'))
   const subtitleStorage = createSubtitleStorage(backend)
   const subtitleDiscovery = createSubtitleDiscovery({ filename: path.join(app.getPath('userData'), 'subtitle-selection.json'),
-    native, playback: session.snapshot, source: session.aiSubtitleSource, validate: resolver.validate,
+    native, playback: session.snapshot, source: session.currentSource, validate: resolver.validate,
     readSidecars: subtitleStorage.readSaved,
     sidecarRemoved: async (file): Promise<boolean> => await aiSubtitles.fileRemoved(file, []) ?? false,
     localStrm: { enabled: () => backend.mode === 'local', anchor: subtitleStorage.localSubtitleAnchor },
@@ -187,7 +194,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
       const associate = source.mode === 'local' ? subtitleDiscovery.associate(source, filename) : Promise.resolve()
       void associate.then(() => {
         const playback = session.snapshot()
-        if (playback && session.aiSubtitleSource(playback.sessionId).resumeKey === source.resumeKey) {
+        if (playback && session.currentSource(playback.sessionId).resumeKey === source.resumeKey) {
           return subtitleDiscovery.refreshSaved(playback.sessionId, path.isAbsolute(filename) ? filename : undefined)
         }
       }).catch(() => { console.warn('[subtitles] saved subtitle association could not be refreshed') })
@@ -200,7 +207,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     runtime: getLocalModels().subtitleRuntime(),
     acquireRuntime: () => getLocalModels().acquireSubtitleRuntime(),
     onRuntimeChanged: listener => getLocalModels().onChanged(listener),
-    playback: session.snapshot, source: session.aiSubtitleSource,
+    playback: session.snapshot, source: session.currentSource,
     resolve: async source => {
       await resolver.validate(source)
       // The session-owned local route renews its upstream grant when necessary.
@@ -240,9 +247,11 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   const onSuspend = (): void => { runtimePreload.dispose(); session.pause() }
   powerMonitor.on('suspend', onSuspend)
   const covers = createManualCovers(backend, resolver, session, native)
+  const preview = createSeekPreview(session, (source, signal) => resolver.validate(source, 'media', signal), createCoverPickerClient)
   const resolution = createResolutionProbe(resolver)
   const inspections = createSubtitleInspections()
   function disposeReaders(): void {
+    preview.dispose()
     inspections.clear()
     resolution.dispose()
     covers.dispose()
@@ -250,6 +259,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   const unsubscribe = backend.onSessionChanged?.(() => { disposeReaders(); session.stop() })
   const unsubscribeSettings = settings.onChanged?.(value => {
     runtimePreload.settingsChanged(value)
+    session.setNetworkSeekPreview(value.networkSeekPreview === true)
     recordingEnabled = value.resumePlayback === true
     if (!recordingEnabled) session.stopRecording()
   })
@@ -299,7 +309,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   }
   const refreshSubtitleFiles = (source: PlaybackSource): void => {
     const playback = session.snapshot()
-    if (playback && playback.phase !== 'error' && session.aiSubtitleSource(playback.sessionId).resumeKey === source.resumeKey) {
+    if (playback && playback.phase !== 'error' && session.currentSource(playback.sessionId).resumeKey === source.resumeKey) {
       void subtitleDiscovery.refreshSaved(playback.sessionId).catch(() => { console.warn('[subtitles] cannot refresh sidecars') })
     }
   }
@@ -398,7 +408,9 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   })
   const open = async (target: PlaybackTarget): Promise<PlayResult> => {
     runtimePreload.beginPlayback()
-    renderMode = forceCpu ? 'cpu' : (await settings.read()).playbackRenderMode ?? 'auto'
+    const preferences = await settings.read()
+    session.setNetworkSeekPreview(preferences.networkSeekPreview === true)
+    renderMode = forceCpu ? 'cpu' : preferences.playbackRenderMode ?? 'auto'
     const available = availability()
     if (!available.available) return { ok: false, error: available.reason ?? '内置播放不可用' }
     try {
@@ -421,7 +433,9 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     bind()
     return covers.run(command)
   })
+  appCommandAdapter.register(IPC.PLAYBACK_SEEK_PREVIEW, preview.read)
   appCommandAdapter.register(IPC.PLAYBACK_CONTROL, (id, command) => {
+    if (command.kind === 'seek' || command.kind === 'restart') preview.cancel(id)
     if (session.snapshot()?.sessionId === id && command.kind === 'track' && command.type === 'sub') {
       subtitleDiscovery.selected(command.id)
       if (command.id !== Number.MAX_SAFE_INTEGER) aiSubtitles.selectionChanged()

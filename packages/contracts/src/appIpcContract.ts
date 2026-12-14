@@ -460,6 +460,7 @@ export interface AppIpcContract {
   }
   [IPC.PLAYBACK_COVER_FRAME]: { args: [command: import('./desktop/playback').CoverFrameCommand]; result: import('./desktop/playback').CoverFrame | null }
   [IPC.PLAYBACK_CONTROL]: { args: [sessionId: string, command: import('./desktop/playback').PlaybackControl]; result: void }
+  [IPC.PLAYBACK_SEEK_PREVIEW]: { args: [sessionId: string, seconds: number | null, exact: boolean]; result: string | null }
   [IPC.PLAYBACK_VIEWPORT]: { args: [viewport: import('./desktop/playback').PlaybackViewport]; result: void }
   [IPC.PLAYBACK_SUBTITLE]: { args: [sessionId: string]; result: void }
   [IPC.PLAYBACK_AI_SUBTITLE_SNAPSHOT]: { args: []; result: import('./desktop/aiSubtitles').AiSubtitleSnapshot }

@@ -78,7 +78,7 @@ inline bool considerFrame(mpv_handle *player, Bytes &best, double &bestScore) {
 }
 
 using Decoder = std::unique_ptr<mpv_handle, decltype(&mpv_terminate_destroy)>;
-inline Decoder openDecoder(const std::string &path, bool interactive, bool probe=false) {
+inline Decoder openDecoder(const std::string &path, bool interactive, bool probe=false, bool preview=false) {
     Decoder handle(mpv_create(), mpv_terminate_destroy);
     auto *m=handle.get();
     if (!m || path.empty()) return Decoder(nullptr,mpv_terminate_destroy);
@@ -92,8 +92,14 @@ inline Decoder openDecoder(const std::string &path, bool interactive, bool probe
         {"vf","lavfi=[scale=w=min(1280\\,iw):h=min(1280\\,ih):force_original_aspect_ratio=decrease:force_divisible_by=2]"}
     };
     for (auto &option:options) {
-        // A resolution probe starts at the beginning, without the cover's seek or scaling filter.
-        if (probe && (!strcmp(option[0],"start") || !strcmp(option[0],"vf"))) continue;
+        // Only cover selection starts halfway through the file.
+        if ((probe || preview) && !strcmp(option[0],"start")) continue;
+        if (probe && !strcmp(option[0],"vf")) continue;
+        if (preview && !strcmp(option[0],"vf")) {
+            if (mpv_set_option_string(m,"vf","lavfi=[scale=w=min(256\\,iw):h=min(256\\,ih):force_original_aspect_ratio=decrease:force_divisible_by=2]")<0)
+                return Decoder(nullptr,mpv_terminate_destroy);
+            continue;
+        }
         if (mpv_set_option_string(m,option[0],option[1])<0) return Decoder(nullptr,mpv_terminate_destroy);
     }
     if (mpv_initialize(m)<0) return Decoder(nullptr,mpv_terminate_destroy);

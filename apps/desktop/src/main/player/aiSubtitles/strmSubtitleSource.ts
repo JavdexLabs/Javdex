@@ -42,7 +42,8 @@ export class StrmSubtitleSource {
   private invalid = false
   private shortResponses = 0
 
-  constructor(locator: string, private readonly priority: StreamPriority = 'interactive') {
+  constructor(locator: string, private readonly priority: StreamPriority = 'interactive',
+    private readonly reserveRange?: (bytes: number) => void) {
     this.original = new URL(playbackStreamUrl(locator))
   }
 
@@ -63,6 +64,7 @@ export class StrmSubtitleSource {
       signal.throwIfAborted()
       await streamAccess.beforeRequest(url.origin, signal)
       signal.throwIfAborted()
+      this.reserveRange?.(end - start + 1)
       const response = await new Promise<IncomingMessage>((resolve, reject) => {
         const headers = { range: 'bytes=' + start + '-' + end, 'accept-encoding': 'identity', 'user-agent': userAgent,
           ...(this.strongTag && url.href === this.resolved?.href && { 'if-range': this.strongTag }) }

@@ -759,7 +759,8 @@ export const appIpcSchemas = {
         useSystemPlayer: z.boolean().optional(),
         playerPreference: z.enum(['external', 'builtin']).optional(),
         playbackRenderMode: z.enum(['auto', 'gpu', 'cpu']).optional(),
-        resumePlayback: z.boolean().optional()
+        resumePlayback: z.boolean().optional(),
+        networkSeekPreview: z.boolean().optional()
       })
       .strict()
   ]),
@@ -1062,6 +1063,7 @@ export const appIpcSchemas = {
     z.object({ id: z.string().uuid(), action: z.enum(['play', 'pause', 'read', 'previous', 'next', 'pin', 'close', 'discard']) }).strict()
   ])]),
   [IPC.PLAYBACK_CONTROL]: z.tuple([playbackSessionIdSchema, playbackControlSchema]),
+  [IPC.PLAYBACK_SEEK_PREVIEW]: z.tuple([playbackSessionIdSchema, z.number().finite().nonnegative().max(1e8).nullable(), z.boolean()]),
   [IPC.PLAYBACK_VIEWPORT]: z.tuple([playbackViewportSchema]),
   [IPC.PLAYBACK_SUBTITLE]: z.tuple([playbackSessionIdSchema]),
   [IPC.PLAYBACK_AI_SUBTITLE_SNAPSHOT]: z.tuple([]),

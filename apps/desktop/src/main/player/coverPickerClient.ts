@@ -84,7 +84,8 @@ function openClient(file: string, mode: keyof typeof linuxModes) {
   function request(command: string): Promise<Buffer> {
     if (closed || pending || (streamProbe && command !== 'resolution')) throw new Error('视频读取会话不可用')
     return new Promise(resolve => {
-      const timer = setTimeout(close, 15000)
+      const preview = command.startsWith('preview ') || command.startsWith('precise ')
+      const timer = setTimeout(close, preview ? 2500 : 15000)
       pending = bytes => {
         pending = undefined
         clearTimeout(timer)

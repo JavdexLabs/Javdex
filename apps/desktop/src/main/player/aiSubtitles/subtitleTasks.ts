@@ -59,6 +59,14 @@ interface Dependencies {
 }
 const hash = (value: string): string => createHash('sha256').update(value).digest('hex')
 const message = (error: unknown): string => error instanceof Error || isStructuredError(error) ? error.message : '字幕任务失败'
+function saveFailure(error: unknown): string {
+  const code = (error as NodeJS.ErrnoException)?.code
+  if (code === 'ENOSPC' || code === 'EDQUOT') return '字幕保存失败，目标磁盘空间不足，请清理后重试或另存'
+  if (code === 'EPERM' || code === 'EACCES' || code === 'EROFS') return '字幕保存失败，请检查目录写入权限或另存'
+  if (code === 'EBUSY') return '字幕保存失败，文件正在使用，请稍后重试或另存'
+  if ((error as NodeJS.ErrnoException)?.path) return '字幕保存失败，请检查目标目录或另存'
+  return message(error)
+}
 const modelIdentity = (paths: AiRuntimePaths): [string, string] => [paths.asrVersion ?? paths.kotoba, paths.translationVersion ?? paths.translationModel]
 
 /** One device queue. Persist resource identities and checkpoints, and resolve media anew. */
@@ -290,7 +298,7 @@ export function createSubtitleTasks(deps: Dependencies) {
       }
       const previous = job.saveConflict?.revision
       job.status = 'awaiting-save'
-      job.error = message(failure)
+      job.error = saveFailure(failure)
       if (failure instanceof SubtitleTargetChanged) {
         const { file } = failure
         delete job.replaceRevision
@@ -312,7 +320,7 @@ export function createSubtitleTasks(deps: Dependencies) {
       // conflict immediately, but an unchanged retry still needs error feedback.
       if (!background) {
         await persist(); notify()
-        if (!job.saveConflict || previous === job.saveConflict.revision) throw new Error(message(failure))
+        if (!job.saveConflict || previous === job.saveConflict.revision) throw new Error(saveFailure(failure))
       }
     }
   }

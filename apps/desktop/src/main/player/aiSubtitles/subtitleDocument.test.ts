@@ -6,8 +6,8 @@ test('chunk context timestamps return to media time and boundary cues belong to 
   const input = { transcription: [{ offsets: { from: 1000, to: 5000 }, text: '前の台詞' },
     { offsets: { from: 4000, to: 7000 }, text: 'こんにちは' },
     { offsets: { from: 33000, to: 35000 }, text: '次の台詞' }] }
-  const first = parseWhisperCues(input, 27, 30, 60)
-  const second = parseWhisperCues(input, 27, 60, 90)
+  const first = parseWhisperCues(input, { from: 27 }, 30, 60)
+  const second = parseWhisperCues(input, { from: 27 }, 60, 90)
   assert.deepEqual(first, [{ start: 28, end: 32, japanese: '前の台詞' }, { start: 31, end: 34, japanese: 'こんにちは' }])
   assert.deepEqual(second, [{ start: 60, end: 62, japanese: '次の台詞' }])
 })

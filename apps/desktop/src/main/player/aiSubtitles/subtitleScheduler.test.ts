@@ -111,3 +111,26 @@ test('stream failure stops further chunk requests until retry, preserving earlie
   assert.deepEqual(starts, [0, 30, 30, 60, 90])
   await scheduler.stop()
 })
+
+test('failure details distinguish recognition and checkpoint writes without exposing raw errors', async () => {
+  for (const failure of ['recognize', 'partial', 'final'] as const) {
+    const states: SubtitleSchedulerState[] = []
+    const fail = () => { throw new Error('https://private.invalid/?signature=secret') }
+    let writes = 0
+    const scheduler = createSubtitleScheduler(32.2, {
+      read: async index => index === 0 ? { index, translated: true, cues: [] } : null,
+      write: async () => { if (++writes === (failure === 'partial' ? 2 : 3)) fail() },
+      recognize: async () => { if (failure === 'recognize') fail(); return [{ start: 30, end: 31, japanese: 'はい' }] },
+      translate: async (cues, _signal, update) => { await update(cues); return cues },
+      changed: state => states.push(state)
+    })
+    scheduler.start()
+    await until(() => !!states.at(-1)?.finished)
+    const last = states.at(-1)!
+    assert.equal(last.phase, 'error')
+    assert.match(last.error!, /00:00:30–00:00:33.*1\/2 段/)
+    assert.match(last.error!, failure === 'recognize' ? /语音识别失败/ : /保存字幕分段失败/)
+    assert.doesNotMatch(last.error!, /private|secret/)
+    await scheduler.stop()
+  }
+})

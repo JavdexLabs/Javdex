@@ -1,3 +1,5 @@
+import type { SubtitleAudioTiming } from './subtitleAudioTimeline'
+
 export interface SubtitleCue {
   start: number
   end: number
@@ -11,7 +13,9 @@ export const SUBTITLE_CONTEXT_SECONDS = 3
 function cleanText(value: string): string {
   return value.replace(/\[[A-Z_]+\]/g, '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 1800)
 }
-export function subtitleCue(text: string, from: number, to: number, start: number, end: number): SubtitleCue | null {
+export function subtitleCue(text: string, begin: number, finish: number, timing: SubtitleAudioTiming, start: number, end: number): SubtitleCue | null {
+  const [left, right] = timing.map ? timing.map(begin, finish) : [begin, finish]
+  const from = timing.from + left, to = timing.from + right
   const midpoint = (from + to) / 2
   const japanese = cleanText(text)
   if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || midpoint < start || midpoint >= end || !japanese) return null
@@ -19,7 +23,7 @@ export function subtitleCue(text: string, from: number, to: number, start: numbe
 }
 
 /** ASR times are relative to extracted audio; all persisted cues use source-media time. */
-export function parseWhisperCues(value: unknown, extractStart: number, start: number, end: number): SubtitleCue[] {
+export function parseWhisperCues(value: unknown, timing: SubtitleAudioTiming, start: number, end: number): SubtitleCue[] {
   if (!value || typeof value !== 'object') throw new Error('日语识别结果格式无效')
   const segments = (value as { transcription?: unknown }).transcription
   if (!Array.isArray(segments)) throw new Error('日语识别结果缺少时间戳')
@@ -27,8 +31,7 @@ export function parseWhisperCues(value: unknown, extractStart: number, start: nu
     if (!segment || typeof segment !== 'object') return []
     const offsets = segment.offsets as { from?: unknown; to?: unknown } | undefined
     if (typeof offsets?.from !== 'number' || typeof offsets.to !== 'number' || typeof segment.text !== 'string') return []
-    const from = extractStart + offsets.from / 1000, to = extractStart + offsets.to / 1000
-    const cue = subtitleCue(segment.text, from, to, start, end)
+    const cue = subtitleCue(segment.text, offsets.from / 1000, offsets.to / 1000, timing, start, end)
     return cue ? [cue] : []
   })
 }

@@ -1,12 +1,17 @@
 import fs from 'node:fs/promises'
-import { SubtitleStreamTimeout } from './strmSubtitleSource'
+import { SubtitleStreamError, SubtitleStreamTimeout } from './strmSubtitleSource'
 import { readMonoPcm } from '../../services/localModels/haasAudio'
 import { SUBTITLE_CHUNK_SECONDS, SUBTITLE_CONTEXT_SECONDS } from './subtitleDocument'
+import { SubtitleAudioError, subtitleAudioTimeline, type SubtitleAudioTiming } from './subtitleAudioTimeline'
 
 const bytesPerSecond = 16000 * 2
 const sampleOffset = (seconds: number) => Math.round(seconds * 16000) * 2
 const localWindow = 10 * SUBTITLE_CHUNK_SECONDS
 const networkWindow = 3 * SUBTITLE_CHUNK_SECONDS
+const maxWavBytes = (seconds: number) => Math.ceil(seconds * bytesPerSecond) + 65536
+const maxRetrySeconds = 60
+
+type Extract = (from: number, seconds: number, maxBytes: number, timestamps: boolean) => Promise<string>
 
 interface Window {
   locator: string
@@ -33,6 +38,24 @@ export function subtitleWav(pcm: Buffer): Buffer {
   return wav
 }
 
+async function retryWithTimestamps(from: number, seconds: number, wav: string, signal: AbortSignal, extract: Extract): Promise<SubtitleAudioTiming> {
+  signal.throwIfAborted()
+  const limit = maxWavBytes(maxRetrySeconds)
+  try {
+    const stats = await extract(from, seconds, limit, true)
+    signal.throwIfAborted()
+    if ((await fs.stat(wav)).size > limit) throw new SubtitleAudioError('limit')
+    const pcm = readMonoPcm(await fs.readFile(wav, { signal }))
+    signal.throwIfAborted()
+    if (pcm.length > maxRetrySeconds * bytesPerSecond) throw new SubtitleAudioError('limit')
+    return { from, map: subtitleAudioTimeline(stats, pcm.length / 2, seconds) }
+  } catch (error) {
+    signal.throwIfAborted()
+    if (error instanceof SubtitleStreamError || error instanceof SubtitleAudioError) throw error
+    throw new SubtitleAudioError('retry')
+  }
+}
+
 // Only the current engine owns PCM. The scheduler still validates the source before every chunk.
 export function createSubtitleAudioWindow(duration?: number, realtime = false) {
   let window: Window | undefined
@@ -41,7 +64,7 @@ export function createSubtitleAudioWindow(duration?: number, realtime = false) {
   return {
     clear() { window = undefined; expected = undefined; nextNetworkSeconds = SUBTITLE_CHUNK_SECONDS },
     async prepare(locator: string, index: number, start: number, end: number, wav: string,
-      signal: AbortSignal, extract: (from: number, seconds: number) => Promise<void>): Promise<number> {
+      signal: AbortSignal, extract: Extract): Promise<SubtitleAudioTiming> {
       signal.throwIfAborted()
       const from = Math.max(0, start - SUBTITLE_CONTEXT_SECONDS)
       const until = end + SUBTITLE_CONTEXT_SECONDS
@@ -57,17 +80,22 @@ export function createSubtitleAudioWindow(duration?: number, realtime = false) {
         let through = immediate || !duration ? end : Math.max(end, Math.min(duration, start + seconds))
         let length = through + SUBTITLE_CONTEXT_SECONDS - from
         const began = performance.now()
-        try { await extract(from, length) }
+        try { await extract(from, length, maxWavBytes(length), false) }
         catch (error) {
           signal.throwIfAborted()
           if (!network || through <= end || !(error instanceof SubtitleStreamTimeout)) throw error
           through = end
           length = end + SUBTITLE_CONTEXT_SECONDS - from
           nextNetworkSeconds = SUBTITLE_CHUNK_SECONDS
-          await extract(from, length)
+          await extract(from, length, maxWavBytes(length), false)
         }
         signal.throwIfAborted()
-        if ((await fs.stat(wav)).size > Math.ceil(length * bytesPerSecond) + 65536) throw new Error('音频提取结果超限')
+        if ((await fs.stat(wav)).size > maxWavBytes(length)) {
+          // Never slice a non-linear timeline by PCM duration or cache it for adjacent chunks.
+          expected = undefined
+          nextNetworkSeconds = SUBTITLE_CHUNK_SECONDS
+          return retryWithTimestamps(from, until - from, wav, signal, extract)
+        }
         if (network) {
           // Budget 30 of the 45 seconds for the next extraction, rounded down to whole chunks.
           const elapsed = Math.max(1, performance.now() - began)
@@ -87,7 +115,7 @@ export function createSubtitleAudioWindow(duration?: number, realtime = false) {
       }
       signal.throwIfAborted()
       expected = end
-      return from
+      return { from }
     }
   }
 }

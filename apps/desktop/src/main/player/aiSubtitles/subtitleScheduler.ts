@@ -1,4 +1,5 @@
 import { SubtitleStreamError } from './strmSubtitleSource'
+import { SubtitleAudioError } from './subtitleAudioTimeline'
 import type { SubtitleChunk } from './subtitleCache'
 import { SUBTITLE_CHUNK_SECONDS, type SubtitleCue } from './subtitleDocument'
 
@@ -20,6 +21,12 @@ export interface SubtitleSchedulerState {
   error: string | null
   cues: SubtitleCue[]
 }
+
+function chunkTime(seconds: number): string {
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, Math.floor(seconds) % 60]
+    .map(value => String(value).padStart(2, '0')).join(':')
+}
+
 /** Exactly one inference task. A seek changes priority and invalidates publication from the old task. */
 export function createSubtitleScheduler(duration: number, deps: Dependencies, translate = true) {
   if (!Number.isFinite(duration) || duration <= 0 || duration > 604800) throw new Error('影片时长暂不可用')
@@ -52,11 +59,15 @@ export function createSubtitleScheduler(duration: number, deps: Dependencies, tr
   }
   const publish = (value: SubtitleSchedulerState['phase']): void => {
     if (stopped) return
-    phase = value
+    const finished = streamFailed || attempted.size === count
+    phase = finished && error ? 'error' : value
     const seconds = (index: number): number => Math.min(SUBTITLE_CHUNK_SECONDS, duration - index * SUBTITLE_CHUNK_SECONDS)
-    deps.changed({ finished: streamFailed || attempted.size === count, phase, activeStart: active ? active.index * SUBTITLE_CHUNK_SECONDS : null, error,
+    const translated = [...chunks.values()].filter(chunk => chunk.translated)
+    const completed = translate ? translated.length : chunks.size
+    deps.changed({ finished, phase, activeStart: active ? active.index * SUBTITLE_CHUNK_SECONDS : null,
+      error: error && finished ? `${error}。已完成 ${completed}/${count} 段，已生成字幕保留，播放不受影响` : error,
       recognizedSeconds: [...chunks.keys()].reduce((sum, index) => sum + seconds(index), 0),
-      translatedSeconds: [...chunks.values()].filter(chunk => chunk.translated).reduce((sum, chunk) => sum + seconds(chunk.index), 0),
+      translatedSeconds: translated.reduce((sum, chunk) => sum + seconds(chunk.index), 0),
       recognizedUntil: coverageUntil(false), translatedUntil: coverageUntil(true),
       cues: [...chunks.values()].flatMap(chunk => chunk.cues) })
   }
@@ -76,41 +87,52 @@ export function createSubtitleScheduler(duration: number, deps: Dependencies, tr
       const task = { index, controller: new AbortController() }
       active = task
       const signal = task.controller.signal
+      const start = index * SUBTITLE_CHUNK_SECONDS, end = Math.min(duration, start + SUBTITLE_CHUNK_SECONDS)
+      let stage = '读取字幕缓存'
       try {
         let chunk = chunks.get(index) ?? await deps.read(index)
         signal.throwIfAborted()
         if (!chunk) {
           publish('recognizing')
-          chunk = { index, translated: false, cues: await deps.recognize(index * SUBTITLE_CHUNK_SECONDS, Math.min(duration, (index + 1) * SUBTITLE_CHUNK_SECONDS), signal) }
+          stage = '语音识别'
+          chunk = { index, translated: false, cues: await deps.recognize(start, end, signal) }
           signal.throwIfAborted()
+          stage = '保存字幕分段'
           await deps.write(chunk)
         }
         signal.throwIfAborted(); chunks.set(index, chunk)
         if (translate && !chunk.translated) {
           publish('translating')
+          stage = '字幕翻译'
           const cues = await deps.translate(chunk.cues, signal, async cues => {
             signal.throwIfAborted()
             const partial = { index, translated: false, cues }
+            stage = '保存字幕分段'
             await deps.write(partial)
+            stage = '字幕翻译'
             signal.throwIfAborted(); chunks.set(index, partial); publish('translating')
           })
           signal.throwIfAborted()
           chunk = { index, translated: true, cues }
+          stage = '保存字幕分段'
           await deps.write(chunk)
           signal.throwIfAborted(); chunks.set(index, chunk)
         }
         attempted.add(index); publish('ready')
       } catch (cause) {
         if (!signal.aborted && !stopped) {
+          const interval = `${chunkTime(start)}–${chunkTime(Math.ceil(end))}`
           if (cause instanceof SubtitleStreamError) {
             // A stream-wide failure would otherwise repeat on every remaining 30-second chunk.
             streamFailed = true
-            error = cause.message
+            error = `${interval} ${cause.message}`
             active = null
             publish('error')
             return
           }
-          error = '部分字幕生成失败，可重试；已生成字幕保留，播放不受影响'
+          // Keep the first failed interval. Raw model and filesystem errors can expose private paths.
+          const reason = cause instanceof SubtitleAudioError ? cause.message : `${stage}失败`
+          error ??= `${interval} ${reason}`
           attempted.add(index); publish('error')
         }
       } finally { if (active === task) active = null }
@@ -133,7 +155,15 @@ export function createSubtitleScheduler(duration: number, deps: Dependencies, tr
       if (previousIndex !== current) publish(phase)
       kick()
     },
-    retry(): void { streamFailed = false; error = null; for (const index of attempted) if (!chunks.get(index)?.translated) attempted.delete(index); kick() },
+    retry(): void {
+      streamFailed = false
+      error = null
+      for (const index of attempted) {
+        const chunk = chunks.get(index)
+        if (!chunk || (translate && !chunk.translated)) attempted.delete(index)
+      }
+      kick()
+    },
     stop(): Promise<void> { stopped = true; active?.controller.abort(); return loop ?? Promise.resolve() }
   }
 }

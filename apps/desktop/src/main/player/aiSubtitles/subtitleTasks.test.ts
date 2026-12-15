@@ -8,6 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createSubtitleTasks } from './subtitleTasks'
+import { SubtitleAudioError } from './subtitleAudioTimeline'
 import type { SubtitleStorage } from './subtitleStorage'
 import { subtitleTaskCommandSchema } from '../playbackSchemas'
 import type { PlaybackSource } from '../playbackSource'
@@ -474,7 +475,7 @@ test('unwritable destinations and non-regular files never offer overwrite', asyn
     const id = await f.jobs.enqueue(f.source, 1, 15, 'japanese')
     await until(() => f.jobs.state(id)?.job.status === 'awaiting-save' && !f.leases())
     assert.equal(f.jobs.state(id)?.job.saveConflict, undefined)
-    assert.match(f.jobs.state(id)?.job.error ?? '', /directory denied/)
+    assert.match(f.jobs.state(id)?.job.error ?? '', /字幕保存失败.*写入权限/)
     const file = subtitleOutputPath(f.source.locator, 'japanese')
     await fs.mkdir(file)
     await assert.rejects(f.jobs.action(id, 'retry-save'), /不是普通文件/)
@@ -715,12 +716,34 @@ test('deleting a file from the subtitle list preserves its AI task and allows re
   } finally { await f.cleanup() }
 })
 
+test('a failed first audio interval reports the real gap and resumes only that interval after restart', async () => {
+  const f = await fixture()
+  try {
+    f.waitRecognition(async () => { if (f.recognizes() === 1) throw new SubtitleAudioError('timeline') })
+    const id = await f.jobs.enqueue(f.source, 1, 65)
+    await until(() => f.jobs.state(id)?.job.status === 'failed' && !f.leases())
+    const job = f.jobs.state(id)!.job
+    assert.equal(job.translatedSeconds, 35)
+    assert.match(job.error!, /00:00:00–00:00:30 音频提取失败.*时间戳.*2\/3 段/)
+    assert.equal(f.recognizes(), 3)
+    await f.restart()
+    assert.equal(f.jobs.state(id)?.job.error, job.error)
+    await f.jobs.action(id, 'resume')
+    await until(() => f.jobs.state(id)?.job.status === 'completed')
+    assert.equal(f.recognizes(), 4)
+    assert.equal(f.translations(), 3)
+    assert.equal(f.jobs.state(id)?.job.error, null)
+    assert.equal(f.jobs.state(id)?.job.translatedSeconds, 65)
+  } finally { await f.cleanup() }
+})
+
 test('failed translation retains recognition checkpoints across restart', async () => {
   const f = await fixture()
   try {
     f.failTranslation(true)
     const id = await f.jobs.enqueue(f.source, 1, 45)
     await until(() => f.jobs.state(id)?.job.status === 'failed' && f.leases() === 0)
+    assert.match(f.jobs.state(id)!.job.error!, /00:00:00–00:00:30 字幕翻译失败.*0\/2 段/)
     await f.restart(); f.failTranslation(false)
     await f.jobs.action(id, 'resume')
     await until(() => f.jobs.state(id)?.job.status === 'completed')

@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import type { ChildProcess, spawn, SpawnOptions } from 'node:child_process'
 import { LOCAL_TRANSLATION_MODEL_IDS, type LocalTranslationModelId } from '@shared/desktop/localModels'
 import { createOfflineSubtitleInference } from './offlineInference'
+import { subtitleWav } from './subtitleAudioWindow'
 import { createAiRuntimeInstaller } from '../../services/localModels/runtimeInstaller'
 import { localTranslationSettings } from '../../services/localModels/localTranslation'
 import fs from 'node:fs/promises'
@@ -107,9 +108,15 @@ test('STRM subtitle tools use scoped byte ranges without passing the signed URL 
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const locator = `http://127.0.0.1:${address.port}/redirect`
   const handles: string[] = []
+  let overflow = false
+  const irregular = subtitleWav(Buffer.alloc(40 * 32000))
   const inference = createOfflineSubtitleInference({ ...createAiRuntimeInstaller(root).paths(), ffprobe: '/probe', ffmpeg: '/extract',
     recognitionModel: 'haas-ja-v1.0',
     recognizeHaas: async wav => {
+      if (overflow) {
+        assert.deepEqual(await fs.readFile(wav), irregular)
+        return [{ start: 8, end: 9, text: 'こんにちは' }]
+      }
       assert.equal(await fs.readFile(wav, 'utf8'), 'wave')
       return [{ start: 4, end: 5, text: 'こんにちは' }]
     }
@@ -125,7 +132,8 @@ test('STRM subtitle tools use scoped byte ranges without passing the signed URL 
     const bytes = await response.text()
     if (executable === '/probe') return JSON.stringify({ format: { duration: '90' }, streams: [{ index: 1, codec_type: 'audio' }] })
     assert.equal(args[args.indexOf('-ss') + 1], '57')
-    await fs.writeFile(args.at(-1)!, bytes)
+    await fs.writeFile(args.at(-1)!, overflow ? irregular : bytes)
+    if (args.includes('-stats_enc_pre')) return '0 1/16000 64000 0\n0 1/16000 576000 64000\n'
     return ''
   } })
   try {
@@ -134,9 +142,56 @@ test('STRM subtitle tools use scoped byte ranges without passing the signed URL 
     assert.equal(stream.index, 1)
     assert.equal(stream.duration, 90)
     assert.deepEqual(await inference.recognize(locator, 1, 60, 90, signal), [{ start: 61, end: 62, japanese: 'こんにちは' }])
+    overflow = true
+    assert.deepEqual(await inference.recognize(locator, 1, 60, 90, signal), [{ start: 61, end: 62, japanese: 'こんにちは' }])
+    assert.equal(handles.length, 4)
     assert.deepEqual(received, ['bytes=1-1', 'bytes=2-5'])
     for (const handle of handles) await assert.rejects(fetch(handle))
   } finally { await inference.close() }
+})
+
+test('Haas and Kotoba map oversized PCM to media time before chunk filtering without discarding speech', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-audio-pts-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const irregular = subtitleWav(Buffer.alloc(37 * 32000, 1))
+  for (const haas of [true, false]) {
+    const lengths: number[] = []
+    const inference = createOfflineSubtitleInference({ ...createAiRuntimeInstaller(root).paths(), ffmpeg: '/extract',
+      recognitionModel: haas ? 'haas-ja-v1.0' : 'kotoba', whisper: '/whisper',
+      recognizeHaas: async wav => {
+        assert.deepEqual(await fs.readFile(wav), irregular)
+        return [{ start: 32, end: 33, text: 'はい' }, { start: 35, end: 36, text: '次' }]
+      }
+    }, path.join(root, 'work'), { duration: 600, realtime: !haas, run: async (executable, args, options) => {
+      if (executable === '/whisper') {
+        assert.deepEqual(await fs.readFile(args[args.indexOf('-f') + 1]), irregular)
+        await fs.writeFile(`${args[args.indexOf('-of') + 1]}.json`, JSON.stringify({ transcription: [
+          { offsets: { from: 32000, to: 33000 }, text: 'はい' }, { offsets: { from: 35000, to: 36000 }, text: '次' }
+        ] }))
+        return ''
+      }
+      assert.equal(executable, '/extract')
+      assert.equal(options?.timeoutMs, 45000)
+      assert.equal(args[args.indexOf('-map') + 1], '0:1')
+      assert.equal(args[args.indexOf('-ss') + 1], '0')
+      lengths.push(Number(args[args.indexOf('-t') + 1]))
+      assert.equal(args.includes('-stats_enc_pre'), lengths.length === 2)
+      assert.ok(args.includes('-fs'))
+      if (lengths.length === 1) {
+        await fs.writeFile(args.at(-1)!, Buffer.alloc((lengths[0] + 4) * 32000))
+        return ''
+      }
+      assert.equal(args[args.indexOf('-stats_enc_pre_fmt') + 1], '{pts} {tb} {samp} {sn}')
+      await fs.writeFile(args.at(-1)!, irregular)
+      return '0 1/16000 64000 0\r\n0 1/16000 528000 64000\r\n'
+    } })
+    try {
+      const result = await inference.recognize('/movie.avi', 1, 0, 30, new AbortController().signal)
+      assert.deepEqual(result, [{ start: 28, end: 29, japanese: 'はい' }])
+      assert.deepEqual(lengths, [haas ? 303 : 33, 33])
+      assert.deepEqual(await fs.readdir(path.join(root, 'work')), [])
+    } finally { await inference.close() }
+  }
 })
 
 test('Haas uses the shared runtime, preserves chunk-relative times and drops out-of-chunk cues', async t => {

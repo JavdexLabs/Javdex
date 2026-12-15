@@ -9,7 +9,8 @@ import { localSubtitleTranslationPrompt } from '../../services/localModels/local
 import { createHaasRecognizer } from '../../services/localModels/haasInference'
 import { parseWhisperCues, subtitleCue, type SubtitleCue } from './subtitleDocument'
 import { createSubtitleAudioWindow } from './subtitleAudioWindow'
-import { StrmSubtitleSource } from './strmSubtitleSource'
+import { SubtitleAudioError } from './subtitleAudioTimeline'
+import { StrmSubtitleSource, SubtitleStreamError } from './strmSubtitleSource'
 import { probeSubtitleTracks, readAudio } from './subtitleProbe'
 export { inspectSubtitleMedia } from './subtitleProbe'
 
@@ -62,16 +63,24 @@ export function createOfflineSubtitleInference(paths: AiRuntimePaths, workRoot: 
       const directory = await fs.mkdtemp(path.join(workRoot, 'chunk-'))
       const wav = path.join(directory, 'audio.wav'), output = path.join(directory, 'recognized')
       try {
-        const extractStart = await audio.prepare(locator, audioIndex, start, end, wav, signal, async (from, seconds) => {
-          await readAudio(run, paths.ffmpeg, locator, input => ['-nostdin', '-v', 'error', '-ss', String(from), '-i', input,
+        const timing = await audio.prepare(locator, audioIndex, start, end, wav, signal, (from, seconds, maxBytes, timestamps) => {
+          if (timestamps) options.log?.('音频提取超限，按时间戳重试当前分段', { audioIndex, start, end })
+          return readAudio(run, paths.ffmpeg, locator, input => ['-nostdin', '-v', 'error', '-ss', String(from), '-i', input,
             '-t', String(seconds), '-map', `0:${audioIndex}`, '-vn', '-sn', '-dn',
-            '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', '-y', wav], signal, 45000, media(locator))
+            '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le',
+            ...(timestamps ? ['-stats_enc_pre', 'pipe:1', '-stats_enc_pre_fmt', '{pts} {tb} {samp} {sn}'] : []),
+            '-fs', String(maxBytes + 1), '-y', wav], signal, 45000, media(locator))
+        }).catch(error => {
+          signal.throwIfAborted()
+          if (error instanceof SubtitleStreamError || error instanceof SubtitleAudioError) throw error
+          throw new SubtitleAudioError('extract')
         })
+        const extractStart = timing.from
         if (haas) {
           const segments = await haas(wav, signal)
           options.log?.('识别原始响应', { start, end, extractStart, response: JSON.stringify(segments) })
           return segments.flatMap(segment => {
-            const cue = subtitleCue(segment.text, extractStart + segment.start, extractStart + segment.end, start, end)
+            const cue = subtitleCue(segment.text, segment.start, segment.end, timing, start, end)
             return cue ? [cue] : []
           })
         }
@@ -98,7 +107,7 @@ export function createOfflineSubtitleInference(paths: AiRuntimePaths, workRoot: 
         if ((await fs.stat(`${output}.json`)).size > 4 * 1024 * 1024) throw new Error('日语识别结果超限')
         const raw = await fs.readFile(`${output}.json`, 'utf8')
         options.log?.('识别原始响应', { start, end, extractStart, response: raw })
-        return parseWhisperCues(JSON.parse(raw), extractStart, start, end)
+        return parseWhisperCues(JSON.parse(raw), timing, start, end)
       } catch (error) {
         if (haas && signal.aborted) options.log?.('识别取消', { model: 'Haas-ja-v1.0', start, end })
         throw error

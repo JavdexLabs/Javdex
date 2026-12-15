@@ -118,13 +118,15 @@ export default function EditMetadataModal({ video, onCancel, onSave }: Props): J
   const handleSave = async (): Promise<void> => {
     setSaving(true)
     try {
+      const relatedLinks = relatedLinksFromDraft(links)
       if (metadataLocked) {
-        if (!personal) await onSave({ links: relatedLinksFromDraft(links) })
+        await onSave({ links: relatedLinks })
         return
       }
       const fields: VideoEditInput = {
         title: title.trim() || null,
         summary: summary.trim() || null,
+        links: relatedLinks,
         ...(removeCover && !mediaEditorsHidden ? { removeCover: true } : {}),
         ...(draft && !removeCover && !coverSourcePath && !mediaEditorsHidden ? { coverFrameId: draft.id } : {}),
         ...(coverSourcePath && !mediaEditorsHidden ? { coverSourcePath } : {})
@@ -146,7 +148,6 @@ export default function EditMetadataModal({ video, onCancel, onSave }: Props): J
         tags: metadataListValues(tags),
         actressesFemale: metadataListValues(actressesFemale),
         actressesMale: metadataListValues(actressesMale),
-        links: relatedLinksFromDraft(links),
         ...(ratingsChanged ? { externalRatings: externalRatingsFromDraft(externalRatings) } : {})
       })
     } finally {
@@ -156,9 +157,8 @@ export default function EditMetadataModal({ video, onCancel, onSave }: Props): J
 
   const displayTitle = title.trim() || video.title?.trim() || video.code
   const releaseDateInvalid = releaseDate !== '' && !isIsoDate(releaseDate)
-  const invalid = personal
-    ? metadataLocked || !title.trim()
-    : !metadataLocked && externalRatingsDraftErrors(externalRatings).size > 0
+  const invalid = !metadataLocked && (releaseDateInvalid ||
+    (personal ? !title.trim() : externalRatingsDraftErrors(externalRatings).size > 0))
 
   return (
     <>
@@ -166,16 +166,16 @@ export default function EditMetadataModal({ video, onCancel, onSave }: Props): J
       title="编辑影片资料"
       subtitle={personal ? '个人拍摄' : video.code || video.title || undefined}
       size={personal ? 'md' : 'xl'}
-      layout={personal ? 'content' : 'form'}
+      layout="form"
       busy={saving}
       confirmText="保存"
-      confirmDisabled={saving || releaseDateInvalid || invalid}
+      confirmDisabled={saving || invalid}
       onCancel={onCancel}
       onConfirm={handleSave}
     >
       <EditForm>
         {metadataLocked ? (
-          <EditFormHint as="p">{personal ? '这部影片有待确认的资料，暂时无法编辑。' : '这部影片有待确认刮削结果，目前只能编辑相关链接。'}</EditFormHint>
+          <EditFormHint as="p">{personal ? '这部影片有待确认的资料，目前只能编辑相关链接。' : '这部影片有待确认刮削结果，目前只能编辑相关链接。'}</EditFormHint>
         ) : (
           <>
         {!mediaEditorsHidden ? (
@@ -382,7 +382,12 @@ export default function EditMetadataModal({ video, onCancel, onSave }: Props): J
           disabled={saving}
           onChange={(value) => { setExternalRatings(value); setRatingsChanged(true) }}
         />}
-        {!personal && <RelatedLinksEditor disabled={saving} links={links} onChange={setLinks} />}
+        <RelatedLinksEditor
+          disabled={saving}
+          links={links}
+          hint={personal ? '支持 HTTP/HTTPS 地址，相关链接不计入播放资源。' : undefined}
+          onChange={setLinks}
+        />
       </EditForm>
     </Modal>
     {picking && !mediaEditorsHidden && !metadataLocked && sources.length > 0 &&

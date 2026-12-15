@@ -309,6 +309,35 @@ describe('VideoMaintenanceService', () => {
     )
   })
 
+  it('keeps personal related links separate from required playback resources on import and edit', () => {
+    setupDb()
+    const libraryId = createMediaLibrary({ name: '旅行', productionType: 'personal' }).id
+    const videos = createScopedVideoMaintenanceService()
+    const query = createScopedVideoQueryService()
+    const album = { label: '相册', url: 'https://example.org/photos' }
+    const input: VideoLinkResourceImportInput = { libraryId, title: '海边', code: '', target: { kind: 'new' }, links: [album] }
+    assert.throws(() => videos.importLinkResource(input), /需要标题和播放资源/)
+    const { videoId, resource } = videos.importLinkResource({
+      ...input, url: 'https://example.org/watch', kind: 'web'
+    })
+    const detail = () => query.get({ kind: 'library', libraryId }, videoId)!
+    assert.equal(detail().personal, true)
+    assert.deepEqual(detail().links, [{ ...album, position: 0 }])
+    const blog = { label: '游记', url: 'https://example.org/trip' }
+    videos.edit(videoId, { title: '海边散步', links: [blog, album, { ...album, url: album.url + '#day1' }] })
+    const saved = detail()
+    assert.deepEqual(saved.links, [{ ...blog, position: 0 }, { ...album, position: 1 }])
+    assert.equal(saved.scraped_status, 0)
+    assert.throws(() => videos.edit(videoId, {
+      title: '不应保存', links: [{ label: '无效地址', url: 'https://user:secret@example.org/private' }]
+    }), /不含凭据/)
+    assert.equal(detail().title, '海边散步')
+    assert.deepEqual(detail().links, saved.links)
+    videos.edit(videoId, { links: [] })
+    assert.deepEqual(detail().links, [])
+    assert.deepEqual(detail().resources.map(item => item.id), [resource!.id])
+  })
+
   it('imports multiple playback resources onto a new video in one request', () => {
     setupDb()
     const videos = createVideoMaintenanceService()

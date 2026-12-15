@@ -321,14 +321,19 @@ it('retries failed profile reads in place and reserves the missing message for n
   assert.doesNotMatch(text(renderer!.root), /演员资料读取失败/)
 })
 
-it('keeps the gallery selected while expanding and collapsing the profile', async () => {
+it('expands each actor profile by default and keeps the gallery selected while toggling it', async () => {
   metadataResponse = async id => ({ ...metadata(id), name_en: 'Stage name', height_cm: 168 })
   await mount()
+  assert.match(text(renderer!.root), /基本资料/)
   await click('写真')
+  await click('收起资料')
+  assert.doesNotMatch(text(renderer!.root), /基本资料/)
+  assert.match(text(renderer!.root), /导入写真/)
   await click('完整资料')
   assert.match(text(renderer!.root), /基本资料/)
   assert.equal(text(renderer!.root.findByProps({ role: 'tab', 'aria-selected': true })), '写真')
   await click('收起资料')
-  assert.doesNotMatch(text(renderer!.root), /基本资料/)
-  assert.match(text(renderer!.root), /导入写真/)
+  await act(async () => navigate('/actresses/2'))
+  assert.match(text(renderer!.root), /Actor-2/)
+  assert.match(text(renderer!.root), /基本资料/)
 })

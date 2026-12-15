@@ -92,7 +92,7 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
   const [actressDetailUseFirstGalleryBackground, setActressDetailUseFirstGalleryBackground] =
     useState(true)
   const [showScrapeFields, setShowScrapeFields] = useState(false)
-  const [profileExpanded, setProfileExpanded] = useState(false)
+  const [profileExpanded, setProfileExpanded] = useState(true)
   const tabId = useId()
   const [activeTab, setActiveTab] = useState<'gallery' | 'videos'>('videos')
   const {
@@ -142,7 +142,7 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
   const agentMetadata = useAgentMetadataCollector()
 
   useEffect(() => {
-    setProfileExpanded(false)
+    setProfileExpanded(true)
     void load()
     return () => { metadataSequence.current += 1 }
   }, [actressId, load])

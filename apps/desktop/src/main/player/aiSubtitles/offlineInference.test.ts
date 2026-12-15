@@ -13,6 +13,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { LocalModelProcessFailure } from '../../services/localModels/processRunner'
 
+async function extractFixture(args: string[]) {
+  assert.ok(args.includes('-stats_enc_pre'))
+  const samples = Math.round(Number(args[args.indexOf('-t') + 1]) * 16000)
+  await fs.writeFile(args.at(-1)!, subtitleWav(Buffer.alloc(samples * 2)))
+  return '0 1/16000 ' + samples + ' 0'
+}
+
 function fixture(model: LocalTranslationModelId, result: unknown = '中文译文', finishReason = 'stop') {
   const logs: Array<{ stage: string; value: unknown }> = []
   const launches: Array<{ executable: string; args: string[]; options: SpawnOptions }> = []
@@ -48,7 +55,7 @@ test('recognition retries a failed GPU chunk once on CPU and retains CPU for lat
   const inference = createOfflineSubtitleInference({ ...createAiRuntimeInstaller(root).paths(), kotoba: model, whisper: '/cpu-asr', ffmpeg: '/extract',
     acceleration: { policy: { mode: 'auto' }, devices: [{ id: 'GPU-fixture', name: 'Fixture', backend: 'cuda', index: 0, memoryMiB: 16000 }], runtimes: { cuda: { whisper: '/gpu-asr' } } }
   }, path.join(root, 'work'), { run: async (executable, args) => {
-    if (executable === '/extract') { await fs.writeFile(args.at(-1)!, 'wav'); return '' }
+    if (executable === '/extract') return extractFixture(args)
     launches.push({ executable, args })
     if (!args.includes('--no-gpu')) throw new LocalModelProcessFailure('whisper', 1, true)
     assert.ok(args.includes('--no-gpu'))
@@ -74,7 +81,7 @@ test('recognition never retries corrupt models or user cancellation on CPU', { s
     const inference = createOfflineSubtitleInference({ ...createAiRuntimeInstaller(root).paths(), kotoba: model, whisper: '/cpu', ffmpeg: '/extract',
       acceleration: { policy: { mode: 'auto' }, devices: [{ id: 'GPU-fixture', name: 'Fixture', backend: 'cuda', index: 0, memoryMiB: 16000 }], runtimes: { cuda: { whisper: '/gpu' } } }
     }, path.join(root, 'work'), { run: async (executable, args) => {
-      if (executable === '/extract') { await fs.writeFile(args.at(-1)!, 'wav'); return '' }
+      if (executable === '/extract') return extractFixture(args)
       launches.push(executable)
       if (cancel) controller.abort()
       throw new LocalModelProcessFailure('whisper', 1, cancel)
@@ -117,7 +124,7 @@ test('STRM subtitle tools use scoped byte ranges without passing the signed URL 
         assert.deepEqual(await fs.readFile(wav), irregular)
         return [{ start: 8, end: 9, text: 'こんにちは' }]
       }
-      assert.equal(await fs.readFile(wav, 'utf8'), 'wave')
+      assert.equal((await fs.stat(wav)).size, 36 * 32000 + 44)
       return [{ start: 4, end: 5, text: 'こんにちは' }]
     }
   }, path.join(root, 'work'), { strmInput: true, run: async (executable, args, options) => {
@@ -132,9 +139,10 @@ test('STRM subtitle tools use scoped byte ranges without passing the signed URL 
     const bytes = await response.text()
     if (executable === '/probe') return JSON.stringify({ format: { duration: '90' }, streams: [{ index: 1, codec_type: 'audio' }] })
     assert.equal(args[args.indexOf('-ss') + 1], '57')
-    await fs.writeFile(args.at(-1)!, overflow ? irregular : bytes)
-    if (args.includes('-stats_enc_pre')) return '0 1/16000 64000 0\n0 1/16000 576000 64000\n'
-    return ''
+    assert.equal(bytes, 'wave')
+    if (!overflow) return extractFixture(args)
+    await fs.writeFile(args.at(-1)!, irregular)
+    return '0 1/16000 64000 0\n0 1/16000 576000 64000\n'
   } })
   try {
     const signal = new AbortController().signal
@@ -144,7 +152,7 @@ test('STRM subtitle tools use scoped byte ranges without passing the signed URL 
     assert.deepEqual(await inference.recognize(locator, 1, 60, 90, signal), [{ start: 61, end: 62, japanese: 'こんにちは' }])
     overflow = true
     assert.deepEqual(await inference.recognize(locator, 1, 60, 90, signal), [{ start: 61, end: 62, japanese: 'こんにちは' }])
-    assert.equal(handles.length, 4)
+    assert.equal(handles.length, 3)
     assert.deepEqual(received, ['bytes=1-1', 'bytes=2-5'])
     for (const handle of handles) await assert.rejects(fetch(handle))
   } finally { await inference.close() }
@@ -175,46 +183,87 @@ test('Haas and Kotoba map oversized PCM to media time before chunk filtering wit
       assert.equal(args[args.indexOf('-map') + 1], '0:1')
       assert.equal(args[args.indexOf('-ss') + 1], '0')
       lengths.push(Number(args[args.indexOf('-t') + 1]))
-      assert.equal(args.includes('-stats_enc_pre'), lengths.length === 2)
+      assert.ok(args.includes('-stats_enc_pre'))
       assert.ok(args.includes('-fs'))
-      if (lengths.length === 1) {
-        await fs.writeFile(args.at(-1)!, Buffer.alloc((lengths[0] + 4) * 32000))
-        return ''
-      }
       assert.equal(args[args.indexOf('-stats_enc_pre_fmt') + 1], '{pts} {tb} {samp} {sn}')
       await fs.writeFile(args.at(-1)!, irregular)
-      return '0 1/16000 64000 0\r\n0 1/16000 528000 64000\r\n'
+      return '0 1/16000 18 0\r\n-16 1/16000 314 18\r\n298 1/16000 63668 332\r\n0 1/16000 528000 64000\r\n'
     } })
     try {
       const result = await inference.recognize('/movie.avi', 1, 0, 30, new AbortController().signal)
       assert.deepEqual(result, [{ start: 28, end: 29, japanese: 'はい' }])
-      assert.deepEqual(lengths, [haas ? 303 : 33, 33])
+      assert.deepEqual(lengths, [haas ? 303 : 33])
       assert.deepEqual(await fs.readdir(path.join(root, 'work')), [])
     } finally { await inference.close() }
   }
 })
 
+test('small clock drift on either side of a seek preserves exactly one cue across the chunk boundary', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-pts-boundary-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  let extractions = 0
+  const inference = createOfflineSubtitleInference({ ...createAiRuntimeInstaller(root).paths(),
+    recognitionModel: 'haas-ja-v1.0', recognizeHaas: async () => {
+      const start = extractions === 1 ? 30.625 : 2.5
+      return [{ start, end: start + 0.3, text: 'はい' }]
+    }
+  }, root, { realtime: true, run: async (_executable, args) => {
+    const samples = ++extractions === 1 ? 490000 : 40000
+    const pts = extractions === 1 ? 470400 : 38400
+    await fs.writeFile(args.at(-1)!, subtitleWav(Buffer.alloc((samples + 16000) * 2)))
+    return '0 1/16000 ' + samples + ' 0\n' + pts + ' 1/16000 16000 ' + samples
+  } })
+  try {
+    const signal = new AbortController().signal
+    const first = await inference.recognize('/movie', 1, 0, 30, signal)
+    const next = await inference.recognize('/movie', 1, 30, 60, signal)
+    assert.deepEqual([...first, ...next], [{ start: 29.4, end: 29.7, japanese: 'はい' }])
+    assert.equal(extractions, 2)
+  } finally { await inference.close() }
+})
+
+test('a zero exit after an early EOF fails without publishing a silent chunk or exposing diagnostics', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-early-eof-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  let damaged = true, recognized = 0
+  const inference = createOfflineSubtitleInference({ ...createAiRuntimeInstaller(root).paths(),
+    recognitionModel: 'haas-ja-v1.0', recognizeHaas: async () => { recognized++; return [] }
+  }, root, { run: async (_executable, args, options) => {
+    if (damaged) options?.diagnostic?.('https://private.test/signed File ended prematurely')
+    await fs.writeFile(args.at(-1)!, subtitleWav(Buffer.alloc(18 * 32000)))
+    return '0 1/16000 288000 0'
+  } })
+  try {
+    const signal = new AbortController().signal
+    await assert.rejects(inference.recognize('/movie', 1, 0, 30, signal),
+      { message: '音频提取不完整，请检查源文件或网络连接' })
+    assert.equal(recognized, 0)
+    damaged = false
+    assert.deepEqual(await inference.recognize('/movie', 1, 0, 30, signal), [])
+    assert.equal(recognized, 1)
+  } finally { await inference.close() }
+})
+
 test('Haas uses the shared runtime, preserves chunk-relative times and drops out-of-chunk cues', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-haas-chunk-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
-  const inputs: string[] = []
+  const inputs: number[] = []
   const inference = createOfflineSubtitleInference({ ...createAiRuntimeInstaller(root).paths(), ffmpeg: '/extract',
     recognitionModel: 'haas-ja-v1.0',
     recognizeHaas: async (wav, signal) => {
       signal.throwIfAborted()
-      inputs.push(await fs.readFile(wav, 'utf8'))
+      inputs.push((await fs.stat(wav)).size)
       return [{ start: 0.5, end: 1, text: '前の区間' }, { start: 4, end: 5, text: 'こんにちは' }]
     }
   }, path.join(root, 'work'), { run: async (executable, args) => {
     assert.equal(executable, '/extract')
-    await fs.writeFile(args.at(-1)!, 'wav')
-    return ''
+    return extractFixture(args)
   } })
   try {
     const signal = new AbortController().signal
     assert.deepEqual(await inference.recognize('/media', 1, 60, 90, signal), [{ start: 61, end: 62, japanese: 'こんにちは' }])
     await inference.recognize('/media', 1, 90, 120, signal)
-    assert.deepEqual(inputs, ['wav', 'wav'])
+    assert.deepEqual(inputs, [36 * 32000 + 44, 36 * 32000 + 44])
     assert.deepEqual(await fs.readdir(path.join(root, 'work')), [])
   } finally { await inference.close() }
 })

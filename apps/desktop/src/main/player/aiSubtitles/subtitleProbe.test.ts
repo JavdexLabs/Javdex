@@ -12,7 +12,7 @@ test('inspection and inference reuse complete metadata only within the same sour
   const audio = { index: 2, codec_type: 'audio', codec_name: 'aac', channels: 2, tags: { language: 'jpn' } }
   const run = async () => {
     probes++
-    return JSON.stringify({ format: { duration: '90' }, streams: [audio] })
+    return JSON.stringify({ format: { duration: '90', start_time: '3' }, streams: [{ ...audio, start_time: '5', duration: '70' }] })
   }
   const source = { mode: 'local', identityKey: 'catalog', fileIdentity: 'original', revision: '1', resumeKey: 'test' } as PlaybackSource
   const get = (media = source, anchor?: string, signal = new AbortController().signal) =>
@@ -20,6 +20,7 @@ test('inspection and inference reuse complete metadata only within the same sour
   for (let i = 0; i < 3; i++) {
     const data = await get()
     assert.equal(data.tracks[0].identity, JSON.stringify(audio))
+    assert.deepEqual(data.tracks[0].range, { start: 2, end: 72 })
     assert.equal(data.duration, 90)
   }
   assert.equal(probes, 1)

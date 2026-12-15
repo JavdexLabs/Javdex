@@ -1,23 +1,22 @@
 import fs from 'node:fs/promises'
-import { SubtitleStreamError, SubtitleStreamTimeout } from './strmSubtitleSource'
+import { SubtitleStreamTimeout } from './strmSubtitleSource'
 import { readMonoPcm } from '../../services/localModels/haasAudio'
 import { SUBTITLE_CHUNK_SECONDS, SUBTITLE_CONTEXT_SECONDS } from './subtitleDocument'
-import { SubtitleAudioError, subtitleAudioTimeline, type SubtitleAudioTiming } from './subtitleAudioTimeline'
+import { maxSubtitlePcmBytes, SubtitleAudioError, subtitleAudioTimeline, type SubtitleAudioTiming } from './subtitleAudioTimeline'
 
 const bytesPerSecond = 16000 * 2
-const sampleOffset = (seconds: number) => Math.round(seconds * 16000) * 2
 const localWindow = 10 * SUBTITLE_CHUNK_SECONDS
 const networkWindow = 3 * SUBTITLE_CHUNK_SECONDS
-const maxWavBytes = (seconds: number) => Math.ceil(seconds * bytesPerSecond) + 65536
-const maxRetrySeconds = 60
+const maxWavBytes = (seconds: number) => Math.max(maxSubtitlePcmBytes, Math.ceil(seconds * 1.2 * bytesPerSecond)) + 65536
 
-type Extract = (from: number, seconds: number, maxBytes: number, timestamps: boolean) => Promise<string>
-
+type Extract = (from: number, seconds: number, maxBytes: number) => Promise<string>
+export interface AudioTrackRange { start: number; end: number }
 interface Window {
   locator: string
   index: number
   from: number
-  pcm: Buffer
+  until: number
+  timeline: ReturnType<typeof subtitleAudioTimeline>
 }
 
 export function subtitleWav(pcm: Buffer): Buffer {
@@ -38,26 +37,21 @@ export function subtitleWav(pcm: Buffer): Buffer {
   return wav
 }
 
-async function retryWithTimestamps(from: number, seconds: number, wav: string, signal: AbortSignal, extract: Extract): Promise<SubtitleAudioTiming> {
+async function decode(from: number, seconds: number, wav: string, signal: AbortSignal, extract: Extract) {
+  const limit = maxWavBytes(seconds)
+  const stats = await extract(from, seconds, limit)
   signal.throwIfAborted()
-  const limit = maxWavBytes(maxRetrySeconds)
-  try {
-    const stats = await extract(from, seconds, limit, true)
-    signal.throwIfAborted()
-    if ((await fs.stat(wav)).size > limit) throw new SubtitleAudioError('limit')
-    const pcm = readMonoPcm(await fs.readFile(wav, { signal }))
-    signal.throwIfAborted()
-    if (pcm.length > maxRetrySeconds * bytesPerSecond) throw new SubtitleAudioError('limit')
-    return { from, map: subtitleAudioTimeline(stats, pcm.length / 2, seconds) }
-  } catch (error) {
-    signal.throwIfAborted()
-    if (error instanceof SubtitleStreamError || error instanceof SubtitleAudioError) throw error
-    throw new SubtitleAudioError('retry')
+  if ((await fs.stat(wav)).size > limit) throw new SubtitleAudioError('limit')
+  const pcm = readMonoPcm(await fs.readFile(wav, { signal }))
+  signal.throwIfAborted()
+  if (seconds <= SUBTITLE_CHUNK_SECONDS + 2 * SUBTITLE_CONTEXT_SECONDS && pcm.length > maxSubtitlePcmBytes) {
+    throw new SubtitleAudioError('limit')
   }
+  return subtitleAudioTimeline(stats, pcm, seconds)
 }
 
 // Only the current engine owns PCM. The scheduler still validates the source before every chunk.
-export function createSubtitleAudioWindow(duration?: number, realtime = false) {
+export function createSubtitleAudioWindow(duration?: number, realtime = false, track?: AudioTrackRange) {
   let window: Window | undefined
   let expected: number | undefined
   let nextNetworkSeconds = SUBTITLE_CHUNK_SECONDS
@@ -69,53 +63,61 @@ export function createSubtitleAudioWindow(duration?: number, realtime = false) {
       const from = Math.max(0, start - SUBTITLE_CONTEXT_SECONDS)
       const until = end + SUBTITLE_CONTEXT_SECONDS
       const network = /^https?:\/\//i.test(locator)
-      if (window && (window.locator !== locator || window.index !== index)) window = undefined
-      const covers = window && from >= window.from &&
-        sampleOffset(Math.min(until, duration ?? until) - window.from) <= window.pcm.length
-      if (!covers) {
+      let decodedBytes = 0
+      let retried = false
+      if (!window || window.locator !== locator || window.index !== index || window.from > from || window.until < until) {
         window = undefined
-        // Keep first audio and seeks responsive. Grow only for consecutive network/interactive reads.
         const immediate = start !== expected && (realtime || network || start !== 0)
         const seconds = network ? nextNetworkSeconds : localWindow
         let through = immediate || !duration ? end : Math.max(end, Math.min(duration, start + seconds))
-        let length = through + SUBTITLE_CONTEXT_SECONDS - from
         const began = performance.now()
-        try { await extract(from, length, maxWavBytes(length), false) }
-        catch (error) {
+        let timeline: Window['timeline']
+        try {
+          timeline = await decode(from, through + SUBTITLE_CONTEXT_SECONDS - from, wav, signal, extract)
+        } catch (error) {
           signal.throwIfAborted()
-          if (!network || through <= end || !(error instanceof SubtitleStreamTimeout)) throw error
+          const retry = (network && error instanceof SubtitleStreamTimeout)
+            || (error instanceof SubtitleAudioError && (error.reason === 'limit' || error.reason === 'incomplete'))
+          if (through <= end || !retry) throw error
+          retried = true
           through = end
-          length = end + SUBTITLE_CONTEXT_SECONDS - from
           nextNetworkSeconds = SUBTITLE_CHUNK_SECONDS
-          await extract(from, length, maxWavBytes(length), false)
-        }
-        signal.throwIfAborted()
-        if ((await fs.stat(wav)).size > maxWavBytes(length)) {
-          // Never slice a non-linear timeline by PCM duration or cache it for adjacent chunks.
-          expected = undefined
-          nextNetworkSeconds = SUBTITLE_CHUNK_SECONDS
-          return retryWithTimestamps(from, until - from, wav, signal, extract)
+          timeline = await decode(from, until - from, wav, signal, extract)
         }
         if (network) {
-          // Budget 30 of the 45 seconds for the next extraction, rounded down to whole chunks.
           const elapsed = Math.max(1, performance.now() - began)
           const estimate = (through - start) * 30000 / elapsed
           const chunks = Math.max(1, Math.floor(estimate / SUBTITLE_CHUNK_SECONDS))
           nextNetworkSeconds = Math.min(networkWindow, chunks * SUBTITLE_CHUNK_SECONDS)
         }
-        if (through > end) {
-          const pcm = readMonoPcm(await fs.readFile(wav, { signal }))
-          signal.throwIfAborted()
-          window = { locator, index, from, pcm }
+        decodedBytes = timeline.byteLength
+        window = { locator, index, from, until: through + SUBTITLE_CONTEXT_SECONDS, timeline }
+      }
+      // A selected stream may start late or end before the video. Check the actual
+      // core interval only, not optional context or the container's full duration.
+      if (track) {
+        const required = Math.min(end, track.end) - 0.5
+        if (required > Math.max(start, track.start, window.from + window.timeline.coverage)) {
+          // A timestamp gap may outlast the context. Only a clean, short read
+          // can look ahead one chunk for evidence that the stream continues.
+          const extended = Math.min(until + SUBTITLE_CHUNK_SECONDS, track.end, duration ?? Infinity)
+          const canExtend = !retried && extended > window.until
+          window = undefined
+          if (!canExtend) throw new SubtitleAudioError('incomplete')
+          const timeline = await decode(from, extended - from, wav, signal, extract)
+          if (from + timeline.coverage < required) throw new SubtitleAudioError('incomplete')
+          decodedBytes = timeline.byteLength
+          window = { locator, index, from, until: extended, timeline }
         }
       }
-      if (window) {
-        const pcm = window.pcm.subarray(sampleOffset(from - window.from), sampleOffset(until - window.from))
-        await fs.writeFile(wav, subtitleWav(pcm), { signal })
-      }
+      const { pcm, map } = window.timeline.slice(from - window.from, until - window.from)
+      if (window.until <= until) window = undefined
+      signal.throwIfAborted()
+      // For an unsliced, freshly extracted chunk FFmpeg already wrote this exact PCM.
+      if (pcm.length && pcm.length !== decodedBytes) await fs.writeFile(wav, subtitleWav(pcm), { signal })
       signal.throwIfAborted()
       expected = end
-      return { from }
+      return { from, ...(map && { map }), ...(!pcm.length && { empty: true }) }
     }
   }
 }

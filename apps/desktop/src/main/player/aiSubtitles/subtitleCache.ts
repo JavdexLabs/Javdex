@@ -4,7 +4,7 @@ import path from 'node:path'
 import { z } from 'zod'
 import type { PlaybackSource } from '../playbackSource'
 import { LOCAL_MODEL_ASSETS } from '../../services/localModels/runtimeManifest'
-import type { SubtitleCue } from './subtitleDocument'
+import { SUBTITLE_CHUNK_SECONDS, type SubtitleCue } from './subtitleDocument'
 
 import { atomicWrite } from '../../utils/atomicWrite'
 
@@ -44,10 +44,17 @@ export function createSubtitleCache(root: string, key: string, persist = true, t
         const file = path.join(directory, `${index}.json`)
         if ((await fs.stat(file)).size > 1024 * 1024) return null
         const parsed = chunkSchema.safeParse(JSON.parse(await fs.readFile(file, 'utf8')))
-        if (!parsed.success || parsed.data.index !== index || parsed.data.cues.some(cue => cue.end <= cue.start)) return null
+        if (!parsed.success || parsed.data.index !== index) return null
+        // A valid context cue can straddle a boundary, but its midpoint must belong
+        // to this chunk. Reject only this checkpoint, leaving its neighbours intact.
+        if (parsed.data.cues.some(cue => cue.end <= cue.start || !cue.japanese.trim()
+          || Math.floor((cue.start + cue.end) / 2 / SUBTITLE_CHUNK_SECONDS) !== index)) return null
         const chunk: SubtitleChunk = { index, translated: parsed.data.translated, cues: parsed.data.cues }
         if (parsed.data.translationVersion !== translationIdentity) {
           chunk.translated = false; chunk.cues = chunk.cues.map(({ start, end, japanese }) => ({ start, end, japanese }))
+        } else if (chunk.translated && chunk.cues.some(cue => !cue.chinese?.trim())) {
+          chunk.translated = false
+          for (const cue of chunk.cues) if (!cue.chinese?.trim()) delete cue.chinese
         }
         memory.set(index, chunk)
         return structuredClone(chunk)

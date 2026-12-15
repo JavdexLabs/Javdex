@@ -55,6 +55,22 @@ test('cache round trips across instances, rejects malformed files and keeps priv
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 
+test('resume rejects only misplaced cues, preserves silence and keeps valid partial translations', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-checked-resume-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const key = subtitleCacheKey(source, 'audio1')
+  const old = createSubtitleCache(root, key)
+  const boundary = { start: 29, end: 31, japanese: 'はい', chinese: '是' }
+  const partial = { start: 31, end: 32, japanese: '次' }
+  await old.write({ index: 0, translated: true, cues: [boundary] })
+  await old.write({ index: 1, translated: true, cues: [boundary, partial] })
+  await old.write({ index: 2, translated: true, cues: [] })
+  const resumed = createSubtitleCache(root, key)
+  assert.equal(await resumed.read(0), null)
+  assert.deepEqual(await resumed.read(1), { index: 1, translated: false, cues: [boundary, partial] })
+  assert.deepEqual(await resumed.read(2), { index: 2, translated: true, cues: [] })
+})
+
 test('changing from Qwen to HY or its precision retains Japanese and invalidates only the Chinese translation', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-ai-cache-hy-'))
   try {

@@ -81,6 +81,156 @@ test('remote and STRM playback auto-load generated sidecars and refresh changed 
   }
 })
 
+test('remote sidecars decode legacy bytes in the existing session directory and retain revision handling', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-remote-subtitles-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const playback = { sessionId: 'remote', source: 'remote', phase: 'playing', tracks: [] } as unknown as PlaybackSnapshot
+  const bytes = Buffer.from('c163c5e9b4fab8d5', 'hex')
+  const added: string[] = []
+  const discovery = createSubtitleDiscovery({
+    filename: path.join(root, 'choices.json'), playback: () => playback,
+    source: () => ({ mode: 'remote', resumeKey: 'resource' } as PlaybackSource),
+    native: { read: () => ({}) } as NativePlayback,
+    validate: async () => {}, select: () => {},
+    add: (_id, file) => { added.push(file) },
+    readSidecars: async (_source, _signal, loaded) => [{
+      name: 'film.cht.srt', revision: 'remote-1', content: loaded?.has('film.cht.srt') ? undefined : bytes
+    }]
+  })
+  try {
+    await discovery.refresh()
+    await discovery.refresh()
+    assert.equal(added.length, 1)
+    assert.equal(await fs.readFile(added[0], 'utf8'), '繁體測試')
+    assert.equal(bytes.toString('hex'), 'c163c5e9b4fab8d5')
+  } finally { await discovery.close() }
+  await assert.rejects(fs.stat(added[0]), { code: 'ENOENT' })
+})
+
+test('local videos and STRM restore, refresh and remove converted tracks by their original file', async () => {
+  for (const mode of ['local', 'strm'] as const) {
+    const f = await fixture(mode)
+    try {
+      const bytes = Buffer.from('d6d0cec4b2e2cad4', 'hex')
+      await fs.writeFile(f.file, bytes)
+      await f.discovery.refresh()
+      const copy = f.added[0].file
+      assert.notEqual(copy, f.file)
+      assert.equal(await fs.readFile(copy, 'utf8'), '中文测试')
+      f.tick()
+      assert.deepEqual(f.selections, [1])
+      f.discovery.selected(1)
+      await f.restart()
+      await assert.rejects(fs.access(copy))
+      const records = JSON.parse(await fs.readFile(path.join(f.root, 'choices.json'), 'utf8'))
+      assert.deepEqual(records[f.source.resumeKey].choice, { kind: 'file', file: f.file })
+      await f.discovery.refresh()
+      f.tick()
+      assert.deepEqual(f.selections, [1])
+      const restored = f.added[0].file
+      f.selectTrack(restored)
+      await fs.writeFile(f.file, '新版字幕')
+      await f.discovery.refreshSaved('one', f.file)
+      assert.deepEqual(f.removed, [restored])
+      assert.deepEqual(f.added[1], { file: f.file, selected: true })
+      await assert.rejects(fs.access(restored))
+      await fs.writeFile(f.file, bytes)
+      await f.discovery.refreshSaved('one', f.file)
+      const current = f.added[2].file
+      assert.notEqual(current, f.file)
+      const item = (await f.discovery.files(f.source)).files.find(item => item.path === f.file)!
+      await f.discovery.deleteFile(f.source, item.deleteRevision!, async (file, unlink) => {
+        assert.equal(file, f.file)
+        await unlink()
+        await f.discovery.fileRemoved(file)
+      })
+      assert.equal(f.removed.at(-1), current)
+      await assert.rejects(fs.access(current))
+      await assert.rejects(fs.access(f.file))
+    } finally { await f.cleanup() }
+  }
+})
+
+test('a failed reload of a converted track can be retried after the file returns', async () => {
+  const f = await fixture()
+  try {
+    await fs.writeFile(f.file, Buffer.from('d6d0cec4b2e2cad4', 'hex'))
+    await f.discovery.refresh()
+    const copy = f.added[0].file
+    await fs.unlink(f.file)
+    await assert.rejects(f.discovery.refreshSaved('one', f.file), { code: 'ENOENT' })
+    await assert.rejects(fs.access(copy), { code: 'ENOENT' })
+    await fs.writeFile(f.file, '恢复的字幕')
+    await f.discovery.refresh()
+    assert.deepEqual(f.added.map(item => item.file), [copy, f.file])
+  } finally { await f.cleanup() }
+})
+
+test('discovery starting during a manual file read cannot cancel the pending user choice', async t => {
+  const f = await fixture()
+  const manual = path.join(f.root, 'manual.srt')
+  const access = fs.access
+  let release!: () => void
+  const waiting = new Promise<void>(resolve => { release = resolve })
+  t.mock.method(fs, 'access', async (...args: Parameters<typeof fs.access>) => {
+    if (args[0] === manual) await waiting
+    return access(...args)
+  })
+  try {
+    await fs.writeFile(manual, 'chosen')
+    const loading = f.discovery.manual('one', manual)
+    await f.discovery.refresh()
+    f.tick()
+    release()
+    assert.equal(await loading, true)
+    assert.deepEqual(f.selections, [])
+    assert.deepEqual(f.added.at(-1), { file: manual, selected: true })
+  } finally { release(); await f.cleanup() }
+})
+
+test('manually reopening an edited file retires the old track even if its encoding changed', async () => {
+  const f = await fixture()
+  try {
+    await fs.writeFile(f.file, Buffer.from('d6d0cec4b2e2cad4', 'hex'))
+    await f.discovery.refresh()
+    const copy = f.added[0].file
+    await fs.writeFile(f.file, '新版 UTF-8')
+    assert.equal(await f.discovery.manual('one', f.file), true)
+    assert.deepEqual(f.removed, [copy])
+    assert.deepEqual(f.added.at(-1), { file: f.file, selected: true })
+    await assert.rejects(fs.access(copy), { code: 'ENOENT' })
+    await fs.writeFile(f.file, Buffer.from('c163c5e9b4fab8d5', 'hex'))
+    assert.equal(await f.discovery.manual('one', f.file), true)
+    assert.deepEqual(f.removed, [copy, f.file])
+    assert.equal(await fs.readFile(f.added.at(-1)!.file, 'utf8'), '繁體測試')
+  } finally { await f.cleanup() }
+})
+
+test('manual legacy subtitles retain the source association and stale requests cannot change tracks', async () => {
+  const f = await fixture()
+  try {
+    const file = path.join(f.root, 'other.ja.ass')
+    const bytes = Buffer.from('93fa967b8cea82cc8e9a968b82c582b78142', 'hex')
+    await fs.writeFile(file, bytes)
+    const stale = f.discovery.manual('one', file)
+    f.discovery.selected(null)
+    assert.equal(await stale, false)
+    assert.equal(f.added.length, 0)
+    assert.equal(await f.discovery.manual('one', file), true)
+    const copy = f.added[0].file
+    assert.equal(f.added[0].selected, true)
+    assert.equal(await fs.readFile(copy, 'utf8'), '日本語の字幕です。')
+    assert.equal(await f.discovery.manual('one', file), true)
+    assert.equal(f.added.length, 1)
+    await f.restart()
+    const record = JSON.parse(await fs.readFile(path.join(f.root, 'choices.json'), 'utf8'))[f.source.resumeKey]
+    assert.deepEqual(record.files, [file])
+    assert.equal(record.choice.file, file)
+    assert.deepEqual(await fs.readFile(file), bytes)
+    await assert.rejects(fs.access(copy))
+  } finally { await f.cleanup() }
+})
+
 test('local STRM retains linked files and deletes confirmed sidecars without touching the stream pointer', async () => {
   const f = await fixture('strm')
   const pointer = path.join(f.root, 'ABC.strm')

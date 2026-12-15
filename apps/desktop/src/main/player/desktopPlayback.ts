@@ -457,9 +457,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     if (selected.canceled || !selected.filePaths[0]) return
     const file = selected.filePaths[0]
     if (!['.srt', '.ass'].includes(path.extname(file).toLowerCase())) throw new Error('仅支持 SRT / ASS 字幕')
-    session.addSubtitle(id, file)
-    aiSubtitles.selectionChanged()
-    subtitleDiscovery.manual(file)
+    if (await subtitleDiscovery.manual(id, file)) aiSubtitles.selectionChanged()
   })
   return open
 }

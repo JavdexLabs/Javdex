@@ -12,6 +12,8 @@ import { atomicWrite } from '../utils/atomicWrite'
 import { assertSubtitleFileOwner, discoverSubtitleFiles } from '@library/sidecarSubtitles'
 import { inspectSubtitleOutput, normalizeSubtitlePath as normalize, subtitleOutputPath } from './aiSubtitles/subtitleFiles'
 import type { SubtitleStorage } from './aiSubtitles/subtitleStorage'
+import { remoteSubtitleContent } from './subtitleEncoding'
+import { createSubtitlePlaybackFiles, maxLocalSubtitleBytes } from './subtitlePlaybackFiles'
 
 type SavedAiSubtitle = { file: string; output: SubtitleOutput }
 type SavedAiSubtitleSelection = SavedAiSubtitle & { track: number; previous: number | null }
@@ -40,7 +42,9 @@ export function createSubtitleDiscovery(deps: Dependencies) {
   let storageError: string | null = null, notice: string | null = null
   let session: string | null = null, intent = 0, loading = false, closed = false
   let explicitSession: string | null = null
+  let manualIntent: number | undefined
   let loaded = new Set<string>()
+  let playbackFiles = createSubtitlePlaybackFiles()
   const deleting = new Set<string>()
   let savedAiFile: SavedAiSubtitle | null = null
   let pending: { choice: Choice; intent: number; deadline: number } | null = null
@@ -64,8 +68,16 @@ export function createSubtitleDiscovery(deps: Dependencies) {
     writes = writes.then(() => atomicWrite(deps.filename, body)).catch(() => { storageError = '字幕选择无法保存，请检查磁盘权限和空间' })
     return writes
   }
-  const tracks = (): Array<{ id: number; type: string; selected?: boolean; 'external-filename'?: string; title?: string; lang?: string }> => {
-    try { return JSON.parse(deps.native.read()['track-list'] ?? '[]') } catch { return [] }
+  type Track = { id: number; type: string; selected?: boolean; 'external-filename'?: string; title?: string; lang?: string }
+  const tracks = (): Track[] => {
+    try {
+      const values: Track[] = JSON.parse(deps.native.read()['track-list'] ?? '[]')
+      for (const track of values) {
+        const file = track['external-filename']
+        if (track.type === 'sub' && file) track['external-filename'] = playbackFiles.original(file)
+      }
+      return values
+    } catch { return [] }
   }
   const isLocal = (source: PlaybackSource): boolean => source.mode === 'local' || source.mode === 'strm' && deps.localStrm?.enabled() === true
   async function anchor(source: PlaybackSource): Promise<string> {
@@ -79,7 +91,7 @@ export function createSubtitleDiscovery(deps: Dependencies) {
     try {
       const stat = await fs.stat(file)
       if (!stat.isFile()) return '不是字幕文件'
-      if (stat.size > 32 * 1024 * 1024) return '字幕文件超过 32 MiB'
+      if (stat.size > maxLocalSubtitleBytes) return '字幕文件超过 32 MiB'
       await fs.access(file, fs.constants.R_OK)
       return null
     } catch { return '文件不存在或无法读取' }
@@ -140,6 +152,12 @@ export function createSubtitleDiscovery(deps: Dependencies) {
       })
     } finally { deleting.delete(key) }
   }
+  async function unload(file: string): Promise<void> {
+    const files = playbackFiles
+    await deps.native.removeSubtitleFile?.(files.playbackPath(file))
+    await files.forget(file)
+    if (files === playbackFiles) loaded.delete(normalize(file))
+  }
   async function fileRemoved(filename: string): Promise<void> {
     const key = normalize(filename)
     await ready
@@ -162,7 +180,7 @@ export function createSubtitleDiscovery(deps: Dependencies) {
     loaded.delete(key)
     if (savedAiFile && normalize(savedAiFile.file) === key) savedAiFile = null
     try {
-      await deps.native.removeSubtitleFile?.(filename)
+      await unload(filename)
       await refreshPromise
       if (deps.playback()?.sessionId === playback.sessionId && !closed) await requestRefresh()
     } catch {
@@ -237,7 +255,7 @@ export function createSubtitleDiscovery(deps: Dependencies) {
       const name = process.platform === 'win32' && /[<>:"|?*]|^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])\./i.test(track.name)
         ? `subtitle${path.extname(track.name)}` : track.name
       const file = path.join(sidecarDirectory, revision, name)
-      await atomicWrite(file, track.content)
+      await atomicWrite(file, remoteSubtitleContent(track.content, track.name))
       if (!valid()) return
       if (previous) {
         const detachedAi = await deps.sidecarRemoved?.(previous.file)
@@ -264,6 +282,7 @@ export function createSubtitleDiscovery(deps: Dependencies) {
         await fs.rm(previous.file, { force: true })
       }
     }
+    const downloadedPaths = new Set(Array.from(downloaded.values(), track => track.file))
     for (const file of candidates) {
       if (!valid()) return
       if (loaded.has(normalize(file)) || deleting.has(normalize(file))) continue
@@ -271,7 +290,11 @@ export function createSubtitleDiscovery(deps: Dependencies) {
         await deps.validate(source)
         if (!valid()) return
         if (deleting.has(normalize(file))) continue
-        deps.add(id, file, replacement === file && epoch === intent); loaded.add(normalize(file))
+        const playbackFile = downloadedPaths.has(file) ? file : await playbackFiles.prepare(file)
+        if (!valid()) return
+        if (loaded.has(normalize(file)) || deleting.has(normalize(file))) continue
+        deps.add(id, playbackFile, replacement === file && epoch === intent && epoch !== manualIntent)
+        loaded.add(normalize(file))
       } catch { missing.push(path.basename(file)) }
     }
     if (!valid()) return
@@ -303,6 +326,8 @@ export function createSubtitleDiscovery(deps: Dependencies) {
   function resetSession(id: string | null): void {
     if (session === id) return
     sidecarRead?.abort()
+    cleanup = Promise.allSettled([cleanup, playbackFiles.close()]).then(() => {})
+    playbackFiles = createSubtitlePlaybackFiles()
     if (sidecarDirectory) {
       const directory = sidecarDirectory
       cleanup = Promise.allSettled([cleanup, refreshPromise]).then(() => fs.rm(directory, { recursive: true, force: true })).catch(() => {})
@@ -375,9 +400,12 @@ export function createSubtitleDiscovery(deps: Dependencies) {
         if (closed || deps.playback()?.sessionId !== id) return
         const selected = !detachedAi && tracks().some(track => track.type === 'sub' && track.selected && track['external-filename']
           && normalize(track['external-filename']) === key)
-        await deps.native.removeSubtitleFile?.(filename)
+        await unload(filename)
         if (closed || deps.playback()?.sessionId !== id) return
-        deps.add(id, filename, selected && epoch === intent)
+        const playbackFile = await playbackFiles.prepare(filename)
+        if (closed || deps.playback()?.sessionId !== id || loaded.has(key) || deleting.has(key)) return
+        deps.add(id, playbackFile, selected && epoch === intent && epoch !== manualIntent)
+        loaded.add(key)
       }
       await requestRefresh()
     },
@@ -404,7 +432,40 @@ export function createSubtitleDiscovery(deps: Dependencies) {
       const file = track['external-filename']
       remember(file ? { kind: 'file', file } : { kind: 'track', id, title: track.title ?? null, language: track.lang ?? null })
     },
-    manual(file: string): void { loaded.add(normalize(file)); remember({ kind: 'file', file }, file) },
+    async manual(id: string, file: string): Promise<boolean> {
+      if (closed || deps.playback()?.sessionId !== id) throw new Error('播放会话已变化')
+      resetSession(id)
+      const epoch = ++intent
+      manualIntent = epoch
+      pending = null
+      const valid = (): boolean => !closed && epoch === intent && deps.playback()?.sessionId === id
+      let playbackFile: string
+      try {
+        const error = await fileError(file)
+        if (!valid()) return false
+        if (error) throw new Error(error)
+        const changed = await playbackFiles.changed(file)
+        if (!valid()) return false
+        if (changed) {
+          await unload(file)
+          if (!valid()) return false
+        }
+        playbackFile = await playbackFiles.prepare(file)
+      } catch (cause) {
+        if (!valid()) return false
+        throw cause
+      } finally { if (manualIntent === epoch) manualIntent = undefined }
+      if (!valid()) return false
+      const key = normalize(file)
+      if (deleting.has(key)) throw new Error('字幕文件正在删除')
+      const existing = tracks().find(track => track.type === 'sub' && track['external-filename']
+        && normalize(track['external-filename']) === key)
+      if (existing) deps.select(id, existing.id)
+      else deps.add(id, playbackFile, true)
+      loaded.add(key)
+      remember({ kind: 'file', file }, file)
+      return true
+    },
     suppressSelection(): void { intent++; pending = null; explicitSession = deps.playback()?.sessionId ?? null },
     tick(state: PlaybackSnapshot | null): void {
       if (closed) return
@@ -412,7 +473,8 @@ export function createSubtitleDiscovery(deps: Dependencies) {
       if (!state || state.source === 'direct' || state.phase === 'opening' || state.phase === 'error') return
       if (!deps.readSidecars && !isLocal(deps.source(state.sessionId))) return
       if (!loading && !refreshPromise) { loading = true; void requestRefresh() }
-      if (!pending || pending.intent !== intent) return
+      // A scan can start after the file picker closes but before conversion finishes.
+      if (!pending || pending.intent !== intent || manualIntent === intent) return
       const choice = pending.choice
       const match = choice.kind === 'off' ? null : tracks().find(track => track.type === 'sub' && (choice.kind === 'file'
         ? track['external-filename'] && normalize(track['external-filename']) === normalize(choice.file)

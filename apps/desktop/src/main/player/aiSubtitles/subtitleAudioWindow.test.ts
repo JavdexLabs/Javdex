@@ -96,6 +96,18 @@ test('timestamps handle gaps, repeated frames, backwards PTS and exclusive bound
   }
 })
 
+test('decoder recovery bounds the sum of all gaps and rejects proportionally large loss on short tracks', () => {
+  const twoGaps = (second: number) => subtitleAudioTimeline(
+    '0 1/16000 32000 0\n34000 1/16000 32000 32000\n' + second + ' 1/16000 ' + (96000 - second) + ' 64000',
+    Buffer.alloc((64000 + 96000 - second) * 2), 6)
+  const bounded = twoGaps(68000)
+  assert.equal(bounded.hasSmallGap(0, 6), true)
+  assert.deepEqual(bounded.slice(0, 6).map!(5, 5.5), [5.25, 5.75])
+  assert.equal(twoGaps(68001).hasSmallGap(0, 6), false)
+  const short = subtitleAudioTimeline('0 1/16000 8000 0\n9600 1/16000 6400 8000', Buffer.alloc(14400 * 2), 4)
+  assert.equal(short.hasSmallGap(0, 1), false)
+})
+
 test('negative resampler PTS crossing zero preserves sample offsets without shifting the next cue', () => {
   // A short first frame followed by 1 ms of preroll at the seek boundary.
   const map = subtitleAudioTimeline('0 1/16000 18 0\n-16 1/16000 314 18\n298 1/16000 372 332', Buffer.alloc(704 * 2), 1).slice(0, 1).map!

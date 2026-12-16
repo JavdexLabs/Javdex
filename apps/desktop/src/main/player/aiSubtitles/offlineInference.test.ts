@@ -11,7 +11,7 @@ import { localTranslationSettings } from '../../services/localModels/localTransl
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { LocalModelProcessFailure } from '../../services/localModels/processRunner'
+import { appendLocalModelDiagnostic, LocalModelProcessFailure } from '../../services/localModels/processRunner'
 
 async function extractFixture(args: string[]) {
   assert.ok(args.includes('-stats_enc_pre'))
@@ -220,6 +220,58 @@ test('small clock drift on either side of a seek preserves exactly one cue acros
     assert.deepEqual([...first, ...next], [{ start: 29.4, end: 29.7, japanese: 'はい' }])
     assert.equal(extractions, 2)
   } finally { await inference.close() }
+})
+
+const badPacket = '[aac @ 00000001] Reserved bit set.\r\n'
+  + '[aist#0:1/aac @ 00000002] [dec:aac @ 00000003] Error submitting packet to decoder: Invalid data found when processing input\r\n'
+
+test('eight damaged AAC packets leave a short gap but later speech keeps its original presentation time', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-aac-gap-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const samples = 36 * 16000 - 2731
+  const inference = createOfflineSubtitleInference({ ...createAiRuntimeInstaller(root).paths(),
+    recognitionModel: 'haas-ja-v1.0', recognizeHaas: async wav => {
+      assert.equal((await fs.stat(wav)).size, samples * 2 + 44)
+      return [{ start: 5, end: 6, text: '前' }, { start: 16, end: 17, text: '後' }]
+    }
+  }, root, { run: async (_executable, args, options) => {
+    options?.diagnostic?.(badPacket.repeat(8))
+    await fs.writeFile(args.at(-1)!, subtitleWav(Buffer.alloc(samples * 2)))
+    return '0 1/16000 202616 0\n205347 1/16000 ' + (samples - 202616) + ' 202616'
+  } })
+  t.after(() => inference.close())
+  const cues = await inference.recognize('/movie.mp4', 1, 4800, 4830, new AbortController().signal)
+  assert.deepEqual(cues, [
+    { start: 4802, end: 4803, japanese: '前' },
+    { start: 4813.1706875, end: 4814.1706875, japanese: '後' }
+  ])
+})
+
+test('decoder damage never masks transport or demux errors, missing edges, or extensive loss', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-aac-fail-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  let recognized = 0
+  for (const { diagnostic = badPacket, gap = 1600, first = 0, end = 36 * 16000 } of [
+    { diagnostic: badPacket + 'File ended prematurely' }, { diagnostic: 'Connection reset by peer\n' + badPacket },
+    { diagnostic: badPacket + 'Error during demuxing' }, { diagnostic: badPacket + 'corrupt input packet' },
+    { diagnostic: badPacket.repeat(17) }, { diagnostic: 'Error submitting packet to decoder: Out of memory' },
+    { diagnostic: badPacket + '[http @ 00000004] Unexpected response' },
+    { diagnostic: appendLocalModelDiagnostic('Connection reset by peer\n', '[aac @ 00000001] Reserved bit set.\n'.repeat(2000)) },
+    { gap: 0 }, { gap: -1600 }, { gap: 4001 }, { first: 32000 }, { end: 30 * 16000 }
+  ]) {
+    const inference = createOfflineSubtitleInference({ ...createAiRuntimeInstaller(root).paths(),
+      recognitionModel: 'haas-ja-v1.0', recognizeHaas: async () => { recognized++; return [] }
+    }, root, { run: async (_executable, args, options) => {
+      options?.diagnostic?.(diagnostic)
+      const next = first + 160000 + gap
+      await fs.writeFile(args.at(-1)!, subtitleWav(Buffer.alloc((160000 + end - next) * 2)))
+      return first + ' 1/16000 160000 0\n' + next + ' 1/16000 ' + (end - next) + ' 160000'
+    } })
+    try {
+      await assert.rejects(inference.recognize('/movie', 1, 4800, 4830, new AbortController().signal), /音频提取不完整/)
+    } finally { await inference.close() }
+  }
+  assert.equal(recognized, 0)
 })
 
 test('a zero exit after an early EOF fails without publishing a silent chunk or exposing diagnostics', async t => {

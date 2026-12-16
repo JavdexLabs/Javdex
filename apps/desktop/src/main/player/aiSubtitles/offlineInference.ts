@@ -63,19 +63,13 @@ export function createOfflineSubtitleInference(paths: AiRuntimePaths, workRoot: 
       const directory = await fs.mkdtemp(path.join(workRoot, 'chunk-'))
       const wav = path.join(directory, 'audio.wav'), output = path.join(directory, 'recognized')
       try {
-        const timing = await audio.prepare(locator, audioIndex, start, end, wav, signal, async (from, seconds, maxBytes) => {
-          // Some demuxers report truncated input on stderr but return exit code zero.
-          let incomplete = false
-          const stats = await readAudio(run, paths.ffmpeg, locator, input => ['-nostdin', '-v', 'error', '-ss', String(from), '-i', input,
+        const timing = await audio.prepare(locator, audioIndex, start, end, wav, signal, (from, seconds, maxBytes, diagnostic) =>
+          readAudio(run, paths.ffmpeg, locator, input => ['-nostdin', '-v', 'error', '-ss', String(from), '-i', input,
             '-t', String(seconds), '-map', `0:${audioIndex}`, '-vn', '-sn', '-dn',
             '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le',
             '-stats_enc_pre', 'pipe:1', '-stats_enc_pre_fmt', '{pts} {tb} {samp} {sn}',
-            '-fs', String(maxBytes + 1), '-y', wav], signal, 45000, media(locator), diagnostic => {
-            incomplete = /premature|partial file|input\/output error|error during demuxing|error reading|connection (reset|timed out)|corrupt input packet|error submitting packet|error while decoding/i.test(diagnostic)
-          })
-          if (incomplete) throw new SubtitleAudioError('incomplete')
-          return stats
-        }).catch(error => {
+            '-fs', String(maxBytes + 1), '-y', wav], signal, 45000, media(locator), diagnostic)
+        ).catch(error => {
           signal.throwIfAborted()
           if (error instanceof SubtitleStreamError || error instanceof SubtitleAudioError) throw error
           throw new SubtitleAudioError('extract')

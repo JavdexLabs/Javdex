@@ -66,6 +66,20 @@ export function subtitleAudioTimeline(stats: string, pcm: Buffer, seconds: numbe
   return {
     byteLength: pcm.length,
     coverage: coverage / rate,
+    // Rejected packets must leave a bounded hole between valid runs. A short
+    // tail, a backwards jump or missing timestamps cannot prove recovery.
+    hasSmallGap(start: number, end: number): boolean {
+      if (frames.length < 2 || frames[0].pts > Math.round(start * rate) + 1 || coverage < Math.round(end * rate) - 1) return false
+      let missing = 0
+      for (let i = 1; i < frames.length; i++) {
+        const previous = frames[i - 1]
+        const gap = frames[i].pts - (previous.pts + previous.until - previous.offset)
+        if (gap <= 0) return false
+        missing += gap
+      }
+      // At most 250 ms in total, and never more than 5% of a short clip.
+      return missing <= rate / 4 && missing <= (end - start) * rate * 0.05
+    },
     slice(start: number, end: number): { pcm: Buffer; map?: MapInterval } {
       const first = Math.round(start * rate), last = Math.round(end * rate)
       const parts: Buffer[] = [], selected: Frame[] = []

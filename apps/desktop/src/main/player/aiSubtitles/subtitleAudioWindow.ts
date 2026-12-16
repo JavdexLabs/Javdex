@@ -9,7 +9,7 @@ const localWindow = 10 * SUBTITLE_CHUNK_SECONDS
 const networkWindow = 3 * SUBTITLE_CHUNK_SECONDS
 const maxWavBytes = (seconds: number) => Math.max(maxSubtitlePcmBytes, Math.ceil(seconds * 1.2 * bytesPerSecond)) + 65536
 
-type Extract = (from: number, seconds: number, maxBytes: number) => Promise<string>
+type Extract = (from: number, seconds: number, maxBytes: number, diagnostic: (text: string) => void) => Promise<string>
 export interface AudioTrackRange { start: number; end: number }
 interface Window {
   locator: string
@@ -37,21 +37,54 @@ export function subtitleWav(pcm: Buffer): Buffer {
   return wav
 }
 
-async function decode(from: number, seconds: number, wav: string, signal: AbortSignal, extract: Extract) {
+// FFmpeg can exit successfully after either a broken read or a few rejected packets.
+// Only invalid audio data is eligible for recovery. Keep unrelated errors fatal.
+function hasPacketLoss(diagnostic: string): boolean {
+  // The process runner keeps only the tail of large logs, so a missing error
+  // marker cannot establish a clean read once the diagnostic budget is exceeded.
+  if (diagnostic.length > 16 * 1024) throw new SubtitleAudioError('incomplete')
+  if (/premature|partial file|input\/output error|error during demuxing|error reading|connection (reset|timed out)|corrupt input packet|packet corrupt/i.test(diagnostic)) {
+    throw new SubtitleAudioError('incomplete')
+  }
+  if (!/error submitting packet|error while decoding/i.test(diagnostic)) return false
+  const rejected = /(?:error submitting packet to decoder|error while decoding stream #\d+:\d+): invalid data found when processing input$/i
+  const lines = diagnostic.trim().split(/\r?\n/)
+  const packets = lines.filter(line => rejected.test(line))
+  if (!packets.length || packets.length > 16) throw new SubtitleAudioError('incomplete')
+  // The decoder also prints details (e.g. "[aac @ ...] Reserved bit set.").
+  const codecs = new Set(packets.map(line => /\[dec:([\w-]+) @ /.exec(line)?.[1]).filter(Boolean))
+  for (const line of lines) {
+    if (rejected.test(line)) continue
+    const codec = /^\[([\w-]+) @ /.exec(line)?.[1]
+    if (!codec || !codecs.has(codec) || /error submitting packet|error while decoding/i.test(line)) {
+      throw new SubtitleAudioError('incomplete')
+    }
+  }
+  return true
+}
+
+async function decode(from: number, seconds: number, wav: string, signal: AbortSignal, extract: Extract, range: AudioTrackRange) {
   const limit = maxWavBytes(seconds)
-  const stats = await extract(from, seconds, limit)
+  let diagnostic = ''
+  const stats = await extract(from, seconds, limit, text => { diagnostic = text })
   signal.throwIfAborted()
+  const damaged = hasPacketLoss(diagnostic)
   if ((await fs.stat(wav)).size > limit) throw new SubtitleAudioError('limit')
   const pcm = readMonoPcm(await fs.readFile(wav, { signal }))
   signal.throwIfAborted()
   if (seconds <= SUBTITLE_CHUNK_SECONDS + 2 * SUBTITLE_CONTEXT_SECONDS && pcm.length > maxSubtitlePcmBytes) {
     throw new SubtitleAudioError('limit')
   }
-  return subtitleAudioTimeline(stats, pcm, seconds)
+  const timeline = subtitleAudioTimeline(stats, pcm, seconds)
+  if (damaged && !timeline.hasSmallGap(Math.max(0, range.start - from), Math.min(seconds, range.end - from))) {
+    throw new SubtitleAudioError('incomplete')
+  }
+  return timeline
 }
 
 // Only the current engine owns PCM. The scheduler still validates the source before every chunk.
 export function createSubtitleAudioWindow(duration?: number, realtime = false, track?: AudioTrackRange) {
+  const range = track ?? { start: 0, end: duration ?? Infinity }
   let window: Window | undefined
   let expected: number | undefined
   let nextNetworkSeconds = SUBTITLE_CHUNK_SECONDS
@@ -73,7 +106,7 @@ export function createSubtitleAudioWindow(duration?: number, realtime = false, t
         const began = performance.now()
         let timeline: Window['timeline']
         try {
-          timeline = await decode(from, through + SUBTITLE_CONTEXT_SECONDS - from, wav, signal, extract)
+          timeline = await decode(from, through + SUBTITLE_CONTEXT_SECONDS - from, wav, signal, extract, range)
         } catch (error) {
           signal.throwIfAborted()
           const retry = (network && error instanceof SubtitleStreamTimeout)
@@ -82,7 +115,7 @@ export function createSubtitleAudioWindow(duration?: number, realtime = false, t
           retried = true
           through = end
           nextNetworkSeconds = SUBTITLE_CHUNK_SECONDS
-          timeline = await decode(from, until - from, wav, signal, extract)
+          timeline = await decode(from, until - from, wav, signal, extract, range)
         }
         if (network) {
           const elapsed = Math.max(1, performance.now() - began)
@@ -104,7 +137,7 @@ export function createSubtitleAudioWindow(duration?: number, realtime = false, t
           const canExtend = !retried && extended > window.until
           window = undefined
           if (!canExtend) throw new SubtitleAudioError('incomplete')
-          const timeline = await decode(from, extended - from, wav, signal, extract)
+          const timeline = await decode(from, extended - from, wav, signal, extract, range)
           if (from + timeline.coverage < required) throw new SubtitleAudioError('incomplete')
           decodedBytes = timeline.byteLength
           window = { locator, index, from, until: extended, timeline }

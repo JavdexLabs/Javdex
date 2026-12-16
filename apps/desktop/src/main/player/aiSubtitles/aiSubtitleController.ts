@@ -258,7 +258,12 @@ export function createAiSubtitleController(deps: Dependencies) {
       const request = ++intent
       await initialization
       if (request !== intent || closed || deps.playback()?.sessionId !== id) return
-      const handled = await background.start(id)
+      // Inheriting the switch on a disc change does not override a user pause.
+      const handled = await background.start(id, nextDisc?.id !== id)
+      if (handled === 'paused' && nextDisc?.id === id) {
+        nextDisc = null
+        publish()
+      }
       if (!handled && request === intent && !closed && deps.playback()?.sessionId === id) await start(id)
     } finally {
       if (starting === attempt) starting = null

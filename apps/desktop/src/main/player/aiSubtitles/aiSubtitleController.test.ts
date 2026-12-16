@@ -97,14 +97,14 @@ async function fixture(options: Pick<Parameters<typeof createAiSubtitleControlle
 
 function backgroundFixture(startForPlayback: SubtitleTasks['startForPlayback']): SubtitleTasks {
   return {
-    startForPlayback, subscribe: () => () => {}, observe: () => {}
+    startForPlayback, pauseRevision: 0, subscribe: () => () => {}, observe: () => {}
   } as unknown as SubtitleTasks
 }
 
 test('a disc change keeps AI enabled but waits for the new audio, resume choice and seek before attaching once', async t => {
   const calls: unknown[] = []
-  const background = { ...backgroundFixture(async (source, audio, duration) => {
-    calls.push([source.resumeKey, audio, duration])
+  const background = { ...backgroundFixture(async (source, audio, duration, _current, _signal, resumeThrough) => {
+    calls.push([source.resumeKey, audio, duration, resumeThrough !== null])
     return source.resumeKey
   }), state: (id: string) => ({ job: { id, status: 'queued', recognizedSeconds: 4, duration: 15 }, cues: [] }) } as unknown as SubtitleTasks
   const f = await fixture({ background })
@@ -129,16 +129,37 @@ test('a disc change keeps AI enabled but waits for the new audio, resume choice 
   f.playback().seeking = true
   f.tick()
   await delay(0)
-  assert.deepEqual(calls, [['one', 1, 15]])
+  assert.deepEqual(calls, [['one', 1, 15, true]])
   f.setAudio(3); f.setDuration(40)
   f.playback().seeking = false
   f.tick(); f.tick()
   await until(() => f.controller.snapshot().taskId === 'two')
   f.tick()
-  assert.deepEqual(calls, [['one', 1, 15], ['two', 3, 40]])
+  assert.deepEqual(calls, [['one', 1, 15, true], ['two', 3, 40, false]])
   await f.controller.stop()
   f.setSession('unrelated'); f.tick()
   assert.equal(f.controller.snapshot().enabled, false)
+})
+
+test('a paused task on the next disc turns AI off until the user explicitly switches it on', async t => {
+  let paused = true
+  const calls: string[] = []
+  const background = { ...backgroundFixture(async (source, _audio, _duration, _current, _signal, resumeThrough) => {
+    calls.push(source.resumeKey)
+    if (source.resumeKey === 'two' && resumeThrough !== null) paused = false
+    return source.resumeKey
+  }), state: (id: string) => ({ job: { id, status: id === 'two' && paused ? 'paused' : 'queued' }, cues: [] }) } as unknown as SubtitleTasks
+  const f = await fixture({ background })
+  t.after(f.cleanup)
+  await f.controller.command('one', { action: 'start' })
+  await f.controller.stop('two')
+  f.setSession(); f.tick()
+  await until(() => calls.length === 2)
+  f.tick(); await delay(0)
+  assert.equal(f.controller.snapshot().enabled, false)
+  assert.deepEqual(calls, ['one', 'two'])
+  assert.equal((await f.controller.command('two', { action: 'start' })).taskId, 'two')
+  assert.equal(paused, false)
 })
 
 test('rapid disc switches discard stale subtitle lookups and an explicit stop cancels continuation', async t => {
@@ -213,20 +234,22 @@ test('STRM selects the saved sidecar first even without installed models and res
   assert.equal(f.recognizes(), 0)
 })
 
-test('STRM attaches to an existing task and detaches its display without changing task status', async t => {
-  const background = { ...backgroundFixture(async (source, audio) => {
+test('STRM resumes a paused task and switching off its display leaves it queued', async t => {
+  let status = 'paused'
+  const background = { ...backgroundFixture(async (source, audio, _duration, _current, _signal, resumeThrough) => {
+    if (resumeThrough !== null) status = 'queued'
     assert.equal(source.mode, 'strm'); assert.equal(audio, 1); return 'existing'
-  }), state: () => ({ job: { id: 'existing', status: 'paused', duration: 15, output: 'japanese' },
+  }), state: () => ({ job: { id: 'existing', status, duration: 15, output: 'japanese' },
     cues: [{ start: 0, end: 3, japanese: '既存の字幕' }] }) } as unknown as SubtitleTasks
   const f = await fixture({ mode: 'strm', background })
   t.after(f.cleanup)
   const active = await f.controller.command('one', { action: 'start' })
   assert.equal(active.taskId, 'existing')
-  assert.equal(active.taskStatus, 'paused')
+  assert.equal(active.taskStatus, 'queued')
   await until(() => f.updates.some(update => update.select))
   assert.equal((await f.controller.command('one', { action: 'stop' })).enabled, false)
   assert.deepEqual(f.removals, [8])
-  assert.equal(background.state('existing')?.job.status, 'paused')
+  assert.equal(background.state('existing')?.job.status, 'queued')
   assert.equal(f.recognizes(), 0)
 })
 

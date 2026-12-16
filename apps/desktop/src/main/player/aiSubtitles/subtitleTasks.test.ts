@@ -60,7 +60,12 @@ async function fixture(storage?: SubtitleStorage) {
 test('single remote STRM generation uses the checkpoint queue and retains results when a saved file is deleted', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-remote-strm-queue-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
-  const server = createServer((_, res) => res.writeHead(206, { etag: '"fixture"', 'content-range': 'bytes 1-1/100' }).end('x'))
+  let holdProbe = false, finishProbe: (() => void) | undefined
+  const server = createServer((_, res) => {
+    const reply = () => res.writeHead(206, { etag: '"fixture"', 'content-range': 'bytes 1-1/100' }).end('x')
+    if (holdProbe) finishProbe = reply
+    else reply()
+  })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const address = server.address()
@@ -113,8 +118,18 @@ test('single remote STRM generation uses the checkpoint queue and retains result
     const [id, repeated] = await Promise.all([start(), start()])
     assert.ok(id)
     assert.equal(repeated, id)
+    holdProbe = true
+    const pending = start()
+    await until(() => !!finishProbe)
     await tasks.action(id, 'pause')
+    holdProbe = false
+    finishProbe!()
+    assert.equal(await pending, id)
+    assert.equal(tasks.state(id)?.job.status, 'paused', 'a slow probe must not undo a later pause')
     assert.equal(await start(), id)
+    assert.deepEqual((await tasks.snapshot()).tasks.map(task => [task.id, task.status]), [[id, 'queued']])
+    await tasks.action(id, 'pause')
+    assert.equal(await tasks.startForPlayback(source, 1, 4, () => true, undefined, null), id)
     assert.deepEqual((await tasks.snapshot()).tasks.map(task => [task.id, task.status]), [[id, 'paused']])
     anchorRevision = 'b'.repeat(64)
     const changed = await start()
@@ -137,8 +152,10 @@ test('single remote STRM generation uses the checkpoint queue and retains result
     await tasks.deleteRemoteFile(source, 'MOVIE.zh-ja.ai.ass', async () => {})
     assert.equal((await tasks.snapshot()).tasks[0].status, 'awaiting-save')
     assert.equal(await start(), id)
+    assert.equal(tasks.state(id)?.job.status, 'awaiting-save')
     tasks.observe(true, null, 0)
     const japanese = await tasks.enqueue(source, 2, 2, 'japanese')
+    await tasks.action(japanese, 'pause')
     assert.equal(await start(2), japanese)
     assert.equal(tasks.state(japanese)?.job.status, 'queued')
     assert.equal(tasks.state(japanese)?.job.duration, 4)
@@ -728,6 +745,8 @@ test('a failed first audio interval reports the real gap and resumes only that i
     assert.equal(f.recognizes(), 3)
     await f.restart()
     assert.equal(f.jobs.state(id)?.job.error, job.error)
+    assert.equal(await f.jobs.startForPlayback(f.source, 1, 65, () => true), id)
+    assert.equal(f.jobs.state(id)?.job.status, 'failed')
     await f.jobs.action(id, 'resume')
     await until(() => f.jobs.state(id)?.job.status === 'completed')
     assert.equal(f.recognizes(), 4)
@@ -823,6 +842,49 @@ test('exact-stem discovery isolates disc variants and atomic publication never t
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 
+test('enabling AI after restart continues only the matching paused task and reuses its checkpoints', async t => {
+  const f = await fixture()
+  let display: ReturnType<typeof createBackgroundSubtitleDisplay> | undefined
+  try {
+    f.waitRecognition(async signal => {
+      if (f.recognizes() === 2) await delay(10000, undefined, { signal })
+    })
+    const id = await f.jobs.enqueue(f.source, 1, 60)
+    await until(() => f.recognizes() === 2)
+    await f.jobs.action(id, 'pause')
+    f.jobs.observe(true, null, 0)
+    const other = await f.jobs.enqueue(f.source, 2, 60)
+    await f.restart()
+    const playback = { sessionId: 'one', seekable: true, duration: 60, position: 34, phase: 'playing',
+      paused: false, tracks: [] } as unknown as PlaybackSnapshot
+    const native = { selectedAudioStream: () => 1, generatedSubtitleSelected: () => true,
+      updateGeneratedSubtitle: async () => {} } as unknown as NativePlayback
+    display = createBackgroundSubtitleDisplay({ jobs: f.jobs, root: f.root, native, playback: () => playback,
+      source: () => f.source, base: () => ({ installed: true }) as AiSubtitleSnapshot,
+      changed: () => {}, exportFile: async () => {} })
+    display.tick(playback)
+    assert.equal(f.jobs.state(id)?.job.status, 'paused')
+    const read = fs.readFile
+    const interrupted = t.mock.method(fs, 'readFile', async (...args: Parameters<typeof fs.readFile>) => {
+      if (path.basename(String(args[0])) === '0.json') display!.selectionChanged()
+      return read(...args)
+    })
+    await display.start('one')
+    interrupted.mock.restore()
+    assert.equal(display.snapshot()?.enabled, false)
+    assert.equal(f.jobs.state(id)?.job.status, 'paused')
+    await display.start('one')
+    assert.equal(display.snapshot()?.taskId, id)
+    assert.notEqual(display.snapshot()?.taskStatus, 'paused')
+    await until(() => f.jobs.state(id)?.job.status === 'completed')
+    assert.equal(f.jobs.state(id)?.job.error, null)
+    assert.equal(f.jobs.state(other)?.job.status, 'paused')
+    assert.equal((await f.jobs.snapshot()).tasks.length, 2)
+    assert.equal(f.recognizes(), 3)
+    assert.equal(f.translations(), 2)
+  } finally { await display?.close(); await f.cleanup() }
+})
+
 test('closing the playback subscriber keeps generation running without late subtitle commands', async () => {
   const f = await fixture()
   let playback: PlaybackSnapshot | null = { sessionId: 'one', seekable: true, duration: 30, position: 0, phase: 'playing', paused: false, tracks: [] } as unknown as PlaybackSnapshot
@@ -868,14 +930,19 @@ test('a manual subtitle choice cancels a pending AI request before it creates or
   } finally { resolve(); await display.close(); await f.cleanup() }
 })
 
-test('removing an attached paused task clears its display and restores the previous subtitle', async () => {
+test('pausing the displayed task detaches it, restores the old track and allows explicit resume', async () => {
   const f = await fixture()
   const playback = { sessionId: 'one', seekable: true, duration: 30, position: 0, phase: 'playing', paused: false,
     tracks: [{ type: 'sub', id: 9, selected: true }] } as unknown as PlaybackSnapshot
-  let selected = false, removed = 0
+  let selected = false, removed = 0, selections = 0
+  let finishRemoval!: () => void
+  const removalPending = new Promise<void>(resolve => { finishRemoval = resolve })
   const native = { selectedAudioStream: () => 1, generatedSubtitleSelected: () => selected,
-    updateGeneratedSubtitle: async (_file: string, select: boolean) => { if (select) selected = true },
-    removeGeneratedSubtitle: async (_file: string, previous: number | null) => { assert.equal(previous, 9); selected = false; removed++ }
+    updateGeneratedSubtitle: async (_file: string, select: boolean) => { if (select) { selected = true; selections++ } },
+    removeGeneratedSubtitle: async (_file: string, previous: number | null) => {
+      assert.equal(previous, 9); selected = false; removed++
+      if (removed === 2) await removalPending
+    }
   } as unknown as NativePlayback
   const display = createBackgroundSubtitleDisplay({ jobs: f.jobs, root: f.root, native, playback: () => playback,
     source: () => f.source, base: () => ({ installed: true, phase: 'idle', sessionId: null, enabled: false }) as AiSubtitleSnapshot,
@@ -885,15 +952,37 @@ test('removing an attached paused task clears its display and restores the previ
     await display.start('one')
     const id = display.snapshot()!.taskId!
     await until(() => f.recognizes() === 1 && selected)
-    await f.jobs.action(id, 'pause')
+    const other = await f.jobs.enqueue(f.source, 2, 30)
+    await f.jobs.action(other, 'pause')
     assert.equal(display.snapshot()?.enabled, true)
-    await f.jobs.action(id, 'remove')
+    assert.equal(removed, 0)
+    await f.jobs.action(id, 'pause')
+    assert.equal(display.snapshot()?.enabled, false)
+    assert.equal(display.snapshot()?.taskId, undefined)
     await until(() => removed === 1)
+    display.tick(playback)
+    assert.equal(f.jobs.state(id)?.job.status, 'paused')
+    await display.start('one')
+    await until(() => f.recognizes() === 2)
+    assert.equal(display.snapshot()?.taskId, id)
+    assert.equal(selections, 2)
+    await f.jobs.bulkAction('pause', [id, other])
+    await until(() => removed === 2)
+    assert.equal(display.snapshot()?.enabled, false)
+    await f.jobs.action(id, 'resume')
+    assert.equal(f.jobs.state(id)?.job.status, 'queued', 'the hidden task must yield to playback during overlay cleanup')
+    finishRemoval()
+    display.tick(playback)
+    assert.equal(display.snapshot()?.enabled, false)
+    await display.start('one')
+    await until(() => f.recognizes() === 3 && selected)
+    await f.jobs.action(id, 'remove')
+    await until(() => removed === 3)
     assert.equal(display.snapshot()?.enabled, false)
     assert.equal(display.snapshot()?.taskId, undefined)
     display.tick(playback)
-    assert.equal(removed, 1)
-  } finally { await display.close(); await f.cleanup() }
+    assert.equal(removed, 3)
+  } finally { finishRemoval(); await display.close(); await f.cleanup() }
 })
 
 test('legacy STRM tasks use the current duration and pin the stream on resubmission', async t => {

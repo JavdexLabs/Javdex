@@ -1164,6 +1164,25 @@ test('the toolbar and sidebar share start/stop state, and a late start acknowled
   assert.equal(aiSwitch().props.checked, true)
 })
 
+test('pausing the current task switches off both AI controls and the same switch starts it again', async () => {
+  aiState = { ...aiSnapshot(), sessionId: 'first', supported: true, installed: true, enabled: true,
+    phase: 'recognizing', taskId: 'current', taskStatus: 'running' }
+  const commands: string[] = []
+  aiCommand = async (_id, command) => {
+    commands.push(command!.action)
+    return { ...aiState, taskStatus: 'running' }
+  }
+  await mount(); await options()
+  assert.equal(sidebarSwitch().props.checked, true)
+  await act(async () => aiChanged({ ...aiState, enabled: false, phase: 'idle', taskId: undefined, taskStatus: undefined }))
+  assert.equal(aiSwitch().props.checked, false)
+  assert.equal(sidebarSwitch().props.checked, false)
+  await act(async () => aiSwitch().props.onChange())
+  assert.deepEqual(commands, ['start'])
+  assert.equal(aiSwitch().props.checked, true)
+  assert.equal(sidebarSwitch().props.checked, true)
+})
+
 test('the toolbar keeps AI on during a disc handoff without showing the previous timeline', async () => {
   aiState = { ...aiSnapshot(), sessionId: 'first', enabled: true, phase: 'ready', taskId: 'previous',
     recognizedUntil: 120, translatedUntil: 90, duration: 120 }

@@ -76,7 +76,16 @@ export function createBackgroundSubtitleDisplay(deps: Dependencies) {
   }
   const changed = (): void => {
     if (closed) return
-    if (attached && !deps.jobs.state(attached.job)) { void detach(); return }
+    if (attached) {
+      const state = deps.jobs.state(attached.job)
+      if (!state || state.job.status === 'paused') {
+        // Drop playback priority and clear the switch before native overlay cleanup finishes.
+        void detach()
+        observe()
+        deps.changed()
+        return
+      }
+    }
     if (selectedSession) { render(); deps.changed() }
   }
   const unsubscribe = deps.jobs.subscribe(changed)
@@ -97,10 +106,11 @@ export function createBackgroundSubtitleDisplay(deps: Dependencies) {
     return detaching
   }
   // Older business packages without subtitle storage still support live inference.
-  async function start(id: string): Promise<boolean> {
+  async function start(id: string, resumePaused = true): Promise<boolean | 'paused'> {
     if (closed || deps.playback()?.sessionId !== id) throw new Error('播放会话已变化')
     if (attached?.session === id || saved?.session === id) return true
     starting?.controller.abort()
+    const resumeThrough = resumePaused ? deps.jobs.pauseRevision : null
     const request: NonNullable<typeof starting> = { session: id, audio: deps.native.selectedAudioStream?.(), controller: new AbortController() }
     starting = request; selectedSession = id
     const current = (): boolean => starting === request && !closed
@@ -136,12 +146,13 @@ export function createBackgroundSubtitleDisplay(deps: Dependencies) {
       if (!deps.base().installed) throw new Error('请先下载离线字幕模型与运行库')
       if (duration == null) throw new Error('请等待影片加载完成')
       if (audio == null) throw new Error('请选择影片内的音轨')
-      const job = await deps.jobs.startForPlayback(source, audio, duration, current, request.controller.signal)
+      const job = await deps.jobs.startForPlayback(source, audio, duration, current, request.controller.signal, resumeThrough)
       if (!current()) return true
       if (!job) {
         if (await selectSaved()) return true
         throw new Error('无法加载已保存的字幕，请在字幕管理中刷新后重试')
       }
+      if (deps.jobs.state(job)?.job.status === 'paused') return 'paused'
       attached = { session: id, job, audio, file: path.join(deps.root, job, 'display.ass'),
         previous: deps.playback()?.tracks.find(track => track.type === 'sub' && track.selected)?.id ?? null, controller: new AbortController() }
       first = true; document = ''; displayError = null; observe(); changed()

@@ -75,6 +75,9 @@ export function createSubtitleTasks(deps: Dependencies) {
   const listeners = new Set<() => void>()
   const results = new Map<string, SubtitleCue[]>()
   const progress = new Map<string, SubtitleSchedulerState>()
+  // An earlier playback request cannot resume a task paused during subtitle discovery or STRM probing.
+  const lastPause = new WeakMap<Job, number>()
+  let pauseRevision = 0
   let jobs: Job[] = [], error: string | null = null, closed = false
   let writes = Promise.resolve(), mutation = Promise.resolve()
   let outputMutation = Promise.resolve()
@@ -478,17 +481,18 @@ export function createSubtitleTasks(deps: Dependencies) {
   async function updateQueue(selected: Job[], operation: 'pause' | 'resume'): Promise<void> {
     for (const job of selected) {
       if (operation === 'resume') { job.status = 'queued'; job.error = null }
-      else job.status = 'paused'
+      else { job.status = 'paused'; lastPause.set(job, ++pauseRevision) }
     }
     // Mark every queued target before aborting. The worker can pick its next job as soon as it stops.
     if (operation !== 'resume' && active && selected.includes(active.job)) {
       active.controller.abort()
+      notify()
       await loop
     }
     await persist(); notify(); kick()
   }
   async function enqueue(source: PlaybackSource, audioIndex: number, duration: number, output: SubtitleOutput,
-    batch?: BatchOptions, prepared?: { anchorRevision?: string; streamRevision?: string; playbackCurrent?: () => boolean }
+    batch?: BatchOptions, prepared?: { anchorRevision?: string; streamRevision?: string; playbackCurrent?: () => boolean; resumeThrough?: number | null }
   ): Promise<{ id: string | null; outcome: BatchSubtitleResult['outcome']; message: string }> {
     return exclusive(async () => {
       await deps.validate(source)
@@ -516,8 +520,18 @@ export function createSubtitleTasks(deps: Dependencies) {
         }
         const reusable = old ?? matching.at(-1)
         if (reusable) {
-          if (bindUnstartedStream(reusable)) await persist()
+          if (reusable.status === 'paused' && (prepared?.resumeThrough == null || (lastPause.get(reusable) ?? 0) > prepared.resumeThrough)) {
+            return { id: reusable.id, outcome: 'skipped', message: '任务已暂停' }
+          }
           await loadCues(reusable)
+          // Reading checkpoints can outlive a session, audio change or manual subtitle selection.
+          if (!playbackCurrent()) throw new Error('播放会话或音轨已变化')
+          const bound = bindUnstartedStream(reusable)
+          if (reusable.status === 'paused') {
+            await updateQueue([reusable], 'resume')
+            return { id: reusable.id, outcome: 'resumed', message: '已继续未完成部分' }
+          }
+          if (bound) await persist()
           return { id: reusable.id, outcome: 'resumed', message: '正在显示已有任务' }
         }
       }
@@ -571,6 +585,7 @@ export function createSubtitleTasks(deps: Dependencies) {
   }
   return {
     ready,
+    get pauseRevision() { return pauseRevision },
     async snapshot(target?: PlaybackTarget): Promise<SubtitleTasksSnapshot> {
       await ready
       const source = target ? await deps.resolve(target, 'metadata') : undefined
@@ -593,7 +608,8 @@ export function createSubtitleTasks(deps: Dependencies) {
       if (result.outcome === 'skipped') throw new Error(result.message)
       return result.id!
     },
-    async startForPlayback(source: PlaybackSource, audioIndex: number, duration: number, current: () => boolean, signal?: AbortSignal): Promise<string | null> {
+    async startForPlayback(source: PlaybackSource, audioIndex: number, duration: number, current: () => boolean,
+      signal?: AbortSignal, resumeThrough: number | null = pauseRevision): Promise<string | null> {
       if (!current()) throw new Error('播放会话或音轨已变化')
       // Validate before taking the queue lock. A slow gateway must not block pause/remove commands.
       let streamRevision: string | undefined
@@ -602,7 +618,7 @@ export function createSubtitleTasks(deps: Dependencies) {
         if (!current()) throw new Error('播放会话或音轨已变化')
         streamRevision = await readStreamRevision(source.locator, signal ?? AbortSignal.timeout(30000))
       }
-      return (await enqueue(source, audioIndex, duration, 'bilingual', undefined, { playbackCurrent: current, streamRevision })).id
+      return (await enqueue(source, audioIndex, duration, 'bilingual', undefined, { playbackCurrent: current, streamRevision, resumeThrough })).id
     },
     async matchingJobs(source: PlaybackSource, streamRevision?: string) {
       await ready

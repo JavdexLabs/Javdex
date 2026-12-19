@@ -384,7 +384,9 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
       if (command.streamRevision !== prepared.streamRevision) throw new Error('视频流内容已变化，请刷新音轨')
       if (!prepared.audio.some(audio => audio.index === command.audioIndex)) throw new Error('所选音轨已变化，请刷新后重试')
       if (!command.replaceRevision && prepared.existingFiles[command.output]) throw new Error('同名字幕已存在，请刷新后选择是否覆盖')
-      await subtitleTasks.enqueue(prepared.source, command.audioIndex, prepared.duration, command.output, command.replaceRevision, prepared.anchorRevision, prepared.streamRevision)
+      await subtitleTasks.enqueue(prepared.source, command.audioIndex, prepared.duration, command.output, {
+        replaceRevision: command.replaceRevision, anchorRevision: prepared.anchorRevision, streamRevision: prepared.streamRevision
+      })
     } else if (command.action === 'bulk') {
       await subtitleTasks.bulkAction(command.operation, command.ids)
     } else if (command.action === 'resolve-conflict') {

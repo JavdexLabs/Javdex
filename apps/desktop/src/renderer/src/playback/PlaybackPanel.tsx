@@ -572,7 +572,7 @@ export default function PlaybackPanel(): JSX.Element | null {
           {state.presentation !== 'docked' && <SeekPreview key={state.sessionId} range={seekRange} sessionId={state.sessionId}
             presentation={chromeShown && !seekDisabled && state.duration && !state.switchingDisc ? state.presentation : null}
             suspended={state.source !== 'local' && (state.seeking || state.phase === 'buffering')}
-            images={hideCover ? null : state.source === 'local' ? 'local' : state.networkSeekPreview ? 'network' : null} />}
+            images={hideCover || vrView.mode !== 'flat' ? null : state.source === 'local' ? 'local' : state.networkSeekPreview ? 'network' : null} />}
           <Button className={styles.time} size="sm" variant="ghost" aria-label={remaining ? '切换显示总时长' : '切换显示剩余时间'} onClick={() => setRemaining(value => !value)}>
             {remaining ? `−${playbackTime(state.duration == null || state.position == null ? null : state.duration - (seekDraft ?? state.position))}` : playbackTime(state.duration)}
           </Button>

@@ -14,12 +14,17 @@ const changed = '视频流内容已变化，请重新检查音轨'
 export class SubtitleStreamError extends Error {}
 export class SubtitleStreamTimeout extends SubtitleStreamError {}
 
+export function isSubtitleReadTimeout(error: unknown): boolean {
+  return error instanceof SubtitleStreamTimeout || (error as NodeJS.ErrnoException)?.code === 'ETIMEDOUT'
+    || (error instanceof Error && error.message === '本地模型任务超时')
+}
+
 export function streamError(error: unknown, signal: AbortSignal): SubtitleStreamError {
   if (signal.aborted && signal.reason?.name !== 'TimeoutError') signal.throwIfAborted()
   if (error instanceof SubtitleStreamError) return error
   if (error instanceof StreamAccessError) return new SubtitleStreamError(error.message)
   const code = (error as NodeJS.ErrnoException)?.code ?? ''
-  if (signal.aborted || code === 'ETIMEDOUT' || (error instanceof Error && error.message === '本地模型任务超时')) {
+  if (signal.aborted || isSubtitleReadTimeout(error)) {
     return new SubtitleStreamTimeout('读取视频流超时，请检查网络连接后重试')
   }
   if (/CERT|TLS|SSL|SELF_SIGNED/.test(code)) return new SubtitleStreamError('视频流 HTTPS 证书或安全连接校验失败')

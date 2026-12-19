@@ -718,8 +718,17 @@ test('manual selection, autoplay and boundary seeks carry the chosen projection,
 
 test('switching playback sources continues AI subtitles without requiring a manual VR adjustment', async () => {
   const f = await discFixture(undefined, () => 'vr180')
+  f.session.control(f.id, { kind: 'autoAdvance', enabled: false })
+  f.session.control(f.id, { kind: 'presentation', value: 'fullscreen' })
+  f.raw({ speed: 1.5, mute: true, volume: 23 })
+  f.session.tick()
   await f.session.open({ ...target, resourceId: 4 })
   const next = f.session.snapshot()!
+  assert.equal(next.presentation, 'fullscreen')
+  assert.equal(next.autoAdvance, false)
+  assert.equal(next.muted, true)
+  assert.equal(next.speed, 1.5)
+  assert.equal(next.volume, 23)
   assert.deepEqual(f.subtitleHandoffs, [next.sessionId])
   assert.equal(next.previousDiscSessionId, f.id)
   assert.equal(next.resumePosition, 45)

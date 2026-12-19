@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises'
-import { SubtitleStreamTimeout } from './strmSubtitleSource'
+import { isSubtitleReadTimeout } from './strmSubtitleSource'
 import { readMonoPcm } from '../../services/localModels/haasAudio'
 import { SUBTITLE_CHUNK_SECONDS, SUBTITLE_CONTEXT_SECONDS } from './subtitleDocument'
 import { maxSubtitlePcmBytes, SubtitleAudioError, subtitleAudioTimeline, type SubtitleAudioTiming } from './subtitleAudioTimeline'
@@ -109,7 +109,7 @@ export function createSubtitleAudioWindow(duration?: number, realtime = false, t
           timeline = await decode(from, through + SUBTITLE_CONTEXT_SECONDS - from, wav, signal, extract, range)
         } catch (error) {
           signal.throwIfAborted()
-          const retry = (network && error instanceof SubtitleStreamTimeout)
+          const retry = isSubtitleReadTimeout(error)
             || (error instanceof SubtitleAudioError && error.reason !== 'extract')
           if (through <= end || !retry) throw error
           retried = true

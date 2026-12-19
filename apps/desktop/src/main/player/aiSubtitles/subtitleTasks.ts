@@ -34,6 +34,7 @@ const jobSchema = z.object({
   recognizedSeconds: z.number().nonnegative(), translatedSeconds: z.number().nonnegative(), error: z.string().nullable(),
   missingAudio: z.array(z.number().int().nonnegative()).nonempty().max(604800 / SUBTITLE_CHUNK_SECONDS).optional(),
   outputPath: z.string().nullable(), outputHash: z.string().nullable(), cacheKey: z.string().nullable(),
+  outputRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   replaceRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   existingPolicy: z.enum(['skip', 'overwrite']).optional(), skippedExisting: z.literal(true).optional(),
   saveConflict: z.object({ name: z.string(), revision: z.string().regex(/^[a-f0-9]{64}$/) }).strict().optional()
@@ -173,7 +174,8 @@ export function createSubtitleTasks(deps: Dependencies) {
       const key = normalized(filename)
       for (const job of jobs) {
         if (!job.outputHash || !job.outputPath || normalized(job.outputPath) !== key) continue
-        job.outputPath = null; job.outputHash = null; job.status = 'awaiting-save'
+        job.outputPath = null; job.outputHash = null; delete job.outputRevision
+        job.status = 'awaiting-save'
         job.error = '已删除生成文件，中间结果保留'
         affected.push(job.id)
       }
@@ -286,7 +288,7 @@ export function createSubtitleTasks(deps: Dependencies) {
       // An older task must not delete a newer publication, even if the text is identical.
       for (const other of jobs) {
         if (other !== job && other.outputHash && other.outputPath && normalized(other.outputPath) === normalized(filename)) {
-          other.outputHash = null; other.outputPath = null
+          other.outputHash = null; other.outputPath = null; delete other.outputRevision
         }
       }
       delete job.replaceRevision
@@ -294,6 +296,9 @@ export function createSubtitleTasks(deps: Dependencies) {
       delete job.skippedExisting
       delete job.saveConflict
       delete job.remoteOutputName
+      // Capture the final file after publication and temporary hard-link cleanup.
+      // A failed stat must not grant permission to replace a future file.
+      job.outputRevision = (await inspectSubtitleOutput(filename).catch(() => null))?.revision ?? undefined
       job.outputPath = filename; job.outputHash = hash(body); recordSave(job)
     })
     if (selected?.srt) return
@@ -327,7 +332,7 @@ export function createSubtitleTasks(deps: Dependencies) {
         if (file?.revision && job.existingPolicy === 'skip') {
           // The file appeared after enqueue. Keep our checkpoints, never claim ownership.
           job.status = 'completed'; job.skippedExisting = true; job.error = null
-          job.outputPath = null; job.outputHash = null
+          job.outputPath = null; job.outputHash = null; delete job.outputRevision
           delete job.remoteOutputName
           delete job.existingPolicy
           return
@@ -629,7 +634,9 @@ export function createSubtitleTasks(deps: Dependencies) {
       const { anchor } = await inspect(source)
       return subtitleOutputPath(anchor ?? source.mediaName ?? 'AI 字幕', job.output)
     },
-    async enqueue(source: PlaybackSource, audioIndex: number, duration: number, output: SubtitleOutput = 'bilingual', replaceRevision?: string, anchorRevision?: string, streamRevision?: string): Promise<string> {
+    async enqueue(source: PlaybackSource, audioIndex: number, duration: number, output: SubtitleOutput = 'bilingual',
+      { replaceRevision, anchorRevision, streamRevision }: Pick<BatchOptions, 'replaceRevision' | 'anchorRevision' | 'streamRevision'> = {}
+    ): Promise<string> {
       const result = await enqueue(source, audioIndex, duration, output, replaceRevision ? { title: source.title, replaceRevision } : undefined,
         { anchorRevision, streamRevision })
       if (result.outcome === 'skipped') throw new Error(result.message)
@@ -707,11 +714,13 @@ export function createSubtitleTasks(deps: Dependencies) {
           const { anchor, files } = await checkedOutput(job, source)
           const filename = anchor ? subtitleOutputPath(anchor, job.output) : null
           const revision = files[job.output]?.revision
-          const owned = filename && revision && job.outputHash && job.outputPath && normalized(filename) === normalized(job.outputPath)
+          const owned = filename && revision && revision === job.outputRevision
+            && job.outputHash && job.outputPath && normalized(filename) === normalized(job.outputPath)
             && await matchesOutput(filename, job.outputHash)
           job.replaceRevision = owned ? revision : undefined
           job.outputPath = filename
           job.outputHash = null
+          delete job.outputRevision
           delete job.saveConflict
         }
         if (action === 'pause' || action === 'resume') return updateQueue([job], action)
@@ -727,7 +736,8 @@ export function createSubtitleTasks(deps: Dependencies) {
           await deleteFile(filename, async () => {
             if (job.outputPath !== filename || !job.outputHash) throw new Error('没有已保存的字幕')
             const original = await inspectSubtitleOutput(filename)
-            if (!original?.revision || !await matchesOutput(filename, job.outputHash)
+            if (!original?.revision || (job.outputRevision && original.revision !== job.outputRevision)
+              || !await matchesOutput(filename, job.outputHash)
               || (await inspectSubtitleOutput(filename))?.revision !== original.revision) {
               throw new Error('字幕已被外部修改，请在字幕文件列表刷新后重新确认')
             }

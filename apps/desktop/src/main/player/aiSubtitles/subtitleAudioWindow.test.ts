@@ -63,6 +63,18 @@ test('cancelled extractions, changes of source or track, and closure invalidate 
   assert.equal(calls.length, 5)
 })
 
+test('a slow local volume retries only the current chunk on an expanded read timeout', async t => {
+  const { audio, wav } = await fixture(t, 600)
+  const attempts: number[] = []
+  await audio.prepare('/sample', 1, 0, 30, wav, new AbortController().signal, async (_, seconds) => {
+    attempts.push(seconds)
+    if (attempts.length === 1) throw new Error('本地模型任务超时')
+    await fs.writeFile(wav, subtitleWav(Buffer.alloc(seconds * 32000)))
+    return `0 1/16000 ${seconds * 16000} 0`
+  })
+  assert.deepEqual(attempts, [303, 33])
+})
+
 test('only a timed out expanded network window falls back once, preserving context and cancellation', async t => {
   for (const failure of ['timeout', 'denied', 'abort', 'twice'] as const) {
     const { read, audio, wav } = await fixture(t, 180)

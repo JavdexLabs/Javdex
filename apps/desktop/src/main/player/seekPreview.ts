@@ -23,6 +23,7 @@ interface Reader {
 
 function eligible(state: PlaybackSnapshot | null): state is PlaybackSnapshot & { duration: number } {
   return !!state && state.presentation !== 'docked' && state.seekable && !state.switchingDisc
+    && (!state.vrView || state.vrView.mode === 'flat')
     && state.resumePosition == null && ['playing', 'paused', 'ended'].includes(state.phase) && !!state.duration
     && (state.source === 'local' || state.networkSeekPreview === true && !state.seeking)
 }
@@ -56,8 +57,10 @@ export function createSeekPreview(
   }
 
   function update(state: PlaybackSnapshot | null): void {
-    if (!reader?.network) return
-    if (!state || reader.sessionId !== state.sessionId || !state.networkSeekPreview || state.presentation === 'docked') dispose()
+    if (!reader) return
+    if (!state || reader.sessionId !== state.sessionId || (state.vrView && state.vrView.mode !== 'flat')) return dispose()
+    if (!reader.network) return
+    if (!state.networkSeekPreview || state.presentation === 'docked') dispose()
     else if (!eligible(state) && reader.running) stop(reader)
   }
 

@@ -323,7 +323,7 @@ export function createPlaybackSession(deps: Dependencies) {
       saveProgress(true)
       const sessionId = randomUUID()
       // The source selector can open a sibling disc without going through changeDisc.
-      // Subtitle continuation and the view must agree on the previous session.
+      // Use the same handoff for the view, player controls and subtitle continuation.
       const previousDisc = sourceOwned && source?.disc && resolved.disc
         && source.identityKey === resolved.identityKey && source.target.libraryId === target.libraryId
         && source.target.videoId === target.videoId && source.disc.version === resolved.disc.version
@@ -335,10 +335,11 @@ export function createPlaybackSession(deps: Dependencies) {
       needsQuality = Boolean(resolved.qualityVersion && deps.qualityDetected)
       sourceOwned = true; adopted = true
       lastProgressSave = now(); savedProgress = ''; pendingSeek = null; subtitleRefresh = null
-      const volume = change?.previous.volume ?? rememberedVolume ?? 50
-      const muted = change?.previous.muted ?? false
-      const speed = change?.previous.speed ?? 1
-      const presentation = change?.previous.presentation ?? 'expanded'
+      const previous = change?.previous ?? previousDisc
+      const volume = previous?.volume ?? rememberedVolume ?? 50
+      const muted = previous?.muted ?? false
+      const speed = previous?.speed ?? 1
+      const presentation = previous?.presentation ?? 'expanded'
       const resumePosition = progress.enabled && !change?.automatic ? progress.point?.position ?? null : null
       // Load paused so a backward step cannot briefly play the beginning of the previous disc.
       discSeek = change?.step ?? null
@@ -348,7 +349,7 @@ export function createPlaybackSession(deps: Dependencies) {
         vrView: carriedView ?? initialVrView(resolved.projection),
         ...(resolved.mode !== 'local' && { networkSeekPreview }),
         ...(previousDisc && { previousDiscSessionId: previousDisc.sessionId }),
-        autoAdvance: change?.previous.autoAdvance ?? true,
+        autoAdvance: previous?.autoAdvance ?? true,
         presentation, presentationRevision: 0, phase: 'opening', paused, seeking: false,
         position: null, duration: null, seekable: false, volume, muted, speed,
         subtitleDelay: null, subtitleSize: null,

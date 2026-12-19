@@ -462,7 +462,7 @@ test('replacing from another audio track transfers ownership even when the outpu
     const previous = await fs.readFile(dest, 'utf8')
     const revision = (await inspectSubtitleOutput(dest))?.revision
     assert.ok(revision)
-    const next = await f.jobs.enqueue(f.source, 2, 15, 'japanese', revision)
+    const next = await f.jobs.enqueue(f.source, 2, 15, 'japanese', { replaceRevision: revision })
     await until(() => f.jobs.state(next)?.job.status === 'completed')
     assert.equal(f.jobs.state(old)?.job.outputName, null)
     await assert.rejects(f.jobs.action(old, 'delete-output'), /没有已保存的字幕/)
@@ -593,7 +593,7 @@ test('an edit during generation goes to awaiting-save; retry never overwrites th
     const revision = (await inspectSubtitleOutput(dest))?.revision
     assert.ok(revision)
     f.jobs.observe(true, null, 0)
-    const id = await f.jobs.enqueue(f.source, 1, 15, 'japanese', revision)
+    const id = await f.jobs.enqueue(f.source, 1, 15, 'japanese', { replaceRevision: revision })
     await fs.writeFile(dest, 'edited after submission')
     f.jobs.observe(false, null, 0)
     await until(() => f.jobs.state(id)?.job.status === 'awaiting-save')
@@ -806,7 +806,7 @@ test('partial generation and repair protect existing subtitles and later edits',
     await fs.writeFile(filename, 'original')
     const revision = (await inspectSubtitleOutput(filename))!.revision!
     f.waitRecognition(async () => { if (f.recognizes() === 2) throw new SubtitleAudioError('limit') })
-    const id = await f.jobs.enqueue(f.source, 1, 45, 'japanese', revision)
+    const id = await f.jobs.enqueue(f.source, 1, 45, 'japanese', { replaceRevision: revision })
     await until(() => !!f.jobs.state(id)?.job.saveConflict && !f.leases())
     assert.match(f.jobs.state(id)!.job.audioWarning!, /00:00:30–00:00:45/)
     await assert.rejects(f.jobs.action(id, 'mark-success'), /缺段/)
@@ -819,6 +819,25 @@ test('partial generation and repair protect existing subtitles and later edits',
     assert.equal(f.recognizes(), 3)
     assert.equal(f.jobs.state(id)!.job.audioWarning, undefined)
     assert.equal(await fs.readFile(filename, 'utf8'), 'edited')
+  } finally { await f.cleanup() }
+})
+
+test('repair never replaces an identical copy created outside the task', async () => {
+  const f = await fixture()
+  try {
+    f.waitRecognition(async () => { if (f.recognizes() === 1) throw new SubtitleAudioError('timeline') })
+    const id = await f.jobs.enqueue(f.source, 1, 45)
+    await until(() => f.jobs.state(id)?.job.status === 'partial' && !f.leases())
+    const filename = subtitleOutputPath(f.source.locator, 'bilingual')
+    await fs.rename(filename, filename + '.original')
+    await fs.copyFile(filename + '.original', filename)
+    const copy = await inspectSubtitleOutput(filename)
+    await f.restart()
+    await assert.rejects(f.jobs.action(id, 'delete-output'), /外部修改/)
+    await f.jobs.action(id, 'resume')
+    await until(() => !!f.jobs.state(id)?.job.saveConflict && !f.leases())
+    assert.equal(f.jobs.state(id)?.job.status, 'awaiting-save')
+    assert.deepEqual(await inspectSubtitleOutput(filename), copy)
   } finally { await f.cleanup() }
 })
 
@@ -1094,7 +1113,7 @@ test('legacy STRM tasks use the current duration and pin the stream on resubmiss
   await tasks.action(resubmitted, 'pause')
   const preview = await tasks.matchingJobs(source, 'a'.repeat(64))
   assert.equal(preview.find(job => job.id === resubmitted)?.status, 'paused')
-  assert.equal(await tasks.enqueue(source, 2, 60, 'japanese', undefined, 'anchor', 'a'.repeat(64)), resubmitted)
+  assert.equal(await tasks.enqueue(source, 2, 60, 'japanese', { anchorRevision: 'anchor', streamRevision: 'a'.repeat(64) }), resubmitted)
   tasks.observe(false, null, 0)
   await until(() => tasks.state(resubmitted)?.job.status === 'failed')
   assert.equal(tasks.state(legacy)?.job.duration, 90)

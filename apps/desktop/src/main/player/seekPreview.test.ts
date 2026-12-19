@@ -38,6 +38,18 @@ function fixture() {
     validate: (fn: typeof validate) => { validate = fn }, decode: (fn: typeof decode) => { decode = fn } }
 }
 
+test('manual VR closes the local preview reader until flat mode resumes', async () => {
+  const f = fixture()
+  assert.ok(await f.read('disc1', 12, true))
+  f.state.vrView = { mode: 'vr180', layout: 'tb', yaw: 0, pitch: 0 }
+  f.update(f.state)
+  assert.equal(await f.read('disc1', 13, true), null)
+  assert.deepEqual(f.events, ['check', 'open', 'precise 12', 'close'])
+  f.state.vrView.mode = 'flat'
+  assert.ok(await f.read('disc1', 14, true))
+  f.dispose()
+})
+
 test('rejects ineligible playback and network snapshots without the preview flag', async () => {
   for (const patch of [{ source: 'strm' }, { source: 'direct' }, { source: 'remote' }, { presentation: 'docked' },
     { seekable: false }, { duration: null }, { switchingDisc: true }, { resumePosition: 12 }, { phase: 'buffering' }, { phase: 'error' }]) {

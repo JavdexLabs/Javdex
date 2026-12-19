@@ -18,6 +18,12 @@ let homeLoadSeeds: string[] = []
 let favoritesCount = 1
 let recentCount = 1
 
+function deferred() {
+  let resolve!: () => void
+  const promise = new Promise<void>(done => { resolve = done })
+  return { promise, resolve }
+}
+
 function fakeScopedVideo(id: number): ScopedVideo {
   const addedAt = '2026-08-29T00:00:00.000Z'
   return {
@@ -308,5 +314,50 @@ describe('HomePage', () => {
         ?.code,
       replacedDiscoveryCode
     )
+  })
+
+  it('reserves both rows until settled, retries failures and keeps cards while replacing a batch', async (t) => {
+    const HomePage = (await import('./HomePage')).default
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const first = deferred()
+    const replacement = deferred()
+    let calls = 0
+    const load = fakeApi.home.load
+    t.mock.method(fakeApi.home, 'load', async (input: Parameters<typeof load>[0]) => {
+      if (++calls === 1) {
+        await first.promise
+        throw new Error('offline')
+      }
+      if (calls === 3) await replacement.promise
+      return load(input)
+    })
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <QueryClientProvider client={queryClient!}>
+          <MemoryRouter><HomePage /></MemoryRouter>
+        </QueryClientProvider>
+      )
+    })
+    const button = (name: string) => renderer!.root.findAllByType('button').find(b => nodeText(b) === name)!
+    const placeholders = () => renderer!.root.findAllByProps({ 'data-poster-skeleton': true })
+    const cards = () => renderer!.root.findAllByProps({ 'data-video-card': true })
+    assert.equal(placeholders().length, 2)
+    assert.ok(placeholders().every(node => node.props['aria-hidden'] === 'true' && node.props.tabIndex == null))
+    assert.equal(cards().length, 0)
+    assert.equal(button('换一批').props.disabled, true)
+    await act(async () => first.resolve())
+    await waitFor(() => Boolean(button('重新加载')))
+    assert.equal(placeholders().length, 0)
+    await act(async () => { button('重新加载').props.onClick() })
+    await waitFor(() => cards().length === 1)
+    assert.match(nodeText(renderer!.root), /还没有近期添加/)
+    const previous = cards()[0]
+    await act(async () => { button('换一批').props.onClick() })
+    await waitFor(() => calls === 3)
+    assert.equal(cards()[0], previous)
+    assert.equal(placeholders().length, 0)
+    await act(async () => replacement.resolve())
+    await waitFor(() => !button('换一批').props.disabled)
+    assert.equal(cards().length, 1)
   })
 })

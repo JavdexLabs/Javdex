@@ -166,6 +166,7 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       const counter = dialog.locator('[data-image-preview-part="counter"]')
       const image = dialog.locator('[data-image-preview-part="image"]')
       const header = dialog.locator('header')
+      const back = header.getByRole('button', { name: '返回', exact: true })
       const snapshot = async suffix => {
         await page.waitForTimeout(200)
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
@@ -177,8 +178,11 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       assert.equal(await header.evaluate(el => getComputedStyle(el).opacity), '0')
       await snapshot('-hidden')
       await page.keyboard.press('+')
-      await dialog.getByRole('button', { name: '关闭预览' }).focus()
+      await back.focus()
       await page.waitForFunction(() => getComputedStyle(document.querySelector('[role="dialog"] header')).opacity === '1')
+      const backBox = await back.boundingBox()
+      assert.ok(backBox.x + backBox.width <= (await counter.boundingBox()).x)
+      assert.equal(await header.getByRole('button', { name: '关闭预览' }).count(), 0)
       assert.equal(await counter.innerText(), name === 'imagePreviewWindow' ? '61 / 121' : name === 'imagePreviewMissing' ? '2 / 3' : '2 / 22')
       assert.equal(await image.evaluate(el => getComputedStyle(el).transform), 'matrix(1.15, 0, 0, 1.15, 0, 0)')
       await snapshot('-zoom')
@@ -214,7 +218,7 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
         await page.waitForFunction(() => window.lastPreviewIndex === 2)
         assert.equal(await dialog.getByRole('tab', { name: '图片 3', exact: true }).getAttribute('aria-selected'), 'true')
         await page.keyboard.press('+')
-        await dialog.getByRole('button', { name: '关闭预览' }).focus()
+        await back.focus()
         await page.keyboard.press('0')
         await dialog.getByRole('tab', { name: '图片 2', exact: true }).click()
         if (name === 'imagePreview') {
@@ -247,7 +251,8 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
         await dialog.waitFor({ state: 'detached' })
         assert.equal(await page.evaluate(() => document.body.style.overflow), '')
       } else {
-        await page.keyboard.press('Escape')
+        if (name === 'imagePreviewWindow') await back.click()
+        else await page.keyboard.press('Escape')
         await dialog.waitFor({ state: 'detached' })
       }
       assert.deepEqual(errors, [])
@@ -2191,11 +2196,51 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       assert.equal(metrics.height, height)
       assert.ok(Math.abs(metrics.innerWidth - metrics.width) < 0.1)
       assert.equal(metrics.inlineInnerWidth, '')
+      const quality = first.getByText('720P', { exact: true })
+      const wrapped = await quality.evaluate(el => {
+        const card = el.closest('[data-video-card]')
+        const band = el.parentElement
+        const previousWidth = card.style.width
+        try {
+          card.style.width = '106px'
+          const lines = [...band.getClientRects()]
+          return {
+            title: el.closest('[data-mode]').title,
+            decoration: getComputedStyle(band).boxDecorationBreak,
+            separated: lines.length === 2 && lines[0].bottom < lines[1].top && lines[0].right === lines[1].right
+          }
+        } finally {
+          card.style.width = previousWidth
+        }
+      })
+      assert.deepEqual(wrapped, { title: '未刮削 · 破解无码 · 720P', decoration: 'clone', separated: true })
+      const checkBadges = async actionsVisible => {
+        await page.waitForFunction(visible => {
+          const actions = document.querySelector('[data-video-card]').querySelector('[role="group"]')
+          return actions ? getComputedStyle(actions).opacity === (visible ? '1' : '0') : !visible
+        }, actionsVisible)
+        const badges = await quality.evaluate(el => {
+          const thumb = el.closest('[data-mode]')
+          const status = thumb.querySelector('[data-status="unscraped"]')
+          const cover = thumb.getBoundingClientRect()
+          const band = el.parentElement.getBoundingClientRect()
+          const scrape = status.getBoundingClientRect()
+          return {
+            offsets: [band.top - cover.top, cover.right - band.right, cover.bottom - scrape.bottom, cover.right - scrape.right],
+            qualityVisible: el.checkVisibility({ opacityProperty: true }),
+            statusVisible: status.checkVisibility({ opacityProperty: true })
+          }
+        })
+        assert.deepEqual(badges, { offsets: [6, 6, 6, 6], qualityVisible: true, statusVisible: !actionsVisible })
+      }
       await first.click()
       assert.equal(await first.getAttribute('data-selected'), 'true')
+      await checkBadges(false)
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}.png`) })
       await page.getByRole('button', { name: '浏览模式', exact: true }).click()
+      await checkBadges(false)
       await first.hover()
+      await checkBadges(true)
       const edit = page.getByRole('button', { name: '编辑 TEST-1 元数据', exact: true })
       const actions = first.getByRole('group', { name: 'TEST-1 快捷操作', exact: true })
       const checkCardAction = async button => {
@@ -2214,6 +2259,7 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       await page.getByText('删除已触发', { exact: true }).waitFor()
       assert.equal(await page.getByRole('menu').count(), 0)
       await page.getByRole('button', { name: '默认清单操作', exact: true }).click()
+      await checkBadges(false)
       await first.hover()
       const favorite = first.getByRole('button', { name: '加入收藏', exact: true })
       const watch = first.getByRole('button', { name: '加入稍后观看', exact: true })
@@ -2245,6 +2291,8 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       assert.equal(await first.getByRole('button', { name: '编辑 TEST-1 元数据', exact: true }).count(), 0)
       await page.keyboard.press('Tab')
       assert.ok(await more.evaluate(el => el.matches(':focus-visible')))
+      await page.mouse.move(0, 0)
+      await checkBadges(true)
       assert.equal(await first.getByRole('tooltip').count(), 0)
       await page.keyboard.press('Enter')
       const firstItem = page.getByRole('menuitem', { name: '编辑元数据', exact: true })

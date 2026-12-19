@@ -1,9 +1,9 @@
 import ScrollRegion from './ScrollRegion'
-import VirtualGridViewport from './VirtualGridViewport'
+import VirtualGridViewport, { GridInner, GridInnerHeight } from './VirtualGridViewport'
 import styles from './VirtualPosterGrid.module.css'
 import type { CatalogWindow } from '../query/useWindowedCatalog'
 import Button from './Button'
-import { createContext, forwardRef, useContext, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { FixedSizeGrid, type GridChildComponentProps } from 'react-window'
 import type { VideoCard } from '@shared/videoTypes'
 import Spinner from './Spinner'
@@ -12,6 +12,8 @@ import { useLayoutSpacing } from '../hooks/useLayoutSpacing'
 import { resolvePageForKey, resolveScrollTopForKey, setListScroll } from '../listView/listViewMemory'
 import ScrollToTopButton, { SCROLL_TO_TOP_THRESHOLD } from './ScrollToTopButton'
 import PosterCard from './PosterCard'
+import { useNextPageThumbnails } from './GridImage'
+import { assetUrl } from '../api'
 import ScopedPosterCard from './ScopedPosterCard'
 import ListPagination from './ListPagination'
 import type { ScopedVideoCard } from '@shared/cardProjection'
@@ -69,16 +71,6 @@ interface PosterGridData<TVideo extends VideoCard> extends VirtualPosterGridProp
   cardAreaPadTop: number
   pagePadX: number
 }
-
-const InnerHeightContext = createContext(0)
-// Changing either react-window component type remounts every visible card.
-const GridInner = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(function GridInner(
-  { style, ...rest }, ref
-) {
-  const height = useContext(InnerHeightContext)
-  return <div ref={ref} {...rest} className={[styles.inner, rest.className].filter(Boolean).join(' ')}
-    style={{ ...style, height, width: undefined }} />
-})
 
 function PosterGridCell<TVideo extends VideoCard>({ columnIndex, rowIndex, style, data }: GridChildComponentProps<PosterGridData<TVideo>>): JSX.Element | null {
   const { videos, catalogWindow, detailLibraryId, detailLibraryIds, selectedIds = new Set<number>(),
@@ -263,6 +255,12 @@ export default function VirtualPosterGrid<TVideo extends VideoCard>({
   const gridHeight = layoutHeight
   const innerHeight = cardAreaPadTop + rowCount * rowHeight + cardAreaPadBottom
 
+  useNextPageThumbnails(
+    isPaged && activePage < totalPages ? pageOffset + listPageSize : undefined,
+    Math.min(listPageSize, totalCount - pageOffset - listPageSize, Math.ceil(gridHeight / rowHeight) * columnCount),
+    index => assetUrl((catalogWindow ? catalogWindow.getItem(index) : videos[index])?.cover_path, 640)
+  )
+
   useLayoutEffect(() => {
     if (gridWidth > 0 && gridHeight > 0) {
       gridRef.current?.scrollTo({ scrollTop: scrollTopRef.current })
@@ -339,7 +337,7 @@ export default function VirtualPosterGrid<TVideo extends VideoCard>({
         className={styles.root}
       >
         {renderWidth > 0 && renderHeight > 0 && (
-          <InnerHeightContext.Provider value={innerHeight}>
+          <GridInnerHeight.Provider value={innerHeight}>
             <FixedSizeGrid<PosterGridData<TVideo>>
               ref={gridRef}
               outerRef={outerRef}
@@ -347,6 +345,7 @@ export default function VirtualPosterGrid<TVideo extends VideoCard>({
               columnCount={columnCount}
               columnWidth={stride}
               rowCount={rowCount}
+              overscanRowCount={3}
               rowHeight={rowHeight}
               width={renderWidth}
               height={renderHeight}
@@ -376,7 +375,7 @@ export default function VirtualPosterGrid<TVideo extends VideoCard>({
             >
               {PosterGridCell}
             </FixedSizeGrid>
-          </InnerHeightContext.Provider>
+          </GridInnerHeight.Provider>
         )}
         <ScrollToTopButton visible={showScrollToTop} onClick={scrollToTop} />
       </ScrollRegion>

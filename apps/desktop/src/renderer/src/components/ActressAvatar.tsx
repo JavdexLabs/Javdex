@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ActressGender } from '@shared/actressTypes'
 import { useTheme } from './ThemeProvider'
+import GridImage from './GridImage'
 import styles from './ActressAvatar.module.css'
 
 interface Props {
@@ -49,7 +50,7 @@ export default function ActressAvatar({
       aria-label={!decorative && !showImage ? name : undefined}
     >
       {showImage ? (
-        <img src={resolvedSrc ?? ''} alt={decorative ? '' : name} onError={() => setFailed(true)} />
+        <GridImage src={resolvedSrc ?? ''} alt={decorative ? '' : name} onError={() => setFailed(true)} />
       ) : (
         <span className={`${styles.defaultAvatar} ${genderClass(gender)}`} aria-hidden="true">
           <span className={styles.glow} />

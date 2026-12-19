@@ -1,8 +1,8 @@
 import ScrollRegion from './ScrollRegion'
-import VirtualGridViewport from './VirtualGridViewport'
+import VirtualGridViewport, { GridInner, GridInnerHeight } from './VirtualGridViewport'
 import styles from './VirtualActressGrid.module.css'
 import type { CatalogWindow } from '../query/useWindowedCatalog'
-import { forwardRef, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { FixedSizeGrid, type GridChildComponentProps } from 'react-window'
 import type { ActressCard } from '@shared/cardProjection'
 import { useElementSize } from '../hooks/useElementSize'
@@ -11,6 +11,8 @@ import { resolvePageForKey, resolveScrollTopForKey, setListScroll } from '../lis
 import { scrollbarWidth } from '../utils/scrollbar'
 import ScrollToTopButton, { SCROLL_TO_TOP_THRESHOLD } from './ScrollToTopButton'
 import ActressCardTile from './ActressCardTile'
+import { useNextPageThumbnails } from './GridImage'
+import { assetUrl } from '../api'
 import ListPagination from './ListPagination'
 import { useDisplayMode } from './DisplayModeContext'
 import type { ListPageSize } from '@shared/settingsTypes'
@@ -38,21 +40,73 @@ interface VirtualActressGridProps {
   scrollMemoryKey: string
 }
 
-export default function VirtualActressGrid({
-  actresses,
-  catalogWindow,
-  selectedIds,
-  selectionMode,
-  hasMore,
-  loadingMore,
-  loadMoreFailed,
-  onLoadMore,
-  onRetryLoadMore,
-  onToggleSelect,
-  onOpen,
-  onDelete,
-  scrollMemoryKey
-}: VirtualActressGridProps): JSX.Element {
+interface ActressGridData extends VirtualActressGridProps {
+  pageOffset: number
+  pageItemCount: number
+  renderedCount: number
+  statusRowStart: number
+  columnCount: number
+  columnStride: number
+  cardWidth: number
+  rowHeight: number
+  cardAreaPadTop: number
+  pagePadX: number
+}
+
+function ActressGridCell({ columnIndex, rowIndex, style, data }: GridChildComponentProps<ActressGridData>): JSX.Element | null {
+  const { actresses, catalogWindow, selectedIds, selectionMode, loadingMore, loadMoreFailed,
+    onRetryLoadMore, onToggleSelect, onOpen, onDelete, pageOffset, pageItemCount, renderedCount,
+    statusRowStart, columnCount, columnStride, cardWidth, rowHeight, cardAreaPadTop, pagePadX } = data
+  const localIndex = rowIndex * columnCount + columnIndex
+  if (localIndex >= renderedCount) return null
+  const index = pageOffset + localIndex
+  const cellStyle = {
+    ...style,
+    top: (style.top as number) + cardAreaPadTop,
+    left: pagePadX + columnIndex * columnStride,
+    width: cardWidth,
+    height: rowHeight,
+    paddingBottom: ACTRESS_GRID_GAP
+  }
+  const windowActress = catalogWindow?.getItem(index)
+  if (catalogWindow && !windowActress) {
+    if (index >= catalogWindow.total) return null
+    return <div className={styles.cell} style={cellStyle}>{catalogWindow.error
+      ? <Button size="sm" onClick={catalogWindow.retry}>加载失败，重试</Button>
+      : <Spinner aria-label="正在加载演员" />}</div>
+  }
+  if (!catalogWindow && localIndex >= pageItemCount) {
+    if (columnIndex !== 0 || localIndex !== statusRowStart) return null
+    return (
+      <div className={`${styles.cell} ${styles.status}`} style={cellStyle}>
+        {loadMoreFailed ? (
+          <Button type="button" size="sm" onClick={onRetryLoadMore}>
+            加载失败，重试
+          </Button>
+        ) : loadingMore ? (
+          <Spinner aria-label="正在加载更多演员" />
+        ) : null}
+      </div>
+    )
+  }
+  const actress = windowActress ?? actresses[index]
+  if (!actress) return null
+  return (
+    <div className={styles.cell} style={cellStyle}>
+      <ActressCardTile
+        actress={actress}
+        selected={selectedIds.has(actress.id)}
+        selectionMode={selectionMode}
+        onToggleSelect={(event) => onToggleSelect(actress, index, event)}
+        onOpen={() => onOpen(actress)}
+        onDelete={() => onDelete(actress)}
+      />
+    </div>
+  )
+}
+
+export default function VirtualActressGrid(props: VirtualActressGridProps): JSX.Element {
+  const { actresses, catalogWindow, hasMore, loadingMore, loadMoreFailed, onLoadMore, scrollMemoryKey } = props
   const { pagePadX, cardAreaPadTop, cardAreaPadBottom } = useLayoutSpacing()
   const { ref, width, height } = useElementSize<HTMLDivElement>()
   const { listLoadMode, listPageSize, persistListPageSize } = useDisplayMode()
@@ -93,6 +147,12 @@ export default function VirtualActressGrid({
   const rowCount = Math.ceil(renderedCount / columnCount)
   const innerHeight = cardAreaPadTop + rowCount * rowHeight + cardAreaPadBottom
 
+  useNextPageThumbnails(
+    isPaged && activePage < totalPages ? pageOffset + listPageSize : undefined,
+    Math.min(listPageSize, totalCount - pageOffset - listPageSize, Math.ceil(renderHeight / rowHeight) * columnCount),
+    index => assetUrl((catalogWindow ? catalogWindow.getItem(index) : actresses[index])?.avatar_path, 320)
+  )
+
   const onVisibleRange = catalogWindow?.onVisibleRange
   useLayoutEffect(() => {
     if (!isPaged || !onVisibleRange || pageItemCount <= 0) return
@@ -101,25 +161,6 @@ export default function VirtualActressGrid({
     const end = Math.min(pageItemCount - 1, start + visibleRows * columnCount - 1)
     onVisibleRange(pageOffset + start, pageOffset + end)
   }, [isPaged, onVisibleRange, pageOffset, pageItemCount, renderHeight, rowHeight, columnCount])
-
-  const innerElementType = useMemo(
-    () =>
-      forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(function GridInner(
-        { style, ...props },
-        innerRef
-      ) {
-        // react-window's calculated width must not override the viewport width.
-        return (
-          <div
-            ref={innerRef}
-            {...props}
-            className={[styles.inner, props.className].filter(Boolean).join(' ')}
-            style={{ ...style, height: innerHeight, width: undefined }}
-          />
-        )
-      }),
-    [innerHeight]
-  )
 
   const persistScroll = (scrollTop: number, visibleRowIndex?: number, nextPage?: number): void => {
     scrollTopRef.current = scrollTop
@@ -150,85 +191,50 @@ export default function VirtualActressGrid({
     void persistListPageSize(nextSize)
   }
 
-  const Cell = ({ columnIndex, rowIndex, style }: GridChildComponentProps): JSX.Element | null => {
-    const localIndex = rowIndex * columnCount + columnIndex
-    if (localIndex >= renderedCount) return null
-    const index = pageOffset + localIndex
-    const cellStyle = {
-      ...style,
-      top: (style.top as number) + cardAreaPadTop,
-      left: pagePadX + columnIndex * columnStride,
-      width: cardWidth,
-      height: rowHeight,
-      paddingBottom: ACTRESS_GRID_GAP
-    }
-    const windowActress = catalogWindow?.getItem(index)
-    if (catalogWindow && !windowActress) {
-      if (index >= catalogWindow.total) return null
-      return <div className={styles.cell} style={cellStyle}>{catalogWindow.error
-        ? <Button size="sm" onClick={catalogWindow.retry}>加载失败，重试</Button>
-        : <Spinner aria-label="正在加载演员" />}</div>
-    }
-    if (!catalogWindow && localIndex >= pageItemCount) {
-      if (columnIndex !== 0 || localIndex !== statusRowStart) return null
-      return (
-        <div className={`${styles.cell} ${styles.status}`} style={cellStyle}>
-          {loadMoreFailed ? (
-            <Button type="button" size="sm" onClick={onRetryLoadMore}>
-              加载失败，重试
-            </Button>
-          ) : loadingMore ? (
-            <Spinner aria-label="正在加载更多演员" />
-          ) : null}
-        </div>
-      )
-    }
-    const actress = windowActress ?? actresses[index]
-    if (!actress) return null
-    return (
-      <div className={styles.cell} style={cellStyle}>
-        <ActressCardTile
-          actress={actress}
-          selected={selectedIds.has(actress.id)}
-          selectionMode={selectionMode}
-          onToggleSelect={(event) => onToggleSelect(actress, index, event)}
-          onOpen={() => onOpen(actress)}
-          onDelete={() => onDelete(actress)}
-        />
-      </div>
-    )
+  const cellData: ActressGridData = {
+    ...props, pageOffset, pageItemCount, renderedCount, statusRowStart, columnCount,
+    columnStride, cardWidth, rowHeight, cardAreaPadTop, pagePadX
   }
 
   return (
     <div className={styles.shell}>
       <ScrollRegion ref={ref} className={styles.root}>
         {renderWidth > 0 && renderHeight > 0 ? (
-          <FixedSizeGrid
-            ref={gridRef}
-            outerRef={outerRef}
-            outerElementType={VirtualGridViewport}
-            columnCount={columnCount}
-            columnWidth={columnStride}
-            rowCount={rowCount}
-            rowHeight={rowHeight}
-            width={renderWidth}
-            height={renderHeight}
-            innerElementType={innerElementType}
-            initialScrollTop={scrollTopRef.current}
-            onScroll={({ scrollTop }) => persistScroll(scrollTop)}
-            onItemsRendered={({ overscanRowStartIndex, overscanRowStopIndex }) => {
-              persistScroll(scrollTopRef.current, overscanRowStopIndex)
-              if (renderedCount > 0) {
-                catalogWindow?.onVisibleRange(
-                  pageOffset + overscanRowStartIndex * columnCount,
-                  pageOffset + Math.min(renderedCount - 1, (overscanRowStopIndex + 1) * columnCount - 1)
-                )
-              }
-              if (!isPaged && !catalogWindow && hasMore && !loadMoreFailed && overscanRowStopIndex >= rowCount - 3) onLoadMore()
-            }}
-          >
-            {Cell}
-          </FixedSizeGrid>
+          <GridInnerHeight.Provider value={innerHeight}>
+            <FixedSizeGrid<ActressGridData>
+              ref={gridRef}
+              outerRef={outerRef}
+              outerElementType={VirtualGridViewport}
+              columnCount={columnCount}
+              columnWidth={columnStride}
+              rowCount={rowCount}
+              overscanRowCount={3}
+              rowHeight={rowHeight}
+              width={renderWidth}
+              height={renderHeight}
+              innerElementType={GridInner}
+              itemData={cellData}
+              itemKey={({ columnIndex, rowIndex, data }) => {
+                const index = data.pageOffset + rowIndex * data.columnCount + columnIndex
+                const actress = data.catalogWindow ? data.catalogWindow.getItem(index) : data.actresses[index]
+                return actress ? `actress:${actress.id}` : `placeholder:${index}`
+              }}
+              initialScrollTop={scrollTopRef.current}
+              onScroll={({ scrollTop }) => persistScroll(scrollTop)}
+              onItemsRendered={({ overscanRowStartIndex, overscanRowStopIndex }) => {
+                persistScroll(scrollTopRef.current, overscanRowStopIndex)
+                if (renderedCount > 0) {
+                  catalogWindow?.onVisibleRange(
+                    pageOffset + overscanRowStartIndex * columnCount,
+                    pageOffset + Math.min(renderedCount - 1, (overscanRowStopIndex + 1) * columnCount - 1)
+                  )
+                }
+                if (!isPaged && !catalogWindow && hasMore && !loadMoreFailed && overscanRowStopIndex >= rowCount - 3) onLoadMore()
+              }}
+            >
+              {ActressGridCell}
+            </FixedSizeGrid>
+          </GridInnerHeight.Provider>
         ) : null}
         <ScrollToTopButton
           visible={showScrollToTop}

@@ -17,6 +17,7 @@
 
 ## 实施与测量
 
+- [桌面缩略图加载对照](desktop-thumbnail-loading.md)记录切页、快速滚动、返回列表和模拟网络延迟下的表现与成本。
 - [实施记录](large-library-implementation-status.md)按批次追溯实际修改；[高频查询与扫描收尾](large-library-high-frequency-cleanup-results.md)记录 DF 范围。
 - [主审计](large-library-performance-audit.md)、[后台审计](large-library-background-audit.md)、[UI 审计](large-library-ui-audit.md)保留发现的原始上下文，不因后续局部改动而追溯改写数字。
 - [连续浏览](desktop-continuous-browsing.md)等专项报告说明相应功能及其测量边界。

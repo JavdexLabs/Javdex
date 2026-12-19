@@ -45,6 +45,34 @@ afterEach(() => {
 })
 
 describe('DisplayModeProvider', () => {
+  it('uses the last confirmed cover layout on the first render and reconciles it with settings', async (t) => {
+    const { DisplayModeProvider, useDisplayMode } = await import('./DisplayModeContext')
+    let display!: ReturnType<typeof useDisplayMode>
+    function Harness() { display = useDisplayMode(); return null }
+    const mount = async () => {
+      await act(async () => {
+        renderer?.unmount()
+        renderer = TestRenderer.create(<DisplayModeProvider><Harness /></DisplayModeProvider>)
+      })
+    }
+    await mount()
+    await act(async () => resolveSettings?.({ coverDisplayMode: 'landscape', coverSizePreset: 'lg' }))
+    t.mock.method(window.api.settings, 'update', async (value: object) => {
+      if ('coverDisplayMode' in value) throw new Error('write failed')
+      return value
+    })
+    await act(async () => {
+      await display.persistCoverSize('xl')
+      assert.equal(await display.persistCoverMode('portrait'), false)
+    })
+    await mount()
+    assert.equal(display.mode, 'landscape')
+    assert.equal(display.coverSize, 'xl')
+    await act(async () => resolveSettings?.({ coverDisplayMode: 'portrait', coverSizePreset: 'sm' }))
+    assert.equal(display.mode, 'portrait')
+    assert.equal(display.coverSize, 'sm')
+  })
+
   it('keeps a toolbar ratio chosen during startup and restores the saved ratio if a later write fails', async (t) => {
     const { DisplayModeProvider, useDisplayMode } = await import('./DisplayModeContext')
     storage.set('coverDisplayMode', 'landscape')

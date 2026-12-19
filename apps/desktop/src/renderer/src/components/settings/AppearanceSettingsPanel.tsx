@@ -297,11 +297,11 @@ export default function AppearanceSettingsPanel(props: AppearancePanelProps): JS
 const BADGE_OPTIONS: { key: keyof VideoBadgeSettings; title: string; description: string }[] = [
   { key: 'showVideoUnscrapedBadge', title: '未刮削', description: '标出尚未刮削的厂商影片' },
   { key: 'showVideoScrapeIssues', title: '刮削提醒', description: '显示待确认或刮削失败，优先显示待确认' },
-  { key: 'showVideoEditionBadges', title: '版本内容', description: '显示默认版的有码、无码或破解无码，另有破解版本时提示「有破解」' },
+  { key: 'showVideoEditionBadges', title: '版本内容', description: '仅显示默认播放版本的有码、无码、破解无码或流出标签' },
   { key: 'showVideoQualityBadge', title: '清晰度', description: '显示默认版的清晰度，各盘不同时显示「混合」' },
   { key: 'showVideoVrBadge', title: 'VR', description: '按默认播放版本显示 VR、VR180 或 VR360' },
-  { key: 'showVideoVersionCount', title: '版本数量', description: '有多个播放版本时显示数量，同一版本的分盘合并计数' },
-  { key: 'showVideoResourceTypeBadges', title: '资源类型', description: '优先显示主资源类型，更多类型以 +N 收起' }
+  { key: 'showVideoResourceTypeBadges', title: '资源类型', description: '仅显示主资源的类型' },
+  { key: 'showVideoVersionCount', title: '版本数量', description: '有多个播放版本时显示数量，同一版本的分盘合并计数' }
 ]
 
 function ThemeSettings({ settings, appearance, onAppearanceChange, onPatchSettings }: AppearancePanelProps): JSX.Element {

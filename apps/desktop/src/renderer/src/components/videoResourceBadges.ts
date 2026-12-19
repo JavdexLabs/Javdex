@@ -1,28 +1,7 @@
 import { playbackEditionLabel, vrProjectionLabel } from '@shared/playbackVersions'
 import type { VideoBadgeSettings } from '@shared/settingsTypes'
-import type { VideoCard, VideoResourceKind } from '@shared/videoTypes'
-import { VIDEO_RESOURCE_KIND_BADGE_LABELS } from './videoResourcePresentation'
-
-export interface VideoResourceBadgeSummary {
-  visible: Array<{ kind: VideoResourceKind; label: string }>
-  overflow: number
-  title: string
-}
-
-export function getVideoResourceBadgeSummary(
-  resourceKinds: VideoResourceKind[],
-  limit: 1 | 2 = 2
-): VideoResourceBadgeSummary {
-  const uniqueKinds = Array.from(new Set(resourceKinds))
-  return {
-    visible: uniqueKinds.slice(0, limit).map((kind) => ({
-      kind,
-      label: VIDEO_RESOURCE_KIND_BADGE_LABELS[kind]
-    })),
-    overflow: Math.max(0, uniqueKinds.length - limit),
-    title: uniqueKinds.map((kind) => VIDEO_RESOURCE_KIND_BADGE_LABELS[kind]).join('、')
-  }
-}
+import type { VideoCard } from '@shared/videoTypes'
+import { formatVideoQuality, VIDEO_RESOURCE_KIND_BADGE_LABELS } from './videoResourcePresentation'
 
 /** Match scanned, probed and manually entered labels without changing their display text. */
 export function isUhdQuality(quality: string): boolean {
@@ -52,17 +31,14 @@ export function videoCardBadges(video: VideoCard, settings: VideoBadgeSettings) 
   const status = scrapeBadge(video, settings)
   const showEdition = settings.showVideoEditionBadges && !video.personal && video.version_count !== 0
   const edition = showEdition ? playbackEditionLabel(video, video.default_edition) : undefined
-  const quality = settings.showVideoQualityBadge ? video.default_quality?.trim() : undefined
+  const quality = settings.showVideoQualityBadge ? formatVideoQuality(video.default_quality) : undefined
   const vr = settings.showVideoVrBadge ? vrProjectionLabel(video.default_projection) : undefined
-  const alternate = showEdition && video.has_other_decensored &&
-    video.original_censorship !== 'uncensored' && video.default_edition !== 'decensored'
   const count = settings.showVideoVersionCount && (video.version_count ?? 0) > 1 ? video.version_count : undefined
-  const resources = settings.showVideoResourceTypeBadges && video.resource_kinds?.length
-    ? getVideoResourceBadgeSummary(video.resource_kinds, count || alternate ? 1 : 2)
-    : undefined
+  const primaryKind = video.resource_kinds?.[0]
+  const resource = settings.showVideoResourceTypeBadges && primaryKind ? VIDEO_RESOURCE_KIND_BADGE_LABELS[primaryKind] : undefined
   const summary = [
-    status?.label, edition, quality, vr, alternate && '另有破解无码版',
-    count && `${count} 个版本`, resources && `资源类型：${resources.title}`
+    status?.label, edition, quality, vr,
+    count && `${count} 个版本`, resource && `资源类型：${resource}`
   ].filter(Boolean).join(' · ')
-  return { status, edition, quality, vr, alternate, count, resources, summary }
+  return { status, edition, quality, vr, count, resource, summary }
 }

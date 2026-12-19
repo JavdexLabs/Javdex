@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { ContinuousWindow } from '../hooks/useContinuousPage'
 import Button from './Button'
+import { GridImageProvider } from './GridImage'
 import sticky from './StickySurface.module.css'
 import styles from './ContinuousGrid.module.css'
 import { createBrowseAnchorMemory } from '../listView/browseWindow'
@@ -164,14 +165,14 @@ export default function ContinuousGrid<T>({ window: data, renderItem, itemKey, l
         if (top < scroller.scrollTop) scroller.scrollTop = top
         else if (top + rowHeight > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = top + rowHeight - scroller.clientHeight
       }}>
-      {indices.map(index => {
+      <GridImageProvider>{indices.map(index => {
         const item = data.getItem(index)
         return <div key={`${scope}:${index}`} data-item-key={item ? itemKey(item) : undefined} data-index={index} className={styles.cell} tabIndex={-1}
           onFocusCapture={() => setFocus({ index, pending: false, key: item ? itemKey(item) : focus?.index === index ? focus.key : undefined })}
           style={{ width, height: rowHeight - gap, left: index % columns * (width + gap), top: Math.floor(index / columns) * rowHeight }}>
           {item ? renderItem(item, index) : <div className={styles.placeholder} aria-label="正在加载" />}
         </div>
-      })}
+      })}</GridImageProvider>
       {data.loading && <span role="status">读取中…</span>}
       {!data.loading && !data.error && data.total === 0 && <span role="status">{emptyLabel}</span>}
     </div>

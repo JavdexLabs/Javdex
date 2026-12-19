@@ -5,7 +5,7 @@ import path from 'node:path'
 import { createServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import { chromium } from 'playwright-core'
-import { checkPersonalLibrary, checkRemoteLibraryCreation, checkSingleVersionEditor } from './css-module-migration/personal-library-check.mjs'
+import { checkPersonalLibrary, checkRemoteLibraryCreation, checkSingleVersionEditor, checkStudioLibraryCreation } from './css-module-migration/personal-library-check.mjs'
 import { checkLibraryToolbar } from './css-module-migration/library-toolbar-check.mjs'
 import { checkSettingsPage } from './css-module-migration/settings-page-check.mjs'
 import { installStableScreenshots } from './lib/stable-screenshot.mjs'
@@ -22,9 +22,10 @@ const stackContexts = [
     ({ name, videoPrefix: `/facet/${name}/${segment}/1`, back: `/facet/${name}/${segment}/1`, depth: 2 }))
 ]
 const surfaces = [
-  { name: 'home', route: '/', toolbar: '首页工具栏', method: 'home.load', ready: '近期添加', states: ['ready'] },
+  { name: 'home', scenario: 'home-startup', route: '/', toolbar: '首页工具栏', method: 'home.load', ready: '近期添加', states: ['ready'] },
   { name: 'search', route: '/search?q=FIX', toolbar: '搜索工具栏', ready: 'FIX-001', states: ['ready'] },
   { name: 'personalLibrary', scenario: 'personal', route: '/libraries/3', ready: '海岸公路 · 秋日旅行记录', states: ['ready'] },
+  { name: 'studioLibraryCreate', route: '/libraries/3', ready: 'FIX-001', states: ['ready'] },
   { name: 'remoteLibraryCreate', scenario: 'catalog-remote', route: '/libraries/3', ready: 'FIX-001', states: ['ready'] },
   { name: 'library', route: '/libraries/3', toolbar: '媒体库工具栏', search: '搜索', method: 'videos.list', ready: 'FIX-001', empty: '媒体库为空', error: '读取影片失败' },
   { name: 'actresses', route: '/actresses', toolbar: '演员工具栏', search: '搜索演员', method: 'actresses.listPage', ready: '样式验收演员 1：长名称', empty: '暂无演员数据', error: '演员列表加载失败' },
@@ -51,6 +52,7 @@ const surfaces = [
   { name: 'plugins', route: '/settings/plugins/video', ready: '暂无影片插件', states: ['ready'] },
   { name: 'plugins-installed', scenario: 'plugins-installed', route: '/settings/plugins/video', ready: '合成开发插件', states: ['ready'] },
   { name: 'librarySettings', route: '/settings/library/sources?library=3', ready: '尚未添加来源目录', states: ['ready'] },
+  { name: 'librarySettings-recognition', route: '/settings/library/recognition?library=3', ready: '版本识别', states: ['ready'] },
   ...[['general', '身份与侧栏显示'], ['scraping', '默认影片刮削器'], ['display', '媒体库列表默认值'], ['danger', '归档媒体库']].map(([tab, ready]) =>
     ({ name: `librarySettings-${tab}`, route: `/settings/library/${tab}?library=3`, ready, states: ['ready'] })),
   { name: 'actressPlugins', route: '/settings/plugins/actress', ready: '暂无演员插件', states: ['ready'] },
@@ -87,6 +89,31 @@ const surfaces = [
 const skippedSurfaces = new Set((process.env.JAVDEX_WHOLE_PAGE_SKIP ?? '').split(',').map(name => name.trim()).filter(Boolean))
 const requestedSurfaces = new Set((process.env.JAVDEX_WHOLE_PAGE ?? '').split(',').map(name => name.trim()).filter(Boolean))
 const themes = (process.env.JAVDEX_WHOLE_PAGE_THEMES ?? 'graphite,light').split(',')
+
+async function checkHomeLoading(page, id, screenshot) {
+  const shortcuts = page.getByRole('region', { name: '内置清单' })
+  await shortcuts.locator('[data-playlist-skeleton]').nth(2).waitFor()
+  await page.evaluate(() => document.fonts.ready)
+  const layout = () => page.locator(
+    '#home-discovery > *, #home-recent > *, [data-playlist-skeleton], [data-playlist-card]'
+  ).evaluateAll(nodes => nodes.map(node => {
+    const { x, y, width, height } = node.getBoundingClientRect()
+    return [x, y, width, height]
+  }))
+  const initial = await layout()
+  assert.equal(await page.locator('[data-video-card]').count(), 0)
+  assert.ok(await page.locator('[data-poster-skeleton]').count() >= 2)
+  await page.screenshot({ path: screenshot, caret: 'hide' })
+  await page.evaluate(() => window.fixtureHome.history())
+  await shortcuts.locator('[data-playlist-card]:nth-child(3)').waitFor()
+  assert.deepEqual(await layout(), initial, `${id}: history occupies the third slot`)
+  await page.evaluate(() => window.fixtureHome.shortcuts())
+  await shortcuts.locator('[data-playlist-card]').nth(2).waitFor()
+  await page.evaluate(() => window.fixtureHome.posters())
+  await page.locator('#home-recent [data-video-card]').first().waitFor()
+  assert.deepEqual(await layout(), initial, `${id}: home cards replace skeletons in place`)
+  assert.equal(await page.locator('[data-poster-skeleton], [data-playlist-skeleton]').count(), 0)
+}
 
 async function checkGlassChrome(page, titleBar, scope, surface, id) {
   const expected = await page.evaluate(() => {
@@ -153,7 +180,8 @@ try {
       const id = `${surface.name}-${width}-${theme}-${state}`
       try {
         await page.goto(`${base}?theme=${theme}&state=${state}&scenario=${surface.scenario ?? ''}#${surface.route}`)
-        await page.locator('aside nav').waitFor()
+        // The first route also waits for Vite to transform the desktop module graph.
+        await page.locator('aside nav').waitFor(results.length ? {} : { timeout: 45_000 })
         await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme)
         if (surface.method) await page.waitForFunction(method => window.fixtureCalls.some(call => call.name === method), surface.method)
         if (surface.search) {
@@ -279,6 +307,7 @@ try {
             await info.getByText('共 48 部', { exact: true }).waitFor()
           }
         }
+        if (surface.name === 'home') await checkHomeLoading(page, id, path.join(output, `${id}-loading.png`))
         if (theme.startsWith('glass-') && state === 'ready') await checkGlassChrome(page, titleBar, scope, surface, id)
         await page.screenshot({ path: path.join(output, `${id}.png`), caret: 'hide' })
         // Keep the independently discovered error-contract mismatch red-capable;
@@ -330,6 +359,7 @@ try {
         assert.deepEqual(errors, [], `${id}: browser exceptions`)
         if (surface.name === 'personalLibrary') await checkPersonalLibrary(page, path.join(output, `${id}-versions.png`))
         if (surface.name === 'remoteLibraryCreate') await checkRemoteLibraryCreation(page)
+        if (surface.name === 'studioLibraryCreate') await checkStudioLibraryCreation(page, path.join(output, id))
         if (surface.name === 'home') {
           if (!theme.startsWith('glass-')) {
             const [bar, search] = await Promise.all([titleBar.boundingBox(),

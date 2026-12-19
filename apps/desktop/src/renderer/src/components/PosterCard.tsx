@@ -5,6 +5,7 @@ import { moveMenuItemFocus } from '../lib/menuNavigation'
 import type { Video, VideoCard } from '@shared/videoTypes'
 import { assetUrl } from '../api'
 import { useDisplayMode } from './DisplayModeContext'
+import GridImage from './GridImage'
 import { useDismissOverlaysOnNavigate } from '../hooks/useDismissOverlaysOnNavigate'
 import { Camera, Ellipsis, Film, ListMinus, Pencil } from 'lucide-react'
 import FloatingLayer from './FloatingLayer'
@@ -14,8 +15,25 @@ import { UI_ICON } from './iconDefaults'
 import { isUhdQuality, videoCardBadges } from './videoResourceBadges'
 import BuiltinPlaylistButton from './BuiltinPlaylistButton'
 import styles from './PosterCard.module.css'
+import skeleton from './CardSkeleton.module.css'
 import CoverPlaceholder from './CoverPlaceholder'
 import CardSelectionButton from './CardSelectionButton'
+
+export function PosterCardSkeleton(): JSX.Element {
+  const { mode } = useDisplayMode()
+  return (
+    <div className={`${styles.root} ${skeleton.root}`} data-poster-skeleton aria-hidden="true">
+      <div className={styles.thumb} data-mode={mode} />
+      <div className={styles.meta}>
+        <div className={styles.codeRow}><span className={skeleton.short} /></div>
+        <div className={styles.title}>
+          <span className={skeleton.long} />
+          <span className={skeleton.medium} />
+        </div>
+      </div>
+    </div>
+  )
+}
 
 function formatCardReleaseDate(value: string | null | undefined): string | undefined {
   if (!value) return
@@ -81,9 +99,9 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
   const releaseDate = formatCardReleaseDate(video.release_date)
   const releaseDescription = releaseDate && `${video.personal ? '拍摄日期' : '发行日期'} ${releaseDate}`
   const identity = video.code || video.title || '影片 #' + video.id
-  const { status, edition, quality, vr, alternate, count, resources, summary } = videoCardBadges(video, videoBadges)
+  const { status, edition, quality, vr, count, resource, summary } = videoCardBadges(video, videoBadges)
   const hasPlayback = Boolean(edition || quality || vr)
-  const hasExtras = Boolean(alternate || count || resources)
+  const hasExtras = Boolean(count || resource)
   const [tallCover, setTallCover] = useState<string | null>(null)
   const [failedCover, setFailedCover] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -192,7 +210,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
         style={thumbHeight != null ? { height: thumbHeight } : undefined}
       >
         {cover && cover !== failedCover ? (
-          <img
+          <GridImage
             src={cover}
             alt=""
             loading="lazy"
@@ -209,28 +227,26 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
           <span aria-hidden className={styles.status} data-status={status.kind}>{status.label}</span>
         )}
         {(hasPlayback || hasExtras) && (
-          <div aria-hidden className={styles.badges}>
+          <div aria-hidden className={styles.badges} data-selectable={onToggleSelect ? true : undefined}>
             {hasPlayback && (
-              <span className={styles.band}>
-                {edition && <span>{edition}</span>}
-                {quality && (
-                  <span className={styles.quality} data-uhd={isUhdQuality(quality) || undefined}>
-                    {quality === '混合清晰度' ? '混合' : quality}
-                  </span>
-                )}
-                {vr && <span className={styles.vr}>{vr}</span>}
+              <span className={styles.group}>
+                <span className={styles.band}>
+                  {edition && <span>{edition}</span>}
+                  {quality && (
+                    <span className={styles.quality} data-uhd={isUhdQuality(quality) || undefined}>
+                      {quality === '混合清晰度' ? '混合' : quality}
+                    </span>
+                  )}
+                  {vr && <span className={styles.vr}>{vr}</span>}
+                </span>
               </span>
             )}
             {hasExtras && (
-              <span className={`${styles.band} ${styles.extras}`}>
-                {count && <span>{count} 版</span>}
-                {alternate && <span className={styles.alternate}>有破解</span>}
-                {resources && (
-                  <span className={styles.sources} data-long={(count ?? 0) > 9 || resources.visible[0].label.length > 2 || undefined}>
-                    <span>{resources.visible.map(item => item.label).join(' · ')}{resources.overflow > 0 && ` +${resources.overflow}`}</span>
-                    <span>{resources.visible.length + resources.overflow} 类</span>
-                  </span>
-                )}
+              <span className={styles.group}>
+                <span className={`${styles.band} ${styles.extras}`}>
+                  {count && <span>{count} 版</span>}
+                  {resource && <span>{resource}</span>}
+                </span>
               </span>
             )}
           </div>

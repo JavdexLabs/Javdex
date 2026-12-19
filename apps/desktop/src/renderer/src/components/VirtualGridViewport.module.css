@@ -2,3 +2,8 @@
   overflow: hidden auto;
   scrollbar-gutter: stable;
 }
+
+.inner {
+  position: relative;
+  width: 100%;
+}

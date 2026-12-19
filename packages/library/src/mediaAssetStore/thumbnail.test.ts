@@ -43,12 +43,13 @@ it('retains two decode slots until native work settles after cancellation', asyn
   })
   const abort = new AbortController()
   const first = createAssetThumbnail(input, 320, abort.signal)
-  const second = createAssetThumbnail(input, 320)
+  const largeSource = { dimensions: { width: 4000, height: 3000 } }
+  const second = createAssetThumbnail(input, 320, undefined, largeSource)
   let settled = false
   const rejected = assert.rejects(first, { name: 'AbortError' }).then(() => { settled = true })
   await started
   abort.abort()
-  const third = createAssetThumbnail(input, 640)
+  const third = createAssetThumbnail(input, 640, undefined, largeSource)
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(calls, 2)
   assert.equal(settled, false)

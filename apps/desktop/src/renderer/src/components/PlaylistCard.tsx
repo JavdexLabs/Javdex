@@ -1,6 +1,19 @@
 import type { PlaylistBrowseItem } from '@shared/playlistTypes'
 import PlaylistCover from './PlaylistCover'
 import styles from './PlaylistCard.module.css'
+import skeleton from './CardSkeleton.module.css'
+
+export function CompactPlaylistSkeleton(): JSX.Element {
+  return (
+    <div className={`${styles.root} ${skeleton.root}`} data-playlist-skeleton data-compact aria-hidden="true">
+      <div className={skeleton.square} />
+      <div className={styles.main}>
+        <div className={styles.name}><span className={skeleton.short} /></div>
+        <div className={styles.meta}><span className={skeleton.medium} /></div>
+      </div>
+    </div>
+  )
+}
 
 export default function PlaylistCard({ item, active, onOpen, compact = false }: {
   item: PlaylistBrowseItem & { local_kind?: 'recently_played' }

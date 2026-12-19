@@ -16,11 +16,6 @@
   height: 100%;
 }
 
-.inner {
-  position: relative;
-  width: 100%;
-}
-
 .cell {
   box-sizing: border-box;
 }

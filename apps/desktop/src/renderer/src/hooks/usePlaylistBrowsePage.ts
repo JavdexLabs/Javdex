@@ -16,6 +16,7 @@ export function useBuiltinPlaylists(search = '') {
   const recent = useRecentPlayback()
   const items = [...catalog.items].sort((a, b) => Number(b.system_kind === 'favorites') - Number(a.system_kind === 'favorites'))
   const history = recent.metadata
+  const recentLoading = Boolean(api.recentPlayback && !history && !recent.error)
   const filteredHistory = history && `${history.name} ${history.description}`.toLowerCase().includes(search.trim().toLowerCase()) ? history : null
   if (filteredHistory) items.push(filteredHistory)
 
@@ -28,7 +29,9 @@ export function useBuiltinPlaylists(search = '') {
   return {
     items,
     total: catalog.known && (!api.recentPlayback || history) ? catalog.total + (filteredHistory ? 1 : 0) : undefined,
-    loading: catalog.loading || Boolean(api.recentPlayback && !history && !recent.error),
+    loading: catalog.loading || recentLoading,
+    catalogLoading: catalog.loading,
+    recentLoading,
     error: catalog.error,
     reload,
     recentError: recent.error,

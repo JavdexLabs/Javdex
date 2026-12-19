@@ -322,6 +322,20 @@ function strictApi(object, prefix = '') {
     return strictApi(value, name)
   } })
 }
+if (scenario === 'home-startup') {
+  // Settle local history before the two catalog shortcuts, then release the two poster rows.
+  const hold = (group, method) => {
+    const read = group[method]
+    const { promise, resolve } = Promise.withResolvers()
+    group[method] = async (...args) => { await promise; return read(...args) }
+    return resolve
+  }
+  window.fixtureHome = {
+    history: hold(definitions.recentPlayback, 'metadata'),
+    shortcuts: hold(definitions.playlists, 'listPage'),
+    posters: hold(definitions.home, 'load')
+  }
+}
 if (scenario === 'personal') {
   const { preparePersonalLibrary } = await import('./personal-library-fixture.mjs')
   preparePersonalLibrary({ library, videos, videoDetail, definitions })

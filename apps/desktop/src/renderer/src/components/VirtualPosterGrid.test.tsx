@@ -55,7 +55,7 @@ it('syncs saved switches to mounted cards without leaking hidden labels or apply
     ...DEFAULT_SETTINGS, mediaAssetsResolvedPath: '', recoveryNotice: null,
     llmSecretStorage: { protection: 'unavailable', backend: 'test' }
   }
-  const film = { ...video(1), default_quality: '4K', resource_kinds: ['local' as const] }
+  const film: VideoCard = { ...video(1), default_quality: '4K', resource_kinds: ['local', 'direct', 'web'] }
   client = new QueryClient()
   let saved = false
   await act(async () => {
@@ -68,6 +68,8 @@ it('syncs saved switches to mounted cards without leaking hidden labels or apply
     </MemoryRouter></QueryClientProvider>, { createNodeMock: () => viewport })
   })
   const label = () => renderer!.root.findByProps({ 'data-video-card': true }).props['aria-label']
+  const badgeSettings = renderer!.root.findByProps({ title: '影片卡片标签' })
+  assert.deepEqual(badgeSettings.findAllByType('input').map(node => node.props['aria-label']).slice(-2), ['资源类型', '版本数量'])
   const toggle = async (name: string, checked: boolean) => {
     const control = renderer!.root.findAllByType('input').find(node => node.props['aria-label'] === name)!
     await act(async () => control.props.onChange({ target: { checked } }))
@@ -137,6 +139,28 @@ it('resizes film cards while keeping actress cards and columns stable at the sam
     assert.equal(title === '小封面' ? filmWidth() < standard : filmWidth() > standard, true)
     assert.deepEqual(actressLayout(), baseline)
   }
+})
+
+it('keeps the same avatar mounted across selection, row count and position changes', async () => {
+  const { default: ActressGrid } = await import('./VirtualActressGrid')
+  const actresses = Array.from({ length: 12 }, (_, id): ActressCard => ({
+    id, main_name: String(id), avatar_path: `avatars/${id}.jpg`, gender: 'female', scraped_status: 1, video_count: 1
+  }))
+  const noop = () => {}
+  const render = (items: ActressCard[], selectedIds = new Set<number>()) =>
+    <ActressGrid actresses={items} selectedIds={selectedIds} selectionMode={false} hasMore={false}
+      loadingMore={false} loadMoreFailed={false} onLoadMore={noop} onRetryLoadMore={noop}
+      onToggleSelect={noop} onOpen={noop} onDelete={noop} scrollMemoryKey="actresses:retain" />
+  await act(async () => {
+    renderer = TestRenderer.create(render(actresses.slice(0, 2)), { createNodeMock: () => viewport })
+  })
+  const avatar = () => renderer!.root.findAllByType('img').find(node => node.props.alt === '1')
+  const original = avatar()
+  assert.ok(original)
+  act(() => renderer!.update(render(actresses, new Set([1]))))
+  assert.equal(avatar(), original)
+  act(() => renderer!.update(render([actresses[1], actresses[0]])))
+  assert.equal(avatar(), original)
 })
 
 it('retains card buttons and open menus through parent updates, count changes and reordering', async () => {

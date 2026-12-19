@@ -43,7 +43,6 @@
 }
 
 .thumb {
-  container: poster / inline-size;
   position: relative;
   flex: 0 0 auto;
   align-self: stretch;
@@ -103,10 +102,6 @@
 
 .status,
 .band {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  padding: 3px 5px;
   border-radius: var(--radius-sm);
   background: var(--surface-poster-badge);
   color: var(--text-poster-badge);
@@ -114,11 +109,9 @@
     inset 0 0 0 1px var(--border-poster-badge),
     inset 0 1px 0 var(--highlight-poster-badge),
     0 1px 3px var(--shadow-media-base-color);
-  font-size: 10px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 12px;
-  white-space: nowrap;
 }
 
 .status,
@@ -129,8 +122,11 @@
 }
 
 .status {
-  top: 6px;
+  bottom: 6px;
   right: 6px;
+  padding: 3px 5px;
+  font-size: 10px;
+  white-space: nowrap;
   background: var(--surface-poster-unscraped);
   color: var(--text-poster-unscraped);
 }
@@ -149,30 +145,56 @@
   color: var(--text-poster-failed);
 }
 
-/* Two indivisible groups. The default version stays first as the bands wrap. */
+/* Keep both groups anchored when the selection button appears. */
 .badges {
+  container: poster-badges / inline-size;
   inset-inline: 6px;
-  bottom: 6px;
+  top: 5px;
   display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 3px;
+  column-gap: 3px;
 }
 
-.band {
+.badges[data-selectable] {
+  inset-inline-start: calc(var(--control-h-sm) + 12px);
+}
+
+.group {
   flex: none;
+  max-width: 100%;
+  text-align: right;
+  font-size: 10px;
+  line-height: 21px;
+}
+
+/* Keep each wrapped line's background, outline and corners independent. */
+.band {
+  padding-block: 2px;
+  box-decoration-break: clone;
+}
+
+.band > :where(span) {
+  display: inline-block;
+  padding-inline: 5px;
+  vertical-align: -1px;
   overflow: hidden;
+  white-space: nowrap;
 }
 
 .band > :where(span + span) {
-  padding-left: 5px;
-  margin-left: 4px;
   box-shadow: inset 1px 0 var(--border-poster-badge);
 }
 
 .quality {
   color: var(--text-poster-quality);
-  overflow: hidden;
+  max-width: 100%;
   text-overflow: ellipsis;
+}
+
+.quality:has(+ .vr) {
+  max-width: calc(100% - 2.5em);
 }
 
 .quality[data-uhd] {
@@ -187,35 +209,27 @@
   color: var(--text-poster-secondary);
 }
 
-.alternate {
-  color: var(--text-poster-alternate);
-}
-
-.sources > :last-child {
-  display: none;
-}
-
-@container poster (width < 158px) {
-  .sources:where([data-long]):nth-child(3) > :first-child { display: none; }
-  .sources:where([data-long]):nth-child(3) > :last-child { display: inline; }
-}
-
-@container poster (width < 128px) {
-  .band {
-    padding-inline: 3px;
+@container poster-badges (width < 116px) {
+  .group {
     font-size: 9px;
   }
 
-  .band > :where(span + span) {
-    padding-left: 3px;
-    margin-left: 2px;
+  .band {
+    padding-block: 3px;
   }
 
-  .sources:nth-child(3) > :first-child { display: none; }
-  .sources:nth-child(3) > :last-child { display: inline; }
+  .band > :where(span) {
+    padding-inline: 3px;
+  }
 }
 
-.thumb:has(> .actions) > .badges {
+@container poster-badges (width < 92px) {
+  .band > :where(span + span) {
+    box-shadow: none;
+  }
+}
+
+.thumb:has(> .actions) > .status {
   opacity: calc(1 - var(--card-action-opacity, 0));
 }
 
@@ -363,6 +377,7 @@
 .codeRow {
   display: flex;
   align-items: baseline;
+  min-height: 1lh;
   font-size: 11px;
   margin-bottom: 2px;
 }

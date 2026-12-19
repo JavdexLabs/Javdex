@@ -31,6 +31,8 @@ interface DisplayModeCtx {
 }
 
 const LEGACY_STORAGE_KEY = 'coverDisplayMode'
+const COVER_MODE_HINT = 'desktopCoverMode'
+const COVER_SIZE_HINT = 'desktopCoverSize'
 
 const Ctx = createContext<DisplayModeCtx>({
   mode: 'portrait',
@@ -50,43 +52,56 @@ export function useDisplayMode(): DisplayModeCtx {
   return useContext(Ctx)
 }
 
+function readLayoutHint(key: string): string | null {
+  try { return localStorage.getItem(key) } catch { return null }
+}
+
 function readLegacyCoverMode(): CoverMode | null {
-  if (typeof localStorage === 'undefined') return null
-  const value = localStorage.getItem(LEGACY_STORAGE_KEY)
+  const value = readLayoutHint(LEGACY_STORAGE_KEY)
   if (value === 'landscape' || value === 'portrait') return value
   return null
 }
 
 function clearLegacyCoverMode(): void {
-  if (typeof localStorage !== 'undefined') {
-    localStorage.removeItem(LEGACY_STORAGE_KEY)
-  }
+  try { localStorage.removeItem(LEGACY_STORAGE_KEY) } catch { /* Storage is optional. */ }
 }
 
-function useSavedPreference<T>(initial: T | (() => T), save: (value: T) => Promise<T>, onError?: (cause: unknown) => void) {
+function useSavedPreference<T>(
+  initial: T | (() => T),
+  save: (value: T) => Promise<T>,
+  onError?: (cause: unknown) => void,
+  layoutHint?: string
+) {
   const [value, render] = useState(initial)
   const revision = useRef(0)
   const visibleRevision = useRef(0)
   const confirmed = useRef({ revision: 0, value })
+  const confirm = useCallback((revision: number, value: T) => {
+    confirmed.current = { revision, value }
+    // Only confirmed dimensions seed the next first paint. Settings remain authoritative.
+    if (layoutHint) {
+      try { localStorage.setItem(layoutHint, String(value)) } catch { /* Storage is optional. */ }
+    }
+  }, [layoutHint])
   const load = useCallback((next: T) => {
     if (confirmed.current.revision === 0) {
-      confirmed.current.value = next
+      confirm(0, next)
       if (visibleRevision.current === 0) render(next)
     }
     return revision.current === 0
-  }, [])
+  }, [confirm])
   const set = useCallback((next: T) => {
-    confirmed.current = { revision: ++revision.current, value: next }
+    confirm(++revision.current, next)
     visibleRevision.current = revision.current
     render(next)
-  }, [])
+  }, [confirm])
   const persist = useCallback(async (next: T) => {
     const request = ++revision.current
     visibleRevision.current = request
     render(next)
     try {
       const saved = await save(next)
-      if (request > confirmed.current.revision) confirmed.current = { revision: request, value: saved }
+      if (request > confirmed.current.revision) confirm(request, saved)
       if (request >= visibleRevision.current) {
         visibleRevision.current = request
         render(saved)
@@ -100,7 +115,7 @@ function useSavedPreference<T>(initial: T | (() => T), save: (value: T) => Promi
       }
       return false
     }
-  }, [save, onError])
+  }, [confirm, save, onError])
   return [value, set, load, persist] as const
 }
 
@@ -124,8 +139,11 @@ export function DisplayModeProvider({ children }: { children: ReactNode }): JSX.
     toast.show(`封面设置保存失败：${cause instanceof Error ? cause.message : String(cause)}`, 'error')
   }, [toast])
   const [applicationMode, , loadCoverMode, persistCoverMode] = useSavedPreference<CoverMode>(
-    () => readLegacyCoverMode() ?? 'portrait', saveCoverMode, reportCoverError)
-  const [coverSize, , loadCoverSize, persistCoverSize] = useSavedPreference<CoverSizePreset>('md', saveCoverSize, reportCoverError)
+    () => readLegacyCoverMode() ?? normalizeCoverDisplayMode(readLayoutHint(COVER_MODE_HINT)),
+    saveCoverMode, reportCoverError, COVER_MODE_HINT)
+  const [coverSize, , loadCoverSize, persistCoverSize] = useSavedPreference<CoverSizePreset>(
+    () => normalizeCoverSizePreset(readLayoutHint(COVER_SIZE_HINT)),
+    saveCoverSize, reportCoverError, COVER_SIZE_HINT)
   const [listPageSize, setListPageSize, loadPageSize, persistListPageSize] = useSavedPreference<ListPageSize>(100, savePageSize)
   const [listLoadMode, setListLoadModeState] = useState<ListLoadMode>('scroll')
   const [badgeOverrides, setBadgeOverrides] = useState<Partial<VideoBadgeSettings>>({})

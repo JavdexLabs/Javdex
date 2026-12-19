@@ -34,7 +34,10 @@ interface ImageInspectionCacheEntry extends ImageAssetSignature {
   inspection: ImageAssetInspection
 }
 
-const MAX_ENTRIES = 256
+const MAX_INSPECTIONS = 256
+// A few screens of small thumbnails used to hit the item limit long
+// before the shared byte budget, forcing a fresh resize on return.
+const MAX_ASSET_ENTRIES = 1024
 const MAX_BYTES = 96 * 1024 * 1024
 
 const cache = new Map<string, CacheEntry>()
@@ -53,7 +56,7 @@ function evictOne(): void {
 }
 
 function trim(): void {
-  while (cache.size > MAX_ENTRIES || totalBytes > MAX_BYTES) {
+  while (cache.size > MAX_ASSET_ENTRIES || totalBytes > MAX_BYTES) {
     if (cache.size === 0) break
     evictOne()
   }
@@ -110,7 +113,7 @@ export function getOrLoadImageInspection(
   const inspection = load()
   imageInspectionCache.delete(relPath)
   imageInspectionCache.set(relPath, { ...signature, inspection })
-  while (imageInspectionCache.size > MAX_ENTRIES) {
+  while (imageInspectionCache.size > MAX_INSPECTIONS) {
     const oldest = imageInspectionCache.keys().next().value as string | undefined
     if (!oldest) break
     imageInspectionCache.delete(oldest)

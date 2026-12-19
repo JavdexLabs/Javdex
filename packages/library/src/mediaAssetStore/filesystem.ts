@@ -123,8 +123,7 @@ export async function readAssetForServeAsync(
     const { mime, dimensions } = await inspectServedImageHeader(image.body, signal)
     image.mime = mime
     if (size !== undefined) {
-      const posterSource = crop === 'right-poster' ? dimensions : undefined
-      image = { body: await createAssetThumbnail(image.body, size, signal, posterSource), mime: 'image/webp' }
+      image = { body: await createAssetThumbnail(image.body, size, signal, { dimensions, crop }), mime: 'image/webp' }
     }
     const after = await readAssetSignature(abs)
     signal?.throwIfAborted()

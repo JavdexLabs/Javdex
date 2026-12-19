@@ -15,6 +15,23 @@ afterEach(() => {
 })
 
 describe('remoteImageDiskCache', () => {
+  it('batches read touches into the next index change and keeps LRU order on reopen', (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-imgcache-'))
+    roots.push(root)
+    const options = { userDataPath: root, catalogId: 'catalog', maxEntries: 3 }
+    const cache = openRemoteImageDiskCache(options)
+    cache.set('a.jpg', 'image/jpeg', Buffer.from('a'), 640)
+    cache.set('b.jpg', 'image/jpeg', Buffer.from('b'), 640)
+    const writes = t.mock.method(fs, 'writeFileSync')
+    assert.equal(cache.get('a.jpg', 640)?.body.toString(), 'a')
+    assert.equal(writes.mock.callCount(), 0)
+    cache.set('c.jpg', 'image/jpeg', Buffer.from('c'), 640)
+    const reopened = openRemoteImageDiskCache(options)
+    reopened.set('d.jpg', 'image/jpeg', Buffer.from('d'), 640)
+    assert.equal(reopened.get('b.jpg', 640), null)
+    assert.equal(reopened.get('a.jpg', 640)?.body.toString(), 'a')
+  })
+
   it('hits after a write, isolates catalogs, and evicts the least recently used entry', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-s11-imgcache-'))
     roots.push(root)

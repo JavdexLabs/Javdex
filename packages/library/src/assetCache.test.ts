@@ -47,7 +47,7 @@ describe('asset byte cache', () => {
   })
 
   it('enforces the entry cap while retaining recently read and replaced entries', () => {
-    for (let i = 0; i < 256; i++) setCachedAsset(String(i), byteSignature, Buffer.from('a'), 'image/png')
+    for (let i = 0; i < 1024; i++) setCachedAsset(String(i), byteSignature, Buffer.from('a'), 'image/png')
     getCachedAsset('0', byteSignature)
     setCachedAsset('1', byteSignature, Buffer.from('b'), 'image/png')
     setCachedAsset('new', byteSignature, Buffer.from('c'), 'image/png')

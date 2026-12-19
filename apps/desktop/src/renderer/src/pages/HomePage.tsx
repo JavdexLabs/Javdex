@@ -20,7 +20,7 @@ import Button from '../components/Button'
 import EmptyState from '../components/EmptyState'
 import ListToolbar from '../components/ListToolbar'
 import ListSurface from '../components/ListSurface'
-import PosterCard from '../components/PosterCard'
+import PosterCard, { PosterCardSkeleton } from '../components/PosterCard'
 import VirtualPosterGrid from '../components/VirtualPosterGrid'
 import { useDisplayMode } from '../components/DisplayModeContext'
 import BuiltinPlaylistSection from '../components/BuiltinPlaylistSection'
@@ -42,19 +42,20 @@ import { HOME_GLOBAL_SEARCH_ID } from '../globalSearchShortcut'
 import type { HomeSnapshot, ScopedVideo } from '@shared/catalogTypes'
 
 const HOME_SEARCH_PAGE_SIZE = 120
+const HOME_SECTION_LIMIT = 12
 
 function HomeBuiltinPlaylists(): JSX.Element {
   const lists = useBuiltinPlaylists()
   const navigate = useNavigate()
   const detailOpen = Boolean(useMatch(ROUTE_MATCH.homeVideoOpen))
   useListSurfaceRefetch(detailOpen, lists.reload)
-  return <BuiltinPlaylistSection lists={lists} onOpen={id => navigate(playlistDetailPath(id))} />
+  return <BuiltinPlaylistSection lists={lists} reserveSlots onOpen={id => navigate(playlistDetailPath(id))} />
 }
 
 interface HomePosterSectionProps {
   id: string
   title: string
-  videos: ScopedVideo[]
+  videos: ScopedVideo[] | undefined
   expanded: boolean
   onToggle: () => void
   actions?: ReactNode
@@ -67,7 +68,8 @@ function HomePosterSection({
   const { mode, coverSize } = useDisplayMode()
   const gridRef = useRef<HTMLDivElement>(null)
   const [columns, setColumns] = useState(1)
-  const hasVideos = videos.length > 0
+  const loading = videos === undefined
+  const showGrid = loading || videos.length > 0
 
   useLayoutEffect(() => {
     const grid = gridRef.current
@@ -78,14 +80,14 @@ function HomePosterSection({
     const observer = new ResizeObserver(measure)
     observer.observe(grid)
     return () => observer.disconnect()
-  }, [hasVideos, mode, coverSize])
+  }, [showGrid, mode, coverSize])
 
   return (
-    <section className={styles.section} aria-labelledby={`${id}-title`}>
+    <section className={styles.section} aria-labelledby={`${id}-title`} aria-busy={loading || undefined}>
       <div className={styles.sectionHeader}>
         <h2 className={styles.sectionTitle} id={`${id}-title`}>{title}</h2>
         <div className={styles.sectionActions}>
-          {videos.length > columns && (
+          {videos && videos.length > columns && (
             <Button size="sm" variant="ghost" aria-expanded={expanded} aria-controls={id} onClick={onToggle}>
               {expanded ? '收起' : '展开全部'}
             </Button>
@@ -93,11 +95,14 @@ function HomePosterSection({
           {actions}
         </div>
       </div>
-      {hasVideos ? (
-        <div id={id} ref={gridRef} className={styles.posterGrid} data-cover-mode={mode} data-cover-size={coverSize}>
-          {videos.slice(0, expanded ? undefined : columns).map(video => (
-            <PosterCard builtinActions="watch" key={video.id} video={video} detailLibraryId={video.preferredLibraryId} />
-          ))}
+      {showGrid ? (
+        <div id={id} ref={gridRef} className={styles.posterGrid} data-cover-mode={mode} data-cover-size={coverSize}
+          role={loading ? 'status' : undefined} aria-label={loading ? `正在加载${title}…` : undefined}>
+          {loading
+            ? Array.from({ length: Math.min(columns, HOME_SECTION_LIMIT) }, (_, i) => <PosterCardSkeleton key={i} />)
+            : videos.slice(0, expanded ? undefined : columns).map(video => (
+              <PosterCard builtinActions="watch" key={video.id} video={video} detailLibraryId={video.preferredLibraryId} />
+            ))}
         </div>
       ) : empty}
     </section>
@@ -119,7 +124,7 @@ let activeDiscovery = {
 }
 
 async function loadHomeSnapshot(seed: string): Promise<HomeSnapshot> {
-  const snapshot = await api.home.load({ seed, recentLimit: 12, discoveryLimit: 12 })
+  const snapshot = await api.home.load({ seed, recentLimit: HOME_SECTION_LIMIT, discoveryLimit: HOME_SECTION_LIMIT })
   if (seed !== activeDiscovery.seed) return snapshot
 
   activeDiscovery.videos ??= snapshot.discovery
@@ -156,6 +161,7 @@ export default function HomePage(): JSX.Element {
   const homeQuery = useQuery({
     queryKey: homeKeys.snapshot(seed),
     queryFn: () => loadHomeSnapshot(seed),
+    placeholderData: previous => previous,
     staleTime: 30_000,
     gcTime: 0
   })
@@ -284,9 +290,7 @@ export default function HomePage(): JSX.Element {
           showScrollToTop={scroll.showScrollToTop}
           onScrollToTop={scroll.scrollToTop}
         >
-          {homeQuery.isLoading ? (
-            <EmptyState loading title="正在整理首页…" />
-          ) : homeQuery.isError ? (
+          {homeQuery.isError ? (
             <EmptyState
               icon={<LibraryBig {...UI_ICON_SM} aria-hidden />}
               title="首页暂时无法加载"
@@ -312,15 +316,15 @@ export default function HomePage(): JSX.Element {
                 </Button>
               )}
             </EmptyState>
-          ) : snapshot ? (
+          ) : (
             <>
               <HomePosterSection
                 id="home-discovery"
                 title="随机发现"
-                videos={snapshot.discovery}
+                videos={snapshot?.discovery}
                 expanded={discoveryExpanded}
                 onToggle={() => setDiscoveryExpanded(value => !value)}
-                actions={(snapshot.discovery.length > 0 || hasDiscoverySource) && (
+                actions={(!snapshot || snapshot.discovery.length > 0 || hasDiscoverySource) && (
                   <Button size="sm" disabled={homeQuery.isFetching} onClick={refreshDiscovery}>
                     <RefreshCw {...UI_ICON_SM} aria-hidden />
                     换一批
@@ -337,13 +341,13 @@ export default function HomePage(): JSX.Element {
               <HomePosterSection
                 id="home-recent"
                 title="近期添加"
-                videos={snapshot.recent}
+                videos={snapshot?.recent}
                 expanded={recentExpanded}
                 onToggle={() => setRecentExpanded(value => !value)}
                 empty={<EmptyState variant="compact" title="还没有近期添加" />}
               />
             </>
-          ) : null}
+          )}
           <HomeBuiltinPlaylists />
         </ListSurface>
       )}

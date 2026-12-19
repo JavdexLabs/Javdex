@@ -114,9 +114,10 @@ export function openRemoteImageDiskCache(options: RemoteImageDiskCacheOptions): 
           persist()
           return null
         }
+        // The next mutation persists all touches together. Avoid a synchronous
+        // rewrite of the entire index on every image in a cached grid.
         entry.atime = touch()
-        persist()
-        return { body: Buffer.from(body), mime: entry.mime }
+        return { body, mime: entry.mime }
       } catch {
         drop(key)
         persist()

@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react'
 import FallbackCoverBadge from './FallbackCoverBadge'
+import GridImage from './GridImage'
 import styles from './FacetCard.module.css'
 
 interface Props {
@@ -51,7 +52,7 @@ export default function FacetCard({
       >
         <div className={styles.thumb} data-kind={kind}>
           {imageUrl ? (
-            <img src={imageUrl} alt="" loading="lazy" />
+            <GridImage src={imageUrl} alt="" loading="lazy" />
           ) : (
             <span className={styles.placeholder} aria-hidden>{placeholder}</span>
           )}

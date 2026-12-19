@@ -1,0 +1,35 @@
+.root {
+  --skeleton-fill: color-mix(in srgb, var(--text-muted) 18%, transparent);
+
+  pointer-events: none;
+  user-select: none;
+}
+
+.square {
+  aspect-ratio: 1;
+  border-radius: var(--radius-sm);
+  background: var(--skeleton-fill);
+}
+
+/* Reserve the full line box even though the visible bar is thinner. */
+.short,
+.medium,
+.long {
+  display: flex;
+  align-items: center;
+  height: 1lh;
+}
+
+.short { width: 38%; }
+.medium { width: 64%; }
+.long { width: 92%; }
+
+.short::before,
+.medium::before,
+.long::before {
+  content: '';
+  width: 100%;
+  height: 0.7em;
+  border-radius: var(--radius-sm);
+  background: var(--skeleton-fill);
+}

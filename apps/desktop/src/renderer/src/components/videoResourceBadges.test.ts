@@ -2,9 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { DEFAULT_VIDEO_BADGES } from '@shared/settingsTypes'
 import type { VideoCard } from '@shared/videoTypes'
-import {
-  getVideoResourceBadgeSummary, isUhdQuality, videoCardBadges
-} from './videoResourceBadges'
+import { isUhdQuality, videoCardBadges } from './videoResourceBadges'
 import {
   VIDEO_RESOURCE_FILTER_LABELS,
   VIDEO_RESOURCE_KIND_LABELS
@@ -20,10 +18,10 @@ describe('poster badge policy', () => {
 
   it('shows the exact VR angle of the default version and respects the VR toggle', () => {
     for (const [projection, label] of [['vr', 'VR'], ['vr180', 'VR180'], ['vr360', 'VR360']] as const) {
-      const card = { ...video, has_other_decensored: false, default_projection: projection }
+      const card = { ...video, default_projection: projection }
       assert.equal(videoCardBadges(card, defaults).vr, label)
-      assert.equal(videoCardBadges(card, defaults).summary, '未刮削 · 有码 · 1080p · ' + label)
-      assert.equal(videoCardBadges(card, { ...defaults, showVideoVrBadge: false }).summary, '未刮削 · 有码 · 1080p')
+      assert.equal(videoCardBadges(card, defaults).summary, '未刮削 · 有码 · 1080P · ' + label)
+      assert.equal(videoCardBadges(card, { ...defaults, showVideoVrBadge: false }).summary, '未刮削 · 有码 · 1080P')
     }
   })
 
@@ -34,6 +32,16 @@ describe('poster badge policy', () => {
     }
     for (const label of ['480p', '720p', '1080p', '1440P', '2K', '2.7K', '1920×1080', '混合清晰度', 'HDR10', '4000kbps', '']) {
       assert.equal(isUhdQuality(label), false, label)
+    }
+  })
+
+  it('uppercases quality on the card and in its summary without changing the original label', () => {
+    for (const [raw, expected] of [['720p', '720P'], ['1080p', '1080P'], [' 4k hdr ', '4K HDR'], ['混合清晰度', '混合清晰度']]) {
+      const card = { ...video, default_quality: raw }
+      const badges = videoCardBadges(card, defaults)
+      assert.equal(badges.quality, expected)
+      assert.equal(badges.summary, `未刮削 · 有码 · ${expected} · VR`)
+      assert.equal(card.default_quality, raw)
     }
   })
 
@@ -52,12 +60,21 @@ describe('poster badge policy', () => {
 
   it('uses just the default edition and suppresses studio labels on personal films', () => {
     const decensored = { ...video, default_edition: 'decensored' }
-    assert.equal(videoCardBadges(decensored, defaults).summary, '未刮削 · 破解无码 · 1080p · VR')
+    assert.equal(videoCardBadges(decensored, defaults).summary, '未刮削 · 破解无码 · 1080P · VR')
     assert.equal(videoCardBadges({ ...video, original_censorship: 'uncensored' }, defaults).edition, '无码')
     assert.equal(videoCardBadges({ ...video, default_edition: null }, defaults).edition, undefined)
     const personal = { ...decensored, personal: true, has_pending_scrape: true }
-    assert.equal(videoCardBadges(personal, defaults).summary, '1080p · VR')
+    assert.equal(videoCardBadges(personal, defaults).summary, '1080P · VR')
     assert.equal(videoCardBadges({ ...personal, version_count: 1, default_quality: ' ', default_projection: 'flat' }, defaults).summary, '')
+  })
+
+  it('ignores other editions in card labels and summaries even when a leaked version exists', () => {
+    const both = { ...video, has_other_leaked: true }
+    assert.equal(videoCardBadges(both, defaults).summary, '未刮削 · 有码 · 1080P · VR')
+    assert.equal(videoCardBadges({ ...both, default_edition: 'leaked' }, defaults).summary, '未刮削 · 流出 · 1080P · VR')
+    assert.equal(videoCardBadges({ ...both, default_edition: 'decensored' }, defaults).summary, '未刮削 · 破解无码 · 1080P · VR')
+    assert.equal(videoCardBadges({ ...both, default_edition: null }, defaults).summary, '未刮削 · 1080P · VR')
+    assert.equal(videoCardBadges(both, { ...defaults, showVideoEditionBadges: false }).summary, '未刮削 · 1080P · VR')
   })
 
   it('only shows the version count when enabled and there are multiple versions', () => {
@@ -67,39 +84,25 @@ describe('poster badge policy', () => {
     assert.equal(videoCardBadges({ ...video, version_count: 1 }, enabled).count, undefined)
   })
 
-  it('keeps hidden types out of the complete summary, including alternate edition hints', () => {
-    const on = { ...defaults, showVideoResourceTypeBadges: true }
-    assert.equal(videoCardBadges(video, on).resources?.overflow, 1)
-    assert.equal(videoCardBadges(video, defaults).summary, '未刮削 · 有码 · 1080p · VR · 另有破解无码版')
-    const hidden = { ...on, showVideoUnscrapedBadge: false, showVideoEditionBadges: false,
-      showVideoQualityBadge: false, showVideoVrBadge: false, showVideoVersionCount: false }
-    assert.equal(videoCardBadges(video, hidden).summary, '资源类型：本地、直链')
-    assert.equal(videoCardBadges(video, hidden).resources?.overflow, 0)
-    assert.equal(videoCardBadges(video, { ...hidden, showVideoResourceTypeBadges: false }).summary, '')
-  })
-})
-
-describe('video resource card badges', () => {
-  it('keeps primary-first order, deduplicates kinds, and limits visible labels to two', () => {
-    assert.deepEqual(
-      getVideoResourceBadgeSummary(['web', 'local', 'direct', 'web', 'magnet']),
-      {
-        visible: [
-          { kind: 'web', label: '网页' },
-          { kind: 'local', label: '本地' }
-        ],
-        overflow: 2,
-        title: '网页、本地、直链、Magnet'
-      }
-    )
+  it('shows only the primary resource in the badge and summary regardless of the version count', () => {
+    const enabled = { ...defaults, showVideoResourceTypeBadges: true }
+    const card: VideoCard = { ...video, resource_kinds: ['web', 'local', 'direct', 'magnet'] }
+    const badges = videoCardBadges(card, enabled)
+    assert.equal(badges.resource, '网页')
+    assert.equal(badges.summary, '未刮削 · 有码 · 1080P · VR · 资源类型：网页')
+    const withCount = videoCardBadges(card, { ...enabled, showVideoVersionCount: true })
+    assert.equal(withCount.resource, '网页')
+    assert.equal(withCount.summary, '未刮削 · 有码 · 1080P · VR · 2 个版本 · 资源类型：网页')
   })
 
-  it('returns no card decoration when a video has no resources', () => {
-    assert.deepEqual(getVideoResourceBadgeSummary([]), {
-      visible: [],
-      overflow: 0,
-      title: ''
-    })
+  it('omits the resource badge and summary when disabled or no resource is available', () => {
+    const enabled = { ...defaults, showVideoResourceTypeBadges: true }
+    assert.equal(videoCardBadges(video, defaults).resource, undefined)
+    for (const resource_kinds of [[], undefined]) {
+      const badges = videoCardBadges({ ...video, resource_kinds }, enabled)
+      assert.equal(badges.resource, undefined)
+      assert.equal(badges.summary, '未刮削 · 有码 · 1080P · VR')
+    }
   })
 
   it('shares full resource labels across detail and filter surfaces', () => {

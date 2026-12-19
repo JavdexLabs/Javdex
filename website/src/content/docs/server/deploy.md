@@ -24,7 +24,7 @@ flowchart TB
 
   subgraph HostVolumes["宿主机数据卷挂载 (Volumes)"]
     DataVol["/data 卷 (持久化数据)<br/>library.db, media_assets, instance.lock<br/>⚠️ 必须为本地文件系统 (严禁 NFS/SMB/FUSE)"]
-    ProgVol["/program 卷 (托管程序卷)<br/>.javdex-program, TLS证书, release闭包<br/>⚠️ 0.9.x 必须挂载独立持久卷"]
+    ProgVol["/program 卷 (托管程序卷)<br/>.javdex-program, TLS证书, release闭包<br/>⚠️ 0.9.0 及以上必须挂载独立持久卷"]
     MediaVol["/media 卷 (影片资源目录)<br/>挂载你的电影文件夹 (:rw 读写权限)"]
     ConfigVol["/config/server.json (只读配置文件)"]
   end
@@ -51,7 +51,7 @@ Javdex 在服务端底层使用 SQLite WAL 高性能并发模式。网络文件�
 
 ### 媒体目录权限要求（`:rw` 读写挂载）
 - `/media` 下的各个视频目录在 Docker 中必须以读写模式挂载（`:rw`）。
-- 扫描器在初次建库时，需要在每个媒体库根目录写入一个微小的 `.javdex-root` 标识文件以追踪设备身份；如果后续需要执行 NFO 导出或文件重命名，同样需要写权限。
+- 扫描器在初次建库时，需要在每个媒体库根目录写入一个微小的 `.javdex-root` 标识文件以追踪设备身份；若后续执行 NFO 导出、文件重命名，或通过桌面端为远程影片／STRM 生成 AI 字幕与关联外挂字幕（成品与副本会写入服务器对应片源同目录），同样需要写权限。
 
 ### 用户权限匹配（UID / GID）
 - 容器内的业务进程默认降权至 UID `1000`、GID `1000`（`node:node`）运行。

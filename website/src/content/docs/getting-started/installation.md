@@ -23,8 +23,8 @@ Javdex 桌面端支持 64 位 Windows、macOS（Apple Silicon 与 Intel 芯片�
 2. 点击出现的 **“仍要运行（Run anyway）”** 按钮即可正常启动。
 
 ### 3. 播放器图形渲染与 GPU 驱动
-- Javdex 的内置播放器使用 `libmpv` 解码，三平台统一以视频元素呈现原生解码画面（Windows 使用 ANGLE／D3D11 直接硬解与共享输出）。默认自动模式优先 GPU；图形初始化、自检或可检测运行故障后受控恢复到 CPU。在「此电脑」中可选择自动／GPU／CPU 兼容模式，重新打开影片后生效。
-- 若需使用本地 AI 字幕与翻译加速，Windows 的 NVIDIA 运行库使用 **CUDA 12.4**，Linux x64 构建使用 **CUDA 12.8**，需要相容驱动；也可选择驱动支持的 **Vulkan** 后端。加速运行库由应用按需下载，不需要安装完整 CUDA 开发工具包。
+- Javdex 的内置播放器使用 `libmpv` 解码，三平台统一以视频元素呈现原生解码画面（Windows 使用 ANGLE／D3D11 直接硬解与共享输出）。默认自动模式优先 GPU；图形初始化、自检或可检测运行故障后受控恢复到 CPU。在「设置 → 存储与导出 → 播放器」中可选择自动／GPU／CPU 兼容模式，重新打开影片后生效。
+- 若需使用本地 AI 字幕与翻译加速，Windows x64 新配置默认使用 **Haas-ja-v1.0 Q4_K**（支持 CPU 与 Vulkan，引擎包自带 Vulkan Loader，NVIDIA 独显使用暂存缓冲区减轻加载卡顿）与 **Hy-MT3 7B Q4_K_M**（另提供轻量 **Hy-MT3-1.8B**）；文本翻译与 Whisper 支持 **CUDA 12.4** 或 **Vulkan** 后端，加速运行库由应用按需下载，不需要安装完整 CUDA 开发工具包。
 
 ---
 
@@ -50,8 +50,9 @@ xattr -dr com.apple.quarantine /Applications/Javdex.app
 
 ### 3. 系统版本与 AI 运行库要求
 - **内置原生播放**：支持 **macOS 12.0+ (Monterey 及更高版本)**。
-- **本地 AI 字幕与模型推理**：必须使用 **macOS 13.3+ (Ventura 及更高版本)**（内核版本 `Darwin >= 22.4`）。
-  - `whisper-cli` 和 `ffmpeg`／`ffprobe` 从 Javdex Runtime 固定发行按需下载，不再随主安装包携带；首次准备需要联网，并校验下载摘要。支持时可选择 Metal 加速，实际使用情况以应用诊断为准，CPU 仍可使用。
+- **本地 AI 字幕与模型推理**：要求 **macOS 13.3+ (Ventura 及更高版本)**（内核版本 `Darwin >= 22.4`）。
+  - **macOS 15+（Apple 芯片）** 的新配置默认使用 **Haas-ja-v1.0 Q4_K**（支持 CPU 与 Metal），其余 macOS 13.3+（包括 Intel Mac）默认使用 **Kotoba Whisper Q5_0**；本地翻译默认使用 **Hy-MT3 7B Q4_K_M**（可选轻量 **Hy-MT3-1.8B**）。
+  - Haas／Whisper 引擎、GGUF 版 Silero VAD 与 `ffmpeg`／`ffprobe` 均从 Javdex Runtime 固定发行按需下载，不再随主安装包携带；首次准备需要联网并校验摘要。支持时可选择 Metal 加速，实际使用情况以应用诊断为准，CPU 仍可使用。
 
 ---
 
@@ -85,4 +86,4 @@ xattr -dr com.apple.quarantine /Applications/Javdex.app
 1. **glibc 运行时版本**：要求 `glibc >= 2.38`（可通过 `ldd --version` 检查）。
 2. **GCC C++ 运行时**：安装 GCC 14 兼容的 `libstdc++6`。
 
-运行库从 Javdex Runtime 按需下载，POSIX 工具使用应用可直接解压的 gzip 归档，无需另装 `xz-utils`。
+Linux x64 新配置默认使用 **Haas-ja-v1.0 Q4_K**（CPU 推理）与 **Hy-MT3 7B Q4_K_M**；文本翻译与 Whisper 另支持按需安装 **CUDA 12.8** 或 **Vulkan** 运行库（无需安装完整 CUDA 开发工具包）。运行库从 Javdex Runtime 按需下载，POSIX 工具使用应用可直接解压的 gzip 归档，无需另装 `xz-utils`。

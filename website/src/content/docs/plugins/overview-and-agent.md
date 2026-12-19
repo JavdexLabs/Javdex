@@ -49,7 +49,7 @@ Javdex 的元数据刮削能力建立在完全开放、沙箱隔离的插件体�
 - **`serviceBinding`**（可选）：仅内置 `MetaTube` 插件允许声明 `"metatube"` 以绑定宿主配置的服务端。
 
 ### 2. 单文件导入导出包（`<name>.<kind>.avscraper.json`）
-在“设置 -> 刮削插件”中点击导出或导入时，系统使用单文件 JSON 封装（`ScraperPluginPackageExport`），内含 `schemaVersion: 1`、`manifest` 元数据以及完整的 `code` 源码字符串。导入时系统会先在沙箱中执行 `validate` 语法与导出契约自检，通过后才落盘激活。
+在「设置 → 刮削来源」中点击导出或导入时，系统使用单文件 JSON 封装（`ScraperPluginPackageExport`），内含 `schemaVersion: 1`、`manifest` 元数据以及完整的 `code` 源码字符串。导入时系统会先在沙箱中执行 `validate` 语法与导出契约自检，通过后才落盘激活。
 
 ---
 
@@ -92,7 +92,7 @@ module.exports = async function (ctx) {
 
 ## 使用内置“刮削插件开发助手 Agent”与机械验收门禁
 
-前往 **“设置 -> 刮削插件 -> 开发新插件”**（或编辑现有自定义插件），即可打开内置的 AI 插件开发工作台（`apps/desktop/src/main/services/pluginDevAgent/`）。
+前往 **「设置 → 刮削来源 → 开发新插件」**（或编辑现有自定义插件），即可打开内置的 AI 插件开发工作台（`apps/desktop/src/main/services/pluginDevAgent/`）。
 
 ```mermaid
 flowchart TD

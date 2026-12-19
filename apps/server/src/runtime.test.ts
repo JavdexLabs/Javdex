@@ -2250,9 +2250,20 @@ describe('server runtime lifecycle', () => {
         const candidate = getPendingVideoScrapeById(row.id)!
         assert.equal(candidate.sources[0].candidates.length, 2)
         assert.equal((getDb().prepare('SELECT title FROM videos WHERE id=?').get(id) as { title: string | null }).title, null)
-        const confirmed = await write('pendingVideoScrapes.confirm', {
+        const selection = {
           pendingScrapeId: row.id, selections: [{ sourceId: candidate.sources[0].id, candidateId: candidate.sources[0].candidates[0].id }]
-        }, { V: old, Q: { generation: 1, revision: candidate.revision } })
+        }
+        const Q = { generation: 1, revision: candidate.revision }
+        // Scan-time classification changes the video revision before NFO confirmation.
+        const outdated = await write('pendingVideoScrapes.confirm', selection, { V: old, Q })
+        assert.equal(outdated.status, 409, JSON.stringify(outdated.json))
+        assert.equal((outdated.json as { code: string }).code, 'VERSION_CONFLICT')
+        const scanned = await remote.queries.getVideo({ scope: { kind: 'all' }, videoId: id })
+        assert.ok(scanned?.revision)
+        assert.equal(scanned.original_censorship, 'censored')
+        const confirmed = await write('pendingVideoScrapes.confirm', selection, {
+          V: { generation: scanned.generation ?? 1, revision: scanned.revision }, Q
+        })
         assert.equal(confirmed.status, 200, JSON.stringify(confirmed.json))
         assert.equal((confirmed.json as { applied: boolean }).applied, true)
       }

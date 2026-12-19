@@ -43,34 +43,43 @@ function intervalMap(frames: Frame[], samples: number): MapInterval {
 // FFmpeg's {sn} counts decoded samples, whereas {pts} is relative to the seek.
 // Coalesce adjacent runs so ordinary linear windows need just one slice and no map.
 export function subtitleAudioTimeline(stats: string, pcm: Buffer, seconds: number) {
-  const limit = Math.ceil(seconds * rate) + 1
+  const limit = Math.round(seconds * rate)
   const frames: Frame[] = []
-  let next = 0, coverage = 0
+  let next = 0
   if (stats.length > 512 * 1024 * Math.max(1, seconds / 60)) throw new SubtitleAudioError('limit')
   for (const line of stats.trim().split(/\r?\n/)) {
     if (!line && !pcm.length) continue
     const match = /^(-?\d+) 1\/16000 (\d+) (\d+)$/.exec(line)
     if (!match) throw new SubtitleAudioError('timeline')
     const pts = Number(match[1]), size = Number(match[2]), offset = Number(match[3])
-    if (offset !== next || size <= 0 || pts + size <= 0 || pts + size > limit || next + size > pcm.length / 2) {
+    if (offset !== next || size <= 0 || next + size > pcm.length / 2) {
       throw new SubtitleAudioError('timeline')
     }
     next += size
-    coverage = Math.max(coverage, pts + size)
     const previous = frames.at(-1)
     if (previous && previous.pts + previous.until - previous.offset === pts) previous.until = next
     else frames.push({ offset, until: next, pts })
   }
   if (next * 2 !== pcm.length) throw new SubtitleAudioError('timeline')
 
+  // -t limits decoded duration, not necessarily the end PTS. Check each
+  // continuous run after merging so splitting a boundary frame cannot change
+  // the result. Only its overlap with the window contributes to coverage.
+  let coverage = 0
+  for (const frame of frames) {
+    const end = frame.pts + frame.until - frame.offset
+    if (end <= 0 || frame.pts >= limit) throw new SubtitleAudioError('timeline')
+    coverage = Math.max(coverage, Math.min(limit, end))
+  }
+
   return {
     byteLength: pcm.length,
     coverage: coverage / rate,
-    // Rejected packets must leave a bounded hole between valid runs. A short
-    // tail, a backwards jump or missing timestamps cannot prove recovery.
+    // Recovery still requires an interior gap with audio on both sides. Count
+    // any clock offset at the edges against the same budget as the lost packets.
     hasSmallGap(start: number, end: number): boolean {
-      if (frames.length < 2 || frames[0].pts > Math.round(start * rate) + 1 || coverage < Math.round(end * rate) - 1) return false
-      let missing = 0
+      if (frames.length < 2) return false
+      let missing = Math.max(0, frames[0].pts - Math.round(start * rate)) + Math.max(0, Math.round(end * rate) - coverage)
       for (let i = 1; i < frames.length; i++) {
         const previous = frames[i - 1]
         const gap = frames[i].pts - (previous.pts + previous.until - previous.offset)
@@ -81,7 +90,7 @@ export function subtitleAudioTimeline(stats: string, pcm: Buffer, seconds: numbe
       return missing <= rate / 4 && missing <= (end - start) * rate * 0.05
     },
     slice(start: number, end: number): { pcm: Buffer; map?: MapInterval } {
-      const first = Math.round(start * rate), last = Math.round(end * rate)
+      const first = Math.round(start * rate), last = Math.min(limit, Math.round(end * rate))
       const parts: Buffer[] = [], selected: Frame[] = []
       let samples = 0, rangeStart = 0, rangeEnd = 0
       for (const frame of frames) {

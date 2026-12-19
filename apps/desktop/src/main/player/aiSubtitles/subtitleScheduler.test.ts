@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createSubtitleScheduler, type SubtitleSchedulerState } from './subtitleScheduler'
 import { SubtitleStreamError } from './strmSubtitleSource'
+import { SubtitleAudioError } from './subtitleAudioTimeline'
 import type { SubtitleChunk } from './subtitleCache'
 
 async function until(predicate: () => boolean): Promise<void> {
@@ -110,6 +111,37 @@ test('stream failure stops further chunk requests until retry, preserving earlie
   await until(() => states.at(-1)?.recognizedSeconds === 120)
   assert.deepEqual(starts, [0, 30, 30, 60, 90])
   await scheduler.stop()
+})
+
+test('only isolated audio failures with usable cues qualify for partial delivery', async () => {
+  for (const mode of ['gaps', 'silence', 'stream', 'legacy'] as const) {
+    const written: number[] = []
+    let state: SubtitleSchedulerState | undefined
+    const scheduler = createSubtitleScheduler(95, {
+      allowPartialAudio: mode !== 'legacy',
+      read: async () => null,
+      write: async chunk => { written.push(chunk.index) },
+      recognize: async start => {
+        if (start === 0 || start === 60) throw new SubtitleAudioError('incomplete')
+        if (start === 90 && mode === 'stream') throw new SubtitleStreamError('HTTP 403')
+        return mode === 'silence' ? [] : [{ start, end: start + 1, japanese: 'はい' }]
+      },
+      translate: async cues => cues, changed: value => { state = value }
+    }, false)
+    scheduler.start()
+    await until(() => !!state?.finished)
+    await scheduler.stop()
+    assert.deepEqual(written, mode === 'stream' ? [1] : [1, 3])
+    if (mode === 'gaps') {
+      assert.equal(state!.phase, 'ready')
+      assert.equal(state!.error, null)
+      assert.deepEqual(state!.missingAudio, [0, 2])
+      assert.equal(state!.recognizedSeconds, 35)
+    } else {
+      assert.equal(state!.phase, 'error')
+      assert.equal(state!.missingAudio, undefined)
+    }
+  }
 })
 
 test('failure details distinguish recognition and checkpoint writes without exposing raw errors', async () => {

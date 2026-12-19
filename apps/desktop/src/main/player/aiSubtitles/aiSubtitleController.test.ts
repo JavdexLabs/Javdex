@@ -23,7 +23,7 @@ async function fixture(options: Pick<Parameters<typeof createAiSubtitleControlle
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-ai-controller-'))
   let playback = { sessionId: 'one', phase: 'playing', source: options.mode ?? 'remote', seekable: true, duration: 15, position: 0,
     tracks: [{ type: 'sub', id: 8, title: null, language: null, codec: null, channelCountHint: null, selected: true }] } as PlaybackSnapshot
-  let audio = 1, closeCount = 0, recognizeCount = 0, translateCount = 0, selected = false, subtitleErrors = 0
+  let audio: number | null = 1, closeCount = 0, recognizeCount = 0, translateCount = 0, selected = false, subtitleErrors = 0
   let failUpdate = false
   let asrVersion = 'asr-original', translationVersion = 'qwen-original'
   let leases = 0, finishClose = async (): Promise<void> => {}
@@ -77,7 +77,7 @@ async function fixture(options: Pick<Parameters<typeof createAiSubtitleControlle
       close: async () => { closeCount++; await finishClose() }
     })) as typeof createOfflineSubtitleInference
   })
-  return { controller, root, updates, removals, logs, setAudio: (value: number) => { audio = value },
+  return { controller, root, updates, removals, logs, setAudio: (value: number | null) => { audio = value },
     setSession: (sessionId = 'two') => { playback = { ...playback, sessionId } },
     setResolve: (value: typeof resolve) => { resolve = value }, tick: () => controller.tick(playback),
     recognizes: () => recognizeCount, translations: () => translateCount, closes: () => closeCount,
@@ -111,8 +111,15 @@ test('a disc change keeps AI enabled but waits for the new audio, resume choice 
   t.after(f.cleanup)
   await f.controller.command('one', { action: 'start' })
   assert.equal(f.controller.snapshot().taskId, 'one')
+  // The outgoing decoder may lose its audio track before the next source resolves.
+  f.playback().phase = 'ended'
+  f.playback().switchingDisc = true
+  f.setAudio(null)
+  f.tick()
+  assert.equal(f.controller.snapshot().enabled, true)
   const cleanup = f.controller.stop('two')
   f.setSession()
+  f.playback().switchingDisc = false
   f.playback().phase = 'opening'
   f.tick()
   await cleanup

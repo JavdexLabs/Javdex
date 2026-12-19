@@ -1,5 +1,7 @@
 import type { PlaybackRenderMode } from './playback'
 
+export const DEFAULT_NETWORK_SEEK_PREVIEW = true
+
 export type DesktopSettingsScope = 'thisComputer' | 'currentCatalog'
 
 export interface ThisComputerSettings {

@@ -23,10 +23,10 @@ try {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 1000, height: 640 }]) {
     for (const fullscreen of [false, true]) {
     const page = await browser.newPage({ viewport, reducedMotion: 'reduce' })
-    page.setDefaultTimeout(3000)
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/playback-settings.html${fullscreen ? '?fullscreen=1' : ''}`)
+    page.setDefaultTimeout(3000)
     const revealControls = async () => {
       if (fullscreen) await page.mouse.move(viewport.width / 2, viewport.height - 5)
     }
@@ -72,6 +72,13 @@ try {
         day = colors
         await page.keyboard.press('Escape')
         assert.equal(await trigger.evaluate(el => el === document.activeElement), true)
+        const subtitle = page.getByRole('switch', { name: 'AI 字幕', exact: true })
+        const decoration = await subtitle.evaluate(input => {
+          const card = getComputedStyle(input.closest('[data-show-progress="false"]'))
+          return [card.backgroundColor, card.borderColor, getComputedStyle(input.nextElementSibling).boxShadow]
+        })
+        assert.deepEqual(decoration, ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)', 'none'],
+          `${theme} AI subtitle switch has no outer capsule or track shadow without progress`)
       }
       await page.evaluate(theme => {
         if (theme == null) delete document.documentElement.dataset.theme

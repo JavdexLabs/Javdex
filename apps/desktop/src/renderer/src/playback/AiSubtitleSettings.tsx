@@ -116,8 +116,9 @@ function subtitleStatus({ state, enabled, pending }: AiSubtitleController, canGe
   switch (state.taskStatus) {
     case 'queued': return '正在排队，稍后开始生成'
     case 'paused': return '生成已暂停，可在任务中心继续'
-    case 'saving': return '正在保存完整字幕'
+    case 'saving': return '正在保存字幕'
     case 'awaiting-save': return '等待保存，请在字幕管理中处理'
+    case 'partial': return '字幕已保存，有缺段，可在任务中心补齐或标为成功'
     case 'completed': return '字幕已保存，可在字幕管理中查看'
     case 'failed': return '部分字幕未完成'
   }

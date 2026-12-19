@@ -1,6 +1,6 @@
 import TextInput from '../TextInput'
 import { useEffect, useId, useState } from 'react'
-import type { ThisComputerSettings } from '@shared/desktop/settings'
+import { DEFAULT_NETWORK_SEEK_PREVIEW, type ThisComputerSettings } from '@shared/desktop/settings'
 import { FolderOpen, Info } from 'lucide-react'
 import { api } from '../../api'
 import Button from '../Button'
@@ -22,7 +22,7 @@ function playerDraft(settings: ThisComputerSettings | null) {
     playerPreference: settings?.playerPreference ?? 'builtin',
     playbackRenderMode: settings?.playbackRenderMode ?? 'auto',
     resumePlayback: settings?.resumePlayback ?? true,
-    networkSeekPreview: settings?.networkSeekPreview === true
+    networkSeekPreview: settings?.networkSeekPreview ?? DEFAULT_NETWORK_SEEK_PREVIEW
   } as const
 }
 

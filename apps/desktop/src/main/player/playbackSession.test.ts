@@ -19,7 +19,7 @@ function fixture(volume?: { read(): Promise<number>; remember(value: number): vo
   const awake: boolean[] = []
   const navigations: string[] = []
   const released: PlaybackSource[] = []
-  let endings = 0
+  const endings: Array<string | undefined> = []
   let starts = 0
   let resolves = 0
   let destroys = 0
@@ -36,13 +36,13 @@ function fixture(volume?: { read(): Promise<number>; remember(value: number): vo
   let validate = async (_source: PlaybackSource): Promise<void> => {}
   const session = createPlaybackSession({ native, prepareNative, discs, qualityDetected,
     resolve: input => { resolves++; return resolve(input) }, validate: source => validate(source),
-    release: source => { released.push(source) }, ending: () => { endings++ },
+    release: source => { released.push(source) }, ending: next => { endings.push(next) },
     changed: state => events.push(state), presentation: value => { presentations.push(value) }, started: async () => { starts++ }, awake: value => { awake.push(value) },
     windowSize: () => ({ width: 1000, height: 700 }),
     focusControls: () => { focuses++ },
     readVolume: volume?.read, volumeChanged: volume?.remember, progress, now: () => time
   })
-  return { session, native, released, endings: () => endings, loads, loadOptions, commands, events, viewports, presentations, awake, navigations, advance: (ms: number) => { time += ms }, starts: () => starts, resolves: () => resolves, destroys: () => destroys, focuses: () => focuses,
+  return { session, native, released, endings: () => endings.length, subtitleHandoffs: endings, loads, loadOptions, commands, events, viewports, presentations, awake, navigations, advance: (ms: number) => { time += ms }, starts: () => starts, resolves: () => resolves, destroys: () => destroys, focuses: () => focuses,
     raw: (patch: Partial<NativePlaybackState>) => { raw = { ...raw, ...patch } },
     resolve: (next: typeof resolve) => { resolve = next }, validate: (next: typeof validate) => { validate = next } }
 }
@@ -114,6 +114,19 @@ for (const mode of ['strm', 'direct'] as const) test(`${mode} loads the complete
   assert.match(f.session.snapshot()!.error!, mode === 'strm' ? /无法读取 STRM 视频流/ : /无法读取视频直链/)
   assert.doesNotMatch(JSON.stringify(f.events), /video\.invalid|token=private/)
 })
+
+test('remote playback defaults to network previews and applies changes to the current and next video', async () => {
+  const { session } = fixture()
+  await session.open(target)
+  assert.equal(session.snapshot()?.networkSeekPreview, true)
+  session.setNetworkSeekPreview(false)
+  assert.equal(session.snapshot()?.networkSeekPreview, false)
+  await session.open({ ...target, videoId: 4, resourceId: 5 })
+  assert.equal(session.snapshot()?.networkSeekPreview, false)
+  session.setNetworkSeekPreview(true)
+  assert.equal(session.snapshot()?.networkSeekPreview, true)
+})
+
 test('track projection retains bounded container channel hints and never external filenames', async () => {
   const f = fixture()
   await f.session.open(target)
@@ -694,11 +707,26 @@ test('manual selection, autoplay and boundary seeks carry the chosen projection,
     await new Promise(resolve => setImmediate(resolve))
     const next = f.session.snapshot()!
     assert.equal(next.target.resourceId, 4, action)
+    assert.deepEqual(f.subtitleHandoffs, [next.sessionId], action)
+    assert.equal(next.previousDiscSessionId, f.id, action)
     assert.deepEqual(next.vrView, view, action)
     assert.deepEqual(f.commands.filter(c => c.kind === 'vr-view'), [{ kind: 'vr-view', view }], action)
     await f.session.open(target)
     assert.deepEqual(f.session.snapshot()?.vrView, view, 'return to first disc')
   }
+})
+
+test('switching playback sources continues AI subtitles without requiring a manual VR adjustment', async () => {
+  const f = await discFixture(undefined, () => 'vr180')
+  await f.session.open({ ...target, resourceId: 4 })
+  const next = f.session.snapshot()!
+  assert.deepEqual(f.subtitleHandoffs, [next.sessionId])
+  assert.equal(next.previousDiscSessionId, f.id)
+  assert.equal(next.resumePosition, 45)
+  f.session.stop()
+  await f.session.open(target)
+  assert.equal(f.session.snapshot()?.previousDiscSessionId, undefined)
+  assert.deepEqual(f.subtitleHandoffs, [next.sessionId, undefined])
 })
 
 test('untouched discs respect individual labels and explicit original view survives an automatic VR label', async () => {
@@ -727,6 +755,8 @@ test('a chosen disc view cannot leak to another catalog, library, film or versio
       disc: scope === 'ungrouped' ? undefined : { version: scope === 'version' ? 'other' : 'v', number: 2 } }))
     await f.session.open({ resourceId: 4, libraryId: scope === 'library' ? 9 : target.libraryId,
       videoId: scope === 'film' ? 9 : target.videoId })
+    assert.deepEqual(f.subtitleHandoffs, [undefined], scope)
+    assert.equal(f.session.snapshot()?.previousDiscSessionId, undefined, scope)
     assert.deepEqual(f.session.snapshot()?.vrView, { mode: 'vr360', layout: 'mono', yaw: 0, pitch: 0 }, scope)
   }
 })

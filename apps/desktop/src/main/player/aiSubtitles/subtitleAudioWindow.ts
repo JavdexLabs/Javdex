@@ -110,7 +110,7 @@ export function createSubtitleAudioWindow(duration?: number, realtime = false, t
         } catch (error) {
           signal.throwIfAborted()
           const retry = (network && error instanceof SubtitleStreamTimeout)
-            || (error instanceof SubtitleAudioError && (error.reason === 'limit' || error.reason === 'incomplete'))
+            || (error instanceof SubtitleAudioError && error.reason !== 'extract')
           if (through <= end || !retry) throw error
           retried = true
           through = end

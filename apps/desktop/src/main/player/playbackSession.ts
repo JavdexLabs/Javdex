@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { DEFAULT_NETWORK_SEEK_PREVIEW } from '@shared/desktop/settings'
 import { initialVrView } from '@shared/desktop/playback'
 import { adjacentDisc, discSeekOffset, discSeekPosition, type PlaybackDisc } from '@shared/playbackDiscs'
 import type { PlaybackControl, PlaybackSnapshot, PlaybackTarget, PlaybackViewport, PlaybackTrack, VideoResolution } from '@shared/desktop/playback'
@@ -83,7 +84,7 @@ export function createPlaybackSession(deps: Dependencies) {
   let subtitleRefresh: { id: number; target: number; requestedAt: number } | null = null
   let openedAt = 0
   let initializing = false
-  let networkSeekPreview = false
+  let networkSeekPreview = DEFAULT_NETWORK_SEEK_PREVIEW
   const now = deps.now ?? Date.now
   const publish = (): void => { deps.changed(snapshot ? structuredClone(snapshot) : null) }
   function destroySource(nextDiscSessionId?: string): void {
@@ -321,13 +322,14 @@ export function createPlaybackSession(deps: Dependencies) {
       if (request !== generation) return false
       saveProgress(true)
       const sessionId = randomUUID()
-      // The source selector can open a sibling disc directly, without changeDisc.
-      // Only a user-adjusted view overrides the incoming disc's own label.
-      const carriedView = viewAdjusted && source?.disc && resolved.disc
+      // The source selector can open a sibling disc without going through changeDisc.
+      // Subtitle continuation and the view must agree on the previous session.
+      const previousDisc = sourceOwned && source?.disc && resolved.disc
         && source.identityKey === resolved.identityKey && source.target.libraryId === target.libraryId
         && source.target.videoId === target.videoId && source.disc.version === resolved.disc.version
-        ? snapshot?.vrView : undefined
-      destroySource(change ? sessionId : undefined); deps.awake(false)
+        ? snapshot : null
+      const carriedView = viewAdjusted ? previousDisc?.vrView : undefined
+      destroySource(previousDisc ? sessionId : undefined); deps.awake(false)
       viewAdjusted = !!carriedView
       source = resolved; sequence = -1; started = false; initializing = false; sample = null; validation = null; lastValidation = now(); openedAt = now()
       needsQuality = Boolean(resolved.qualityVersion && deps.qualityDetected)
@@ -345,7 +347,7 @@ export function createPlaybackSession(deps: Dependencies) {
         sessionId, target: { ...target }, title: resolved.title, source: resolved.mode,
         vrView: carriedView ?? initialVrView(resolved.projection),
         ...(resolved.mode !== 'local' && { networkSeekPreview }),
-        ...(change && { previousDiscSessionId: change.previous.sessionId }),
+        ...(previousDisc && { previousDiscSessionId: previousDisc.sessionId }),
         autoAdvance: change?.previous.autoAdvance ?? true,
         presentation, presentationRevision: 0, phase: 'opening', paused, seeking: false,
         position: null, duration: null, seekable: false, volume, muted, speed,
@@ -376,7 +378,7 @@ export function createPlaybackSession(deps: Dependencies) {
   }
   return {
     snapshot: (): PlaybackSnapshot | null => snapshot ? structuredClone(snapshot) : null,
-    setNetworkSeekPreview(enabled: boolean): void {
+    setNetworkSeekPreview(enabled = DEFAULT_NETWORK_SEEK_PREVIEW): void {
       networkSeekPreview = enabled
       if (snapshot && snapshot.source !== 'local' && snapshot.networkSeekPreview !== enabled) {
         snapshot.networkSeekPreview = enabled

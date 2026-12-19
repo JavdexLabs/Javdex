@@ -38,7 +38,7 @@ function fixture() {
     validate: (fn: typeof validate) => { validate = fn }, decode: (fn: typeof decode) => { decode = fn } }
 }
 
-test('defaults to active, seekable expanded or fullscreen local video only', async () => {
+test('rejects ineligible playback and network snapshots without the preview flag', async () => {
   for (const patch of [{ source: 'strm' }, { source: 'direct' }, { source: 'remote' }, { presentation: 'docked' },
     { seekable: false }, { duration: null }, { switchingDisc: true }, { resumePosition: 12 }, { phase: 'buffering' }, { phase: 'error' }]) {
     const f = fixture()

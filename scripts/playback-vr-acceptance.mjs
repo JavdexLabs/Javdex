@@ -22,13 +22,17 @@ try {
       'color=magenta:size=1280x640:rate=24:duration=20,drawbox=x=0:y=0:w=' + eye + ':h=640:c=red:t=fill,' +
       'drawbox=x=' + eye * .4 + ':y=0:w=' + eye * .2 + ':h=640:c=lime:t=fill,' +
       'drawbox=x=' + eye * .6 + ':y=0:w=' + eye * .4 + ':h=640:c=blue:t=fill,drawbox=x=0:y=0:w=1280:h=240:c=cyan:t=fill',
-      '-i', sub, '-c:s', 'mov_text', '-disposition:s:0', 'default',
+      '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo:d=20', '-i', sub, '-c:s', 'mov_text', '-disposition:s:0', 'default',
       '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '24', '-pix_fmt', 'yuv420p', file])
     return file
   })
   const firstDisc = tags.indexOf('flat')
   const secondFile = path.join(directory, 'second.mp4')
   fs.copyFileSync(files[firstDisc], secondFile)
+  for (const [file, language] of [[files[firstDisc], 'zh-ja'], [secondFile, 'ja']]) {
+    fs.writeFileSync(file.replace(/\.mp4$/, '.' + language + '.ai.srt'),
+      '1\n00:00:00,000 --> 00:00:19,000\n' + language + '\n')
+  }
   const targets = seedAcceptanceCatalog(directory, [...files, secondFile])
   const second = targets.pop()
   const db = new DatabaseSync(path.join(directory, 'data', 'library.db'))
@@ -47,6 +51,13 @@ try {
   page.setDefaultTimeout(10000)
   await page.waitForFunction(() => window.api?.playback && document.querySelector('nav'))
   const read = () => page.evaluate(() => window.api.playback.snapshot())
+  const aiSwitch = page.getByRole('switch', { name: 'AI 字幕', exact: true })
+  const checkAi = async (state, output, enabled = true) => {
+    await waitForValue(() => page.evaluate(() => window.api.playback.aiSubtitleSnapshot()),
+      ai => ai.sessionId === state.sessionId && ai.enabled === enabled &&
+        ai.savedSubtitle?.output === output && ai.savedSubtitle.active === enabled, 'AI subtitles ' + output)
+    await page.waitForFunction(on => document.querySelector('input[aria-label="AI 字幕"]')?.checked === on, enabled)
+  }
   const stop = async sessionId => {
     await page.evaluate(id => window.api.playback.control(id, { kind: 'stop' }), sessionId)
     await page.locator('[data-playback-session]').waitFor({ state: 'detached' })
@@ -116,13 +127,28 @@ try {
     await page.waitForTimeout(700)
     assert.equal((await read()).phase, 'paused', 'drag should not trigger a click')
     if (i === firstDisc) {
+      await checkAi(turned, 'bilingual', false)
+      await aiSwitch.click()
+      await checkAi(turned, 'bilingual')
       await page.getByRole('button', { name: '切换分盘，当前 CD1' }).click()
       await page.getByRole('dialog', { name: '切换分盘' }).getByRole('button', { name: /CD2/ }).click()
       const next = await waitForState(page, s => s?.target.resourceId === second.resourceId && s.phase === 'playing', 'CD2')
       assert.deepEqual(next.vrView, turned.vrView)
       await waitForValue(center, blue, 'second disc retains projection and direction', 5000)
-      await stop(next.sessionId)
-      console.log(mode, 'flat disc switch passed')
+      await checkAi(next, 'japanese')
+      await page.locator('button[aria-label="播放设置"]').click()
+      await page.locator('button[aria-label="播放来源"]').click()
+      await page.getByRole('option', { name: '测试视频 ' + (firstDisc + 1), exact: true }).click()
+      const back = await waitForState(page, s => s?.target.resourceId === target.resourceId && s.phase === 'playing', 'CD1')
+      assert.deepEqual(back.vrView, turned.vrView)
+      await checkAi(back, 'bilingual')
+      await page.evaluate(id => window.api.playback.control(id, { kind: 'seek', seconds: 18 }), back.sessionId)
+      const advanced = await waitForState(page, s => s?.target.resourceId === second.resourceId &&
+        s.sessionId !== next.sessionId && s.phase === 'playing', 'automatic CD2')
+      assert.deepEqual(advanced.vrView, turned.vrView)
+      await checkAi(advanced, 'japanese')
+      await stop(advanced.sessionId)
+      console.log(mode, 'disc menu, source selector and autoplay retain VR view and use per-disc AI subtitles')
       continue
     }
     await page.keyboard.press('r')

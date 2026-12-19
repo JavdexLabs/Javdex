@@ -261,7 +261,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   const unsubscribe = backend.onSessionChanged?.(() => { disposeReaders(); session.stop() })
   const unsubscribeSettings = settings.onChanged?.(value => {
     runtimePreload.settingsChanged(value)
-    session.setNetworkSeekPreview(value.networkSeekPreview === true)
+    session.setNetworkSeekPreview(value.networkSeekPreview)
     recordingEnabled = value.resumePlayback === true
     if (!recordingEnabled) session.stopRecording()
   })
@@ -411,7 +411,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   const open = async (target: PlaybackTarget): Promise<PlayResult> => {
     runtimePreload.beginPlayback()
     const preferences = await settings.read()
-    session.setNetworkSeekPreview(preferences.networkSeekPreview === true)
+    session.setNetworkSeekPreview(preferences.networkSeekPreview)
     renderMode = forceCpu ? 'cpu' : preferences.playbackRenderMode ?? 'auto'
     const available = availability()
     if (!available.available) return { ok: false, error: available.reason ?? '内置播放不可用' }

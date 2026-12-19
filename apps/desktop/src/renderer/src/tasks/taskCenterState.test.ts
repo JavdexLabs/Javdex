@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SubtitleTaskView } from '@shared/desktop/subtitleTasks'
-import { matchesSubtitleFilter, subtitleIsRunning, subtitleNeedsAttention, subtitleProgress } from './taskCenterState'
+import { matchesSubtitleFilter, subtitleCoverage, subtitleIsRunning, subtitleNeedsAttention, subtitleProgress } from './taskCenterState'
 import { parseScanTaskLibrary, parseTaskTab, scanAuditPendingCenterPath, scanTaskDetailPath, taskCenterPath } from './taskCenterRoutes'
 
 test('task categories preserve pending deep links and normalize unknown category values', () => {
@@ -13,9 +13,9 @@ test('task categories preserve pending deep links and normalize unknown category
 })
 
 test('attention and running totals exclude user-paused and queued subtitle jobs', () => {
-  const statuses = ['running', 'queued', 'paused', 'failed', 'awaiting-save', 'saving', 'completed'] as const
+  const statuses = ['running', 'queued', 'paused', 'failed', 'awaiting-save', 'partial', 'saving', 'completed'] as const
   const tasks = statuses.map(status => ({ status }))
-  assert.deepEqual(tasks.filter(subtitleNeedsAttention).map(task => task.status), ['failed', 'awaiting-save'])
+  assert.deepEqual(tasks.filter(subtitleNeedsAttention).map(task => task.status), ['failed', 'awaiting-save', 'partial'])
   assert.deepEqual(tasks.filter(subtitleIsRunning).map(task => task.status), ['running', 'saving'])
   assert.deepEqual(tasks.filter(task => matchesSubtitleFilter(task, 'active')).map(task => task.status), ['running', 'queued', 'paused', 'saving'])
   assert.deepEqual(tasks.filter(task => matchesSubtitleFilter(task, 'finished')).map(task => task.status), ['completed'])
@@ -27,6 +27,16 @@ test('bilingual progress does not claim recognition alone completes the subtitle
   assert.equal(subtitleProgress({ ...task, output: 'japanese' }), 100)
   assert.equal(subtitleProgress({ ...task, duration: 0 }), null)
   assert.equal(subtitleProgress({ ...task, translatedSeconds: 200, recognizedSeconds: 200 }), 100)
+})
+
+test('accepting missing audio completes the task without changing coverage', () => {
+  const task = { status: 'partial', audioWarning: '有缺段', duration: 1832, recognizedSeconds: 1802,
+    translatedSeconds: 1802, output: 'bilingual' } as SubtitleTaskView
+  assert.equal(subtitleProgress(task), 98)
+  const accepted = { ...task, status: 'completed' as const }
+  assert.equal(subtitleProgress(accepted), 100)
+  assert.equal(subtitleCoverage(accepted), 98)
+  assert.equal(subtitleProgress({ ...accepted, status: 'awaiting-save' }), 98)
 })
 
 test('scan details and pending links use the selected library only for scans', () => {

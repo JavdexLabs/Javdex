@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises'
+import { createReadStream } from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -14,8 +15,8 @@ import { readStreamRevision } from './strmSubtitleSource'
 import { subtitleProbeKey } from './subtitleProbe'
 import { createOfflineSubtitleInference } from './offlineInference'
 import { createSubtitleCache, subtitleCacheKey } from './subtitleCache'
-import { createSubtitleScheduler, type SubtitleSchedulerState } from './subtitleScheduler'
-import { renderSubtitleAss, renderSubtitleSrt, type SubtitleCue } from './subtitleDocument'
+import { createSubtitleScheduler, missingAudioWarning, type SubtitleSchedulerState } from './subtitleScheduler'
+import { renderSubtitleAss, renderSubtitleSrt, SUBTITLE_CHUNK_SECONDS, type SubtitleCue } from './subtitleDocument'
 import { inspectSubtitleOutput, inspectSubtitleOutputs, normalizeSubtitlePath as normalized, publishSubtitleFile, subtitleOutputPath } from './subtitleFiles'
 import type { SubtitleStorage } from './subtitleStorage'
 
@@ -28,15 +29,23 @@ const jobSchema = z.object({
   anchorRevision: z.string().optional(), remoteOutputName: z.string().optional(), remote: z.literal(true).optional(),
   audioIndex: z.number().int().nonnegative(), output: z.enum(['bilingual', 'japanese']),
   asrVersion: z.string(), translationVersion: z.string(), duration: z.number().positive().max(604800),
-  status: z.enum(['queued', 'running', 'paused', 'failed', 'saving', 'awaiting-save', 'completed', 'cancelled'])
+  status: z.enum(['queued', 'running', 'paused', 'failed', 'saving', 'awaiting-save', 'partial', 'completed', 'cancelled'])
     .transform(status => status === 'cancelled' ? 'paused' as const : status),
   recognizedSeconds: z.number().nonnegative(), translatedSeconds: z.number().nonnegative(), error: z.string().nullable(),
+  missingAudio: z.array(z.number().int().nonnegative()).nonempty().max(604800 / SUBTITLE_CHUNK_SECONDS).optional(),
   outputPath: z.string().nullable(), outputHash: z.string().nullable(), cacheKey: z.string().nullable(),
   replaceRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   existingPolicy: z.enum(['skip', 'overwrite']).optional(), skippedExisting: z.literal(true).optional(),
   saveConflict: z.object({ name: z.string(), revision: z.string().regex(/^[a-f0-9]{64}$/) }).strict().optional()
 }).strict()
 type Job = z.infer<typeof jobSchema>
+const isSaved = (job: Job): boolean => job.status === 'completed' || job.status === 'partial'
+const canExport = (job: Job): boolean => isSaved(job) || job.status === 'awaiting-save'
+function recordSave(job: Job): void {
+  // Saving another copy of an accepted result preserves the user's decision.
+  job.status = job.missingAudio && job.status !== 'completed' ? 'partial' : 'completed'
+  job.error = null
+}
 type BatchOptions = Pick<BatchSubtitleItem, 'resumeId' | 'replaceRevision' | 'existingPolicy'> & { title: string; anchorRevision?: string; streamRevision?: string }
 class SubtitleTargetChanged extends Error {
   constructor(readonly file: SubtitleOutputs[SubtitleOutput]) {
@@ -58,6 +67,11 @@ interface Dependencies {
   deleted?(filename: string, jobs: string[]): Promise<void>
 }
 const hash = (value: string): string => createHash('sha256').update(value).digest('hex')
+async function matchesOutput(filename: string, digest: string): Promise<boolean> {
+  const content = createHash('sha256')
+  for await (const bytes of createReadStream(filename)) content.update(bytes)
+  return content.digest('hex') === digest
+}
 const message = (error: unknown): string => error instanceof Error || isStructuredError(error) ? error.message : '字幕任务失败'
 function saveFailure(error: unknown): string {
   const code = (error as NodeJS.ErrnoException)?.code
@@ -131,6 +145,8 @@ export function createSubtitleTasks(deps: Dependencies) {
   const view = (job: Job): SubtitleTaskView => ({ id: job.id, title: job.title, target: job.target, audioIndex: job.audioIndex,
     output: job.output, status: job.status, duration: job.duration, recognizedSeconds: job.recognizedSeconds,
     translatedSeconds: job.translatedSeconds, error: job.error,
+    ...(job.missingAudio && !job.skippedExisting && canExport(job)
+      && { audioWarning: missingAudioWarning(job.missingAudio, job.duration) }),
     outputName: job.outputPath ? path.basename(job.outputPath) : job.remoteOutputName ?? null,
     ...(job.skippedExisting ? { skippedExisting: true, canDeleteOutput: false } : {}),
     ...(job.saveConflict ? { saveConflict: job.saveConflict } : {}),
@@ -172,7 +188,7 @@ export function createSubtitleTasks(deps: Dependencies) {
     await mutateOutput(async () => {
       if (closed) throw new Error('字幕任务服务已关闭')
       await remove()
-      const affected = jobs.filter(job => job.resourceKey === source.resumeKey && job.remoteOutputName === name && job.status === 'completed')
+      const affected = jobs.filter(job => job.resourceKey === source.resumeKey && job.remoteOutputName === name && isSaved(job))
       for (const job of affected) {
         delete job.remoteOutputName
         job.status = 'awaiting-save'
@@ -205,9 +221,11 @@ export function createSubtitleTasks(deps: Dependencies) {
     if (!job.cacheKey) return []
     const cache = createSubtitleCache(checkpointRoot(job), job.cacheKey, true, job.translationVersion)
     const cues: SubtitleCue[] = []
-    for (let index = 0; index < Math.ceil(job.duration / 30); index++) {
+    const missing = new Set(job.missingAudio)
+    for (let index = 0; index < Math.ceil(job.duration / SUBTITLE_CHUNK_SECONDS); index++) {
+      if (missing.has(index)) continue
       const chunk = await cache.read(index)
-      if (['completed', 'awaiting-save', 'saving'].includes(job.status) && (!chunk || job.output === 'bilingual' && !chunk.translated))
+      if ((canExport(job) || job.status === 'saving') && (!chunk || job.output === 'bilingual' && !chunk.translated))
         throw new Error('任务中间结果缺失或已失效，请移除任务后重新生成；已保存的字幕文件保留')
       if (chunk) cues.push(...chunk.cues)
     }
@@ -243,7 +261,7 @@ export function createSubtitleTasks(deps: Dependencies) {
         delete job.replaceRevision
         delete job.existingPolicy
         delete job.saveConflict
-        job.remoteOutputName = publication.name; job.status = 'completed'; job.error = null
+        job.remoteOutputName = publication.name; recordSave(job)
         await persist(); notify(); deps.saved?.(source, publication.name)
       })
       return
@@ -276,7 +294,7 @@ export function createSubtitleTasks(deps: Dependencies) {
       delete job.skippedExisting
       delete job.saveConflict
       delete job.remoteOutputName
-      job.outputPath = filename; job.outputHash = hash(body); job.status = 'completed'; job.error = null
+      job.outputPath = filename; job.outputHash = hash(body); recordSave(job)
     })
     if (selected?.srt) return
     await persist(); notify()
@@ -287,7 +305,7 @@ export function createSubtitleTasks(deps: Dependencies) {
     try {
       await save(job, undefined, signal, revision)
     } catch (cause) {
-      if (job.status === 'completed') throw cause
+      if (isSaved(job)) throw cause
       let failure = cause
       const code = (cause as NodeJS.ErrnoException)?.code
       const conflict = code === 'EEXIST' || code === 'VERSION_CONFLICT' || code === 'ESTALE'
@@ -374,6 +392,7 @@ export function createSubtitleTasks(deps: Dependencies) {
         const aborted = (): void => reject(signal.reason)
         signal.addEventListener('abort', aborted, { once: true })
         owner.run = createSubtitleScheduler(job.duration, {
+          allowPartialAudio: true,
           read: async index => {
             const own = await cache.read(index)
             if (own || job.replaceRevision) return own
@@ -405,8 +424,16 @@ export function createSubtitleTasks(deps: Dependencies) {
             job.error = state.error; notify()
             if (state.finished) {
               signal.removeEventListener('abort', aborted)
-              if (state.error) reject(new Error(state.error))
-              else done()
+              if (state.error) return reject(new Error(state.error))
+              // Permission to regenerate an existing file does not cover replacing
+              // it with a partial result. Keep the normal save conflict flow.
+              if (state.missingAudio) {
+                const previous = new Set(job.missingAudio)
+                if (state.missingAudio.some(index => !previous.has(index))) delete job.replaceRevision
+                if (job.existingPolicy === 'overwrite') delete job.existingPolicy
+              }
+              job.missingAudio = state.missingAudio
+              done()
             }
           }
         }, job.output === 'bilingual')
@@ -560,7 +587,7 @@ export function createSubtitleTasks(deps: Dependencies) {
           old.existingPolicy = batch.existingPolicy
           if (batch.existingPolicy) delete old.replaceRevision
         }
-        if (!['completed', 'awaiting-save', 'running', 'saving'].includes(old.status)) {
+        if (!canExport(old) && !['running', 'saving'].includes(old.status)) {
           old.status = 'queued'; old.error = null
         }
         await persist(); notify(); kick()
@@ -661,11 +688,32 @@ export function createSubtitleTasks(deps: Dependencies) {
         await saveGenerated(job, undefined, revision)
       })
     },
-    action(id: string, action: 'pause' | 'resume' | 'retry-save' | 'remove' | 'delete-output', selected?: { filename: string; replace: boolean; srt?: boolean }): Promise<void> {
+    action(id: string, action: 'pause' | 'resume' | 'mark-success' | 'retry-save' | 'remove' | 'delete-output', selected?: { filename: string; replace: boolean; srt?: boolean }): Promise<void> {
       return exclusive(async () => {
         const job = requireJob(id)
+        if (action === 'mark-success') {
+          if (job.status !== 'partial' || !job.missingAudio?.length) throw new Error('仅已保存且有缺段的字幕任务可以标为成功')
+          job.status = 'completed'
+          await persist(); notify()
+          return
+        }
         if (action === 'pause' && !['queued', 'running'].includes(job.status)) return
-        if (action === 'resume' && ['completed', 'awaiting-save', 'saving', 'running'].includes(job.status)) return
+        if (action === 'resume' && ['saving', 'running'].includes(job.status)) return
+        if (action === 'resume' && canExport(job)) {
+          if (!job.missingAudio || job.skippedExisting) return
+          // Only refresh an unchanged, task-owned default file. An edited file,
+          // remote output or Save As copy never grants overwrite permission.
+          const source = await resolve(job, 'metadata')
+          const { anchor, files } = await checkedOutput(job, source)
+          const filename = anchor ? subtitleOutputPath(anchor, job.output) : null
+          const revision = files[job.output]?.revision
+          const owned = filename && revision && job.outputHash && job.outputPath && normalized(filename) === normalized(job.outputPath)
+            && await matchesOutput(filename, job.outputHash)
+          job.replaceRevision = owned ? revision : undefined
+          job.outputPath = filename
+          job.outputHash = null
+          delete job.saveConflict
+        }
         if (action === 'pause' || action === 'resume') return updateQueue([job], action)
         if (action === 'remove') {
           if (job.status === 'saving') throw new Error('字幕正在保存，请在保存结束后移除任务')
@@ -679,7 +727,7 @@ export function createSubtitleTasks(deps: Dependencies) {
           await deleteFile(filename, async () => {
             if (job.outputPath !== filename || !job.outputHash) throw new Error('没有已保存的字幕')
             const original = await inspectSubtitleOutput(filename)
-            if (!original?.revision || hash(await fs.readFile(filename, 'utf8')) !== job.outputHash
+            if (!original?.revision || !await matchesOutput(filename, job.outputHash)
               || (await inspectSubtitleOutput(filename))?.revision !== original.revision) {
               throw new Error('字幕已被外部修改，请在字幕文件列表刷新后重新确认')
             }
@@ -688,8 +736,8 @@ export function createSubtitleTasks(deps: Dependencies) {
           kick()
           return
         } else {
-          if (!['completed', 'awaiting-save'].includes(job.status)) throw new Error('请先完成生成')
-          if (selected || job.status === 'completed') await save(job, selected)
+          if (!canExport(job)) throw new Error('请先完成生成')
+          if (selected || isSaved(job)) await save(job, selected)
           else await saveGenerated(job)
         }
         await persist(); notify(); kick()

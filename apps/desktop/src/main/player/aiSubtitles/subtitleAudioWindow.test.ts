@@ -104,6 +104,10 @@ test('decoder recovery bounds the sum of all gaps and rejects proportionally lar
   assert.equal(bounded.hasSmallGap(0, 6), true)
   assert.deepEqual(bounded.slice(0, 6).map!(5, 5.5), [5.25, 5.75])
   assert.equal(twoGaps(68001).hasSmallGap(0, 6), false)
+  const drift = (gap: number) => subtitleAudioTimeline(
+    `3 1/16000 32000 0\n${32003 + gap} 1/16000 ${63994 - gap} 32000`, Buffer.alloc((95994 - gap) * 2), 6)
+  assert.equal(drift(3994).hasSmallGap(0, 6), true)
+  assert.equal(drift(3995).hasSmallGap(0, 6), false)
   const short = subtitleAudioTimeline('0 1/16000 8000 0\n9600 1/16000 6400 8000', Buffer.alloc(14400 * 2), 4)
   assert.equal(short.hasSmallGap(0, 1), false)
 })
@@ -118,6 +122,51 @@ test('negative resampler PTS crossing zero preserves sample offsets without shif
   for (const stats of ['-100 1/16000 100 0', '-16 1/16000 100 1', '-16 1/16000 99 0', '0 1/16000 -100 0']) {
     assert.throws(() => subtitleAudioTimeline(stats, Buffer.alloc(200), 1), /时间戳/)
   }
+})
+
+test('positive resampler offsets keep media time and trim the last frame at the window boundary', async t => {
+  for (const realtime of [true, false]) {
+    const { audio, wav } = await fixture(t, 360, realtime)
+    const seconds = realtime ? 33 : 303
+    const total = seconds * 16000, tail = realtime ? 320 : 64
+    const pcm = Buffer.alloc(total * 2)
+    pcm.writeInt16LE(777, (33 * 16000 - 4) * 2)
+    let reads = 0
+    const extract = async (_from: number, length: number) => {
+      reads++
+      assert.equal(length, seconds)
+      await fs.writeFile(wav, subtitleWav(pcm))
+      // AAC at 48 kHz starts 8 samples late. The 16 kHz WAV still has a full -t worth of samples.
+      return `3 1/16000 ${total - tail} 0\n${total - tail + 3} 1/16000 ${tail} ${total - tail}`
+    }
+    const signal = new AbortController().signal
+    const first = await audio.prepare('/movie', 1, 0, 30, wav, signal, extract)
+    assert.deepEqual(first.map!(0, 1), [3 / 16000, 1 + 3 / 16000])
+    const firstPcm = readMonoPcm(await fs.readFile(wav))
+    assert.equal(firstPcm.length, (33 * 16000 - 3) * 2)
+    assert.equal(firstPcm.readInt16LE(firstPcm.length - 2), 777)
+    if (!realtime) {
+      const next = await audio.prepare('/movie', 1, 30, 60, wav, signal, extract)
+      assert.deepEqual(next, { from: 27 })
+      assert.equal(readMonoPcm(await fs.readFile(wav)).readInt16LE(6 * 32000 - 2), 777)
+    }
+    assert.equal(reads, 1)
+  }
+})
+
+test('only the overlap counts towards coverage, even with a gap and a frame crossing the end', () => {
+  const pcm = Buffer.alloc(32000)
+  const timeline = subtitleAudioTimeline('0 1/16000 8000 0\n8200 1/16000 8000 8000', pcm, 1)
+  assert.equal(timeline.coverage, 1)
+  assert.equal(timeline.hasSmallGap(0, 1), true)
+  const slice = timeline.slice(0, 2)
+  assert.equal(slice.pcm.length, 31600)
+  assert.deepEqual(slice.map!(0.5, 1), [8200 / 16000, 1])
+  const split = subtitleAudioTimeline('0 1/16000 8000 0\n8200 1/16000 7800 8000\n16000 1/16000 200 15800', pcm, 1)
+  assert.deepEqual(split.slice(0, 1).pcm, slice.pcm)
+  assert.deepEqual(split.slice(0, 1).map!(0.5, 1), [8200 / 16000, 1])
+  assert.throws(() => subtitleAudioTimeline('0 1/16000 8000 0\n32000 1/16000 8000 8000', pcm, 1), /时间戳/)
+  assert.throws(() => subtitleAudioTimeline('3 1/16000 16000 0', pcm.subarray(6), 1), /时间戳/)
 })
 
 test('a short final interval keeps irregular PCM, rejects invalid frames and never retries access errors', async t => {
@@ -221,4 +270,19 @@ test('bounded read-ahead can fall back once without disabling the per-chunk PCM 
     return '0 1/16000 528000 0'
   })
   assert.deepEqual(calls, [303, 33])
+})
+
+test('a malformed read-ahead timeline gets one independently validated chunk, never unchecked PCM', async t => {
+  for (const broken of [false, true]) {
+    const { audio, wav } = await fixture(t, 360)
+    const calls: number[] = []
+    const result = audio.prepare('/movie', 1, 0, 30, wav, new AbortController().signal, async (_, seconds) => {
+      calls.push(seconds)
+      await fs.writeFile(wav, subtitleWav(Buffer.alloc(seconds * 32000)))
+      return seconds > 33 || broken ? 'bad data' : '0 1/16000 528000 0'
+    })
+    if (broken) await assert.rejects(result, /时间戳/)
+    else assert.deepEqual(await result, { from: 0 })
+    assert.deepEqual(calls, [303, 33])
+  }
 })

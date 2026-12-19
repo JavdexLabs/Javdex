@@ -4,6 +4,8 @@ import type { SubtitleChunk } from './subtitleCache'
 import { SUBTITLE_CHUNK_SECONDS, type SubtitleCue } from './subtitleDocument'
 
 interface Dependencies {
+  /** Only durable tasks can report gaps, export the rest and retry just the missing chunks. */
+  allowPartialAudio?: boolean
   read(index: number): Promise<SubtitleChunk | null>
   write(chunk: SubtitleChunk): Promise<void>
   recognize(start: number, end: number, signal: AbortSignal): Promise<SubtitleCue[]>
@@ -19,6 +21,7 @@ export interface SubtitleSchedulerState {
   recognizedUntil: number | null
   translatedUntil: number | null
   error: string | null
+  missingAudio?: number[]
   cues: SubtitleCue[]
 }
 
@@ -27,12 +30,23 @@ function chunkTime(seconds: number): string {
     .map(value => String(value).padStart(2, '0')).join(':')
 }
 
+function chunkInterval(index: number, duration: number): string {
+  const start = index * SUBTITLE_CHUNK_SECONDS
+  return `${chunkTime(start)}–${chunkTime(Math.ceil(Math.min(duration, start + SUBTITLE_CHUNK_SECONDS)))}`
+}
+
+export function missingAudioWarning(indices: number[], duration: number): string {
+  const intervals = indices.slice(0, 3).map(index => chunkInterval(index, duration)).join('、')
+  return `有 ${indices.length} 段音频未能提取（${intervals}${indices.length > 3 ? '等' : ''}），其余字幕可用。`
+}
+
 /** Exactly one inference task. A seek changes priority and invalidates publication from the old task. */
 export function createSubtitleScheduler(duration: number, deps: Dependencies, translate = true) {
   if (!Number.isFinite(duration) || duration <= 0 || duration > 604800) throw new Error('影片时长暂不可用')
   const count = Math.ceil(duration / SUBTITLE_CHUNK_SECONDS)
   const chunks = new Map<number, SubtitleChunk>()
   const attempted = new Set<number>()
+  const missingAudio = new Set<number>()
   let position = 0, stopped = true, loop: Promise<void> | null = null
   let active: { index: number; controller: AbortController } | null = null
   let error: string | null = null
@@ -60,12 +74,16 @@ export function createSubtitleScheduler(duration: number, deps: Dependencies, tr
   const publish = (value: SubtitleSchedulerState['phase']): void => {
     if (stopped) return
     const finished = streamFailed || attempted.size === count
-    phase = finished && error ? 'error' : value
     const seconds = (index: number): number => Math.min(SUBTITLE_CHUNK_SECONDS, duration - index * SUBTITLE_CHUNK_SECONDS)
     const translated = [...chunks.values()].filter(chunk => chunk.translated)
     const completed = translate ? translated.length : chunks.size
+    // Never publish an empty file for failed reads, or downgrade stream, model or persistence errors.
+    const partial = finished && !streamFailed && missingAudio.size > 0 && completed + missingAudio.size === count
+      && [...chunks.values()].some(chunk => chunk.cues.length)
+    phase = partial ? 'ready' : finished && error ? 'error' : value
     deps.changed({ finished, phase, activeStart: active ? active.index * SUBTITLE_CHUNK_SECONDS : null,
-      error: error && finished ? `${error}。已完成 ${completed}/${count} 段，已生成字幕保留，播放不受影响` : error,
+      ...(partial && { missingAudio: [...missingAudio].sort((a, b) => a - b) }),
+      error: partial ? null : error && finished ? `${error}。已完成 ${completed}/${count} 段，已生成字幕保留，播放不受影响` : error,
       recognizedSeconds: [...chunks.keys()].reduce((sum, index) => sum + seconds(index), 0),
       translatedSeconds: translated.reduce((sum, chunk) => sum + seconds(chunk.index), 0),
       recognizedUntil: coverageUntil(false), translatedUntil: coverageUntil(true),
@@ -121,7 +139,7 @@ export function createSubtitleScheduler(duration: number, deps: Dependencies, tr
         attempted.add(index); publish('ready')
       } catch (cause) {
         if (!signal.aborted && !stopped) {
-          const interval = `${chunkTime(start)}–${chunkTime(Math.ceil(end))}`
+          const interval = chunkInterval(index, duration)
           if (cause instanceof SubtitleStreamError) {
             // A stream-wide failure would otherwise repeat on every remaining 30-second chunk.
             streamFailed = true
@@ -131,6 +149,7 @@ export function createSubtitleScheduler(duration: number, deps: Dependencies, tr
             return
           }
           // Keep the first failed interval. Raw model and filesystem errors can expose private paths.
+          if (deps.allowPartialAudio && cause instanceof SubtitleAudioError) missingAudio.add(index)
           const reason = cause instanceof SubtitleAudioError ? cause.message : `${stage}失败`
           error ??= `${interval} ${reason}`
           attempted.add(index); publish('error')
@@ -157,6 +176,7 @@ export function createSubtitleScheduler(duration: number, deps: Dependencies, tr
     },
     retry(): void {
       streamFailed = false
+      missingAudio.clear()
       error = null
       for (const index of attempted) {
         const chunk = chunks.get(index)

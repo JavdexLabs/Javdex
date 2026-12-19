@@ -102,6 +102,28 @@
   cursor: pointer;
 }
 
+@scope (:root[data-theme^='glass-']) {
+  .card {
+    transition-property: background-color, border-color;
+  }
+
+  .card[data-show-progress='false'] {
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .card[data-show-progress='true'] {
+    border-color: var(--border-subtle);
+    background: var(--surface-panel);
+  }
+
+  .toggle {
+    --surface-switch: var(--surface-control-hover);
+    --border-subtle: var(--border-field);
+    --shadow-field: none;
+  }
+}
+
 .guide {
   position: absolute;
   right: calc(var(--control-h-md) * -4);

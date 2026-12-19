@@ -316,7 +316,7 @@ it('shows only the manual path in remote mode and preserves the local source pre
     assert.equal(pathInput().props.value, program, 'cancelling the picker retains the manual draft')
     assert.equal(patches.length, 0)
     await act(async () => { tree!.root.findAllByType('button').find(node => textOf(node) === '保存')!.props.onClick() })
-    assert.deepEqual(patches, [{ playerPath: program, useSystemPlayer: true, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: true, networkSeekPreview: false }])
+    assert.deepEqual(patches, [{ playerPath: program, useSystemPlayer: true, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: true, networkSeekPreview: true }])
     assert.doesNotMatch(textOf(tree!.root), /待保存/)
   } finally {
     act(() => tree?.unmount())
@@ -366,7 +366,7 @@ it('switches local player sources and retains an existing manual path after save
     assert.match(textOf(tree!.root), /本机视频按文件关联打开，STRM 和视频直链使用内置播放器/)
     await act(async () => { button('保存').props.onClick() })
     assert.deepEqual(patches, [{
-      playerPath: program, useSystemPlayer: true, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: true, networkSeekPreview: false
+      playerPath: program, useSystemPlayer: true, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: true, networkSeekPreview: true
     }])
     act(() => tree!.unmount())
     await act(async () => { tree = TestRenderer.create(<RouterProvider router={router} />) })
@@ -374,14 +374,15 @@ it('switches local player sources and retains an existing manual path after save
     assert.equal(pathInput(), undefined)
     const { default: SettingsSwitchRow } = await import('../SettingsSwitchRow')
     const preview = tree!.root.findAllByType(SettingsSwitchRow).find(node => node.props.title === '网络视频进度条预览')!
+    assert.equal(preview.props.checked, true)
     assert.equal(preview.props.disabled, false, 'STRM and direct links still play in the built-in player')
     assert.equal(tree!.root.findAllByType(SettingsSwitchRow).find(node => node.props.title === '保存续播进度')!.props.disabled, false)
-    act(() => preview.props.onChange(true))
+    act(() => preview.props.onChange(false))
     act(() => button('手动指定').props.onClick())
     assert.equal(pathInput()?.props.value, program)
     await act(async () => { button('保存').props.onClick() })
     assert.equal(patches[1].useSystemPlayer, false)
-    assert.equal(patches[1].networkSeekPreview, true)
+    assert.equal(patches[1].networkSeekPreview, false)
     assert.equal(patches[1].playerPath, program)
   } finally {
     act(() => tree?.unmount())
@@ -445,7 +446,7 @@ it('shows built-in playback as the default and saves an external selection only 
   let settings: ThisComputerSettings = {
     mode: 'local', remoteBaseUrl: null, closeToTray: false, theme: 'graphite',
     playerPath: '/Applications/Player.app', playerPreference: 'builtin',
-    playbackVolume: 50, resumePlayback: false,
+    playbackVolume: 50, resumePlayback: false, networkSeekPreview: false,
     proxyUrl: '', proxyUrlEnabled: false, llmProxyUrl: '', llmProxyUrlEnabled: false
   }
   let resolveSettings: (settings: ThisComputerSettings) => void = () => {}
@@ -496,6 +497,7 @@ it('shows built-in playback as the default and saves an external selection only 
     const recordingSwitch = () => tree!.root.findAllByType(SettingsSwitchRow).find(node => node.props.title === '保存续播进度')!
     const previewSwitch = () => tree!.root.findAllByType(SettingsSwitchRow).find(node => node.props.title === '网络视频进度条预览')!
     assert.equal(recordingSwitch().props.checked, true)
+    assert.equal(previewSwitch().props.checked, true)
     await act(async () => { resolveSettings(settings) })
     assert.equal(preference().props['aria-pressed'], true)
     assert.equal(preference().props.disabled, false)

@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import type { ThisComputerSettings } from '@shared/desktop/settings'
+import { DEFAULT_NETWORK_SEEK_PREVIEW, type ThisComputerSettings } from '@shared/desktop/settings'
 import type { DesktopSettingsStore } from '../application/desktopPorts'
 
 export const DEFAULT_THIS_COMPUTER_SETTINGS: ThisComputerSettings = {
@@ -13,7 +13,7 @@ export const DEFAULT_THIS_COMPUTER_SETTINGS: ThisComputerSettings = {
   playbackRenderMode: 'auto',
   playbackVolume: 50,
   resumePlayback: true,
-  networkSeekPreview: false,
+  networkSeekPreview: DEFAULT_NETWORK_SEEK_PREVIEW,
   proxyUrl: '',
   proxyUrlEnabled: false,
   llmProxyUrl: '',
@@ -40,7 +40,7 @@ function normalized(value: Partial<ThisComputerSettings>): ThisComputerSettings 
     playbackVolume: typeof value.playbackVolume === 'number' && Number.isFinite(value.playbackVolume)
       ? Math.max(0, Math.min(100, value.playbackVolume)) : 50,
     resumePlayback: typeof value.resumePlayback === 'boolean' ? value.resumePlayback : true,
-    networkSeekPreview: value.networkSeekPreview === true,
+    networkSeekPreview: typeof value.networkSeekPreview === 'boolean' ? value.networkSeekPreview : DEFAULT_NETWORK_SEEK_PREVIEW,
     proxyUrl: typeof value.proxyUrl === 'string' ? value.proxyUrl : '',
     proxyUrlEnabled: value.proxyUrlEnabled === true,
     llmProxyUrl: typeof value.llmProxyUrl === 'string' ? value.llmProxyUrl : '',

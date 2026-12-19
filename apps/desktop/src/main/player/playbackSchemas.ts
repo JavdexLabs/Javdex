@@ -20,7 +20,7 @@ export const subtitleTaskCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('bulk'), operation: z.enum(subtitleBulkOperations), ids: z.array(z.string().uuid()).min(1).max(MAX_SUBTITLE_TASKS) }).strict(),
   z.object({ action: z.literal('enqueue'), streamRevision: signature.optional(), target: playbackTargetSchema, audioIndex: z.number().int().min(0).max(10000), output: z.enum(['bilingual', 'japanese']), replaceRevision: signature.optional() }).strict(),
   z.object({ action: z.literal('resolve-conflict'), id: z.string().uuid(), decision: z.enum(['overwrite', 'discard']), revision: signature }).strict(),
-  z.object({ action: z.enum(['resume', 'pause', 'retry-save', 'save-as', 'export-srt', 'remove', 'delete-output']), id: z.string().uuid() }).strict()
+  z.object({ action: z.enum(['resume', 'pause', 'mark-success', 'retry-save', 'save-as', 'export-srt', 'remove', 'delete-output']), id: z.string().uuid() }).strict()
 ])
 export const aiSubtitleCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.enum(['start', 'stop', 'retry', 'clear-cache', 'export', 'view-log']) }).strict(),

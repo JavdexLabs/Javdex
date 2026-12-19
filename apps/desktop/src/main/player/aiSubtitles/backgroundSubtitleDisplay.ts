@@ -43,6 +43,7 @@ export function createBackgroundSubtitleDisplay(deps: Dependencies) {
     const state = deps.base(), value = attached && attached.session === id ? deps.jobs.state(attached.job) : null
     const activeFile = saved && saved.session === id ? saved.selection : null
     const availability = activeFile ?? (savedAvailability?.session === id ? savedAvailability : null)
+    const complete = value && value.job.status === 'completed' && !value.job.audioWarning
     return { ...state, sessionId: id && (selectedSession === id || availability) ? id : null, enabled: !!value || !!activeFile,
       display, fontSize,
       ...(availability ? { savedSubtitle: { output: availability.output, active: !!activeFile } } : {}),
@@ -50,8 +51,8 @@ export function createBackgroundSubtitleDisplay(deps: Dependencies) {
       ...(value ? { taskId: value.job.id, taskStatus: value.job.status, duration: value.job.duration,
         phase: value.job.status === 'failed' ? 'error' : value.progress?.phase ?? 'ready',
         recognizedSeconds: value.job.recognizedSeconds, translatedSeconds: value.job.translatedSeconds,
-        activeStart: value.progress?.activeStart ?? null, recognizedUntil: value.progress?.recognizedUntil ?? (value.job.status === 'completed' ? value.job.duration : null),
-        translatedUntil: value.progress?.translatedUntil ?? (value.job.status === 'completed' && value.job.output === 'bilingual' ? value.job.duration : null), error: displayError ?? value.job.error } : {}) }
+        activeStart: value.progress?.activeStart ?? null, recognizedUntil: value.progress?.recognizedUntil ?? (complete ? value.job.duration : null),
+        translatedUntil: value.progress?.translatedUntil ?? (complete && value.job.output === 'bilingual' ? value.job.duration : null), error: displayError ?? value.job.error } : {}) }
   }
   function render(): void {
     const owner = attached
@@ -212,8 +213,10 @@ export function createBackgroundSubtitleDisplay(deps: Dependencies) {
       if (closed) return
       remoteBusy = remoteInference
       const owner = attached ?? saved
+      // The outgoing track can disappear at EOF while the next disc resolves.
+      // Keep the switch until endSession reads it, or recheck if the switch fails.
       if (owner && (playback?.sessionId !== owner.session || playback.phase === 'error' ||
-        owner.audio !== undefined && deps.native.selectedAudioStream?.() !== owner.audio)) void detach()
+        !playback.switchingDisc && owner.audio !== undefined && deps.native.selectedAudioStream?.() !== owner.audio)) void detach()
       const candidate = playback && playback.phase !== 'error'
         ? deps.savedFiles?.savedAiSubtitle(playback.sessionId) : null
       const availability = candidate && playback ? { session: playback.sessionId, output: candidate.output } : null

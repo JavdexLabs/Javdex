@@ -78,7 +78,8 @@ if (subtitleScene) tasks = [
   { id: 'running', title: 'DEMO-001 · 山间旅程', status: 'running', duration: 7200, recognizedSeconds: 3600, translatedSeconds: 3024 },
   { id: 'failed', title: '影片播放', status: 'failed', duration: 11594, recognizedSeconds: 10124, translatedSeconds: 10124, outputName: 'DEMO-059.zh-ja.ai.ass', error: '所选影片资源不存在或不属于当前媒体库，请刷新资料后重试。原有生成进度已保留，可在恢复资源后继续处理。' },
   { id: 'paused', title: '影片播放', status: 'paused', duration: 6646, recognizedSeconds: 1200, translatedSeconds: 1200, outputName: 'DEMO-004.zh-ja.ai.ass' },
-  { id: 'completed', title: '影片播放', status: 'completed', duration: 10563, recognizedSeconds: 10563, translatedSeconds: 10563, outputName: 'DEMO-071.zh-ja.ai.ass' },
+  { id: 'partial', title: '影片播放', status: 'partial', duration: 1832, recognizedSeconds: 1802, translatedSeconds: 1802, outputName: 'DEMO-071.zh-ja.ai.ass',
+    audioWarning: '有 1 段音频未能提取（00:00:00–00:00:30），其余字幕可用。' },
   { id: 'queued', title: 'DEMO-002 · 海岸漫步', status: 'queued', duration: 5400, recognizedSeconds: 0, translatedSeconds: 0 },
   { id: 'save', title: 'DEMO-003 · 森林清晨', status: 'awaiting-save', duration: 6030, recognizedSeconds: 6030, translatedSeconds: 6030,
     outputName: 'DEMO-003.zh-ja.ai.ass', saveConflict: { name: 'DEMO-003.zh-ja.ai.ass', revision: 'a'.repeat(64) }, error: null },
@@ -155,6 +156,7 @@ window.api = {
           : tasks.map(task => ids.has(task.id) ? { ...task, status: { pause: 'paused', resume: 'queued' }[command.operation] } : task)
       }
       if (command.action === 'retry-save') tasks = tasks.map(task => task.id === command.id ? { ...task, status: 'completed', outputName: 'DEMO-003.zh-ja.ai.ass', error: null } : task)
+      if (command.action === 'mark-success') tasks = tasks.map(task => task.id === command.id ? { ...task, status: 'completed' } : task)
       if (command.action === 'resolve-conflict') tasks = command.decision === 'discard' ? tasks.filter(task => task.id !== command.id)
         : tasks.map(task => task.id === command.id ? { ...task, status: 'completed', saveConflict: undefined, error: null } : task)
       if (['pause', 'resume'].includes(command.action)) tasks = tasks.map(task => task.id === command.id ? { ...task, status: { pause: 'paused', resume: 'running' }[command.action] } : task)

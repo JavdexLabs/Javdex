@@ -1,6 +1,6 @@
 import type { PlaybackTarget } from './playback'
 
-export type SubtitleTaskStatus = 'queued' | 'running' | 'paused' | 'failed' | 'saving' | 'awaiting-save' | 'completed'
+export type SubtitleTaskStatus = 'queued' | 'running' | 'paused' | 'failed' | 'saving' | 'awaiting-save' | 'partial' | 'completed'
 export const MAX_SUBTITLE_TASKS = 10000
 export const subtitleBulkOperations = ['resume', 'pause', 'remove-active', 'clear-completed'] as const
 export type SubtitleBulkOperation = typeof subtitleBulkOperations[number]
@@ -23,6 +23,8 @@ export interface SubtitleTaskView {
   recognizedSeconds: number
   translatedSeconds: number
   error: string | null
+  /** Usable result with unrecognized intervals. Resume retries only missing checkpoints. */
+  audioWarning?: string
   outputName: string | null
   canDeleteOutput?: boolean
   skippedExisting?: boolean
@@ -53,7 +55,7 @@ export type SubtitleTaskCommand =
   | { action: 'bulk'; operation: SubtitleBulkOperation; ids: string[] }
   | { action: 'enqueue'; streamRevision?: string; target: PlaybackTarget; audioIndex: number; output: 'bilingual' | 'japanese'; replaceRevision?: string }
   | { action: 'resolve-conflict'; id: string; decision: 'overwrite' | 'discard'; revision: string }
-  | { action: 'resume' | 'pause' | 'retry-save' | 'save-as' | 'export-srt' | 'remove' | 'delete-output'; id: string }
+  | { action: 'resume' | 'pause' | 'mark-success' | 'retry-save' | 'save-as' | 'export-srt' | 'remove' | 'delete-output'; id: string }
 
 export type SubtitleOutput = SubtitleTaskView['output']
 export type SubtitleOutputs = Partial<Record<SubtitleOutput, { name: string; revision: string | null }>>

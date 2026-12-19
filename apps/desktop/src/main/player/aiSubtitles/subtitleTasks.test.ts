@@ -733,27 +733,109 @@ test('deleting a file from the subtitle list preserves its AI task and allows re
   } finally { await f.cleanup() }
 })
 
-test('a failed first audio interval reports the real gap and resumes only that interval after restart', async () => {
+test('a failed first interval delivers the other cues and repairs only that gap after restart', async () => {
   const f = await fixture()
   try {
     f.waitRecognition(async () => { if (f.recognizes() === 1) throw new SubtitleAudioError('timeline') })
     const id = await f.jobs.enqueue(f.source, 1, 65)
-    await until(() => f.jobs.state(id)?.job.status === 'failed' && !f.leases())
+    await until(() => f.jobs.state(id)?.job.status === 'partial' && !f.leases())
     const job = f.jobs.state(id)!.job
     assert.equal(job.translatedSeconds, 35)
-    assert.match(job.error!, /00:00:00–00:00:30 音频提取失败.*时间戳.*2\/3 段/)
+    assert.equal(job.error, null)
+    assert.match(job.audioWarning!, /1 段.*00:00:00–00:00:30/)
+    const filename = subtitleOutputPath(f.source.locator, 'bilingual')
+    const partial = await fs.readFile(filename, 'utf8')
+    assert.equal(partial.match(/^Dialogue:/gm)?.length, 2)
+    assert.match(partial, /0:00:30.00/)
+    assert.equal(f.jobs.state(id)?.progress?.recognizedUntil, null)
     assert.equal(f.recognizes(), 3)
     await f.restart()
-    assert.equal(f.jobs.state(id)?.job.error, job.error)
-    assert.equal(await f.jobs.startForPlayback(f.source, 1, 65, () => true), id)
-    assert.equal(f.jobs.state(id)?.job.status, 'failed')
+    assert.equal(f.jobs.state(id)?.job.audioWarning, job.audioWarning)
+    const srt = path.join(f.root, 'partial.srt')
+    await f.jobs.action(id, 'retry-save', { filename: srt, srt: true, replace: false })
+    assert.equal((await fs.readFile(srt, 'utf8')).match(/-->/g)?.length, 2)
     await f.jobs.action(id, 'resume')
-    await until(() => f.jobs.state(id)?.job.status === 'completed')
+    await until(() => f.jobs.state(id)?.job.status === 'completed' && !f.leases())
     assert.equal(f.recognizes(), 4)
     assert.equal(f.translations(), 3)
     assert.equal(f.jobs.state(id)?.job.error, null)
+    assert.equal(f.jobs.state(id)?.job.audioWarning, undefined)
     assert.equal(f.jobs.state(id)?.job.translatedSeconds, 65)
+    await assert.rejects(f.jobs.action(id, 'mark-success'), /缺段/)
+    assert.equal((await fs.readFile(filename, 'utf8')).match(/^Dialogue:/gm)?.length, 3)
   } finally { await f.cleanup() }
+})
+
+test('marking a saved partial result successful persists the gaps and leaves the file and checkpoints alone', async () => {
+  const f = await fixture()
+  try {
+    f.waitRecognition(async () => { if (f.recognizes() === 1) throw new SubtitleAudioError('timeline') })
+    const id = await f.jobs.enqueue(f.source, 1, 65)
+    const command = { id, action: 'mark-success' }
+    assert.deepEqual(subtitleTaskCommandSchema.parse(command), command)
+    assert.equal(subtitleTaskCommandSchema.safeParse({ ...command, filename: 'other.ass' }).success, false)
+    await until(() => f.jobs.state(id)?.job.status === 'partial' && !f.leases())
+    await f.jobs.bulkAction('clear-completed', [id])
+    await f.restart()
+    const before = f.jobs.state(id)!.job
+    assert.equal(before.status, 'partial')
+    assert.ok(before.audioWarning)
+    const filename = subtitleOutputPath(f.source.locator, 'bilingual')
+    const original = await inspectSubtitleOutput(filename)
+    await f.jobs.action(id, 'mark-success')
+    assert.deepEqual(f.jobs.state(id)!.job, { ...before, status: 'completed' })
+    await f.restart()
+    assert.deepEqual(f.jobs.state(id)!.job, { ...before, status: 'completed' })
+    assert.deepEqual(await inspectSubtitleOutput(filename), original)
+    const srt = path.join(f.root, 'accepted.srt')
+    await f.jobs.action(id, 'retry-save', { filename: srt, srt: true, replace: false })
+    assert.equal((await fs.readFile(srt, 'utf8')).match(/-->/g)?.length, 2)
+    assert.equal(f.recognizes(), 3)
+    assert.equal(f.translations(), 2)
+    await f.jobs.action(id, 'resume')
+    await until(() => f.jobs.state(id)?.job.status === 'completed' && !f.leases())
+    assert.equal(f.recognizes(), 4)
+    assert.equal(f.jobs.state(id)!.job.audioWarning, undefined)
+  } finally { await f.cleanup() }
+})
+
+test('partial generation and repair protect existing subtitles and later edits', async () => {
+  const f = await fixture()
+  try {
+    const filename = subtitleOutputPath(f.source.locator, 'japanese')
+    await fs.writeFile(filename, 'original')
+    const revision = (await inspectSubtitleOutput(filename))!.revision!
+    f.waitRecognition(async () => { if (f.recognizes() === 2) throw new SubtitleAudioError('limit') })
+    const id = await f.jobs.enqueue(f.source, 1, 45, 'japanese', revision)
+    await until(() => !!f.jobs.state(id)?.job.saveConflict && !f.leases())
+    assert.match(f.jobs.state(id)!.job.audioWarning!, /00:00:30–00:00:45/)
+    await assert.rejects(f.jobs.action(id, 'mark-success'), /缺段/)
+    assert.equal(await fs.readFile(filename, 'utf8'), 'original')
+    await f.jobs.resolveConflict(id, 'overwrite', revision)
+    assert.equal(f.jobs.state(id)!.job.status, 'partial')
+    await fs.writeFile(filename, 'edited')
+    await f.jobs.action(id, 'resume')
+    await until(() => !!f.jobs.state(id)?.job.saveConflict && !f.leases())
+    assert.equal(f.recognizes(), 3)
+    assert.equal(f.jobs.state(id)!.job.audioWarning, undefined)
+    assert.equal(await fs.readFile(filename, 'utf8'), 'edited')
+  } finally { await f.cleanup() }
+})
+
+test('no usable audio or additional translation errors still fail without a placeholder file', async () => {
+  for (const allFailed of [true, false]) {
+    const f = await fixture()
+    try {
+      f.waitRecognition(async () => { if (allFailed || f.recognizes() === 1) throw new SubtitleAudioError('timeline') })
+      f.failTranslation(!allFailed)
+      const id = await f.jobs.enqueue(f.source, 1, 45)
+      await until(() => f.jobs.state(id)?.job.status === 'failed' && !f.leases())
+      assert.match(f.jobs.state(id)!.job.error!, /00:00:00–00:00:30 音频提取失败.*时间戳.*0\/2 段/)
+      assert.equal(f.jobs.state(id)!.job.audioWarning, undefined)
+      await assert.rejects(f.jobs.action(id, 'mark-success'), /缺段/)
+      await assert.rejects(fs.stat(subtitleOutputPath(f.source.locator, 'bilingual')), { code: 'ENOENT' })
+    } finally { await f.cleanup() }
+  }
 })
 
 test('failed translation retains recognition checkpoints across restart', async () => {

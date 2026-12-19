@@ -1,6 +1,5 @@
 import type Database from 'better-sqlite3'
 import { upgradePlaybackVersions } from './playbackVersions'
-import { migrateSharedRecognitionSettings } from './editionRecognitionSettings'
 import { ensureDefaultExternalRating } from './externalRatings'
 import { normalizeActressName } from './actressNameNormalization'
 import { normalizeClassificationName } from '@shared/classificationNameNormalization'
@@ -35,7 +34,7 @@ import {
   VIDEO_SOURCES_SCHEMA_SQL
 } from './schema'
 
-export const CURRENT_SCHEMA_VERSION = 26
+export const CURRENT_SCHEMA_VERSION = 24
 
 type Migration = {
   version: number
@@ -1469,13 +1468,13 @@ function normalizeStoredRelatedLinks(database: Database.Database): void {
   }
 }
 
-// A rebuild installs both current constraints, so V23/V24 databases only rebuild once.
-function expandPlaybackConstraint(database: Database.Database, column: 'edition' | 'projection'): void {
+// V23 and fresh installs now share the latest column definitions. Only
+// databases created by a released V23 build need the resource table rebuilt.
+function needsPlaybackUpgrade(database: Database.Database): boolean {
   const sql = database.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='video_resources'")
     .pluck().get() as string | undefined
-  if (sql && !sql.includes('CONSTRAINT playback_' + column) && columnNames(database, 'video_resources').has(column)) {
-    database.exec(REBUILD_PLAYBACK_RESOURCES_SQL)
-  }
+  return !!sql && (!sql.includes('CONSTRAINT playback_edition') || !sql.includes('CONSTRAINT playback_projection'))
+    && columnNames(database, 'video_resources').has('edition')
 }
 
 const MIGRATIONS: Migration[] = [
@@ -1584,12 +1583,10 @@ const MIGRATIONS: Migration[] = [
   },
   {
     version: 24,
-    migrate() {
-      // Development builds already wrote version 24. Classification runs during scans only.
+    migrate(database) {
+      if (needsPlaybackUpgrade(database)) database.exec(REBUILD_PLAYBACK_RESOURCES_SQL)
     }
-  },
-  { version: 25, migrate(database) { expandPlaybackConstraint(database, 'edition') } },
-  { version: 26, migrate(database) { expandPlaybackConstraint(database, 'projection') } }
+  }
 ]
 
 function migrationForVersion(version: number): Migration | undefined {
@@ -1599,6 +1596,9 @@ function migrationForVersion(version: number): Migration | undefined {
 /** Initialise or upgrade the database schema. */
 export function migrateDatabase(database: Database.Database): void {
   const current = Number(database.pragma('user_version', { simple: true }) ?? 0)
+  if (current === 24 && needsPlaybackUpgrade(database)) {
+    throw new Error('Database uses an unreleased schema 24 snapshot. Use its matching development build or restore a pre-upgrade backup; do not change user_version manually.')
+  }
   if (current === 23 && tableExists(database, 'pending_resource_identities')) {
     throw new Error('Database uses an unreleased schema 23 snapshot. Use its matching development build or restore a pre-upgrade backup; do not change user_version manually.')
   }
@@ -1662,7 +1662,6 @@ export function migrateDatabase(database: Database.Database): void {
         migration.migrate(database)
         database.pragma(`user_version = ${next}`)
       }
-      if (tableExists(database, 'catalog_settings')) migrateSharedRecognitionSettings(database)
       const foreignKeyViolations = database.pragma('foreign_key_check') as Array<{
         table: string
         rowid: number | null

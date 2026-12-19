@@ -212,7 +212,7 @@ test('restores the personal cleanup opt-out without carrying over runtime or unr
 })
 
 test('older format-1 backups upgrade isolated copies through existing migrations and restore locally and remotely', async t => {
-  for (const version of [17, 18, 21, 22, 23, 24, 25, CURRENT_SCHEMA_VERSION]) for (const mode of ['local', 'remote'] as const) await t.test(`${version} -> ${CURRENT_SCHEMA_VERSION}, ${mode}`, async () => {
+  for (const version of [17, 18, 21, 22, 23, CURRENT_SCHEMA_VERSION]) for (const mode of ['local', 'remote'] as const) await t.test(`${version} -> ${CURRENT_SCHEMA_VERSION}, ${mode}`, async () => {
     const source = fixture(); const target = fixture(mode)
     target.host.appVersion = '0.8.0-beta.1'
     const video = insertTestVideoWithFile(source.db, { code: 'OLD-BACKUP', filePath: '/source/old.avi', libraryId: 1 })

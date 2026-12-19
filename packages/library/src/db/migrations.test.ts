@@ -41,23 +41,23 @@ it('upgrades V22 by grouping only consecutive unambiguous discs while retaining 
   } finally { db.close() }
 })
 
-function playbackDatabase(version: 23 | 24 | 25) {
+function releasedV23Database() {
   const db = releasedV22Database()
   db.exec('DROP TABLE pending_resource_identities')
   const legacy = LIBRARY_PLAYBACK_MIGRATION_SQL.replace(
     "CONSTRAINT playback_projection CHECK(projection IN ('flat','vr','vr180','vr360'))",
     "CHECK(projection IN ('flat','vr'))"
   )
-  db.exec(version === 25 ? legacy : legacy.replace(
+  db.exec(legacy.replace(
     "CONSTRAINT playback_edition CHECK(edition IN ('original','decensored','leaked'))",
     "CHECK(edition IN ('original','decensored'))"
   ))
-  db.pragma(`user_version = ${version}`)
+  db.pragma('user_version = 23')
   return db
 }
 
 it('keeps V23 playback labels untouched on upgrade and subsequent opens', () => {
-  const db = playbackDatabase(23)
+  const db = releasedV23Database()
   try {
     db.exec(`
       INSERT INTO videos(id,code) VALUES (1,'ABC-123'),(2,'HEYZO-1234');
@@ -77,8 +77,17 @@ it('keeps V23 playback labels untouched on upgrade and subsequent opens', () => 
   } finally { db.close() }
 })
 
-for (const version of [24, 25] as const) it(`expands V${version} playback checks while preserving resource identities, locks, indexes and triggers`, () => {
-  const db = playbackDatabase(version)
+it('rejects an unreleased V24 snapshot without touching its data', () => {
+  const db = releasedV23Database()
+  try {
+    db.pragma('user_version = 24')
+    assert.throws(() => migrateDatabase(db), /unreleased schema 24/)
+    assert.equal(db.pragma('user_version', { simple: true }), 24)
+  } finally { db.close() }
+})
+
+it('upgrades V23 to V24 in one step, preserving resource identities, locks, indexes and triggers', () => {
+  const db = releasedV23Database()
   try {
     db.exec(`
       INSERT INTO videos(id,code) VALUES(1,'ABC-123');
@@ -90,8 +99,7 @@ for (const version of [24, 25] as const) it(`expands V${version} playback checks
       DELETE FROM video_resources WHERE id=41;
       UPDATE video_resources SET projection='vr' WHERE id=7;
     `)
-    if (version === 24) assert.throws(() => db.exec("UPDATE video_resources SET edition='leaked'"), /CHECK/)
-    else db.exec("UPDATE video_resources SET edition='leaked'")
+    assert.throws(() => db.exec("UPDATE video_resources SET edition='leaked'"), /CHECK/)
     assert.throws(() => db.exec("UPDATE video_resources SET projection='vr180'"), /CHECK/)
     const rows = () => db.prepare('SELECT * FROM video_resources').all()
     const rules = () => db.prepare(`SELECT type,name FROM sqlite_schema WHERE tbl_name='video_resources'
@@ -99,6 +107,7 @@ for (const version of [24, 25] as const) it(`expands V${version} playback checks
     const before = rows()
     const beforeRules = rules()
     migrateDatabase(db)
+    assert.equal(db.pragma('user_version', { simple: true }), 24)
     assert.deepEqual(rows(), before)
     assert.deepEqual(rules(), beforeRules)
     assert.deepEqual(db.pragma('foreign_key_check'), [])
@@ -112,6 +121,24 @@ for (const version of [24, 25] as const) it(`expands V${version} playback checks
     const result = db.prepare(`INSERT INTO video_resources(library_id,video_id,kind,locator,resource_key,source_identity)
       VALUES(1,1,'local','/nas/c.mp4','c','c')`).run()
     assert.equal(result.lastInsertRowid, 42)
+  } finally { db.close() }
+})
+
+it('rolls back a failed V23 resource rebuild and allows a clean retry', () => {
+  const db = releasedV23Database()
+  try {
+    db.exec(`INSERT INTO videos(id, code) VALUES (1, 'TEST-001');
+      INSERT INTO library_video_memberships(library_id,video_id,discovery_key) VALUES(1,1,1);
+      INSERT INTO video_resources(id,library_id,video_id,kind,locator,resource_key,source_identity,is_primary)
+        VALUES(47,1,1,'local','/nas/test.mp4','a','a',1);
+      CREATE TABLE video_resources_new(id INTEGER);`)
+    assert.throws(() => migrateDatabase(db), /video_resources_new already exists/)
+    assert.equal(db.pragma('user_version', { simple: true }), 23)
+    assert.equal(db.pragma('foreign_keys', { simple: true }), 1)
+    assert.throws(() => db.exec("UPDATE video_resources SET projection='vr360'"), /CHECK/)
+    db.exec('DROP TABLE video_resources_new')
+    migrateDatabase(db)
+    assert.equal(db.prepare("UPDATE video_resources SET projection='vr360' WHERE id=47").run().changes, 1)
   } finally { db.close() }
 })
 

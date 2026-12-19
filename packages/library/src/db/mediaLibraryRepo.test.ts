@@ -222,38 +222,6 @@ describe('mediaLibraryRepo', () => {
       [`library.uncensoredPrefixes.${second.id}`])
   })
 
-  it('copies legacy settings once to existing studio libraries, including archived ones', () => {
-    const dbPath = path.join(setupDb(), 'library.db')
-    const archived = createMediaLibrary({ name: 'Archived' })
-    archiveMediaLibrary({ libraryId: archived.id, expectedRevision: archived.revision })
-    const personal = createMediaLibrary({ name: 'Private', productionType: 'personal' })
-    const custom = createMediaLibrary({ name: 'Custom', config: { uncensoredPrefixes: ['XYZ'] } })
-    const put = getDb().prepare('INSERT INTO catalog_settings(key,value_json,updated_at) VALUES(?,?,CURRENT_TIMESTAMP)')
-    put.run('catalog.originalRecognitionEnabled', 'false')
-    put.run('catalog.uncensoredPrefixes', '["ABC"]')
-    closeDatabase()
-    initDatabaseAtPath(dbPath)
-    const config = (id: number) => getMediaLibraryDetail(id)!.config
-    for (const id of [DEFAULT_MEDIA_LIBRARY_ID, archived.id]) {
-      assert.equal(config(id).originalRecognitionEnabled, false)
-      assert.deepEqual(config(id).uncensoredPrefixes, ['ABC'])
-    }
-    assert.deepEqual(config(custom.id).uncensoredPrefixes, ['XYZ'])
-    assert.equal(getDb().prepare(`SELECT count(*) FROM catalog_settings WHERE key IN
-      ('catalog.originalRecognitionEnabled', 'catalog.uncensoredPrefixes', ?, ?)`).pluck()
-      .get(`library.originalRecognitionEnabled.${personal.id}`, `library.uncensoredPrefixes.${personal.id}`), 0)
-    updateMediaLibraryConfig({ libraryId: custom.id, expectedRevision: config(custom.id).revision,
-      patch: { originalRecognitionEnabled: true, uncensoredPrefixes: DEFAULT_UNCENSORED_PREFIXES } })
-    closeDatabase()
-    initDatabaseAtPath(dbPath)
-    assert.equal(config(custom.id).originalRecognitionEnabled, true)
-    assert.deepEqual(config(custom.id).uncensoredPrefixes, DEFAULT_UNCENSORED_PREFIXES)
-    assert.equal(config(DEFAULT_MEDIA_LIBRARY_ID).originalRecognitionEnabled, false)
-    const fresh = createMediaLibrary({ name: 'New' })
-    assert.equal(fresh.config.originalRecognitionEnabled, true)
-    assert.deepEqual(fresh.config.uncensoredPrefixes, DEFAULT_UNCENSORED_PREFIXES)
-  })
-
   it('clears recognition overrides only for the deleted library', () => {
     setupDb()
     const config = {

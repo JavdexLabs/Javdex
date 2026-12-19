@@ -19,23 +19,6 @@ export const originalRecognitionColumns = `NOT EXISTS (
 ) AS original_recognition_enabled, (SELECT value_json FROM catalog_settings
   WHERE key='${uncensoredKey}' || library.id) AS uncensored_prefixes`
 
-// Older builds stored two catalog-wide preferences without changing the schema.
-// Run in the database-open transaction, including when restoring a backup.
-export function migrateSharedRecognitionSettings(db: Database.Database): void {
-  const legacy = db.prepare('SELECT value_json, updated_at FROM catalog_settings WHERE key=?')
-  for (const [oldKey, key] of [
-    ['catalog.originalRecognitionEnabled', originalEnabledKey],
-    ['catalog.uncensoredPrefixes', uncensoredKey]
-  ]) {
-    const row = legacy.get(oldKey) as { value_json: string; updated_at: string } | undefined
-    if (!row) continue
-    db.prepare(`INSERT OR IGNORE INTO catalog_settings(key, value_json, updated_at)
-      SELECT ? || id, ?, ? FROM media_libraries WHERE production_type='studio'`)
-      .run(key, row.value_json, row.updated_at)
-    db.prepare('DELETE FROM catalog_settings WHERE key=?').run(oldKey)
-  }
-}
-
 function storedValue(value?: string | null): unknown {
   if (!value) return undefined
   try {

@@ -5,20 +5,20 @@ description: 详解 Javdex 独立服务端容器部署、三卷模型（/data、
 
 将 Javdex 部署在 NAS（群晖、威联通、Unraid、TrueNAS、极空间、绿联）或常开的家用 Linux 服务器上，可以让服务器 24 小时在后台持续监控文件夹并提供局域网访问，电脑无需整天开机。
 
-Javdex 采用 **容器内托管管理器架构**，只需单个 Docker 容器即可提供完整服务、网页与 Jellyfin 只读接入以及应用内托管升级。`0.10.0` 镜像沿用 0.9.4 的托管运行环境 **版本 2**。
+Javdex 采用 **容器内托管管理器架构**，只需单个 Docker 容器即可提供完整服务、网页与 Jellyfin 只读接入以及应用内托管升级。`0.10.1` 镜像沿用 0.9.4 的托管运行环境 **版本 2**。
 
 ---
 
 ## 容器架构与三卷模型
 
-Javdex 官方镜像（`ghcr.io/javdexlabs/javdex-server:0.10.0`）内部采用双层进程设计，并严格依赖三个独立的数据卷挂载：
+Javdex 官方镜像（`ghcr.io/javdexlabs/javdex-server:0.10.1`）内部采用双层进程设计，并严格依赖三个独立的数据卷挂载：
 
 ```mermaid
 flowchart TB
-  subgraph DockerContainer["Docker 容器 (ghcr.io/javdexlabs/javdex-server:0.10.0 · 运行环境 v2)"]
+  subgraph DockerContainer["Docker 容器 (ghcr.io/javdexlabs/javdex-server:0.10.1 · 运行环境 v2)"]
     direction TB
     Manager["/opt/javdex-manager (UID 0: root 守护网关)<br/>监听外部 8096 单端口 · TLS/HTTP 双协议分流"]
-    Business["/program/releases/0.10.0/ (UID 1000: 业务子进程)<br/>监听回环 127.0.0.1:8098 · SQLite 业务读写"]
+    Business["/program/releases/0.10.1/ (UID 1000: 业务子进程)<br/>监听回环 127.0.0.1:8098 · SQLite 业务读写"]
     Manager -->|setpriv 降权启动与进程守护| Business
   end
 
@@ -69,7 +69,7 @@ Javdex 在服务端底层使用 SQLite WAL 高性能并发模式。网络文件�
 ```yaml
 services:
   javdex:
-    image: ghcr.io/javdexlabs/javdex-server:0.10.0
+    image: ghcr.io/javdexlabs/javdex-server:0.10.1
     container_name: javdex-server
     restart: unless-stopped
     stop_grace_period: 150s # 预留充裕时间让容器优雅停服保存数据库

@@ -88,7 +88,7 @@
 两种资料库可通过“备份与恢复”互相导入。各模式的能力边界见 [选择运行模式](https://javdexlabs.github.io/Javdex/getting-started/choose-mode/)。
 
 > [!IMPORTANT]
-> 跨版本升级前请先退出程序并完整备份数据与图片目录。0.10.0 会将 0.9.4 的资料库从 schema 22 升至 23。回退需要恢复升级前备份。Docker 服务端从 0.9.3 及更早版本升级至 0.10.0 需更换镜像（从 0.8.0 升级还需新增 `/program` 卷）。请先阅读 [升级与兼容性](https://javdexlabs.github.io/Javdex/operations/upgrade-and-compatibility/)。
+> 跨版本升级前请先退出程序并完整备份数据与图片目录。0.10.1 会将 0.10.0 和 0.10.1 Beta 1 的资料库从 schema 23 升至 24。个人拍摄库默认自动移除缺失资源，如需保留资料请在首次扫描前关闭此项。回退需要恢复升级前备份。Docker 服务端从 0.9.3 及更早版本升级至 0.10.1 需更换镜像（从 0.8.0 升级还需新增 `/program` 卷）。请先阅读 [升级与兼容性](https://javdexlabs.github.io/Javdex/operations/upgrade-and-compatibility/)。
 
 ## 文档
 

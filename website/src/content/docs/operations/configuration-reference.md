@@ -1,9 +1,9 @@
 ---
 title: 路径、配置与环境变量速查
-description: Javdex 各平台真实存储路径、userData 与 /program 文件字典、server.json 配置规范、环境变量全表及 SQLite Schema v23 全景参考。
+description: Javdex 各平台真实存储路径、userData 与 /program 文件字典、server.json 配置规范、环境变量全表及 SQLite Schema v24 全景参考。
 ---
 
-本手册基于 Javdex `0.10.0` 源码整理，汇总了各操作系统的真实数据路径、目录文件拓扑、`/config/server.json` 字段合同、全部 `process.env` 环境变量以及 SQLite Schema v23 数据表结构。
+本手册基于 Javdex `0.10.1` 源码整理，汇总了各操作系统的真实数据路径、目录文件拓扑、`/config/server.json` 字段合同、全部 `process.env` 环境变量以及 SQLite Schema v24 数据表结构。
 
 ---
 
@@ -26,7 +26,7 @@ description: Javdex 各平台真实存储路径、userData 与 /program 文件�
 
 | 文件 / 子目录 | 用途与技术说明 | 加密与安全保护 | 是否纳入 `.javdex-backup` |
 | :--- | :--- | :--- | :---: |
-| `library.db` (`-wal`, `-shm`) | 主资料库 SQLite 数据库（Schema v23，WAL 并发模式）。 | 明文 SQLite | ✅ 是（净化后） |
+| `library.db` (`-wal`, `-shm`) | 主资料库 SQLite 数据库（Schema v24，WAL 并发模式）。 | 明文 SQLite | ✅ 是（净化后） |
 | `desktop-work.db` (`-wal`, `-shm`) | 桌面端专属工作数据库：包含 Agent 运行会话与采集草稿（10 张 `agent_*` 表），以及批量元数据翻译任务、待审译稿与刮削自动翻译确认记录（6 张翻译任务表）。 | 明文 SQLite | ❌ 否 |
 | `media_assets/` | 受管图片根目录：含 `covers/`、`samples/`、`avatars/`、`avatar_sources/`、`actress_gallery/`、`playlists/`、`classifications/` 以及多尺寸缩略图缓存 `.javdex-derived-images/v1/`（上限 `512 MiB`）。 | 可选 AES-256-GCM（开启后文件后缀为 `.javdexenc`） | ✅ 仅正式引用图片（导出时还原为明文） |
 | `.media_assets_key` | 开启图片磁盘加密时生成的 32 字节 AES-256-GCM 主密钥文件。 | 本机文件权限（`0o600`） | ❌ 否 |
@@ -51,7 +51,7 @@ description: Javdex 各平台真实存储路径、userData 与 /program 文件�
 /program/
 ├── .javdex-program                 # 托管程序卷身份标记文件
 ├── releases/
-│   └── 0.10.0/                      # 当前或已准备的业务版本生产闭包 (index.js, web/, node_modules/, release.json 含只读路由清单)
+│   └── 0.10.1/                      # 当前或已准备的业务版本生产闭包 (index.js, web/, node_modules/, release.json 含只读路由清单)
 └── state/
     ├── active.json                 # 当前激活的业务版本指针
     ├── current.json                # 当前或最近一次更新任务状态账本

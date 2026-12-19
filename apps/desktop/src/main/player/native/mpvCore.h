@@ -24,6 +24,7 @@
 #include "renderConfig.h"
 #include "colorPipeline.h"
 #include "coverFrame.h"
+#include "vrProjection.h"
 
 namespace javdex {
 #ifndef JAVDEX_STANDALONE_PLAYBACK
@@ -130,10 +131,42 @@ class MpvCore {
     int colorSlot = 0;
     color::Profile desiredColor, appliedColor, pendingColor;
     color::LutFiles colorFiles;
+    VrProjection vr;
+    std::string colorFilter;
+    void setVrView(VrView next) {
+        const auto previous = vr.view;
+        const bool enabled = next.mode != VrView::flat;
+        if (cpuRendering) {
+            next = next.bounded(9. / 16);
+            if (!colorFilter.empty()) {
+                if (next.mode != previous.mode || next.layout != previous.layout || pauseRequested || number("pause")) {
+                    // v360 commands affect future frames only. Replacing the chain
+                    // while paused also reprocesses the current frame.
+                    command({"vf", "set", next.softwareFilter() + colorFilter});
+                } else if (enabled) {
+                    if (next.yaw != previous.yaw) command({"vf-command", "javdexvr", "yaw", std::to_string(next.yaw), "v360"});
+                    if (next.pitch != previous.pitch) command({"vf-command", "javdexvr", "pitch", std::to_string(next.pitch), "v360"});
+                }
+            }
+        } else {
+            if (enabled != (previous.mode != VrView::flat)) {
+                if (enabled) command({"change-list", "glsl-shaders", "append", vr.shader()});
+                else command({"set", "glsl-shaders", ""});
+                command({"set", "keepaspect", enabled ? "no" : "yes"});
+                // Compose subtitles after MAIN. This also tells vo_gpu to
+                // rerender stills instead of blitting the old projected frame.
+                command({"set", "blend-subtitles", enabled ? "yes" : "no"});
+            }
+            vr.dirty = true;
+            request(this);
+        }
+        vr.view = next;
+    }
     void configureColor() {
         if (!cpuRendering || colorPending || !sourceColorKnown) return;
         if (colorConfigured && desiredColor == appliedColor) { colorReady = true; request(this); return; }
-        const auto filter = colorFiles.write(desiredColor, colorSlot = 1 - colorSlot);
+        colorFilter = colorFiles.write(desiredColor, colorSlot = 1 - colorSlot);
+        const auto filter = vr.view.softwareFilter() + colorFilter;
         const char *args[] = {"vf", "set", filter.c_str(), nullptr};
         const int error = mpv_command_async(handle, 3, args);
         if (error < 0) throw std::runtime_error("Cannot configure CPU display color");
@@ -299,7 +332,8 @@ public:
 #endif
         int error = mpv_initialize(handle);
         if (error < 0) throw std::runtime_error(mpv_error_string(error));
-        mpv_opengl_init_params gl = {config.getProc, config.glContext};
+        vr.initialize(config);
+        mpv_opengl_init_params gl = {VrProjection::resolve, &vr};
         mpv_opengl_drm_params_v2 drm = {-1, 0, 0, nullptr, config.drmRenderFd};
         mpv_render_param params[] = {{MPV_RENDER_PARAM_API_TYPE, (void *)MPV_RENDER_API_TYPE_OPENGL},
             {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl},
@@ -327,6 +361,7 @@ public:
         if (renderer) { mpv_render_context_set_update_callback(renderer, nullptr, nullptr); mpv_render_context_free(renderer); renderer = nullptr; }
         if (handle) { mpv_terminate_destroy(handle); handle = nullptr; }
         colorFiles.clear(); colorReady = colorPending = colorConfigured = false;
+        colorFilter.clear(); vr.clear();
         requested.store(false);
         generatedTimeline = {}; generatedVisible = false; generatedLastText.clear();
     }
@@ -372,6 +407,8 @@ public:
     void command(const std::vector<std::string> &values, bool generatedSubtitle = false) {
         if (!alive()) throw std::runtime_error("No native playback session");
         if (values.empty() || values.size() > 8) throw std::runtime_error("Invalid command length");
+        if (values[0] == "javdex-vr") { setVrView(VrView::parse(values)); return; }
+        if (values[0] == "loadfile" && vr.view.mode != VrView::flat) setVrView({});
         if (values.size()==2 && values[0]=="javdex-cover") {
             const auto id=static_cast<uint32_t>(std::stoul(values[1]));
             const auto gamma=observed.find("video-dec-params/gamma");
@@ -401,7 +438,8 @@ public:
         // Drain into the existing action queue without consuming its ownership.
         // Subtitle timing follows native frame observations, not the 200ms UI poll.
         drainEvents(); refreshGeneratedSubtitles();
-        return renderer && requested.exchange(false) && (mpv_render_context_update(renderer) & MPV_RENDER_UPDATE_FRAME);
+        const bool updated = renderer && requested.exchange(false) && (mpv_render_context_update(renderer) & MPV_RENDER_UPDATE_FRAME);
+        return std::exchange(vr.dirty, false) || updated;
     }
     // Render API timestamps use mpv's own epoch. Translate the delta into the
     // Linux CLOCK_MONOTONIC domain in the helper, never into wall-clock time.
@@ -429,7 +467,9 @@ public:
         mpv_opengl_fbo fbo = {framebuffer, width, height, 0}; int flip = flipY ? 1 : 0, block = 0;
         mpv_render_param params[] = {{MPV_RENDER_PARAM_OPENGL_FBO, &fbo}, {MPV_RENDER_PARAM_FLIP_Y, &flip},
             {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block}, {MPV_RENDER_PARAM_INVALID, nullptr}};
+        vr.begin(width, height);
         const int error = mpv_render_context_render(renderer, params);
+        vr.end();
         if (error < 0) { lastErrorCode = error; lastError = mpv_error_string(error); return false; }
         frames++;
         return true;

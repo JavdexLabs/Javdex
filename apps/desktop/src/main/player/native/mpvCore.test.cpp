@@ -90,6 +90,22 @@ int main() {
     assert(rejected);
 
     javdex::MpvCore core;
+    using View = javdex::VrView;
+    auto front = View::parse({"javdex-vr", "vr180", "sbs", "170", "0"}).bounded(9. / 16);
+    assert(std::abs(front.yaw - 45) < .001);
+    assert(front.softwareFilter().find("crop=iw/2:ih:0:0,v360=input=hequirect") != std::string::npos);
+    assert(front.softwareFilter().find(":reset_rot=1:") != std::string::npos);
+    front.pitch = -80;
+    assert(front.bounded(9. / 16).yaw < 2);
+    auto sphere = View::parse({"javdex-vr", "vr360", "tb", "-170", "20"}).bounded(.5);
+    assert(sphere.yaw == -170 && sphere.softwareFilter().find("crop=iw:ih/2:0:0,v360=input=equirect") != std::string::npos);
+    assert(View{}.softwareFilter().empty());
+    for (const auto angle : {"NaN", "45deg", "181"}) {
+        rejected = false;
+        try { View::parse({"javdex-vr", "vr180", "mono", angle, "0"}); }
+        catch (const std::exception &) { rejected = true; }
+        assert(rejected);
+    }
     assert(!core.alive()); assert(core.number("time-pos") == 0);
     double position = 12.25;
     mpv_event_property property{"time-pos", MPV_FORMAT_DOUBLE, &position};

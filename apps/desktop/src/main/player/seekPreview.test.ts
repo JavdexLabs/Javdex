@@ -49,8 +49,10 @@ test('defaults to active, seekable expanded or fullscreen local video only', asy
   const f = fixture()
   for (const t of [-1, 121, Infinity, NaN]) assert.equal(await f.read('disc1', t, false), null)
   assert.equal(await f.read('disc0', 3, false), null)
-  f.source.projection = 'vr'
-  assert.equal(await f.read('disc1', 3, false), null)
+  for (const projection of ['vr', 'vr180', 'vr360'] as const) {
+    f.source.projection = projection
+    assert.equal(await f.read('disc1', 3, false), null)
+  }
   assert.deepEqual(f.events, [])
 })
 

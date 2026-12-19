@@ -28,6 +28,10 @@ export const aiSubtitleCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('font-size'), value: z.number().int().min(20).max(72) }).strict()
 ])
 export const playbackControlSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('vr-view'), view: z.object({
+    mode: z.enum(['flat', 'vr180', 'vr360']), layout: z.enum(['mono', 'sbs', 'tb']),
+    yaw: z.number().finite().min(-180).max(180), pitch: z.number().finite().min(-90).max(90)
+  }).strict() }).strict(),
   z.object({ kind: z.literal('pause'), paused: z.boolean() }).strict(),
   z.object({ kind: z.literal('seek'), seconds: z.number().finite().min(-604800).max(604800), relative: z.boolean().optional() }).strict(),
   z.object({ kind: z.literal('volume'), value: z.number().finite().min(0).max(100) }).strict(),

@@ -1264,6 +1264,23 @@ test('sidebar display failure does not open an unrelated toolbar guide', async (
 })
 
 
+test('playback settings always offer projection and show eye layout only when active', async () => {
+  await mount()
+  await act(async () => changed(snapshot()))
+  await options()
+  const setting = (label: string) => renderer!.root.findAllByType(Select).find(node => node.props['aria-label'] === label)
+  assert.equal(setting('投影方式')?.props.value, 'flat')
+  assert.equal(setting('画面布局'), undefined)
+  for (const mode of ['vr180', 'vr360', 'flat'] as const) {
+    await act(async () => setting('投影方式')!.props.onChange({ target: { value: mode } }))
+    const vrView = { mode, layout: mode === 'vr180' ? 'sbs' as const : 'mono' as const, yaw: 0, pitch: 0 }
+    assert.deepEqual(controls.at(-1), { id: 'first', command: { kind: 'vr-view', view: vrView } })
+    await act(async () => changed({ ...snapshot(), vrView }))
+    assert.equal(setting('投影方式')?.props.value, mode)
+    assert.equal(setting('画面布局')?.props.value, mode === 'flat' ? undefined : vrView.layout)
+  }
+})
+
 test('shared-texture video stays in the playback control and binds only to the current surface lifetime', async () => {
   await mount()
   assert.equal(renderer!.root.findAllByType('video').length, 0, 'legacy native surfaces are unchanged')

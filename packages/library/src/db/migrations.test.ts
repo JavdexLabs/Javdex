@@ -11,7 +11,7 @@ import { ActressIdentityConflictWorkflow } from '../../../../apps/desktop/src/ma
 import { normalizeLocalPathIdentity } from '@library/localPathIdentity'
 import { releasedV19Database } from '../testFixtures/releasedV19Database'
 import { releasedV22Database } from '../testFixtures/releasedV22Database'
-import { CATALOG_MULTI_DEVICE_MIGRATION_SQL, SCHEMA_SQL } from './schema'
+import { CATALOG_MULTI_DEVICE_MIGRATION_SQL, LIBRARY_PLAYBACK_MIGRATION_SQL, SCHEMA_SQL } from './schema'
 import { authenticateWriter } from '../catalog/catalogWriter'
 import { digestToken } from '../catalog/catalogSecrets'
 import { randomUUID } from 'node:crypto'
@@ -26,7 +26,7 @@ it('upgrades V22 by grouping only consecutive unambiguous discs while retaining 
       VALUES (?,1,42,'local',?,?,?,?)`)
     files.forEach((file,i) => insert.run(i+1,file,file,file,i === 0 ? 1 : 0))
     migrateDatabase(db)
-    assert.equal(db.pragma('user_version', { simple: true }), 23)
+    assert.equal(db.pragma('user_version', { simple: true }), CURRENT_SCHEMA_VERSION)
     assert.equal(tableExistsForTest(db, 'pending_resource_identities'), false)
     migrateDatabase(db)
     assert.deepEqual(db.prepare('SELECT production_type FROM media_libraries').get(), { production_type: 'studio' })
@@ -38,6 +38,80 @@ it('upgrades V22 by grouping only consecutive unambiguous discs while retaining 
     assert.ok(rows.slice(2).every(row => !row.version_key))
     assert.deepEqual(rows.filter(row => row.is_primary).map(row => row.id),[2])
     assert.deepEqual(db.pragma('foreign_key_check'),[])
+  } finally { db.close() }
+})
+
+function playbackDatabase(version: 23 | 24 | 25) {
+  const db = releasedV22Database()
+  db.exec('DROP TABLE pending_resource_identities')
+  const legacy = LIBRARY_PLAYBACK_MIGRATION_SQL.replace(
+    "CONSTRAINT playback_projection CHECK(projection IN ('flat','vr','vr180','vr360'))",
+    "CHECK(projection IN ('flat','vr'))"
+  )
+  db.exec(version === 25 ? legacy : legacy.replace(
+    "CONSTRAINT playback_edition CHECK(edition IN ('original','decensored','leaked'))",
+    "CHECK(edition IN ('original','decensored'))"
+  ))
+  db.pragma(`user_version = ${version}`)
+  return db
+}
+
+it('keeps V23 playback labels untouched on upgrade and subsequent opens', () => {
+  const db = playbackDatabase(23)
+  try {
+    db.exec(`
+      INSERT INTO videos(id,code) VALUES (1,'ABC-123'),(2,'HEYZO-1234');
+      INSERT INTO library_video_memberships(library_id,video_id,discovery_key) VALUES(1,1,1),(1,2,2);
+      INSERT INTO video_resources(library_id,video_id,kind,locator,resource_key,source_identity)
+        VALUES (1,1,'local','/nas/ABC-123-UC.mp4','1','1'),(1,2,'local','/nas/HEYZO-1234.mp4','2','2');
+      CREATE TRIGGER prevent_release BEFORE UPDATE ON videos
+        BEGIN SELECT RAISE(ABORT, 'unexpected video update'); END;
+    `)
+    migrateDatabase(db)
+    assert.equal(db.pragma('user_version', { simple: true }), CURRENT_SCHEMA_VERSION)
+    migrateDatabase(db)
+    assert.deepEqual(db.prepare('SELECT original_censorship FROM videos').pluck().all(), [null, null])
+    assert.deepEqual(db.prepare('SELECT edition FROM video_resources').pluck().all(), [null, null])
+    db.exec("UPDATE video_resources SET edition='leaked' WHERE id=1")
+    assert.throws(() => db.exec("UPDATE video_resources SET edition='invalid' WHERE id=1"), /CHECK/)
+  } finally { db.close() }
+})
+
+for (const version of [24, 25] as const) it(`expands V${version} playback checks while preserving resource identities, locks, indexes and triggers`, () => {
+  const db = playbackDatabase(version)
+  try {
+    db.exec(`
+      INSERT INTO videos(id,code) VALUES(1,'ABC-123');
+      INSERT INTO library_video_memberships(library_id,video_id,discovery_key) VALUES(1,1,1);
+      INSERT INTO video_resources(id,library_id,video_id,kind,locator,resource_key,source_identity,
+        is_primary,version_key,part_number,edition,quality,grouping_locked)
+        VALUES(7,1,1,'local','/nas/ABC-123-流出.mp4','a','a',1,'manual:7',1,'decensored','4K',1),
+        (41,1,1,'local','/nas/b.mp4','b','b',0,NULL,NULL,'original',NULL,0);
+      DELETE FROM video_resources WHERE id=41;
+      UPDATE video_resources SET projection='vr' WHERE id=7;
+    `)
+    if (version === 24) assert.throws(() => db.exec("UPDATE video_resources SET edition='leaked'"), /CHECK/)
+    else db.exec("UPDATE video_resources SET edition='leaked'")
+    assert.throws(() => db.exec("UPDATE video_resources SET projection='vr180'"), /CHECK/)
+    const rows = () => db.prepare('SELECT * FROM video_resources').all()
+    const rules = () => db.prepare(`SELECT type,name FROM sqlite_schema WHERE tbl_name='video_resources'
+      AND type IN ('index','trigger') ORDER BY name`).all()
+    const before = rows()
+    const beforeRules = rules()
+    migrateDatabase(db)
+    assert.deepEqual(rows(), before)
+    assert.deepEqual(rules(), beforeRules)
+    assert.deepEqual(db.pragma('foreign_key_check'), [])
+    assert.equal(db.pragma('user_version', { simple: true }), CURRENT_SCHEMA_VERSION)
+    db.exec("UPDATE video_resources SET projection='vr180' WHERE id=7")
+    db.exec("UPDATE video_resources SET projection='vr360' WHERE id=7")
+    assert.throws(() => db.exec("UPDATE video_resources SET projection='vr200'"), /CHECK/)
+    migrateDatabase(db)
+    assert.equal(db.prepare('SELECT projection FROM video_resources WHERE id=7').pluck().get(), 'vr360')
+    db.exec("UPDATE video_resources SET edition='leaked' WHERE id=7")
+    const result = db.prepare(`INSERT INTO video_resources(library_id,video_id,kind,locator,resource_key,source_identity)
+      VALUES(1,1,'local','/nas/c.mp4','c','c')`).run()
+    assert.equal(result.lastInsertRowid, 42)
   } finally { db.close() }
 })
 

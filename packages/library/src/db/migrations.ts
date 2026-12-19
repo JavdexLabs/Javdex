@@ -19,6 +19,7 @@ import {
   CATALOG_TASK_SCHEMA_SQL,
   MEDIA_LIBRARY_CORE_SCHEMA_SQL,
   LIBRARY_PLAYBACK_MIGRATION_SQL,
+  REBUILD_PLAYBACK_RESOURCES_SQL,
   MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL,
   MEDIA_LIBRARY_MEMBERSHIP_SCHEMA_SQL,
   MEDIA_LIBRARY_PENDING_SCAN_SCHEMA_SQL,
@@ -33,7 +34,7 @@ import {
   VIDEO_SOURCES_SCHEMA_SQL
 } from './schema'
 
-export const CURRENT_SCHEMA_VERSION = 23
+export const CURRENT_SCHEMA_VERSION = 26
 
 type Migration = {
   version: number
@@ -1467,6 +1468,15 @@ function normalizeStoredRelatedLinks(database: Database.Database): void {
   }
 }
 
+// A rebuild installs both current constraints, so V23/V24 databases only rebuild once.
+function expandPlaybackConstraint(database: Database.Database, column: 'edition' | 'projection'): void {
+  const sql = database.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='video_resources'")
+    .pluck().get() as string | undefined
+  if (sql && !sql.includes('CONSTRAINT playback_' + column) && columnNames(database, 'video_resources').has(column)) {
+    database.exec(REBUILD_PLAYBACK_RESOURCES_SQL)
+  }
+}
+
 const MIGRATIONS: Migration[] = [
   {
     version: 2,
@@ -1570,7 +1580,15 @@ const MIGRATIONS: Migration[] = [
       database.exec(LIBRARY_PLAYBACK_MIGRATION_SQL)
       upgradePlaybackVersions(database)
     }
-  }
+  },
+  {
+    version: 24,
+    migrate() {
+      // Development builds already wrote version 24. Classification runs during scans only.
+    }
+  },
+  { version: 25, migrate(database) { expandPlaybackConstraint(database, 'edition') } },
+  { version: 26, migrate(database) { expandPlaybackConstraint(database, 'projection') } }
 ]
 
 function migrationForVersion(version: number): Migration | undefined {

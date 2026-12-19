@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import {
-  AudioLines, Camera, ChevronLeft, ExternalLink, FileVideo, Gauge, Layers, Maximize, Minimize,
+  AudioLines, Camera, ChevronLeft, ExternalLink, FileVideo, Gauge, Globe, Layers, Maximize, Minimize,
   PanelTop, Pause, Play, RotateCcw, RotateCw, SlidersHorizontal, Volume2, VolumeX, X
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -8,7 +8,7 @@ import { CurrentFrameCover } from '../components/VideoCoverPicker'
 import { useTheme } from '../components/ThemeProvider'
 import PlaybackDiscMenu from './PlaybackDiscMenu'
 import SeekPreview from './SeekPreview'
-import { canPickCover, canPlayBuiltinResource, playbackDiscs, type PlaybackControl } from '@shared/desktop/playback'
+import { canPickCover, canPlayBuiltinResource, initialVrView, playbackDiscs, type PlaybackControl, type VrView } from '@shared/desktop/playback'
 import { discSeekOffset } from '@shared/playbackDiscs'
 import { api } from '../api'
 import Button from '../components/Button'
@@ -23,6 +23,7 @@ import { useOverlayHistory } from '../interaction/OverlayHistoryContext'
 import type { OverlayTraversalResult } from '../interaction/overlayHistory'
 import { createPlaybackHistory, type PlaybackViewState } from './playbackHistory'
 import { usePlaybackPointerGestures } from './usePlaybackPointerGestures'
+import { useVrView } from './useVrView'
 import { playbackTrackLabel } from './playbackTrackLabel'
 import { UI_ICON_MD } from '../components/iconDefaults'
 import PlaybackSettingsSection from './PlaybackSettingsSection'
@@ -101,6 +102,8 @@ export default function PlaybackPanel(): JSX.Element | null {
     const id = stateRef.current?.sessionId
     if (id) void api.playback.control(id, command).catch(error => toast.show((error as Error).message, 'error'))
   }, [toast])
+  const { enabled: vrEnabled, reset: resetVrView, handlers: vrHandlers, suppressClick: suppressVrClick } =
+    useVrView(state, options, cancelVideoClick, control)
   const changeVolume = useCallback((sessionId: string, value: number): void => {
     const pending = { sessionId, value }
     pendingVolume.current = pending; setVolumeDraft(value)
@@ -141,7 +144,8 @@ export default function PlaybackPanel(): JSX.Element | null {
       const seek = key === 'ArrowLeft' || key === 'ArrowRight'
       const volumeKey = key === 'ArrowUp' || key === 'ArrowDown'
       const letter = key.toLowerCase()
-      if (!seek && !volumeKey && key !== ' ' && letter !== 'm' && letter !== 'f') return
+      const resetView = letter === 'r' && vrEnabled && !event.repeat && !event.shiftKey
+      if (!seek && !volumeKey && key !== ' ' && letter !== 'm' && letter !== 'f' && !resetView) return
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.metaKey || event.ctrlKey || event.altKey
         || !document.hasFocus() || event.repeat && (key === ' ' || letter === 'm' || letter === 'f')) return
       const current = stateRef.current
@@ -166,7 +170,8 @@ export default function PlaybackPanel(): JSX.Element | null {
       if (letter === 'f' && current.resumePosition != null) return
       event.preventDefault()
       if (current.presentation === 'fullscreen') revealChrome()
-      if (seek) control({ kind: 'seek', relative: true, seconds: (key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 30 : 5) })
+      if (resetView) resetVrView()
+      else if (seek) control({ kind: 'seek', relative: true, seconds: (key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 30 : 5) })
       else if (volumeKey) {
         const from = pendingVolume.current?.sessionId === current.sessionId ? pendingVolume.current.value : current.volume
         const value = Math.max(0, Math.min(100, from + (key === 'ArrowUp' ? 5 : -5)))
@@ -182,7 +187,7 @@ export default function PlaybackPanel(): JSX.Element | null {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [cancelVideoClick, changeVolume, control, layer, revealChrome])
+  }, [cancelVideoClick, changeVolume, control, layer, revealChrome, vrEnabled, resetVrView])
   const locatePointer = useCallback((y: number): void => {
     const bounds = root.current?.getBoundingClientRect()
     const top = bounds?.top ?? 0, height = bounds?.height ?? window.innerHeight
@@ -319,6 +324,7 @@ export default function PlaybackPanel(): JSX.Element | null {
   }, [sessionId, presentation, presentationRevision, layer])
   if (!state) return null
   const docked = state.presentation === 'docked'
+  const vrView = state.vrView ?? initialVrView('flat')
   const fullscreen = state.presentation === 'fullscreen'
   const headerShown = !rendererFullscreen || chromeVisible || hoveredChrome === 'header' || options
   const chromeShown = state.resumePosition != null || Boolean(state.discNotice) || !rendererFullscreen || chromeVisible || hoveredChrome === 'controls' || options || adjusting || controlsFocused || childLayerActive
@@ -424,10 +430,12 @@ export default function PlaybackPanel(): JSX.Element | null {
             <Button size="sm" onClick={() => transport({ kind: 'stop' })}>关闭播放器</Button>
           </div>
           <p className={styles.note}>重试会重新检查同一资源，不自动切换资源或播放器。</p>
-        </div> : <button ref={video} className={styles.video} tabIndex={0}
-          aria-label={docked ? '恢复展开播放器' : options ? '视频画面，关闭播放设置' : '视频画面，单击播放或暂停，双击全屏'}
+        </div> : <button ref={video} className={styles.video} tabIndex={0} data-vr-pan={vrEnabled || undefined} {...vrHandlers}
+          aria-label={docked ? '恢复展开播放器' : options ? '视频画面，关闭播放设置'
+            : vrEnabled ? '视频画面，拖动调整视角，按 R 回正，单击播放或暂停，双击全屏' : '视频画面，单击播放或暂停，双击全屏'}
           onMouseDown={event => { if (options) cancelVideoClick(); else videoMouseDown(event) }}
           onClick={event => {
+            if (event?.detail && suppressVrClick()) return
             if (options) { cancelVideoClick(); presentationHistory.setOptions(false); return }
             const activate = (): void => {
               const current = stateRef.current
@@ -438,6 +446,7 @@ export default function PlaybackPanel(): JSX.Element | null {
             videoClick(event?.detail ?? 0, Boolean(sharedTextureSurface && !docked), activate)
           }}
           onDoubleClick={sharedTextureSurface && !docked ? () => {
+            if (suppressVrClick()) return
             transport({ kind: 'presentation', value: fullscreen ? 'expanded' : 'fullscreen' })
           } : undefined}>
           {sharedTextureSurface && <video key={sharedTextureSurface} className={styles.sharedTexture} data-playback-surface={sharedTextureSurface}
@@ -479,6 +488,26 @@ export default function PlaybackPanel(): JSX.Element | null {
                   <ExternalLink {...UI_ICON_MD} />使用外部播放器打开
                 </Button>
               </div>
+            </PlaybackSettingsSection>
+            <PlaybackSettingsSection icon={Globe} title="VR 视角" trailing={vrView.mode !== 'flat' &&
+              <Button size="sm" disabled={disabled} title="回正视角 (R)" onClick={resetVrView}><RotateCcw {...UI_ICON_MD} />回正</Button>}>
+              <label className={settingsStyles.row}>投影方式
+                <SelectControl aria-label="投影方式" value={vrView.mode} disabled={disabled}
+                  onChange={event => control({ kind: 'vr-view', view: initialVrView(event.target.value as VrView['mode']) })}>
+                  <option value="flat">原始画面</option>
+                  <option value="vr180">VR180 · 前方半球</option>
+                  <option value="vr360">VR360 · 全景</option>
+                </SelectControl>
+              </label>
+              {vrView.mode !== 'flat' && <label className={settingsStyles.row}>画面布局
+                <SelectControl aria-label="画面布局" value={vrView.layout} disabled={disabled}
+                  onChange={event => control({ kind: 'vr-view', view: { ...vrView, layout: event.target.value as VrView['layout'] } })}>
+                  <option value="mono">单目</option>
+                  <option value="sbs">左右分屏 · 取左眼</option>
+                  <option value="tb">上下分屏 · 取上半幅</option>
+                </SelectControl>
+              </label>}
+              <p>{vrView.mode === 'flat' ? '选择 VR180 或 VR360 后可拖动画面调整视角。' : '拖动画面调整视角，按 R 回正。'}</p>
             </PlaybackSettingsSection>
             <PlaybackSettingsSection icon={AudioLines} title="音轨" trailing={<span>{audioTracks.length} 条</span>}>
               {trackSelect('audio')}

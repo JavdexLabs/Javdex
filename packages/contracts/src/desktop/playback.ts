@@ -1,6 +1,6 @@
 import type { PlaybackDisc } from '../playbackDiscs'
 import { canPlayBuiltinResource } from '../videoResourceLinks'
-import type { VideoResourceDetail } from '../videoTypes'
+import { isVrProjection, type VideoResourceDetail } from '../videoTypes'
 
 /** Desktop only. Locators, grants and arbitrary mpv commands never cross this interface. */
 export type PlaybackPresentation = 'expanded' | 'docked' | 'fullscreen'
@@ -43,7 +43,7 @@ export function canProbeResolution(resource: VideoSource): boolean {
 }
 
 export function canPickCover(resource: VideoSource & Pick<VideoResourceDetail, 'projection'>): boolean {
-  return !resource.is_missing && resource.projection !== 'vr' &&
+  return !resource.is_missing && !isVrProjection(resource.projection) &&
     (resource.kind === 'local' ? !resource.strm_source_path : canPlayBuiltinResource(resource))
 }
 export type CoverFrameCommand =
@@ -66,7 +66,18 @@ export interface PlaybackViewport {
   rect: { x: number; y: number; width: number; height: number }
   visible: boolean
 }
+export interface VrView {
+  mode: 'flat' | 'vr180' | 'vr360'
+  layout: 'mono' | 'sbs' | 'tb'
+  yaw: number
+  pitch: number
+}
+export function initialVrView(projection: VideoResourceDetail['projection']): VrView {
+  const mode = projection === 'vr180' || projection === 'vr360' ? projection : 'flat'
+  return { mode, layout: mode === 'vr180' ? 'sbs' : 'mono', yaw: 0, pitch: 0 }
+}
 export type PlaybackControl =
+  | { kind: 'vr-view'; view: VrView }
   | { kind: 'pause'; paused: boolean }
   | { kind: 'seek'; seconds: number; relative?: boolean }
   | { kind: 'volume'; value: number }
@@ -96,6 +107,8 @@ export interface PlaybackSnapshot {
   target: PlaybackTarget
   title: string
   source: 'local' | 'remote' | 'strm' | 'direct'
+  /** Session-local projection for any video. Missing values mean the original frame. */
+  vrView?: VrView
   networkSeekPreview?: boolean
   presentation: PlaybackPresentation
   presentationRevision: number

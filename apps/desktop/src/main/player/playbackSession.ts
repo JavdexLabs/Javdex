@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { initialVrView } from '@shared/desktop/playback'
 import { adjacentDisc, discSeekOffset, discSeekPosition, type PlaybackDisc } from '@shared/playbackDiscs'
 import type { PlaybackControl, PlaybackSnapshot, PlaybackTarget, PlaybackViewport, PlaybackTrack, VideoResolution } from '@shared/desktop/playback'
 import type { NativePlayback, NativePlaybackState } from './nativePlayback'
@@ -78,6 +79,7 @@ export function createPlaybackSession(deps: Dependencies) {
   let savedProgress = ''
   let pendingSeek: { target: number; requestedAt: number } | null = null
   let discSeek: DiscSeek | null = null
+  let viewAdjusted = false
   let subtitleRefresh: { id: number; target: number; requestedAt: number } | null = null
   let openedAt = 0
   let initializing = false
@@ -206,6 +208,16 @@ export function createPlaybackSession(deps: Dependencies) {
       deps.presentation(command.value); publish(); return
     }
     if (state.phase === 'error') throw new Error('请关闭后重新检查所选资源')
+    if (command.kind === 'vr-view') {
+      if (state.presentation === 'docked' || state.switchingDisc) return
+      const changed = state.vrView?.mode !== command.view.mode || state.vrView.layout !== command.view.layout
+      commandNative(command)
+      state.vrView = { ...command.view }
+      viewAdjusted = true
+      // Dragging uses the normal observation cadence, without publishing the entire session per pointer event.
+      if (changed) publish()
+      return
+    }
     if (command.kind === 'autoAdvance') {
       state.autoAdvance = command.enabled
       if (!command.enabled) cancelDiscChange()
@@ -309,7 +321,14 @@ export function createPlaybackSession(deps: Dependencies) {
       if (request !== generation) return false
       saveProgress(true)
       const sessionId = randomUUID()
+      // The source selector can open a sibling disc directly, without changeDisc.
+      // Only a user-adjusted view overrides the incoming disc's own label.
+      const carriedView = viewAdjusted && source?.disc && resolved.disc
+        && source.identityKey === resolved.identityKey && source.target.libraryId === target.libraryId
+        && source.target.videoId === target.videoId && source.disc.version === resolved.disc.version
+        ? snapshot?.vrView : undefined
       destroySource(change ? sessionId : undefined); deps.awake(false)
+      viewAdjusted = !!carriedView
       source = resolved; sequence = -1; started = false; initializing = false; sample = null; validation = null; lastValidation = now(); openedAt = now()
       needsQuality = Boolean(resolved.qualityVersion && deps.qualityDetected)
       sourceOwned = true; adopted = true
@@ -324,6 +343,7 @@ export function createPlaybackSession(deps: Dependencies) {
       const paused = resumePosition != null || discSeek != null
       snapshot = {
         sessionId, target: { ...target }, title: resolved.title, source: resolved.mode,
+        vrView: carriedView ?? initialVrView(resolved.projection),
         ...(resolved.mode !== 'local' && { networkSeekPreview }),
         ...(change && { previousDiscSessionId: change.previous.sessionId }),
         autoAdvance: change?.previous.autoAdvance ?? true,
@@ -338,6 +358,7 @@ export function createPlaybackSession(deps: Dependencies) {
         deps.native.create()
         deps.native.command({ kind: 'volume', value: volume })
         deps.native.load(resolved.locator, { paused: paused || muted || speed !== 1 })
+        if (snapshot.vrView && snapshot.vrView.mode !== 'flat') deps.native.command({ kind: 'vr-view', view: snapshot.vrView })
         if (muted) deps.native.command({ kind: 'mute', muted })
         if (speed !== 1) deps.native.command({ kind: 'speed', value: speed })
         if (!paused && (muted || speed !== 1)) deps.native.command({ kind: 'pause', paused: false })

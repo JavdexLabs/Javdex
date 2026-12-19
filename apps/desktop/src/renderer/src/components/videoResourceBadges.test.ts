@@ -18,6 +18,15 @@ describe('poster badge policy', () => {
   }
   const defaults = DEFAULT_VIDEO_BADGES
 
+  it('shows the exact VR angle of the default version and respects the VR toggle', () => {
+    for (const [projection, label] of [['vr', 'VR'], ['vr180', 'VR180'], ['vr360', 'VR360']] as const) {
+      const card = { ...video, has_other_decensored: false, default_projection: projection }
+      assert.equal(videoCardBadges(card, defaults).vr, label)
+      assert.equal(videoCardBadges(card, defaults).summary, '未刮削 · 有码 · 1080p · ' + label)
+      assert.equal(videoCardBadges(card, { ...defaults, showVideoVrBadge: false }).summary, '未刮削 · 有码 · 1080p')
+    }
+  })
+
   it('highlights 4K and above for preset, scanned, probed and custom labels', () => {
     for (const label of ['4K', '4k', '４Ｋ', '5.7K VR', '8K', '12K', '2160p', '4320P', '4K HDR', 'UHD', 'Ultra HD',
       '3840×1608', '2160 x 3840', '4096x2160', '7680*4320']) {

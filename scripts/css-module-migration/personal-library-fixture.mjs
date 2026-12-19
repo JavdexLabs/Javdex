@@ -7,14 +7,14 @@ export function preparePersonalLibrary({ library, videos, videoDetail, definitio
   for (const [index, video] of videos.entries()) {
     Object.assign(video, { personal: true, code: '', title: titles[index % titles.length],
       libraries: [{ ...video.libraries[0], name: library.name }], version_count: index % 3 ? 1 : 3,
-      default_projection: index % 4 ? 'flat' : 'vr' })
+      default_projection: index % 4 ? 'flat' : 'vr180' })
   }
   const template = videoDetail.resources[0]
   const resources = ['海岸公路 CD1.mp4', '海岸公路 CD2.mp4', '海岸公路 · 幕后花絮.mov', '海岸公路剪辑版.mp4']
     .map((name, i) => ({ ...template, id: i + 11, display_name: name,
       display_locator: library.roots[0].path + '/2026/海岸公路/' + name,
       version_key: i < 2 ? 'full' : 'cut' + i, version_label: ['完整版', '完整版', '幕后花絮', '剪辑版'][i],
-      quality: i < 2 ? '4K' : '1080p', projection: i < 2 ? 'vr' : 'flat', part_number: i < 2 ? i + 1 : null,
+      quality: i < 2 ? '4K' : '1080p', projection: i < 2 ? 'vr180' : 'flat', part_number: i < 2 ? i + 1 : null,
       is_primary: Number(i === 0), is_missing: Number(i === 3) }))
   Object.assign(videoDetail, videos[0], { resources, resource_count: resources.length, summary: null, external_stats: [] })
   let position = 60

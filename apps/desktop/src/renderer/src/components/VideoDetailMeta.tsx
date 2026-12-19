@@ -12,6 +12,7 @@ import { isHttpStrmResource } from '@shared/videoResourceLinks'
 import { canPlayBuiltinResource } from '@shared/desktop/playback'
 import MetaLink from './MetaLink'
 import DetailIconButton from './DetailIconButton'
+import LinkAddIcon from './LinkAddIcon'
 import { DetailMenuAnchor, DetailMenuItem, DetailMenuPanel, DetailMenuSeparator } from './DetailMenu'
 import { moveMenuItemFocus } from '../lib/menuNavigation'
 import EmptyState from './EmptyState'
@@ -637,7 +638,7 @@ export function VideoDetailSecondaryMeta({
             <DetailSectionCount>{video.resources.length} 个</DetailSectionCount>
             <DetailIconButton
               compact
-              icon={<Link2 {...UI_ICON} />}
+              icon={<LinkAddIcon />}
               label="添加资源"
               onClick={onAddResource}
             />

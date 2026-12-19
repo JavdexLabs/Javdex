@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { PlaybackSnapshot } from '@shared/desktop/playback'
+import { isVrProjection } from '@shared/videoTypes'
 import type { PlaybackSource } from './playbackSource'
 import { isCoverPlaybackHandle } from './personalCoverSource'
 import { isDecoderStream } from './strmPlayback'
@@ -27,7 +28,7 @@ function eligible(state: PlaybackSnapshot | null): state is PlaybackSnapshot & {
 }
 
 function validSource(source: PlaybackSource): boolean {
-  if (source.projection === 'vr') return false
+  if (isVrProjection(source.projection)) return false
   if (source.mode === 'local') return path.isAbsolute(source.locator)
   if (source.mode === 'remote') return isCoverPlaybackHandle(source.locator)
   return isDecoderStream(source.locator)

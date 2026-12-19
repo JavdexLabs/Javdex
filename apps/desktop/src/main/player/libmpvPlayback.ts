@@ -41,6 +41,10 @@ export function createLibmpvPlayback(getWindow: () => BrowserWindow | null, back
       else if (control.kind === 'track') subtitles.selectTrack(control.type, control.id)
       else if (control.kind === 'subtitle-delay') command(['set', 'sub-delay', String(control.seconds)])
       else if (control.kind === 'subtitle-size') command(['set', 'sub-font-size', String(control.value)])
+      else if (control.kind === 'vr-view') {
+        const { mode, layout, yaw, pitch } = control.view
+        command(['javdex-vr', mode, layout, String(yaw), String(pitch)])
+      }
       else throw new Error('此控制应由播放会话处理')
     },
     read: () => {

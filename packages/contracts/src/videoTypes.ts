@@ -131,6 +131,13 @@ export type StoredVideoDetail = Omit<VideoDetail, 'resources'> & {
 /** Maximum number of videos accepted by one `video:list` IPC request. */
 export const VIDEO_LIST_PAGE_LIMIT_MAX = 200
 
+export const PLAYBACK_EDITIONS = ['original', 'leaked', 'decensored'] as const
+export const VR_PROJECTIONS = ['vr', 'vr180', 'vr360'] as const
+
+export function isVrProjection(value: string | null | undefined): value is typeof VR_PROJECTIONS[number] {
+  return VR_PROJECTIONS.some(projection => projection === value)
+}
+
 export const PLAYBACK_FILTERS = ['censored','uncensored','original','decensored','vr','flat','multiple','multipart','missing'] as const
 export type PlaybackFilter = typeof PLAYBACK_FILTERS[number]
 

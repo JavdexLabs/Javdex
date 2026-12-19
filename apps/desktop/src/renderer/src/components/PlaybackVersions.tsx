@@ -16,7 +16,7 @@ import Button from './Button'
 import PlaybackVersionEditor from './PlaybackVersionEditor'
 import { expectedVideoVersion } from '@shared/protocol/versions'
 import { useToast } from './Toast'
-import { Layers3, Pin, Play } from 'lucide-react'
+import { Pin, Play, SquarePen } from 'lucide-react'
 import DetailIconButton from './DetailIconButton'
 import { DetailSection, DetailSectionActions, DetailSectionHead, DetailSectionCount } from './DetailSection'
 import DetailSectionTitle from './DetailSectionTitle'
@@ -138,7 +138,7 @@ export default function PlaybackVersions({
             <DetailSectionCount>{groups.length} 个</DetailSectionCount>
             <DetailIconButton
               compact
-              icon={<Layers3 {...UI_ICON} />}
+              icon={<SquarePen {...UI_ICON} />}
               label="整理版本"
               onClick={() => {
                 const versions = playbackDraft(video.resources)

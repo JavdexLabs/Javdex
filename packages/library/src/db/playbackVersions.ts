@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3'
 import { localFileStem } from '@library/localPathIdentity'
 import { playbackPlanSchema, playbackSnapshot, type PlaybackPlan } from '@shared/playbackVersions'
-import type { VideoResource } from '@shared/videoTypes'
+import { isVrProjection, type VideoResource } from '@shared/videoTypes'
 
 export function isPersonalLibrary(db: Database.Database, libraryId: number): boolean {
   return Boolean(
@@ -27,13 +27,14 @@ export function fileHints(file: string) {
   const part = /(?:^|[ ._-])(?:cd|part|disc)[ ._-]*0*([1-9]\d{0,2})(?=$|[ ._-])/i.exec(name)
   const base = part ? (name.slice(0, part.index) + name.slice(part.index + part[0].length)).trim() : name
   const quality = /(?:^|[ ._-])(720p|1080p|2160p|4k|8k)(?=$|[ ._-])/i.exec(name)?.[1]
+  const projection = /(?:^|[ ._-])(vr180|vr360|vr)(?=$|[ ._-])/i.exec(name)?.[1].toLowerCase()
   return {
     name: base || name,
     part: part ? Number(part[1]) : null,
     stem: base ? JSON.stringify([directory, base]) : null,
     quality: quality ? (/k$/i.test(quality) ? quality.toUpperCase() : quality.toLowerCase()) : null,
     edition: /(?:^|[ ._-])(?:破解无码|破解)(?:$|[ ._-])/i.test(name) ? 'decensored' : null,
-    projection: /(?:^|[ ._-])vr(?:180|360)?(?:$|[ ._-])/i.test(name) ? 'vr' : null
+    projection: isVrProjection(projection) ? projection : null
   }
 }
 

@@ -182,13 +182,18 @@ try {
   for (const theme of ['light', 'graphite', 'glass-day', 'glass-night']) {
     await narrow.evaluate(theme => { document.documentElement.dataset.theme = theme }, theme)
     for (const [tab, headings] of [
-      ['播放', ['播放来源', '音轨', '播放控制']],
+      ['播放', ['播放来源', 'VR 视角', '音轨', '播放控制']],
       ['字幕', ['AI 日中字幕', '字幕轨道']],
       ['信息', ['媒体信息', '解码与输出', '画面快捷键']]
     ]) {
       const settings = await openPlaybackSettings(narrow, tab)
       const body = settings.getByRole('tabpanel', { name: tab, exact: true })
       assert.deepEqual(await body.getByRole('heading').allTextContents(), headings)
+      if (tab === '播放') {
+        const projection = body.getByRole('button', { name: '投影方式', exact: true })
+        assert.ok(await projection.isEnabled())
+        assert.match(await projection.innerText(), /原始画面/)
+      }
       assert.equal(await body.evaluate(el => el.scrollWidth <= el.clientWidth), true, `${theme}/${tab} fits narrow sidebar`)
       if (tab === '信息') {
         assert.equal(await body.locator('kbd').count(), 11)

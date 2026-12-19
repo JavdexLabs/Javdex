@@ -332,7 +332,7 @@ CREATE INDEX IF NOT EXISTS idx_video_lifecycle_operations_created
     ON video_lifecycle_operations(created_at);
 `
 
-export const MEDIA_LIBRARY_VIDEO_RESOURCES_SCHEMA_SQL = `
+const VIDEO_RESOURCES_TABLE_SQL = `
 CREATE TABLE IF NOT EXISTS video_resources (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     library_id INTEGER NOT NULL,
@@ -360,6 +360,8 @@ CREATE TABLE IF NOT EXISTS video_resources (
       OR (kind != 'local' AND strm_source_path IS NULL AND source_identity IS NULL)
     )
 );
+`
+const VIDEO_RESOURCES_INDEXES_SQL = `
 CREATE INDEX IF NOT EXISTS idx_video_resources_video_id ON video_resources(video_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_video_resources_library_source_identity
     ON video_resources(library_id, source_identity) WHERE source_identity IS NOT NULL;
@@ -375,6 +377,8 @@ CREATE INDEX IF NOT EXISTS idx_video_resources_root ON video_resources(root_id);
 CREATE INDEX IF NOT EXISTS idx_video_resources_strm_source_path
     ON video_resources(library_id, strm_source_path);
 `
+
+export const MEDIA_LIBRARY_VIDEO_RESOURCES_SCHEMA_SQL = VIDEO_RESOURCES_TABLE_SQL + VIDEO_RESOURCES_INDEXES_SQL
 
 export const MEDIA_LIBRARY_PENDING_SCAN_RESOURCES_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS pending_scan_resources (
@@ -1737,20 +1741,40 @@ ${BUILTIN_PLAYLIST_SEEDS_SQL}
 
 `
 
+const PLAYBACK_RESOURCE_COLUMNS_SQL = `
+ALTER TABLE video_resources ADD COLUMN version_key TEXT;
+ALTER TABLE video_resources ADD COLUMN version_label TEXT;
+ALTER TABLE video_resources ADD COLUMN edition TEXT CONSTRAINT playback_edition CHECK(edition IN ('original','decensored','leaked'));
+ALTER TABLE video_resources ADD COLUMN projection TEXT CONSTRAINT playback_projection CHECK(projection IN ('flat','vr','vr180','vr360'));
+ALTER TABLE video_resources ADD COLUMN part_number INTEGER CHECK(part_number BETWEEN 1 AND 999);
+ALTER TABLE video_resources ADD COLUMN quality TEXT;
+ALTER TABLE video_resources ADD COLUMN grouping_locked INTEGER NOT NULL DEFAULT 0 CHECK(grouping_locked IN (0,1));
+ALTER TABLE video_resources ADD COLUMN is_missing INTEGER NOT NULL DEFAULT 0 CHECK(is_missing IN (0,1));
+`
+
+const PLAYBACK_RESOURCE_RULES_SQL = `
+CREATE INDEX idx_playback_member ON video_resources(library_id,video_id,version_key,part_number);
+
+CREATE TRIGGER personal_no_transfer BEFORE UPDATE OF library_id, video_id ON video_resources
+WHEN (NEW.library_id<>OLD.library_id OR NEW.video_id<>OLD.video_id)
+AND EXISTS (SELECT 1 FROM media_libraries WHERE id IN (OLD.library_id,NEW.library_id) AND production_type='personal')
+BEGIN SELECT RAISE(ABORT,'个人拍摄资源不支持迁移、拆分或合并'); END;
+
+-- Ordinary removal of the last source is rejected by the write module. Explicit
+-- root/library cleanup removes records only, preserving files on the volume.
+CREATE TRIGGER personal_cleanup_after_detach AFTER DELETE ON video_resources
+WHEN EXISTS (SELECT 1 FROM media_libraries WHERE id=OLD.library_id AND production_type='personal')
+AND NOT EXISTS (SELECT 1 FROM video_resources WHERE video_id=OLD.video_id)
+BEGIN DELETE FROM videos WHERE id=OLD.video_id; END;
+`
+
 /** V23. An ungrouped resource stands for a whole, independently selectable edition. */
 export const LIBRARY_PLAYBACK_MIGRATION_SQL = `
 ALTER TABLE media_libraries ADD COLUMN production_type TEXT NOT NULL DEFAULT 'studio'
   CHECK(production_type IN ('studio','personal'));
 ALTER TABLE videos ADD COLUMN original_censorship TEXT CHECK(original_censorship IN ('censored','uncensored'));
-ALTER TABLE video_resources ADD COLUMN version_key TEXT;
-ALTER TABLE video_resources ADD COLUMN version_label TEXT;
-ALTER TABLE video_resources ADD COLUMN edition TEXT CHECK(edition IN ('original','decensored'));
-ALTER TABLE video_resources ADD COLUMN projection TEXT CHECK(projection IN ('flat','vr'));
-ALTER TABLE video_resources ADD COLUMN part_number INTEGER CHECK(part_number BETWEEN 1 AND 999);
-ALTER TABLE video_resources ADD COLUMN quality TEXT;
-ALTER TABLE video_resources ADD COLUMN grouping_locked INTEGER NOT NULL DEFAULT 0 CHECK(grouping_locked IN (0,1));
-ALTER TABLE video_resources ADD COLUMN is_missing INTEGER NOT NULL DEFAULT 0 CHECK(is_missing IN (0,1));
-CREATE INDEX idx_playback_member ON video_resources(library_id,video_id,version_key,part_number);
+${PLAYBACK_RESOURCE_COLUMNS_SQL}
+${PLAYBACK_RESOURCE_RULES_SQL}
 
 CREATE TRIGGER personal_single_library BEFORE INSERT ON library_video_memberships
 WHEN NOT EXISTS (SELECT 1 FROM library_video_memberships WHERE library_id=NEW.library_id AND video_id=NEW.video_id)
@@ -1767,16 +1791,21 @@ CREATE TRIGGER personal_forbid_code BEFORE UPDATE OF code ON videos
 WHEN NEW.code<>'' AND EXISTS (SELECT 1 FROM library_video_memberships m JOIN media_libraries l
   ON l.id=m.library_id WHERE m.video_id=NEW.id AND l.production_type='personal')
 BEGIN SELECT RAISE(ABORT,'个人拍摄影片不使用番号'); END;
+`
 
-CREATE TRIGGER personal_no_transfer BEFORE UPDATE OF library_id, video_id ON video_resources
-WHEN (NEW.library_id<>OLD.library_id OR NEW.video_id<>OLD.video_id)
-AND EXISTS (SELECT 1 FROM media_libraries WHERE id IN (OLD.library_id,NEW.library_id) AND production_type='personal')
-BEGIN SELECT RAISE(ABORT,'个人拍摄资源不支持迁移、拆分或合并'); END;
-
--- Ordinary removal of the last source is rejected by the write module. Explicit
--- root/library cleanup removes records only, preserving files on the volume.
-CREATE TRIGGER personal_cleanup_after_detach AFTER DELETE ON video_resources
-WHEN EXISTS (SELECT 1 FROM media_libraries WHERE id=OLD.library_id AND production_type='personal')
-AND NOT EXISTS (SELECT 1 FROM video_resources WHERE video_id=OLD.video_id)
-BEGIN DELETE FROM videos WHERE id=OLD.video_id; END;
+// Older edition and projection CHECKs were unnamed. Keep every
+// stored value and the AUTOINCREMENT high-water mark, even after deletions.
+export const REBUILD_PLAYBACK_RESOURCES_SQL = `
+${VIDEO_RESOURCES_TABLE_SQL.replace('IF NOT EXISTS video_resources', 'video_resources_new')}
+${PLAYBACK_RESOURCE_COLUMNS_SQL.replaceAll('ALTER TABLE video_resources ', 'ALTER TABLE video_resources_new ')}
+INSERT INTO video_resources_new SELECT id, library_id, video_id, root_id, kind, locator, resource_key,
+  source_identity, strm_source_path, size_bytes, duration_seconds, file_mtime_ms, display_name, is_primary,
+  add_time, version_key, version_label, edition, projection, part_number, quality, grouping_locked, is_missing
+  FROM video_resources;
+UPDATE sqlite_sequence SET seq=max(seq,coalesce((SELECT seq FROM sqlite_sequence WHERE name='video_resources'),0))
+  WHERE name='video_resources_new';
+DROP TABLE video_resources;
+ALTER TABLE video_resources_new RENAME TO video_resources;
+${VIDEO_RESOURCES_INDEXES_SQL}
+${PLAYBACK_RESOURCE_RULES_SQL}
 `

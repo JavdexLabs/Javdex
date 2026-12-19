@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { MEDIA_LIBRARY_COLORS, MEDIA_LIBRARY_ICONS } from './mediaLibraryTypes'
+import { playbackEditionSchema, playbackProjectionSchema } from './playbackVersions'
 
 /** Canonical fields for catalog detail JSON and the corresponding TypeScript DTOs. */
 export const videoResourceKindSchema = z.enum(['local', 'direct', 'web', 'magnet', 'ed2k'])
@@ -109,8 +110,8 @@ export const videoCardSchema = videoSchema.pick({
 export const videoResourceSchema = z.object({
   version_key: z.string().nullable().optional(),
   version_label: z.string().nullable().optional(),
-  edition: z.enum(['original', 'decensored']).nullable().optional(),
-  projection: z.enum(['flat', 'vr']).nullable().optional(),
+  edition: playbackEditionSchema.nullable().optional(),
+  projection: playbackProjectionSchema.nullable().optional(),
   part_number: z.number().nullable().optional(),
   quality: z.string().nullable().optional(),
   is_missing: z.number().optional(),

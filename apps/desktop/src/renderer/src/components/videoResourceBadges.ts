@@ -1,4 +1,4 @@
-import { playbackEditionLabel } from '@shared/playbackVersions'
+import { playbackEditionLabel, vrProjectionLabel } from '@shared/playbackVersions'
 import type { VideoBadgeSettings } from '@shared/settingsTypes'
 import type { VideoCard, VideoResourceKind } from '@shared/videoTypes'
 import { VIDEO_RESOURCE_KIND_BADGE_LABELS } from './videoResourcePresentation'
@@ -53,7 +53,7 @@ export function videoCardBadges(video: VideoCard, settings: VideoBadgeSettings) 
   const showEdition = settings.showVideoEditionBadges && !video.personal && video.version_count !== 0
   const edition = showEdition ? playbackEditionLabel(video, video.default_edition) : undefined
   const quality = settings.showVideoQualityBadge ? video.default_quality?.trim() : undefined
-  const vr = settings.showVideoVrBadge && video.default_projection === 'vr'
+  const vr = settings.showVideoVrBadge ? vrProjectionLabel(video.default_projection) : undefined
   const alternate = showEdition && video.has_other_decensored &&
     video.original_censorship !== 'uncensored' && video.default_edition !== 'decensored'
   const count = settings.showVideoVersionCount && (video.version_count ?? 0) > 1 ? video.version_count : undefined
@@ -61,7 +61,7 @@ export function videoCardBadges(video: VideoCard, settings: VideoBadgeSettings) 
     ? getVideoResourceBadgeSummary(video.resource_kinds, count || alternate ? 1 : 2)
     : undefined
   const summary = [
-    status?.label, edition, quality, vr && 'VR', alternate && '另有破解无码版',
+    status?.label, edition, quality, vr, alternate && '另有破解无码版',
     count && `${count} 个版本`, resources && `资源类型：${resources.title}`
   ].filter(Boolean).join(' · ')
   return { status, edition, quality, vr, alternate, count, resources, summary }

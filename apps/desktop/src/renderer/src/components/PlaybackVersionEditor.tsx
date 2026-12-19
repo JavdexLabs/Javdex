@@ -14,7 +14,7 @@ const hints = {
   原始发行状态: '按影片首次发行时的状态选择，所有版本共用。即使收藏了破解版本，原片有码时仍选「原始有码」。改回「未标注」会清空各版本的内容标记。',
   版本名称: '给这套文件起一个便于区分的名称，例如「完整版」或「剪辑版」。留空时按顺序显示「版本 1」「版本 2」等，不会改动文件名。',
   版本内容: '原始无码时自动选中「原版」并锁定，列表显示「无码」。原始有码时，选「原版」显示「有码」，选「破解无码」显示同名标签。未标注时不显示内容标签。',
-  画面格式: '普通视频选「平面」，为 VR 设备制作的全景或立体视频选「VR」。只有 VR 视频会在版本名称旁显示画面格式标签。',
+  画面格式: '普通视频选「平面」。前方半球选「VR 180°」，全景选「VR 360°」。确定是 VR 但不清楚角度时，选「VR（角度未知）」。',
   资源文件: '当前版本包含的文件或链接。整理只更改媒体库里的分组和标记，不会移动、重命名或合并磁盘上的文件。',
   盘号: '按播放顺序填写 1 到 999 之间的整数，例如上集填 1、下集填 2。同一版本内盘号不能重复，缺盘时可保留原来的编号。',
   清晰度: '点击选择常用清晰度，也可以直接输入其他分辨率，例如 1440p。每个分盘可单独设置，不确定时可以留空。',
@@ -287,11 +287,13 @@ export default function PlaybackVersionEditor({
               )}
               <Field name="画面格式">
                 {props => (
-                  <SelectControl {...props} value={version.projection ?? ''}
+                  <SelectControl {...props} value={version.projection ?? ''} menuMinWidth={160}
                     onChange={event => update(v => { v.projection = (event.target.value as typeof v.projection) || null })}>
                     <option value="">未标注</option>
                     <option value="flat">平面</option>
-                    <option value="vr">VR</option>
+                    <option value="vr">VR（角度未知）</option>
+                    <option value="vr180">VR 180°</option>
+                    <option value="vr360">VR 360°</option>
                   </SelectControl>
                 )}
               </Field>

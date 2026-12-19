@@ -8,6 +8,8 @@
 
 第三方代码、模型与图标仍按各自许可分发，不因 Javdex 采用 GPL 而改写其声明。官网图标声明保留在 `website/assets/LUCIDE-LICENSE.txt`、`website/assets/platforms/LICENSE.txt`，随桌面使用的模型声明保留在 `apps/desktop/src/renderer/public/models/LICENSE-APACHE-2.0.txt`。
 
+桌面端“添加资源”按钮使用 Microsoft [Fluent System Icons 的 Link Add 24 Regular](https://github.com/microsoft/fluentui-system-icons/blob/main/assets/Link%20Add/SVG/ic_fluent_link_add_24_regular.svg)，颜色跟随界面主题，原许可见 [MIT 声明](../LICENSES/FluentUI-System-Icons-MIT.txt)。
+
 ## 内置播放运行库
 
 Linux x86_64 AppImage 使用 [uruntime v0.8.1](https://github.com/VHSgunzo/uruntime/tree/v0.8.1) 的 SquashFS lite 静态运行时，MIT 原文见 [uruntime 声明](../LICENSES/uruntime-MIT.txt)。下载身份、上游提交和内嵌策略固定在 `build/linux-appimage-runtime.json`；包内 `resources/appimage-runtime.json` 记录配置后的摘要。原运行时内含上游固定的 squashfuse / unsquashfs 工具；其源构建入口分别见 [squashfuse-static v0.6.3.r2](https://github.com/VHSgunzo/squashfuse-static/tree/v0.6.3.r2) 与 [squashfs-tools-static v4.7.5.r2](https://github.com/VHSgunzo/squashfs-tools-static/tree/v4.7.5.r2)。运行时和工具按各自许可分发，不改变 Javdex 授权。

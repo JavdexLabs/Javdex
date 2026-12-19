@@ -126,6 +126,7 @@ export async function checkSingleVersionEditor(page, prefix) {
   await page.evaluate(() => window.fixtureFinishResolution(null))
   await probe.waitFor()
   assert.equal(await quality.inputValue(), '4K')
+  await page.getByRole('status').filter({ hasText: '未能读取视频分辨率' }).getByRole('button', { name: '关闭' }).click()
   await probe.click()
   await page.evaluate(() => window.fixtureFinishResolution({ width: 1080, height: 1920 }))
   await probe.waitFor()
@@ -147,13 +148,18 @@ export async function checkSingleVersionEditor(page, prefix) {
   await choose(release, '原始有码')
   assert.equal(await edition.innerText(), '未标注')
   await choose(edition, '原版')
-  await choose(editor.getByLabel('画面格式', { exact: true }), '平面')
+  const projection = editor.getByLabel('画面格式', { exact: true })
+  await choose(projection, '平面')
+  await choose(projection, 'VR（角度未知）', ['未标注', '平面', 'VR（角度未知）', 'VR 180°', 'VR 360°'])
+  assert.ok(await projection.locator('span').first().evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+  await choose(projection, 'VR 180°')
+  await choose(projection, 'VR 360°')
   await editor.getByRole('button', { name: '保存整理' }).click()
   await editor.getByRole('button', { name: '整理版本' }).waitFor()
   const plan = await page.evaluate(() => window.fixtureCalls.find(call => call.name === 'videos.organize').args[0])
   assert.equal(plan.original, 'censored')
   assert.deepEqual(plan.versions, [{
-    label: '完整版', edition: 'original', projection: 'flat',
+    label: '完整版', edition: 'original', projection: 'vr360',
     parts: [{ id: 11, number: null, quality: '1440p' }]
   }])
 }
@@ -170,7 +176,7 @@ export async function checkPersonalLibrary(page, versionsScreenshot) {
 
   const firstCard = page.locator('[data-video-card]').first()
   await firstCard.getByText('个人拍摄').waitFor()
-  await firstCard.getByText('VR', { exact: true }).waitFor()
+  await firstCard.getByText('VR180', { exact: true }).waitFor()
   assert.equal(await firstCard.getByText(/3 版/).count(), 0, 'Version count is hidden by default')
   await button('添加影片').click()
   const add = page.getByRole('dialog', { name: '添加影片' })
@@ -200,10 +206,10 @@ export async function checkPersonalLibrary(page, versionsScreenshot) {
   const full = versions.getByRole('group', { name: /完整版/ })
   const extra = versions.getByRole('group', { name: /幕后花絮/ })
   const cut = versions.getByRole('group', { name: /剪辑版/ })
-  for (const label of ['完整版', '4K', 'VR']) await full.getByText(label, { exact: true }).waitFor()
+  for (const label of ['完整版', '4K', 'VR180']) await full.getByText(label, { exact: true }).waitFor()
   await extra.getByText('1080p', { exact: true }).waitFor()
   assert.equal(await versions.getByText('平面', { exact: true }).count(), 0)
-  assert.equal(await extra.getByText('VR', { exact: true }).count(), 0)
+  assert.equal(await extra.getByText(/^VR(180|360)?$/).count(), 0)
   await full.getByText('默认版本').waitFor()
   assert.ok(await full.getByRole('button', { name: '播放 CD1', exact: true }).isEnabled())
   assert.ok(await full.getByRole('button', { name: '播放 CD2', exact: true }).isEnabled())
@@ -243,7 +249,8 @@ export async function checkPersonalLibrary(page, versionsScreenshot) {
   const save = editor.getByRole('button', { name: '保存', exact: true })
   const title = editor.locator('#video-edit-title')
   assert.equal(await editor.locator('[data-edit-form-field]').count(), 3)
-  assert.equal(await editor.getByText(/导演|发行日期|出品信息|演职员|刮削标签|外部评分|相关链接/).count(), 0)
+  assert.equal(await editor.getByText(/导演|发行日期|出品信息|演职员|刮削标签|外部评分/).count(), 0)
+  assert.ok(await editor.getByRole('button', { name: '添加链接', exact: true }).isEnabled())
   await title.fill('   ')
   assert.ok(await save.isDisabled())
   await title.fill('  秋日海岸  ')
@@ -265,7 +272,7 @@ export async function checkPersonalLibrary(page, versionsScreenshot) {
   await save.click()
   await editor.waitFor({ state: 'hidden' })
   assert.deepEqual(await page.evaluate(() => window.fixtureCalls.find(call => call.name === 'videos.edit').args[1]),
-    { title: '秋日海岸', release_date: '2026-10-02', summary: '自驾记录' })
+    { title: '秋日海岸', release_date: '2026-10-02', summary: '自驾记录', links: [] })
   await page.getByRole('heading', { name: '秋日海岸' }).waitFor()
   await page.getByText('拍摄日期', { exact: true }).waitFor()
   const resourceRows = page.locator('[data-resource-row]')
@@ -334,4 +341,5 @@ export async function checkPersonalLibrary(page, versionsScreenshot) {
   await button('整理版本').waitFor()
   const plan = await page.evaluate(() => window.fixtureCalls.find(call => call.name === 'videos.organize').args[0])
   assert.deepEqual(plan.versions[0].parts.map(part => part.quality), ['720p', ''])
+  assert.equal(plan.versions[0].projection, 'vr180')
 }

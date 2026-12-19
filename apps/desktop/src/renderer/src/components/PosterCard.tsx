@@ -218,7 +218,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
                     {quality === '混合清晰度' ? '混合' : quality}
                   </span>
                 )}
-                {vr && <span className={styles.vr}>VR</span>}
+                {vr && <span className={styles.vr}>{vr}</span>}
               </span>
             )}
             {hasExtras && (

@@ -1,5 +1,6 @@
 import { resourceLocatorRevision } from '@library/catalog/catalogPlay'
 import { fillMissingResourceQuality } from '@library/catalog/playbackOrganization'
+import { targets as coverTargets } from '@library/catalog/personalCovers'
 import { maintenanceTaskGate } from './maintenanceTaskGate'
 import { applyBackupTransforms } from '@library/catalog/catalogBackupTransforms'
 import { previewLibraryPathRemoval, confirmLibraryPathRemoval } from './libraryPathCleanupService'
@@ -82,6 +83,37 @@ function fixture(removeMissingPersonalResources?: boolean) {
     }[]
   return { libraryId, mount, library, scan, videos }
 }
+
+it('keeps VR angles across file scans, manual edits, filters and cover selection', async () => {
+  const { libraryId, mount, scan, videos } = fixture()
+  fs.writeFileSync(path.join(mount, 'trip-Vr180-CD1.mp4'), 'clip')
+  fs.writeFileSync(path.join(mount, 'trip-Vr180-CD2.mp4'), 'clip')
+  fs.writeFileSync(path.join(mount, 'lake.VR360.strm'), 'https://example.test/VR180.mp4')
+  fs.writeFileSync(path.join(mount, 'city-360.mp4'), 'clip')
+  await scan()
+  const db = getDb()
+  const repo = createScopedVideoCatalogRepo()
+  const scope = { kind: 'library' as const, libraryId }
+  const vrCards = () => repo.list(scope, { playback: 'vr' }).items
+  assert.equal(videos().length, 3)
+  assert.deepEqual(vrCards().map(card => card.default_projection).sort(), ['vr180', 'vr360'])
+  assert.equal(repo.list(scope, { playback: 'flat' }).total, 0)
+  const videoId = vrCards().find(card => card.default_projection === 'vr180')!.id
+  const resources = () => listVideoResources(libraryId, videoId)
+  assert.deepEqual(resources().map(row => row.projection), ['vr180', 'vr180'])
+  assert.equal(coverTargets(libraryId).length, 1)
+  for (const projection of ['vr360', 'vr', null, 'flat', 'vr180'] as const) {
+    const rows = resources()
+    const versions = playbackDraft(rows)
+    assert.equal(versions.length, 1)
+    versions[0].projection = projection
+    savePlaybackPlan(db, { libraryId, videoId, original: null, snapshot: playbackSnapshot(rows), versions })
+    inferPlaybackVersions(db, libraryId, videoId)
+    assert.deepEqual(resources().map(row => row.projection), [projection, projection])
+    assert.equal(vrCards().length, projection && projection !== 'flat' ? 2 : 1)
+    assert.equal(repo.list(scope, { playback: 'flat' }).total, projection === 'flat' ? 1 : 0)
+  }
+})
 
 it('keeps existing quality independent of filename conflicts, manual grouping and manual clearing', async () => {
   const { libraryId, mount, scan, videos } = fixture()

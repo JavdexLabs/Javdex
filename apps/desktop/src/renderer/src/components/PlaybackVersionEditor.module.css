@@ -100,7 +100,7 @@
 .attributes {
   grid-auto-flow: column;
   grid-template-columns: minmax(0, 1.65fr);
-  grid-auto-columns: minmax(126px, 1fr);
+  grid-auto-columns: minmax(146px, 1fr);
 }
 
 .field.original {

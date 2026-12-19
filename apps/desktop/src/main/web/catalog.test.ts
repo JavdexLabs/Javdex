@@ -151,6 +151,12 @@ describe('Web read-only catalog scope', () => {
     const alternate = catalog.detail(videoId).resources[0]
     assert.equal(alternate.versionTitle, '特别版')
     assert.deepEqual(alternate.versionTags, ['破解无码', '1080p', 'VR'])
+    db.prepare("UPDATE video_resources SET edition='leaked' WHERE id=?").run(fileId)
+    assert.deepEqual(catalog.detail(videoId).resources[0].versionTags, ['流出', '1080p', 'VR'])
+    for (const [projection, label] of [['vr180', 'VR180'], ['vr360', 'VR360']]) {
+      db.prepare('UPDATE video_resources SET projection=? WHERE id=?').run(projection, fileId)
+      assert.deepEqual(catalog.detail(videoId).resources[0].versionTags, ['流出', '1080p', label])
+    }
   })
 
   it('groups public disc ids independently of version titles without exposing private keys', () => {

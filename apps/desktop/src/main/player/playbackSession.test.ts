@@ -46,6 +46,38 @@ function fixture(volume?: { read(): Promise<number>; remember(value: number): vo
     raw: (patch: Partial<NativePlaybackState>) => { raw = { ...raw, ...patch } },
     resolve: (next: typeof resolve) => { resolve = next }, validate: (next: typeof validate) => { validate = next } }
 }
+test('VR follows the resource label, allows manual choice and forgets the view on replacement', async () => {
+  const f = fixture()
+  let resourceId = 3
+  const view = { mode: 'vr360', layout: 'tb', yaw: 81, pitch: 12 } as const
+  for (const projection of ['vr180', 'vr360', 'vr', 'flat', null, undefined] as const) {
+    f.resolve(async input => ({ target: input, title: 'Synthetic', mode: 'local', locator: 'test.mp4',
+      identityKey: 'catalog', revision: 'revision', resumeKey: 'local', projection }))
+    f.commands.length = 0
+    await f.session.open({ ...target, resourceId: resourceId++ })
+    const state = f.session.snapshot()!
+    const automatic = projection === 'vr180' || projection === 'vr360'
+    const expected = { mode: automatic ? projection : 'flat', layout: projection === 'vr180' ? 'sbs' : 'mono', yaw: 0, pitch: 0 }
+    assert.deepEqual(state.vrView, expected)
+    assert.deepEqual(f.commands.filter(c => c.kind === 'vr-view'), automatic ? [{ kind: 'vr-view', view: expected }] : [])
+    f.session.control(state.sessionId, { kind: 'vr-view', view })
+    assert.deepEqual(f.session.snapshot()?.vrView, view)
+    assert.deepEqual(f.commands.at(-1), { kind: 'vr-view', view })
+    const count = f.commands.length
+    f.session.control(state.sessionId, { kind: 'presentation', value: 'docked' })
+    f.session.control(state.sessionId, { kind: 'vr-view', view: { ...view, yaw: 0 } })
+    assert.equal(f.commands.length, count)
+  }
+})
+
+test('VR control accepts bounded angles and only supported projection and eye layout values', () => {
+  const view = { mode: 'vr180', layout: 'sbs', yaw: -180, pitch: 90 }
+  assert.ok(playbackControlSchema.safeParse({ kind: 'vr-view', view }).success)
+  for (const patch of [{ mode: 'vr' }, { layout: 'anything' }, { yaw: 181 }, { pitch: -91 }, { pitch: NaN }, { fov: 60 }]) {
+    assert.equal(playbackControlSchema.safeParse({ kind: 'vr-view', view: { ...view, ...patch } }).success, false)
+  }
+})
+
 test('cancelling graphics readiness cannot resolve a media grant or create a late session', async () => {
   let ready!: () => void
   const pending = new Promise<void>(resolve => { ready = resolve })
@@ -624,13 +656,15 @@ test('quality skips labeled resources, stalled frames, jumps, cancelled or faile
   }
 })
 
-async function discFixture(discs: Parameters<typeof createPlaybackSession>[0]['discs'] = async () => twoDiscs) {
+async function discFixture(discs: Parameters<typeof createPlaybackSession>[0]['discs'] = async () => twoDiscs,
+  projection?: (resourceId: number) => PlaybackSource['projection']) {
   const f = fixture(undefined, {
     prepare: async source => ({ enabled: true, point: source.target.resourceId === 4 ? { position: 45, duration: 180 } : null }),
     save() {}, clear() {}
   }, undefined, discs)
   f.resolve(async input => ({
     target: input, title: 'Disc', mode: 'remote', locator: 'test-' + input.resourceId, identityKey: 'catalog',
+    projection: projection?.(input.resourceId),
     revision: 'revision', resumeKey: 'key-' + input.resourceId, disc: { version: 'v', number: input.resourceId - 2 }
   }))
   await f.session.open(target)
@@ -643,6 +677,59 @@ async function discFixture(discs: Parameters<typeof createPlaybackSession>[0]['d
   }
   return { ...f, end, id }
 }
+
+test('manual selection, autoplay and boundary seeks carry the chosen projection, eye and direction', async () => {
+  for (const action of ['manual', 'auto', 'seek', 'source']) {
+    const f = await discFixture(undefined, id => id === 3 ? 'vr' : 'vr360')
+    const view = { mode: 'vr180', layout: 'tb', yaw: 17, pitch: -8 } as const
+    f.session.control(f.id, { kind: 'vr-view', view })
+    f.commands.length = 0
+    if (action === 'manual') f.session.control(f.id, { kind: 'disc', resourceId: 4 })
+    if (action === 'auto') f.end()
+    if (action === 'seek') {
+      f.raw({ 'time-pos': 118 }); f.session.tick()
+      f.session.control(f.id, { kind: 'seek', relative: true, seconds: 5 })
+    }
+    if (action === 'source') await f.session.open({ ...target, resourceId: 4 })
+    await new Promise(resolve => setImmediate(resolve))
+    const next = f.session.snapshot()!
+    assert.equal(next.target.resourceId, 4, action)
+    assert.deepEqual(next.vrView, view, action)
+    assert.deepEqual(f.commands.filter(c => c.kind === 'vr-view'), [{ kind: 'vr-view', view }], action)
+    await f.session.open(target)
+    assert.deepEqual(f.session.snapshot()?.vrView, view, 'return to first disc')
+  }
+})
+
+test('untouched discs respect individual labels and explicit original view survives an automatic VR label', async () => {
+  const f = await discFixture(undefined, id => id === 3 ? 'vr180' : 'vr360')
+  f.end()
+  await new Promise(resolve => setImmediate(resolve))
+  const second = f.session.snapshot()!
+  assert.equal(second.vrView?.mode, 'vr360')
+  const flat = { mode: 'flat', layout: 'mono', yaw: 0, pitch: 0 } as const
+  f.session.control(second.sessionId, { kind: 'vr-view', view: flat })
+  f.commands.length = 0
+  await f.session.open(target)
+  assert.deepEqual(f.session.snapshot()?.vrView, flat)
+  assert.equal(f.commands.some(c => c.kind === 'vr-view'), false)
+  f.session.stop()
+  await f.session.open(target)
+  assert.equal(f.session.snapshot()?.vrView?.mode, 'vr180')
+})
+
+test('a chosen disc view cannot leak to another catalog, library, film or version', async () => {
+  for (const scope of ['catalog', 'library', 'film', 'version', 'ungrouped']) {
+    const f = await discFixture()
+    f.session.control(f.id, { kind: 'vr-view', view: { mode: 'vr180', layout: 'sbs', yaw: 8, pitch: 0 } })
+    f.resolve(async input => ({ target: input, title: 'Other', mode: 'remote', locator: 'other',
+      identityKey: scope === 'catalog' ? 'other' : 'catalog', revision: 'revision', resumeKey: 'other', projection: 'vr360',
+      disc: scope === 'ungrouped' ? undefined : { version: scope === 'version' ? 'other' : 'v', number: 2 } }))
+    await f.session.open({ resourceId: 4, libraryId: scope === 'library' ? 9 : target.libraryId,
+      videoId: scope === 'film' ? 9 : target.videoId })
+    assert.deepEqual(f.session.snapshot()?.vrView, { mode: 'vr360', layout: 'mono', yaw: 0, pitch: 0 }, scope)
+  }
+})
 
 test('relative seeks carry over the boundary in either direction without a resume prompt or a change of pause intent', async () => {
   for (const pause of [true, false]) {

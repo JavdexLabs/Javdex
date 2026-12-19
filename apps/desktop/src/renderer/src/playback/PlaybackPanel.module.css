@@ -133,6 +133,15 @@
   cursor: pointer;
 }
 
+.video[data-vr-pan] {
+  cursor: grab;
+  touch-action: none;
+}
+
+.video[data-vr-pan]:active {
+  cursor: grabbing;
+}
+
 .sharedTexture {
   position: absolute;
   inset: 0;

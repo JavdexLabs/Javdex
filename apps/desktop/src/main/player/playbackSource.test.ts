@@ -310,7 +310,9 @@ test('cover selection includes direct video and extensionless STRM but excludes 
   for (const kind of ['direct', 'web'] as const) {
     const strm = { kind, strm_source_path: 'clip.strm' }
     assert.ok(canPickCover(strm))
-    assert.equal(canPickCover({ ...strm, projection: 'vr' }), false)
+    for (const projection of ['vr', 'vr180', 'vr360'] as const) {
+      assert.equal(canPickCover({ ...strm, projection }), false)
+    }
     assert.equal(canPickCover({ ...strm, is_missing: 1 }), false)
   }
   for (const kind of ['web', 'magnet', 'ed2k'] as const) {

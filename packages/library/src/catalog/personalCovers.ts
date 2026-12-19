@@ -42,7 +42,7 @@ export const selection = `SELECT r.library_id AS libraryId,r.source_identity AS 
     AND ((g.state='active' AND r.kind='local' AND r.strm_source_path IS NULL)
       OR (g.state='active' AND r.kind IN ('direct','web') AND r.strm_source_path IS NOT NULL)
       OR (r.kind='direct' AND r.strm_source_path IS NULL AND r.root_id IS NULL))
-    AND coalesce(r.part_number,1)=1 AND coalesce(r.projection,'')!='vr'
+    AND coalesce(r.part_number,1)=1 AND (r.projection IS NULL OR r.projection='flat')
     AND nullif(trim(v.cover_path),'') IS NULL
     AND NOT EXISTS (SELECT 1 FROM pending_video_scrapes p WHERE p.video_id=v.id)`
 

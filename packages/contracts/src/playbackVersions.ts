@@ -1,5 +1,8 @@
 import { z } from 'zod'
-import type { VideoDetail } from './videoTypes'
+import { isVrProjection, PLAYBACK_EDITIONS, VR_PROJECTIONS, type VideoDetail } from './videoTypes'
+
+export const playbackEditionSchema = z.enum(PLAYBACK_EDITIONS)
+export const playbackProjectionSchema = z.enum(['flat', ...VR_PROJECTIONS])
 
 export const playbackPlanSchema = z
   .object({
@@ -12,8 +15,8 @@ export const playbackPlanSchema = z
         z
           .object({
             label: z.string().trim().max(120),
-            edition: z.enum(['original', 'decensored']).nullable(),
-            projection: z.enum(['flat', 'vr']).nullable(),
+            edition: playbackEditionSchema.nullable(),
+            projection: playbackProjectionSchema.nullable(),
             parts: z
               .array(
                 z
@@ -86,8 +89,13 @@ export function playbackEditionLabel(
 ): string | undefined {
   if (video.personal) return
   if (video.original_censorship === 'uncensored') return '无码'
+  if (edition === 'leaked') return '流出'
   if (edition === 'decensored') return '破解无码'
   if (edition === 'original' && video.original_censorship === 'censored') return '有码'
+}
+
+export function vrProjectionLabel(projection: string | null | undefined): string | undefined {
+  return isVrProjection(projection) ? projection.toUpperCase() : undefined
 }
 
 export function playbackTags(
@@ -99,7 +107,8 @@ export function playbackTags(
   const edition = playbackEditionLabel(video, row.edition)
   if (edition) tags.push(edition)
   if (quality) tags.push(quality)
-  if (row.projection === 'vr') tags.push('VR')
+  const vr = vrProjectionLabel(row.projection)
+  if (vr) tags.push(vr)
   return tags
 }
 

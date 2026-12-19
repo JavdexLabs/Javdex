@@ -109,6 +109,10 @@ describe('scoped video catalog repo', () => {
       assert.equal(page.items[0].default_edition, 'original')
       assert.equal(repo.list(scope, { ...leaked, censorship: 'uncensored' }).total, 0)
       assert.equal(repo.list(scope, { ...leaked, playback: 'vr' }).total, 0)
+      assert.equal(repo.list(scope, { playback: 'vr', resourceKinds: ['web'] }).total, 0)
+      assert.equal(repo.list(scope, { playback: 'vr', resourceKinds: ['direct'] }).total, 1)
+      assert.equal(repo.list(scope, { playback: 'multipart', resourceKinds: ['direct'] }).total, 0)
+      assert.equal(repo.list(scope, { playback: 'multipart', resourceKinds: ['direct', 'web'] }).total, 1)
       assert.equal(repo.list(scope, { ...leaked, playback: 'multiple' }).total, 1)
       assert.equal(repo.list(scope, { ...leaked, resourceKinds: ['direct', 'none'] }).total, 0)
       assert.equal(repo.list(scope, { ...leaked, resourceKinds: ['web'] }).total, 1)
@@ -183,7 +187,7 @@ describe('scoped video catalog repo', () => {
       assert.equal(other.version_count, 1)
       assert.equal(other.default_quality, '4K')
       assert.equal(other.has_other_decensored, undefined)
-      assert.equal(other.has_other_leaked, undefined)
+      assert.equal(other.primary_resource_kind, 'web')
       assert.equal(repo.list({ kind: 'library', libraryId: 1 }, { playback: 'leaked' }).total, 0)
       assert.equal(repo.list({ kind: 'library', libraryId: 2 }, { playback: 'leaked' }).total, 1)
       const selected = repo.listByIds({ kind: 'all' }, [101])[0]
@@ -196,7 +200,7 @@ describe('scoped video catalog repo', () => {
         assert.equal(card.default_projection, 'vr')
         assert.equal(card.default_quality, '混合清晰度')
         assert.equal(card.has_other_decensored, true)
-        assert.equal(card.has_other_leaked, true)
+        assert.equal(card.primary_resource_kind, 'direct')
       }
       db.exec('UPDATE video_resources SET quality=NULL WHERE id=1003')
       assert.equal(compact().default_quality, undefined)
@@ -206,6 +210,9 @@ describe('scoped video catalog repo', () => {
       assert.equal(compact().default_quality?.toUpperCase(), '1080P')
       db.exec('UPDATE library_video_memberships SET is_hidden=1 WHERE library_id=2 AND video_id=101')
       assert.equal(compact().default_quality, '4K')
+      assert.equal(compact().primary_resource_kind, 'web')
+      db.exec('UPDATE video_resources SET is_primary=0 WHERE id=1001')
+      assert.equal(compact().primary_resource_kind, null)
       assert.equal(compact().version_count, 1)
     } finally {
       db.close()

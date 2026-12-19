@@ -68,8 +68,8 @@ describe('poster badge policy', () => {
     assert.equal(videoCardBadges({ ...personal, version_count: 1, default_quality: ' ', default_projection: 'flat' }, defaults).summary, '')
   })
 
-  it('ignores other editions in card labels and summaries even when a leaked version exists', () => {
-    const both = { ...video, has_other_leaked: true }
+  it('ignores other editions in card labels and summaries', () => {
+    const both = { ...video, has_other_decensored: true }
     assert.equal(videoCardBadges(both, defaults).summary, '未刮削 · 有码 · 1080P · VR')
     assert.equal(videoCardBadges({ ...both, default_edition: 'leaked' }, defaults).summary, '未刮削 · 流出 · 1080P · VR')
     assert.equal(videoCardBadges({ ...both, default_edition: 'decensored' }, defaults).summary, '未刮削 · 破解无码 · 1080P · VR')
@@ -89,6 +89,8 @@ describe('poster badge policy', () => {
     const card: VideoCard = { ...video, resource_kinds: ['web', 'local', 'direct', 'magnet'] }
     const badges = videoCardBadges(card, enabled)
     assert.equal(badges.resource, '网页')
+    assert.equal(videoCardBadges({ ...card, primary_resource_kind: 'direct' }, enabled).resource, '直链')
+    assert.equal(videoCardBadges({ ...card, primary_resource_kind: null }, enabled).resource, undefined)
     assert.equal(badges.summary, '未刮削 · 有码 · 1080P · VR · 资源类型：网页')
     const withCount = videoCardBadges(card, { ...enabled, showVideoVersionCount: true })
     assert.equal(withCount.resource, '网页')

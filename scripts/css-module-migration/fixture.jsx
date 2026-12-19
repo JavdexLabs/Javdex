@@ -1192,7 +1192,7 @@ function Covers() {
 }
 const videos = Array.from({ length: 200 }, (_, index) => ({
   id: index + 1, code: `TEST-${index + 1}`, title: `布局验证影片 ${index + 1}`, cover_path: null, scraped_status: 0,
-  default_edition: 'decensored', default_quality: '720p', has_other_leaked: true
+  default_edition: 'decensored', default_quality: '720p'
 }))
 function Grid() {
   const [selected, setSelected] = useState(new Set())

@@ -148,8 +148,10 @@ export default function VirtualActressGrid(props: VirtualActressGridProps): JSX.
   const innerHeight = cardAreaPadTop + rowCount * rowHeight + cardAreaPadBottom
 
   useNextPageThumbnails(
-    isPaged && activePage < totalPages ? pageOffset + listPageSize : undefined,
-    Math.min(listPageSize, totalCount - pageOffset - listPageSize, Math.ceil(renderHeight / rowHeight) * columnCount),
+    {
+      start: isPaged && activePage < totalPages ? pageOffset + listPageSize : undefined,
+      pageSize: listPageSize, totalCount, visibleCount: Math.ceil(renderHeight / rowHeight) * columnCount
+    },
     index => assetUrl((catalogWindow ? catalogWindow.getItem(index) : actresses[index])?.avatar_path, 320)
   )
 

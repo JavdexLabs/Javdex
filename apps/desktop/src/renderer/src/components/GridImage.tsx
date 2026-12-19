@@ -12,14 +12,18 @@ const QueueContext = createContext<ThumbnailQueue | null>(null)
 /** Warm at most one screen from already fetched card data. Don't advance
  * the catalog window or request additional pages just for thumbnails. */
 export function useNextPageThumbnails(
-  start: number | undefined, count: number, srcAt: (index: number) => string | null
+  { start, pageSize, totalCount, visibleCount }: {
+    start: number | undefined; pageSize: number; totalCount: number; visibleCount: number
+  },
+  srcAt: (index: number) => string | null
 ): void {
   const { session, catalogReadsEnabled } = useDesktopSession()
   const { privacyMode } = useTheme()
   const queue = session.mode === 'remote' ? remote : local
   const sources = new Set<string>()
   if (start !== undefined && catalogReadsEnabled && !privacyMode.privacyModeEnabled) {
-    for (let i = 0; i < Math.min(24, count); i++) {
+    const count = Math.min(24, pageSize, totalCount - start, visibleCount)
+    for (let i = 0; i < count; i++) {
       const src = srcAt(start + i)
       if (src) sources.add(src)
     }

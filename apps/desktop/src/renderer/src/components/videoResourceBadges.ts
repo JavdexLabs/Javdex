@@ -34,7 +34,8 @@ export function videoCardBadges(video: VideoCard, settings: VideoBadgeSettings) 
   const quality = settings.showVideoQualityBadge ? formatVideoQuality(video.default_quality) : undefined
   const vr = settings.showVideoVrBadge ? vrProjectionLabel(video.default_projection) : undefined
   const count = settings.showVideoVersionCount && (video.version_count ?? 0) > 1 ? video.version_count : undefined
-  const primaryKind = video.resource_kinds?.[0]
+  // Older servers send only the ordered kinds. An explicit null means there is no primary.
+  const primaryKind = video.primary_resource_kind === undefined ? video.resource_kinds?.[0] : video.primary_resource_kind
   const resource = settings.showVideoResourceTypeBadges && primaryKind ? VIDEO_RESOURCE_KIND_BADGE_LABELS[primaryKind] : undefined
   const summary = [
     status?.label, edition, quality, vr,

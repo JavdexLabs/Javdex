@@ -20,7 +20,7 @@ Object.defineProperty(globalThis, 'window', {
 })
 
 function Page({ start }: { start?: number }): null {
-  useNextPageThumbnails(start, 50, index => `media://avatars/${index}.jpg?size=320`)
+  useNextPageThumbnails({ start, pageSize: 50, totalCount: 152, visibleCount: 50 }, index => `media://avatars/${index}.jpg?size=320`)
   return null
 }
 
@@ -33,6 +33,11 @@ it('warms only the current destination, caps speculative work and cancels it in 
   t.mock.timers.tick(250)
   await Promise.resolve()
   assert.deepEqual(requests, Array.from({ length: 24 }, (_, i) => `media://avatars/${100 + i}.jpg?size=320`))
+  requests.length = 0
+  act(() => renderer.update(<Page start={150} />))
+  t.mock.timers.tick(250)
+  await Promise.resolve()
+  assert.deepEqual(requests, ['media://avatars/150.jpg?size=320', 'media://avatars/151.jpg?size=320'])
   requests.length = 0
   act(() => renderer.update(<Page />))
   t.mock.timers.tick(250)

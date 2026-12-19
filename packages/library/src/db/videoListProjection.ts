@@ -41,13 +41,13 @@ export function cardPlaybackSelect(videoAlias: string, libraryId = `(
       'default_quality', MAX(quality) FILTER (WHERE is_default),
       'mixed', MAX(mixed) FILTER (WHERE is_default),
       'has_other_decensored', MAX(decensored) FILTER (WHERE NOT is_default),
-      'has_other_leaked', MAX(leaked) FILTER (WHERE NOT is_default)
+      'primary_resource_kind', MAX(primary_kind)
     ) FROM (
       SELECT MAX(r.is_primary) AS is_default,
              MAX(r.edition) FILTER (WHERE r.is_primary) AS edition,
              MAX(r.projection) FILTER (WHERE r.is_primary) AS projection,
              MAX(r.edition = 'decensored') AS decensored,
-             MAX(r.edition = 'leaked') AS leaked,
+             MAX(r.kind) FILTER (WHERE r.is_primary) AS primary_kind,
              MIN(TRIM(COALESCE(r.quality, ''))) AS quality,
              COUNT(DISTINCT NULLIF(TRIM(r.quality), '') COLLATE NOCASE) > 1 AS mixed
       FROM video_resources r
@@ -64,7 +64,7 @@ export function cardPlaybackFields(json: string) {
     default_quality: string | null
     mixed: number | null
     has_other_decensored: number | null
-    has_other_leaked: number | null
+    primary_resource_kind: VideoResourceKind | null
   }
   const quality = row.mixed ? '混合清晰度' : row.default_quality
   return {
@@ -73,7 +73,7 @@ export function cardPlaybackFields(json: string) {
     ...(row.default_projection ? { default_projection: row.default_projection } : {}),
     ...(quality ? { default_quality: quality } : {}),
     ...(row.has_other_decensored ? { has_other_decensored: true } : {}),
-    ...(row.has_other_leaked ? { has_other_leaked: true } : {})
+    primary_resource_kind: row.primary_resource_kind
   }
 }
 
@@ -90,11 +90,6 @@ export function videoClassificationSelectExtras(videoAlias = 'v'): string {
 /** Shared projection for every surface that renders a video card. */
 export function videoListSelectExtras(videoAlias = 'v'): string {
   return `${videoClassificationSelectExtras(videoAlias)},
-    (SELECT vr.kind
-     FROM video_resources vr
-     WHERE vr.video_id = ${videoAlias}.id AND vr.is_primary = 1
-     ORDER BY vr.id ASC
-     LIMIT 1) AS primary_resource_kind,
     (SELECT COUNT(*)
      FROM video_resources vr
      WHERE vr.video_id = ${videoAlias}.id) AS resource_count,

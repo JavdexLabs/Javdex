@@ -256,8 +256,10 @@ export default function VirtualPosterGrid<TVideo extends VideoCard>({
   const innerHeight = cardAreaPadTop + rowCount * rowHeight + cardAreaPadBottom
 
   useNextPageThumbnails(
-    isPaged && activePage < totalPages ? pageOffset + listPageSize : undefined,
-    Math.min(listPageSize, totalCount - pageOffset - listPageSize, Math.ceil(gridHeight / rowHeight) * columnCount),
+    {
+      start: isPaged && activePage < totalPages ? pageOffset + listPageSize : undefined,
+      pageSize: listPageSize, totalCount, visibleCount: Math.ceil(gridHeight / rowHeight) * columnCount
+    },
     index => assetUrl((catalogWindow ? catalogWindow.getItem(index) : videos[index])?.cover_path, 640)
   )
 

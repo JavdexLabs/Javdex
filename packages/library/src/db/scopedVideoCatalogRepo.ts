@@ -123,13 +123,6 @@ function listProjection(): string {
   return `${videoClassificationSelectExtras('v')},
     (SELECT production_type='personal' FROM media_libraries WHERE id=scope_m.preferred_library_id) AS is_personal,
     ${cardPlaybackSelect('v', 'scope_m.preferred_library_id')},
-    (SELECT resource.kind
-     FROM video_resources resource
-     WHERE resource.video_id = v.id
-       AND resource.library_id = scope_m.preferred_library_id
-       AND resource.is_primary = 1
-     ORDER BY resource.id ASC
-     LIMIT 1) AS primary_resource_kind,
     (SELECT COUNT(*)
      FROM video_resources resource
      WHERE resource.video_id = v.id
@@ -201,7 +194,7 @@ function buildWhere(
   if (versionConditions.length > 0) {
     const match = versionConditions.join(' AND ')
     let versionSql = `AND ${match}`
-    if (edition && kinds.length > 0) {
+    if (kinds.length > 0) {
       // Count every disc before testing features such as a single missing file.
       // A version needs a matching source on each disc. 'none' cannot supply one.
       const source = concreteKinds.length ? `vr.kind IN (${kindSlots})` : '0'
@@ -292,7 +285,7 @@ function buildWhere(
     conditions.push('v.code LIKE ?')
     params.push(`${query.codePrefix.trim().toUpperCase()}-%`)
   }
-  if (kinds.length > 0 && !edition) {
+  if (kinds.length > 0 && versionConditions.length === 0) {
     const includeNone = kinds.includes('none')
     const alternatives: string[] = []
     if (concreteKinds.length > 0) {

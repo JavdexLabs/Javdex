@@ -322,6 +322,10 @@ const api = {
   },
   desktop: {
     pointerTiming: () => invokeApp(IPC.DESKTOP_POINTER_TIMING),
+    setImagePreviewActive: (layerId: string, active: boolean) =>
+      invokeApp(IPC.DESKTOP_IMAGE_PREVIEW_ACTIVE, layerId, active),
+    onImagePreviewClose: (cb: (layerId: string) => void) =>
+      onAppEvent(IPC.DESKTOP_IMAGE_PREVIEW_CLOSE, cb),
     getSession: () => invokeApp(IPC.DESKTOP_SESSION_GET),
     reconnect: () => invokeApp(IPC.DESKTOP_RECONNECT),
     claimWriter: (input: DesktopWriterClaimRequest) => invokeApp(IPC.WRITER_CLAIM, input),

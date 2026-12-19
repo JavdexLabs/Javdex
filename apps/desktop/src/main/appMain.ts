@@ -55,6 +55,7 @@ import { prepareLinuxPlaybackDevice } from './player/linuxPlaybackDevice'
 import { captureInitialLocalModelMode, closeLocalModels } from './services/localModels/desktopLocalModels'
 
 let mainWindow: BrowserWindow | null = null
+const imagePreviewLayers = new WeakMap<BrowserWindow, string>()
 let shutdownInProgress = false
 let shutdownReady = false
 let desktopRuntime: DesktopRuntime | null = null
@@ -158,11 +159,20 @@ function createWindow(rendererEntryUrl = resolveRendererEntryUrl()): void {
   bindNfoExportWindowGuard(mainWindow, nfoExportTaskController, () => shutdownInProgress)
   bindMainWindow(mainWindow)
   bindWindowNavigation(mainWindow, process.platform, () => !nfoExportTaskController.isForegroundBlocking)
+  // Full document replacements and crashes bypass the preview's React cleanup.
+  window.webContents.on('did-navigate', () => imagePreviewLayers.delete(window))
+  window.webContents.on('render-process-gone', () => imagePreviewLayers.delete(window))
   window.on('show', () => {
     if (startupPassword?.isLocked) window.hide()
   })
   window.on('close', (event) => {
     if (event.defaultPrevented || shutdownInProgress) return
+    const preview = imagePreviewLayers.get(window)
+    if (preview) {
+      event.preventDefault()
+      appEventAdapter.send(window.webContents, IPC.DESKTOP_IMAGE_PREVIEW_CLOSE, preview)
+      return
+    }
     if (handlePlaybackWindowClose(event)) return
     if (!getSettings().closeToTray || !hasAppTray()) {
       closing = true
@@ -362,6 +372,11 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
       }
     )
     appCommandAdapter.register(IPC.SETTINGS_STARTUP_PASSWORD, command => password.settings(command))
+    appCommandAdapter.register(IPC.DESKTOP_IMAGE_PREVIEW_ACTIVE, (layerId, active) => {
+      if (!mainWindow) return
+      if (active) imagePreviewLayers.set(mainWindow, layerId)
+      else if (imagePreviewLayers.get(mainWindow) === layerId) imagePreviewLayers.delete(mainWindow)
+    })
     desktopReady = true
     showAppWindow()
     if (runtime.mode === 'local') {

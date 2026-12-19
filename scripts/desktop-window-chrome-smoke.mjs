@@ -115,6 +115,42 @@ try {
     }
   }
 
+  const detail = await page.evaluate(async sourcePath => {
+    const [{ id: libraryId }] = await window.api.mediaLibraries.list()
+    const { videoId } = await window.api.videos.importLinkResource({
+      libraryId, code: 'PREVIEW-001', target: { kind: 'new' }
+    })
+    await window.api.videos.importSample(videoId, { source: 'file', sourcePath })
+    return `#/libraries/${libraryId}/video/${videoId}`
+  }, path.resolve('build/icon-256.png'))
+  await page.evaluate(hash => { location.hash = hash }, detail)
+  const sample = page.getByRole('button', { name: '样张 1', exact: true })
+  const preview = page.getByRole('dialog', { name: '样张预览' })
+  const header = preview.locator('header')
+  const back = header.getByRole('button', { name: '返回', exact: true })
+  for (const action of ['back', 'close']) {
+    await sample.click()
+    await preview.waitFor()
+    assert.equal(await drag(), 'no-drag')
+    assert.equal(await header.evaluate(el => getComputedStyle(el).getPropertyValue('app-region')), 'drag')
+    if (action === 'back') {
+      await page.keyboard.press('Tab')
+      assert.equal(await back.evaluate(el => document.activeElement === el), true)
+      assert.equal(await back.evaluate(el => getComputedStyle(el).getPropertyValue('app-region')), 'no-drag')
+      await header.getByRole('button', { name: '放大', exact: true }).click()
+      await header.getByText('115%').waitFor()
+      await back.click()
+    } else {
+      await win.evaluate(w => w.close())
+    }
+    await preview.waitFor({ state: 'detached' })
+    await page.waitForFunction(() => !history.state?.avImagePreview)
+    assert.equal(await win.evaluate(w => w.isVisible()), true)
+    assert.equal(await page.evaluate(() => location.hash), detail)
+    assert.equal(await drag(), 'drag')
+    assert.equal(await sample.evaluate(el => document.activeElement === el), true)
+  }
+
   assert.deepEqual(errors, [])
   console.log('Desktop window chrome smoke passed on', process.platform)
 } finally {

@@ -144,6 +144,8 @@ export const IPC_DISPOSITION = {
   DESKTOP_SESSION_CHANGED: event('DesktopSession snapshot changed'),
   DESKTOP_RECONNECT: desktop('Bump generation, abort in-flight manage HTTP, reconnect'),
   DESKTOP_POINTER_TIMING: desktop('Read local runtime pointer timing; no catalog or remote operation'),
+  DESKTOP_IMAGE_PREVIEW_ACTIVE: desktop('Track which image preview owns the native close button'),
+  DESKTOP_IMAGE_PREVIEW_CLOSE: event('Dismiss the active image preview on window close'),
   THIS_COMPUTER_GET: workflow('settings.thisComputer.get', undefined, [], 'Mode and remoteBaseUrl; restart-effective'),
   THIS_COMPUTER_UPDATE: workflow('settings.thisComputer.update', undefined, [], 'Persists this-computer.json; does not apply until restart'),
   THIS_COMPUTER_PROBE: desktop('Read-only handshake against the unsaved server URL'),

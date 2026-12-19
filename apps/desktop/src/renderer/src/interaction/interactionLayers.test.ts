@@ -27,6 +27,22 @@ test('ownership beats child-before-parent registration, Escape dismisses only th
   assert.equal(stack.hasModal(), false)
 })
 
+test('a preview owns window close only while it is the active modal', () => {
+  const stack = createInteractionLayers()
+  const changes: boolean[] = []
+  const removePreview = stack.register({ id: 'preview', modal: true, root: () => null })
+  const stop = stack.observeActiveModal('preview', active => changes.push(active))
+  const removeMenu = stack.register({ id: 'menu', parentId: 'preview', root: () => null })
+  removeMenu()
+  assert.deepEqual(changes, [true])
+  const removePlayer = stack.register({ id: 'player', modal: true, root: () => null })
+  removePlayer()
+  assert.deepEqual(changes, [true, false, true])
+  stop()
+  removePreview()
+  assert.deepEqual(changes, [true, false, true, false])
+})
+
 test('composition and handled keys are ignored; a non-dismissible top layer still consumes Escape', () => {
   const stack = createInteractionLayers()
   let dismissed = 0

@@ -749,6 +749,7 @@ export const appIpcSchemas = {
   [IPC.DESKTOP_SESSION_GET]: noArgs,
   [IPC.DESKTOP_RECONNECT]: noArgs,
   [IPC.DESKTOP_POINTER_TIMING]: noArgs,
+  [IPC.DESKTOP_IMAGE_PREVIEW_ACTIVE]: z.tuple([z.string().min(1).max(128), z.boolean()]),
   [IPC.THIS_COMPUTER_GET]: noArgs,
   [IPC.THIS_COMPUTER_UPDATE]: z.tuple([
     z

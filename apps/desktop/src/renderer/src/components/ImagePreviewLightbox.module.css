@@ -43,15 +43,26 @@
   top: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 56px;
-  padding: 10px calc(12px + var(--window-safe-end)) 10px calc(12px + var(--window-safe-start));
+  gap: var(--form-label-gap);
+  min-height: clamp(var(--control-h-md), env(titlebar-area-height, 56px), 56px);
+  padding-block: var(--focus-ring-space);
+  padding-inline: calc(var(--form-field-gap) + var(--window-safe-start)) calc(var(--form-field-gap) + var(--window-safe-end));
+  user-select: none;
   background: linear-gradient(
     to bottom,
     color-mix(in srgb, var(--surface-base) 42%, transparent) 0%,
     color-mix(in srgb, var(--surface-base) 18%, transparent) 72%,
     transparent 100%
   );
+}
+
+/* Keep the title area draggable even while the controls fade out. */
+.root:where(:not([inert])) > .top {
+  app-region: drag;
+}
+
+.root:where(:not([inert])) > .top > :where(.back, .actions) {
+  app-region: no-drag;
 }
 
 .bottom {
@@ -223,14 +234,14 @@
   pointer-events: none;
 }
 
-.close.icon {
+.back.icon {
   width: 34px;
   min-width: 34px;
   height: 34px;
   min-height: 34px;
   flex-shrink: 0;
 
-  --icon-glyph-size: 16px;
+  --icon-glyph-size: 18px;
 
   border-radius: var(--radius-pill);
   border: 1px solid var(--preview-control-border);
@@ -244,8 +255,8 @@
     opacity var(--motion-fast);
 }
 
-.close.icon:hover:where(:not(:disabled)),
-.close.icon:focus-visible:where(:not(:disabled)) {
+.back.icon:hover:where(:not(:disabled)),
+.back.icon:focus-visible:where(:not(:disabled)) {
   border-color: var(--preview-control-border-hover);
   background: var(--preview-control-background-hover);
   box-shadow: var(--focus-ring);
@@ -253,11 +264,11 @@
   outline: none;
 }
 
-.close.icon:focus-visible:where(:not(:disabled)) {
+.back.icon:focus-visible:where(:not(:disabled)) {
   box-shadow: var(--focus-ring);
 }
 
-.close.icon:active:where(:not(:disabled)) {
+.back.icon:active:where(:not(:disabled)) {
   background: var(--surface-selected);
 }
 

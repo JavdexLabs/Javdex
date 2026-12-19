@@ -60,6 +60,8 @@ export const IPC = {
   DESKTOP_SESSION_CHANGED: 'desktop:sessionChanged',
   DESKTOP_RECONNECT: 'desktop:reconnect',
   DESKTOP_POINTER_TIMING: 'desktop:pointerTiming',
+  DESKTOP_IMAGE_PREVIEW_ACTIVE: 'desktop:imagePreviewActive',
+  DESKTOP_IMAGE_PREVIEW_CLOSE: 'desktop:imagePreviewClose',
   THIS_COMPUTER_GET: 'thisComputer:get',
   THIS_COMPUTER_UPDATE: 'thisComputer:update',
   THIS_COMPUTER_PROBE: 'thisComputer:probe',

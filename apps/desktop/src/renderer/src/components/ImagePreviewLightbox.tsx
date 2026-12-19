@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { interactionLayers } from '../interaction/interactionLayers'
 import { InteractionLayerOwner, useInteractionLayer } from '../interaction/useInteractionLayer'
-import { Minus, Plus, RotateCcw, X } from 'lucide-react'
+import { ChevronLeft, Minus, Plus, RotateCcw } from 'lucide-react'
 import IconButton from './IconButton'
 import styles from './ImagePreviewLightbox.module.css'
 import { useImagePreviewOverlay } from './ImagePreviewOverlayContext'
@@ -209,6 +210,23 @@ export default function ImagePreviewLightbox({
   }, [scheduleChromeHide])
 
   useEffect(() => register(), [register])
+
+  useLayoutEffect(() => {
+    return window.api?.desktop?.onImagePreviewClose?.(layerId => {
+      if (layerId === layer.id && interactionLayers.isActiveModal(layerId)) onClose()
+    })
+  }, [layer.id, onClose])
+
+  useLayoutEffect(() => {
+    const desktop = window.api?.desktop
+    if (!desktop?.setImagePreviewActive) return
+    // A mounted preview may sit beneath another modal, including an expanded player.
+    return interactionLayers.observeActiveModal(layer.id, active => {
+      void desktop.setImagePreviewActive(layer.id, active).catch(error => {
+        console.warn('无法同步图片预览窗口状态', error)
+      })
+    })
+  }, [layer.id])
 
   useEffect(() => {
     resetChromeOnOpen()
@@ -585,6 +603,13 @@ export default function ImagePreviewLightbox({
           if (!e.currentTarget.contains(e.relatedTarget as Node)) releaseChrome()
         }}
       >
+        <IconButton
+          className={`${styles.back} ${styles.icon}`}
+          icon={<ChevronLeft {...UI_ICON} />}
+          label="返回"
+          title="返回并退出图片预览（Esc）"
+          onClick={onClose}
+        />
         <span data-image-preview-part="counter" className={`${styles.counter} ${styles.toolbarPill}`}>
           {windowOffset + index + 1} / {total}
         </span>
@@ -625,12 +650,6 @@ export default function ImagePreviewLightbox({
               disabled={!canResetView}
             />
           </div>
-          <IconButton
-            className={`${styles.close} ${styles.icon}`}
-            icon={<X {...UI_ICON} />}
-            label="关闭预览"
-            onClick={onClose}
-          />
         </div>
       </header>
 

@@ -17,6 +17,7 @@ export const preservedInteractionSurfaceSelector = '[data-interaction-preserve-s
 
 export function createInteractionLayers() {
   const layers: InteractionLayer[] = []
+  const modalObservers = new Set<() => void>()
   const positions = new Map<InteractionLayer, number>()
   const retiredPositions = new WeakMap<object, number>()
   let sequence = 0
@@ -39,6 +40,21 @@ export function createInteractionLayers() {
     return current && [...layers].reverse().find(layer => layer.modal && (layer === current || isDescendant(current, layer)))
   }
   return {
+    observeActiveModal(id: string, onChange: (active: boolean) => void): () => void {
+      let active = false
+      const sync = () => {
+        const next = modal()?.id === id
+        if (active === next) return
+        active = next
+        onChange(active)
+      }
+      modalObservers.add(sync)
+      sync()
+      return () => {
+        modalObservers.delete(sync)
+        if (active) onChange(false)
+      }
+    },
     register(layer: InteractionLayer): () => void {
       const position = layer.restoring
         ? (layer.restorationKey && retiredPositions.get(layer.restorationKey)) ?? Math.min(0, ...positions.values()) - 1
@@ -53,10 +69,12 @@ export function createInteractionLayers() {
         const boundary = next < 0 ? sequence + 1 : positions.get(layers[index + children.length + 1])!
         children.forEach((child, childIndex) => positions.set(child, position + (boundary - position) * (childIndex + 1) / (children.length + 1)))
       } else layers.push(layer)
+      for (const sync of modalObservers) sync()
       return () => {
         if (layer.restorationKey) retiredPositions.set(layer.restorationKey, positions.get(layer)!)
         positions.delete(layer)
         const index = layers.indexOf(layer); if (index >= 0) layers.splice(index, 1)
+        for (const sync of modalObservers) sync()
       }
     },
     isTop(id: string): boolean { return top()?.id === id },

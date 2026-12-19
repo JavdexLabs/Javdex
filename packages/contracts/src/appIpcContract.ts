@@ -171,6 +171,7 @@ export interface AppIpcContract {
   [IPC.DESKTOP_SESSION_GET]: { args: []; result: DesktopSessionSnapshot }
   [IPC.DESKTOP_RECONNECT]: { args: []; result: DesktopSessionSnapshot }
   [IPC.DESKTOP_POINTER_TIMING]: { args: []; result: import('./desktop/input').PointerTiming }
+  [IPC.DESKTOP_IMAGE_PREVIEW_ACTIVE]: { args: [layerId: string, active: boolean]; result: void }
   [IPC.THIS_COMPUTER_GET]: { args: []; result: ThisComputerSettings }
   [IPC.THIS_COMPUTER_UPDATE]: {
     args: [patch: ThisComputerSettingsPatch]
@@ -520,6 +521,7 @@ export interface AppIpcEventContract {
   [IPC.AGENT_METADATA_SNAPSHOT_CHANGED]: AgentMetadataSnapshotChangedEvent
   [IPC.PLAYLIST_IMPORT_SNAPSHOT_CHANGED]: PlaylistImportSnapshotChangedEvent
   [IPC.DESKTOP_SESSION_CHANGED]: DesktopSessionSnapshot
+  [IPC.DESKTOP_IMAGE_PREVIEW_CLOSE]: string
 }
 
 export type AppIpcChannel = IpcContractChannel<AppIpcContract>

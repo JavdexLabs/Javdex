@@ -5,6 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { closeDatabase, initDatabaseAtPath } from '@library/db/database'
 import { writePlaylistImport } from './playlistImportWrite'
+import { setRecognitionOverrides } from '@library/db/editionRecognitionSettings'
+import { createMediaLibrary } from '@library/db/mediaLibraryRepo'
 
 let root: string | undefined
 afterEach(() => { closeDatabase(); if (root) fs.rmSync(root, { recursive: true, force: true }); root = undefined })
@@ -31,6 +33,24 @@ it('shares ordered deduplication while preserving the explicit ownership policy'
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM library_video_memberships').get() as { n: number }).n, 2)
 })
 
+it('uses the target library rules only for newly created playlist entries', () => {
+  const db = fixture()
+  const other = createMediaLibrary({ name: 'Other' })
+  setRecognitionOverrides(db, 1, { uncensoredPrefixes: ['ABC'] })
+  writePlaylistImport({ destination: { kind: 'create', name: 'List' }, libraryId: 1,
+    entries: [{ kind: 'existing', videoId: 11 }, { kind: 'create', code: 'ABC-013', title: 'New' }],
+    reusedMembership: 'preserve' }, db)
+  assert.deepEqual(db.prepare("SELECT original_censorship FROM videos WHERE code IN ('ABC-011','ABC-013') ORDER BY code")
+    .pluck().all(), [null, 'uncensored'])
+  setRecognitionOverrides(db, 1, { originalRecognitionEnabled: false })
+  writePlaylistImport({ destination: { kind: 'create', name: 'Paused' }, libraryId: 1,
+    entries: [{ kind: 'create', code: 'ABC-014', title: 'New' }], reusedMembership: 'preserve' }, db)
+  assert.deepEqual(db.prepare("SELECT original_censorship FROM videos WHERE code='ABC-014'").pluck().all(), [null])
+  writePlaylistImport({ destination: { kind: 'create', name: 'Other' }, libraryId: other.id,
+    entries: [{ kind: 'create', code: 'ABC-015', title: 'New' }], reusedMembership: 'preserve' }, db)
+  assert.equal(db.prepare("SELECT original_censorship FROM videos WHERE code='ABC-015'").pluck().get(), 'censored')
+})
+
 it('appends new videos and links without duplicating original members', () => {
   const db = fixture()
   const initial = writePlaylistImport({ destination: { kind: 'create', name: 'List' }, libraryId: 1,
@@ -44,6 +64,9 @@ it('appends new videos and links without duplicating original members', () => {
   assert.equal(result.playlistRelatedLinksAdded, 1)
   assert.equal(result.entries[0].alreadyInPlaylist, true)
   assert.equal(result.entries[1].created, true)
+  assert.deepEqual(db.prepare('SELECT original_censorship FROM videos WHERE id=?').get(result.entries[1].videoId),
+    { original_censorship: 'censored' })
+  assert.deepEqual(db.prepare('SELECT original_censorship FROM videos WHERE id=11').get(), { original_censorship: null })
   assert.equal(result.entries[1].membershipAdded, true)
   assert.equal(result.entries[1].relatedLinksAdded, 1)
   assert.deepEqual(db.prepare('SELECT video_id,position FROM playlist_video WHERE playlist_id=? ORDER BY position').all(initial.playlistId),

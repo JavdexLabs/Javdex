@@ -17,6 +17,7 @@ import { MediaLibraryRepoError } from '@library/db/mediaLibraryRepo'
 import { createMediaLibraryCommandAdapter } from './mediaLibraryContractAdapter'
 import { registerMediaLibraryHandlers } from './mediaLibraryHandlers'
 import { mediaLibraryIpcSchemas } from './mediaLibraryIpcSchemas'
+import { MANAGE_OPERATION_INPUTS } from '@shared/manage/inputs'
 import { createUnconfiguredRemoteBackend } from '../backends/remote/unconfiguredRemoteBackend'
 import type { CatalogBackend } from '../application/catalogBackend'
 import type { MigrateMediaLibraryRootInput } from '@shared/mediaLibraryTypes'
@@ -278,6 +279,40 @@ describe('media-library IPC schemas', () => {
         config: { ...DEFAULT_MEDIA_LIBRARY_CONFIG, autoImportLocalNfo }
       }
       assert.deepEqual(mediaLibraryIpcSchemas[IPC.MEDIA_LIBRARY_CREATE].parse([input]), [input])
+    }
+  })
+
+  it('normalizes library-specific studio rules on creation and updates across both transports', () => {
+    const local = mediaLibraryIpcSchemas[IPC.MEDIA_LIBRARY_CONFIG_UPDATE]
+    const remote = MANAGE_OPERATION_INPUTS['libraries.updateConfig']
+    const input = { libraryId: 1, patch: { uncensoredPrefixes: ['abc', '1pondo'], originalRecognitionEnabled: false } }
+    const expected = { libraryId: 1, patch: { uncensoredPrefixes: ['ABC', '1PON'], originalRecognitionEnabled: false } }
+    assert.deepEqual(local.parse([{ ...input, expectedRevision: 1 }]), [{ ...expected, expectedRevision: 1 }])
+    assert.deepEqual(remote.parse(input), expected)
+    const invalid = { libraryId: 1, patch: { uncensoredPrefixes: ['FC2'] } }
+    assert.equal(local.safeParse([{ ...invalid, expectedRevision: 1 }]).success, false)
+    assert.equal(remote.safeParse(invalid).success, false)
+    const wrongType = { libraryId: 1, patch: { originalRecognitionEnabled: 'false' } }
+    assert.equal(local.safeParse([{ ...wrongType, expectedRevision: 1 }]).success, false)
+    assert.equal(remote.safeParse(wrongType).success, false)
+    const create = { name: 'Test', config: input.patch }
+    const normalized = { name: 'Test', config: expected.patch }
+    assert.deepEqual(mediaLibraryIpcSchemas[IPC.MEDIA_LIBRARY_CREATE].parse([create]), [normalized])
+    assert.deepEqual(MANAGE_OPERATION_INPUTS['libraries.create'].parse(create), normalized)
+  })
+
+  it('normalizes and validates studio edition settings in both desktop and server requests', () => {
+    const local = mediaLibraryIpcSchemas[IPC.MEDIA_LIBRARY_CONFIG_UPDATE]
+    const remote = MANAGE_OPERATION_INPUTS['libraries.updateConfig']
+    const rules = { enabled: true, unmatched: 'unmarked', decensoredTags: [' uc '], leakedTags: [] }
+    const input = { libraryId: 1, patch: { editionRecognition: rules } }
+    const expected = { libraryId: 1, patch: { editionRecognition: { ...rules, decensoredTags: ['UC'] } } }
+    assert.deepEqual(local.parse([{ ...input, expectedRevision: 1 }]), [{ ...expected, expectedRevision: 1 }])
+    assert.deepEqual(remote.parse(input), expected)
+    for (const leakedTags of [['uC'], ['my tag'], ['U-L'], ['*'], ['A'.repeat(33)], Array.from({ length: 65 }, (_, i) => String(i))]) {
+      const invalid = { ...input, patch: { editionRecognition: { ...rules, leakedTags } } }
+      assert.equal(local.safeParse([{ ...invalid, expectedRevision: 1 }]).success, false)
+      assert.equal(remote.safeParse(invalid).success, false)
     }
   })
 

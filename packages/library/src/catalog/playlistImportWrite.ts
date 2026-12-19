@@ -2,6 +2,8 @@ import type Database from 'better-sqlite3'
 import type { PlaylistImportWriteInput } from '@shared/playlistImportCommit'
 import { ensureVideoMembership } from '@library/db/libraryMembershipRepo'
 import { appendRelatedLinks } from '@library/db/relatedLinkStore'
+import { insertVideoWithDefaults } from '@library/db/playbackVersions'
+import { readOriginalRecognition } from '@library/db/editionRecognitionSettings'
 
 /** Formal catalog writes only. Preview validation and transport authorization stay with callers. */
 export function writePlaylistImport(input: PlaylistImportWriteInput, database: Database.Database) {
@@ -33,13 +35,13 @@ export function writePlaylistImport(input: PlaylistImportWriteInput, database: D
       .all(playlistId) as Array<{ video_id: number }>).map(row => row.video_id))
     let nextPosition = (database.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM playlist_video WHERE playlist_id = ?')
       .get(playlistId) as { n: number }).n
+    const originalRecognition = readOriginalRecognition(database, input.libraryId)
     const entries = input.entries.map(entry => {
       const created = entry.kind === 'create'
       const personalTarget = database.prepare("SELECT 1 FROM media_libraries WHERE id=? AND production_type='personal'").get(input.libraryId)
       if (created && personalTarget) throw new Error('个人拍摄库不能由清单创建无资源影片')
-      const videoId = entry.kind === 'existing' ? entry.videoId : Number(database.prepare(
-        'INSERT INTO videos (code, title, scraped_status) VALUES (?, ?, 0)'
-      ).run(entry.code, entry.title).lastInsertRowid)
+      const videoId = entry.kind === 'existing'
+        ? entry.videoId : insertVideoWithDefaults(database, input.libraryId, entry.code, entry.title, originalRecognition)
       if (!database.prepare('SELECT 1 FROM videos WHERE id = ?').get(videoId)) throw new Error('MATCH_SNAPSHOT_STALE')
       const membershipAdded = (created || (!personalTarget && input.reusedMembership === 'ensure-target' &&
         !database.prepare(`SELECT 1 FROM library_video_memberships m JOIN media_libraries l ON m.library_id=l.id

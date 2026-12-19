@@ -32,6 +32,7 @@ import {
   type LocalVideoResourceRef
 } from '@library/db/videoRepo'
 import { getDb } from '@library/db/database'
+import { originalRecognitionFromConfig } from '@library/db/editionRecognitionSettings'
 import {
   bindOnlineMediaLibraryRootIdentities,
   readMediaLibraryScanSnapshot,
@@ -409,6 +410,10 @@ export class ScanCoordinator {
         else offlineRoots.push(root)
       }
 
+      const isFullScan =
+        !request.rootIds?.length &&
+        selectedRoots.length === snapshot.roots.length &&
+        selectedRoots.every((root) => snapshot?.roots.some((item) => item.id === root.id))
       result = await this.dependencies.scanFolders(
         {
           libraryId: request.libraryId,
@@ -421,12 +426,15 @@ export class ScanCoordinator {
         },
         {
           signal: controller.signal,
+          includeNonFileEntries: isFullScan && accessibleRoots.length > 0 && offlineRoots.length === 0,
           unavailableRootIds: offlineRoots.map((root) => root.id),
           minImportDurationSeconds: resolveMinScanImportDurationSeconds(
             snapshot.config.minImportDurationMinutes
           ),
           autoMergeSameCodeResources: snapshot.config.autoMergeSameCodeResources,
           useFilenameAsCode: snapshot.config.useFilenameAsCode,
+          editionRecognition: snapshot.config.editionRecognition,
+          originalRecognition: originalRecognitionFromConfig(snapshot.config),
           autoImportLocalNfo: snapshot.config.autoImportLocalNfo,
           onPersonalCreated: (id) => personalIds.push(id),
           ...(writer ? { resultMode: 'summary', auditSink: {
@@ -467,10 +475,6 @@ export class ScanCoordinator {
         return toScanCompletionResult(result)
       }
 
-      const isFullScan =
-        !request.rootIds?.length &&
-        selectedRoots.length === snapshot.roots.length &&
-        selectedRoots.every((root) => snapshot?.roots.some((item) => item.id === root.id))
       let safeRootIds = new Set(safeRoots.map((root) => root.id))
       let safeRootsById = new Map(safeRoots.map((root) => [root.id, root] as const))
       let matchPendingRoot = createLibraryRootMatcher(safeRoots, true)

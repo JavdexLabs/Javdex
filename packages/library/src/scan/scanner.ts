@@ -2,14 +2,15 @@ import { createScanNfoWorkset, createMemoryScanNfoWorkset, ScanNfoWorksetError, 
 import { createScanCodeCounts, createMemoryScanCodeCounts, ScanCodeCountsError, type ScanCodeCounts } from '@library/scan/scanCodeCounts'
 import { createScanFileSpool, createMemoryScanFileInventory } from '@library/scan/scanFileInventory'
 import { inspectScannedResourcePath, personalFileDiscovery } from './personalFiles'
-import { inferPlaybackVersions, isPersonalLibrary } from '@library/db/playbackVersions'
+import { createScanPlaybackClassifier, inferPlaybackVersions, isPersonalLibrary } from '@library/db/playbackVersions'
+import type { EditionRecognition, OriginalRecognition } from '@shared/editionRecognition'
+import { originalRecognitionFromConfig } from '@library/db/editionRecognitionSettings'
 import fs from 'node:fs'
 import path from 'node:path'
 import { isVideoFile, parseCode } from '@library/scan/codeParser'
 import {
   backfillLocalVideoResourceFingerprint,
   getVideoByCode,
-  getVideoById,
   getLocalVideoResourceByLocator,
   getStrmVideoResourceBySourcePath,
   getPreferredLocalVideoResource,
@@ -113,6 +114,8 @@ export interface ScanAuditSink {
 }
 
 export interface ScanOptions {
+  /** Include links and playlist entries only for a full library scan. */
+  includeNonFileEntries?: boolean
   /** Summary requires a durable audit sink and omits per-file result arrays. */
   resultMode?: 'detailed' | 'summary'
   yieldEvery?: number
@@ -132,6 +135,8 @@ export interface ScanOptions {
   /** Read local NFO only while a resource is being discovered for the first time. */
   autoImportLocalNfo?: boolean
   useFilenameAsCode?: boolean
+  editionRecognition?: EditionRecognition
+  originalRecognition?: OriginalRecognition
   /** Override the built-in local NFO source (tests). */
   localNfoService?: LocalNfoScanService
   onPersonalCreated?: (videoId: number) => void
@@ -729,10 +734,9 @@ async function scanPreparedFolders(
     if (!preflight || (preflight.inspection.status !== 'found' && !preflight.artworkOnly)) return
     strmRelocations.mutateWithoutResourceChanges(() => nfoWorkset!.enqueue(videoId, code, filePath))
   }
-  const videoIdentity = (videoId: number): { videoId: number; videoCode: string } => ({
-    videoId,
-    videoCode: getVideoById(videoId)?.code ?? ''
-  })
+  const classifier = personal ? null : createScanPlaybackClassifier(
+    getDb(), libraryId, options.editionRecognition, options.originalRecognition
+  )
 
   const recordStrmFailure = (failure: StrmScanFailure): void => {
     result.failed += 1
@@ -815,16 +819,21 @@ async function scanPreparedFolders(
         if (existingResource) {
           authorizeFileWrite()
           const refreshed = strmRelocations.mutate(file, () => commitFileAudit(() => {
-            const changed = updateStrmVideoResourceTarget(existingResource.id, {
+            const targetChanged = updateStrmVideoResourceTarget(existingResource.id, {
               kind: target.kind,
               locator: target.locator
             })
+            const videoId = existingResource.video_id
+            const labels = classifier?.resource(videoId, existingResource.id)
+            const videoCode = labels?.videoCode ?? ''
+            const changed = targetChanged || !!labels?.changed
             recordFile(changed ? {
               filePath: file,
               sourceKind: 'strm',
               outcome: 'updated',
-              updateKind: 'strm_target_synced',
-              ...videoIdentity(existingResource.video_id),
+              updateKind: targetChanged ? 'strm_target_synced' : 'metadata_refreshed',
+              videoId,
+              videoCode,
               resourceId: existingResource.id,
               resourceKind: target.kind
             } : {
@@ -832,7 +841,8 @@ async function scanPreparedFolders(
               sourceKind: 'strm',
               outcome: 'skipped',
               skipReason: 'unchanged',
-              ...videoIdentity(existingResource.video_id),
+              videoId,
+              videoCode,
               resourceId: existingResource.id,
               resourceKind: existingResource.kind
             })
@@ -896,12 +906,14 @@ async function scanPreparedFolders(
               kind: target.kind,
               locator: target.locator
             })
+            const labels = classifier?.resource(relocation.video_id, relocation.resource_id)
             recordFile({
               filePath: file,
               sourceKind: 'strm',
               outcome: 'updated',
               updateKind: 'relocated',
-              ...videoIdentity(relocation.video_id),
+              videoId: relocation.video_id,
+              videoCode: labels?.videoCode ?? '',
               resourceId: relocation.resource_id,
               resourceKind: target.kind
             })
@@ -974,7 +986,8 @@ async function scanPreparedFolders(
               kind: target.kind,
               locator: target.locator,
               displayName: path.basename(file)
-            })
+            }, classifier?.rules)
+            if (resourceId != null) classifier?.resource(existingVideos[0].id, resourceId)
             recordFile(
               resourceId == null
                 ? {
@@ -1014,7 +1027,7 @@ async function scanPreparedFolders(
               kind: target.kind,
               locator: target.locator,
               displayName: path.basename(file)
-            })
+            }, classifier ?? undefined)
             const resource = videoId == null ? null : strmResourceInLibrary(libraryId, file)
             if (auditSink && videoId != null && !resource) throw new Error('Imported STRM resource missing before audit commit')
             recordFile(
@@ -1060,14 +1073,20 @@ async function scanPreparedFolders(
           : null
         if (refresh) authorizeFileWrite()
         const refreshed = commitFileAudit(() => {
-          const changed = refresh?.() ?? false
+          const metadataChanged = refresh?.() ?? false
+          const labels = existingResource
+            ? classifier?.resource(existingResource.video_id, existingResource.id, refresh ? undefined : authorizeFileWrite)
+            : null
+          const changed = metadataChanged || !!labels?.changed
+          const videoCode = labels?.videoCode ?? ''
           if (changed && existingResource) {
             recordFile({
               filePath: file,
               sourceKind: 'local',
               outcome: 'updated',
               updateKind: 'metadata_refreshed',
-              ...videoIdentity(existingResource.video_id),
+              videoId: existingResource.video_id,
+              videoCode,
               resourceId: existingResource.id,
               resourceKind: 'local'
             })
@@ -1079,7 +1098,8 @@ async function scanPreparedFolders(
               skipReason: 'unchanged',
               ...(existingResource
                 ? {
-                    ...videoIdentity(existingResource.video_id),
+                    videoId: existingResource.video_id,
+                    videoCode,
                     resourceId: existingResource.id,
                     resourceKind: 'local' as const
                   }
@@ -1191,12 +1211,14 @@ async function scanPreparedFolders(
             fileDurationSeconds,
             fingerprint?.file_mtime_ms ?? null
           )
+          const labels = classifier?.resource(relocation.video_id, relocation.id)
           recordFile({
             filePath: file,
             sourceKind: 'local',
             outcome: 'updated',
             updateKind: 'relocated',
-            ...videoIdentity(relocation.video_id),
+            videoId: relocation.video_id,
+            videoCode: labels?.videoCode ?? '',
             resourceId: relocation.id,
             resourceKind: 'local'
           })
@@ -1253,7 +1275,8 @@ async function scanPreparedFolders(
             sizeBytes: fingerprint?.file_size ?? null,
             durationSeconds: fileDurationSeconds,
             fileMtimeMs: fingerprint?.file_mtime_ms ?? null
-          })
+          }, classifier?.rules)
+          if (resourceId != null) classifier?.resource(existingVideos[0].id, resourceId)
           recordFile(
             resourceId == null
               ? {
@@ -1289,7 +1312,8 @@ async function scanPreparedFolders(
       authorizeFileWrite()
       const id = commitFileAudit(() => {
         const id = insertScannedVideo(
-          buildScannedVideoImport(libraryId, rootId, code, file, fileDurationSeconds, fingerprint)
+          buildScannedVideoImport(libraryId, rootId, code, file, fileDurationSeconds, fingerprint),
+          classifier ?? undefined
         )
         if (id !== null) {
           const resource = localResourceInLibrary(libraryId, file)
@@ -1452,6 +1476,13 @@ async function scanPreparedFolders(
     await maybeYield(++selectedPrimaries, yieldEvery)
   }
 
+  if (classifier && options.includeNonFileEntries && !request.filePaths && !result.cancelled && !options.signal?.aborted) {
+    for (const _page of classifier.nonFilePages()) {
+      await yieldToEventLoop()
+      if (options.signal?.aborted) break
+    }
+  }
+
   let deliveredAudits = 0
   for (const entry of auditEntriesByFile?.values() ?? []) {
     options.onFileResult?.(entry)
@@ -1575,6 +1606,8 @@ async function rediscoverRenamedPath(
       autoMergeSameCodeResources: config.autoMergeSameCodeResources,
       autoImportLocalNfo: config.autoImportLocalNfo,
       useFilenameAsCode: config.useFilenameAsCode,
+      editionRecognition: config.editionRecognition,
+      originalRecognition: originalRecognitionFromConfig(config),
       minImportDurationSeconds: config.minImportDurationMinutes * 60,
       onFileResult: (entry) => entries.push(entry)
     })

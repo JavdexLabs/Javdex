@@ -27,6 +27,14 @@ const DIRECT_VIDEO_EXTENSIONS = new Set([
   '.m2ts'
 ])
 
+/** Display names may end in a marker such as .UC rather than an extension. */
+export function videoResourceStem(name: string): string {
+  const dot = name.lastIndexOf('.')
+  if (dot < 0) return name
+  const ext = name.slice(dot).toLowerCase()
+  return ext === '.strm' || DIRECT_VIDEO_EXTENSIONS.has(ext) ? name.slice(0, dot) : name
+}
+
 export function normalizeHttpVideoResource(rawUrl: string): {
   locator: string
   resourceKey: string

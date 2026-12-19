@@ -6,6 +6,8 @@ import path from 'node:path'
 import {
   addMediaLibraryRoot,
   createMediaLibrary,
+  getMediaLibraryDetail,
+  updateMediaLibraryConfig,
   updateMediaLibraryRoot
 } from './mediaLibraryRepo'
 import { closeDatabase, getDb, initDatabaseAtPath } from './database'
@@ -243,6 +245,46 @@ describe('pendingScanRepo media-library scope', () => {
     assert.equal(resourceRows.filter((row) => row.is_primary === 1).length, 1)
   })
 
+  it('leaves pending releases and their file versions unmarked if recognition is off at confirmation', () => {
+    setupDb()
+    const library = createTestLibrary('Paused')
+    const { groupId } = upsertPendingScanResources(library.id, 'ABC-123', [localInput(library, 'ABC-123-UC.mp4')])
+    const current = getPendingScanGroup(library.id, groupId)!
+    updateMediaLibraryConfig({
+      libraryId: library.id, expectedRevision: getMediaLibraryDetail(library.id)!.config.revision,
+      patch: { originalRecognitionEnabled: false }
+    })
+    resolvePendingScanGroup(library.id, groupId, {
+      expectedRevision: current.revision,
+      assignments: [{ resourceId: current.resources[0].id, target: { kind: 'new', groupKey: 'one' } }]
+    })
+    assert.deepEqual(getDb().prepare(`SELECT v.original_censorship, r.edition
+      FROM videos v JOIN video_resources r ON r.video_id=v.id WHERE r.library_id=?`).raw().all(library.id), [[null, null]])
+  })
+
+  it('uses the library rules in effect when pending resources are confirmed', () => {
+    setupDb()
+    const library = createTestLibrary('Markers')
+    const groups = ['ABC-123', 'XYZ-123'].map(code => {
+      const { groupId } = upsertPendingScanResources(library.id, code, [localInput(library, code + '-ALT.mp4')])
+      return { groupId, current: getPendingScanGroup(library.id, groupId)! }
+    })
+    const config = getMediaLibraryDetail(library.id)!.config
+    updateMediaLibraryConfig({
+      libraryId: library.id, expectedRevision: config.revision,
+      patch: { uncensoredPrefixes: ['XYZ'], editionRecognition: { ...config.editionRecognition!, leakedTags: ['ALT'] } }
+    })
+    for (const { groupId, current } of groups) {
+      resolvePendingScanGroup(library.id, groupId, {
+        expectedRevision: current.revision,
+        assignments: [{ resourceId: current.resources[0].id, target: { kind: 'new', groupKey: 'one' } }]
+      })
+    }
+    assert.deepEqual(getDb().prepare(`SELECT v.code, v.original_censorship, r.edition
+      FROM videos v JOIN video_resources r ON r.video_id=v.id WHERE r.library_id=? ORDER BY v.code`)
+      .raw().all(library.id), [['ABC-123', 'censored', 'leaked'], ['XYZ-123', 'uncensored', 'original']])
+  })
+
   it('starts a confirmed multipart version at CD1 even if CD2 is longer', () => {
     setupDb()
     const library = createTestLibrary('Discs')
@@ -261,6 +303,9 @@ describe('pendingScanRepo media-library scope', () => {
     const rows = getDb().prepare(`SELECT part_number, is_primary FROM video_resources
       WHERE video_id=? ORDER BY part_number`).all(result.createdVideoIds[0])
     assert.deepEqual(rows, [{ part_number: 1, is_primary: 1 }, { part_number: 2, is_primary: 0 }])
+    assert.deepEqual(getDb().prepare(`SELECT DISTINCT v.original_censorship, r.edition
+      FROM videos v JOIN video_resources r ON r.video_id=v.id WHERE v.id=?`).all(result.createdVideoIds[0]),
+      [{ original_censorship: 'censored', edition: 'original' }])
   })
 
   it('can assign the same global video in two libraries without crossing resources', () => {
@@ -302,6 +347,9 @@ describe('pendingScanRepo media-library scope', () => {
       )
       .all(videoId) as Array<{ library_id: number; video_id: number }>
     assert.deepEqual(memberships.map((row) => row.library_id), [first.id, second.id])
+    assert.deepEqual(getDb().prepare(`SELECT DISTINCT v.original_censorship, r.edition
+      FROM videos v JOIN video_resources r ON r.video_id=v.id WHERE v.id=?`).all(videoId),
+      [{ original_censorship: 'censored', edition: 'original' }])
     const resources = getDb()
       .prepare(
         `SELECT library_id, root_id, is_primary FROM video_resources

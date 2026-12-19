@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test'
 import React from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import TestRenderer, { act, type ReactTestRendererJSON } from 'react-test-renderer'
+import { DEFAULT_EDITION_RECOGNITION, DEFAULT_UNCENSORED_PREFIXES } from '@shared/editionRecognition'
 import type { CreateMediaLibraryInput, MediaLibraryDetail } from '@shared/mediaLibraryTypes'
 
 Object.defineProperty(globalThis, 'React', {
@@ -110,6 +111,50 @@ afterEach(() => {
 })
 
 describe('MediaLibraryCreateModal', () => {
+  it('keeps recognition rules in the studio draft until creation and shows the chosen switches before scanning', async () => {
+    const { default: MediaLibraryCreateModal } = await import('./MediaLibraryCreateModal')
+    const { default: SelectControl } = await import('./SelectControl')
+    await act(async () => {
+      renderer = TestRenderer.create(<MediaLibraryCreateModal onCancel={() => {}} onCreated={() => {}} />)
+    })
+    const root = renderer!.root
+    act(() => root.findByProps({ placeholder: '例如：本地影片、NAS 收藏' }).props.onChange({ target: { value: '影片' } }))
+    act(() => submitStep())
+    act(() => submitStep())
+    assert.match(renderedText(), /扫描行为.*版本识别.*本地元数据/)
+    assert.doesNotMatch(renderedText(), /修改后立即保存|高级设置/)
+    const toggle = (name: string) => root.findByProps({ role: 'switch', 'aria-label': name })
+    assert.equal(toggle('自动判断原片是否有码').props.checked, true)
+    assert.equal(toggle('自动识别文件版本').props.checked, true)
+    const add = (label: string, value: string) => {
+      const input = root.findByProps({ 'aria-label': label })
+      act(() => input.props.onChange({ target: { value } }))
+      act(() => input.props.onKeyDown({ key: 'Enter', preventDefault() {} }))
+    }
+    add('添加厂商标识', 'abc')
+    add('添加流出标记', 'lx')
+    const select = root.findAllByType(SelectControl).find(item => item.props['aria-label'] === '未找到版本标记时')!
+    act(() => select.props.onChange({ target: { value: 'unmarked' } }))
+    act(() => toggle('自动判断原片是否有码').props.onChange({ target: { checked: false } }))
+    act(() => toggle('自动识别文件版本').props.onChange({ target: { checked: false } }))
+    assert.equal(root.findAllByType('details').length, 0)
+    act(() => submitStep())
+    assert.match(renderedText(), /自动判断原片是否有码关闭.*自动识别文件版本关闭/)
+    act(() => button('上一步').props.onClick())
+    assert.equal(toggle('自动判断原片是否有码').props.checked, false)
+    act(() => toggle('自动识别文件版本').props.onChange({ target: { checked: true } }))
+    assert.ok(root.findByProps({ 'aria-label': '移除流出标记 LX' }))
+    act(() => submitStep())
+    assert.equal(createInput, null)
+    await act(async () => submitStep())
+    const saved = createInput as CreateMediaLibraryInput | null
+    assert.equal(saved?.config?.originalRecognitionEnabled, false)
+    assert.deepEqual(saved?.config?.uncensoredPrefixes, [...DEFAULT_UNCENSORED_PREFIXES, 'ABC'])
+    assert.deepEqual(saved?.config?.editionRecognition, {
+      ...DEFAULT_EDITION_RECOGNITION, unmatched: 'unmarked', leakedTags: [...DEFAULT_EDITION_RECOGNITION.leakedTags, 'LX']
+    })
+  })
+
   it('defaults personal cleanup on and submits an explicit opt-out', async () => {
     const { default: MediaLibraryCreateModal } = await import('./MediaLibraryCreateModal')
     act(() => {
@@ -123,6 +168,7 @@ describe('MediaLibraryCreateModal', () => {
       .props.onChange({ target: { value: '旅行' } }))
     act(() => submitStep())
     act(() => submitStep())
+    assert.doesNotMatch(renderedText(), /版本识别|自动判断原片是否有码|自动识别文件版本/)
     const cleanup = renderer.root.findByProps({ 'aria-label': '自动移除缺失资源' })
     assert.equal(cleanup.props.checked, true)
     act(() => cleanup.props.onChange({ target: { checked: false } }))
@@ -250,6 +296,8 @@ describe('MediaLibraryCreateModal', () => {
         )
     )
     act(() => submitStep())
+    act(() => renderer!.root.findByProps({ role: 'switch', 'aria-label': '自动识别文件版本' })
+      .props.onChange({ target: { checked: false } }))
     act(() =>
       renderer!.root
         .findByProps({ 'aria-label': '自动导入本地 NFO' })
@@ -271,6 +319,7 @@ describe('MediaLibraryCreateModal', () => {
       { mountSelectionId: 'media', relativePath: '中文 子目录' }
     ])
     assert.equal(createInput?.config?.autoImportLocalNfo, false)
+    assert.equal(createInput?.config?.editionRecognition?.enabled, false)
     assert.equal(scan, true)
     client.clear()
   })

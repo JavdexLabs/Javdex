@@ -23,7 +23,7 @@
 - `/libraries/:libraryId`: 一个媒体库的独立影片列表。
 - `/libraries/:libraryId/video/:videoId`: 从指定媒体库打开影片详情。
 - `/libraries/:libraryId/video/:videoId/actress/:actressId`: 从库内影片详情继续打开演员详情。
-- `/settings/library/:tab?library=:libraryId`: 全局设置工作区内的媒体库设置，位于“概览”之后；默认 `sources` 页合并来源管理与扫描导入。
+- `/settings/library/:tab?library=:libraryId` 为全局设置工作区内的媒体库设置，位于“概览”之后。默认 `sources` 页包含来源管理与扫描导入，厂商制作库还显示版本识别模块。旧 `recognition` 链接保留媒体库选择并重定向到 `sources`。
 - `/libraries/:libraryId/settings/:tab`: 旧媒体库设置入口，仅兼容重定向到全局设置工作区。
 - `/library` 与旧 `/detail/:id` 只是兼容入口；它们会解析可用媒体库并重定向到上述新路由。
 - `/actresses`: 演员列表。
@@ -60,6 +60,8 @@
 - 可复用：列表导航 helpers 应传递当前 `location.search`，除非业务明确需要清空。
 
 新增列表参数时，应先扩展 `listQueryParams.ts`，再由页面消费。不要在页面里手写分散的 query key 字符串。
+
+媒体库用 `censorship` 保存原片类型，`edition` 保存版本，`playback` 保存播放特征。三项各自缺省为全部。旧链接中由 `playback` 指定的原片类型或版本自动转到对应参数，已有的独立参数优先。个人拍摄库忽略原片类型和版本。
 
 首页和全局搜索的影片详情路径不含媒体库 ID，因此用 detail-only `lib` query 保存本次打开时选中的资源作用域。`lib` 不改变列表结果，返回列表前必须移除；`/libraries/:libraryId/...` 由 pathname 持有作用域，不应保留冗余 `lib`。全局搜索的 `libraries` query 则是可共享的结果集筛选。
 

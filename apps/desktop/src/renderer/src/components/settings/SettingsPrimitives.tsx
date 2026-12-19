@@ -260,14 +260,22 @@ export function SettingsValueRow({ label, value, actions, fieldClassName }: {
 }
 
 /** Native disclosure keeps fields mounted and supports keyboard activation. */
-export function SettingsDisclosure({ title, children, defaultOpen = false, className = '' }: {
+export function SettingsDisclosure({ title, children, defaultOpen = false, revealOnOpen = false, className = '' }: {
   title: ReactNode
   children: ReactNode
   defaultOpen?: boolean
+  revealOnOpen?: boolean
   className?: string
 }): JSX.Element {
   return (
-    <details className={`${styles.disclosure}${className ? ` ${className}` : ''}`} open={defaultOpen || undefined}>
+    <details
+      className={`${styles.disclosure}${className ? ` ${className}` : ''}`}
+      open={defaultOpen || undefined}
+      onToggle={revealOnOpen ? event => {
+        const section = event.currentTarget
+        if (section.open && section === event.target) section.scrollIntoView({ block: 'nearest' })
+      } : undefined}
+    >
       <summary className={`${disclosureRow.trigger} ${styles.disclosureSummary}`}>
         <ChevronRight className={styles.disclosureChevron} {...UI_ICON_SM} aria-hidden />
         <span>{title}</span>

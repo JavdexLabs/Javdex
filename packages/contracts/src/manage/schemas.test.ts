@@ -200,6 +200,16 @@ test('manage reads still require catalog identity and reject extra fields', () =
   assert.equal(extra.success, false)
 })
 
+test('remote library filters validate the release, edition and playback feature independently', () => {
+  const scope = { kind: 'library', libraryId: 1 }
+  const accepts = (query: object) => parseManageInput('videos.list', { scope, query }).success
+  assert.ok(accepts({ censorship: 'censored', edition: 'leaked', playback: 'flat' }))
+  assert.ok(accepts({ censorship: 'unmarked' }))
+  assert.ok(accepts({ playback: 'decensored' }))
+  assert.ok(!accepts({ censorship: 'original' }))
+  assert.ok(!accepts({ edition: 'unmarked' }))
+})
+
 test('pagination and upload limits reject oversized values instead of truncating', () => {
   assert.equal(
     parseManageInput('videos.list', {

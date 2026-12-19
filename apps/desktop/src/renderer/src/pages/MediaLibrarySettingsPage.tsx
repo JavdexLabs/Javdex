@@ -717,7 +717,7 @@ export function MediaLibrarySettingsContent({
         </div>
 
         <section
-          className={`${styles.panel}${tab === 'sources' ? ` ${styles.importPanel}` : ''}`}
+          className={tab === 'sources' ? styles.panelStack : styles.panel}
           role="tabpanel"
           id={settingsTabPanelDomId('library', tab)}
           aria-labelledby={settingsTabDomId('library', tab)}
@@ -742,6 +742,7 @@ export function MediaLibrarySettingsContent({
               scan={scan}
               latestScanSummary={latestScanSummary}
               configDraft={configDraft}
+              configSaving={busy === 'config'}
               updateConfigImmediately={updateConfigImmediately}
               formDisabled={formDisabled}
               navigate={navigate}
@@ -785,7 +786,7 @@ export function MediaLibrarySettingsContent({
               openDeleteConfirmation={openDeleteConfirmation}
             />
           ) : null}
-          {!['sources', 'danger'].includes(tab) ? (
+          {tab !== 'sources' && tab !== 'danger' ? (
             <div className={`${styles.formActions} ${sticky.surface}`}>
               <SettingsFormActions dirty={identityForm.dirty || configForm.dirty} saving={busy === 'config' || busy === 'identity'} disabled={formDisabled} conflict={identityForm.conflict || configForm.conflict}
                 onSave={() => void (async () => { if (identityForm.dirty && !await saveIdentity()) return; if (configForm.dirty) await saveConfig(Object.keys(configDraft) as MediaLibraryConfigKey[], '媒体库规则已保存') })()}

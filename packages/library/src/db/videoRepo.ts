@@ -1,4 +1,8 @@
-import { isPersonalLibrary, isPersonalVideo, versionStart } from './playbackVersions'
+import { editionForLibraryFile, insertVideoWithDefaults, isPersonalLibrary, isPersonalVideo, versionStart } from './playbackVersions'
+import { editionForLink } from '@library/scan/playbackClassification'
+import { readEditionRecognition } from './editionRecognitionSettings'
+import type { EditionRecognition, OriginalRecognition } from '@shared/editionRecognition'
+import type { PlaybackPlan } from '@shared/playbackVersions'
 import { BATCH_SCRAPE_ELIGIBLE_SQL } from './videoPredicates'
 import { getDb } from './database'
 import { DEFAULT_EXTERNAL_RATING_SQL } from './externalRatingSql'
@@ -117,6 +121,15 @@ function assertActiveStoredResourceTarget(
   assertActiveResourceTarget(database, resource.library_id, resource.root_id)
 }
 
+function resourceDefaults(db: Database.Database, libraryId: number, videoId: number) {
+  const row = db.prepare(`SELECT CASE WHEN code<>'' THEN original_censorship END AS original,
+    EXISTS (SELECT 1 FROM video_resources WHERE library_id=? AND video_id=v.id) AS hasResources
+    FROM videos v WHERE v.id=?`).get(libraryId, videoId) as
+    { original: PlaybackPlan['original']; hasResources: number } | undefined
+  if (!row) throw new Error('影片不存在')
+  return row
+}
+
 export function insertLocalVideoResource(input: {
   libraryId: number
   videoId: number
@@ -128,17 +141,11 @@ export function insertLocalVideoResource(input: {
   displayName?: string | null
   isPrimary?: boolean
   addTime?: string
-}): number | null {
+}, rules?: EditionRecognition): number | null {
   const db = getDb()
   return db.transaction(() => {
     assertActiveResourceTarget(db, input.libraryId, input.rootId)
-    const hasResources = Boolean(
-      db
-        .prepare(
-          'SELECT 1 FROM video_resources WHERE library_id = ? AND video_id = ? LIMIT 1'
-        )
-        .get(input.libraryId, input.videoId)
-    )
+    const { original, hasResources } = resourceDefaults(db, input.libraryId, input.videoId)
     const isPrimary = input.isPrimary || !hasResources ? 1 : 0
     const addTime = input.addTime ?? nowIso()
     const membershipCreated = ensureVideoMembership(
@@ -158,16 +165,17 @@ export function insertLocalVideoResource(input: {
       .prepare(
         `INSERT OR IGNORE INTO video_resources
            (library_id, video_id, root_id, kind, locator, resource_key, source_identity,
-            size_bytes, duration_seconds, file_mtime_ms, display_name, is_primary, add_time)
+            size_bytes, duration_seconds, file_mtime_ms, display_name, is_primary, add_time, edition)
          VALUES (@libraryId, @videoId, @rootId, 'local', @locator, 'local:' || @locator,
                  @sourceIdentity, @sizeBytes, @durationSeconds, @fileMtimeMs,
-                 @displayName, 0, @addTime)`
+                 @displayName, 0, @addTime, @edition)`
       )
       .run({
         libraryId: input.libraryId,
         videoId: input.videoId,
         rootId: input.rootId ?? null,
         locator: input.locator,
+        edition: original ? editionForLibraryFile(db, input, original, input.locator, rules) : null,
         sourceIdentity,
         sizeBytes: input.sizeBytes,
         durationSeconds: input.durationSeconds ?? null,
@@ -202,17 +210,11 @@ export function insertStrmVideoResource(input: {
   displayName?: string | null
   isPrimary?: boolean
   addTime?: string
-}): number | null {
+}, rules?: EditionRecognition): number | null {
   const db = getDb()
   return db.transaction(() => {
     assertActiveResourceTarget(db, input.libraryId, input.rootId)
-    const hasResources = Boolean(
-      db
-        .prepare(
-          'SELECT 1 FROM video_resources WHERE library_id = ? AND video_id = ? LIMIT 1'
-        )
-        .get(input.libraryId, input.videoId)
-    )
+    const { original, hasResources } = resourceDefaults(db, input.libraryId, input.videoId)
     const isPrimary = input.isPrimary || !hasResources ? 1 : 0
     const addTime = input.addTime ?? nowIso()
     const membershipCreated = ensureVideoMembership(
@@ -230,10 +232,10 @@ export function insertStrmVideoResource(input: {
         `INSERT OR IGNORE INTO video_resources (
            library_id, video_id, root_id, kind, locator, resource_key, source_identity,
            strm_source_path, size_bytes, duration_seconds, file_mtime_ms, display_name,
-           is_primary, add_time
+           is_primary, add_time, edition
          ) VALUES (
            @libraryId, @videoId, @rootId, @kind, @locator, @resourceKey, @sourceIdentity,
-           @sourcePath, NULL, NULL, NULL, @displayName, 0, @addTime
+           @sourcePath, NULL, NULL, NULL, @displayName, 0, @addTime, @edition
          )`
       )
       .run({
@@ -245,6 +247,7 @@ export function insertStrmVideoResource(input: {
         resourceKey: buildStrmResourceKey(input.sourcePath),
         sourceIdentity,
         sourcePath: input.sourcePath,
+        edition: original ? editionForLibraryFile(db, input, original, input.sourcePath, rules) : null,
         displayName: input.displayName ?? null,
         addTime
       })
@@ -264,6 +267,8 @@ export function insertStrmVideoResource(input: {
   })()
 }
 
+type ScanRecognition = { rules: EditionRecognition; originalRecognition: OriginalRecognition }
+
 export function insertNewScannedStrmVideo(input: {
   libraryId: number
   rootId: number
@@ -272,14 +277,11 @@ export function insertNewScannedStrmVideo(input: {
   kind: ExternalVideoResourceKind
   locator: string
   displayName: string
-}): number | null {
+}, recognition?: ScanRecognition): number | null {
   const db = getDb()
   if (getStrmVideoResourceBySourcePath(input.libraryId, input.sourcePath)) return null
   return db.transaction(() => {
-    const videoId = Number(
-      db.prepare('INSERT INTO videos (code, scraped_status) VALUES (?, 0)').run(input.code)
-        .lastInsertRowid
-    )
+    const videoId = insertVideoWithDefaults(db, input.libraryId, input.code, null, recognition?.originalRecognition)
     const resourceId = insertStrmVideoResource({
       libraryId: input.libraryId,
       videoId,
@@ -289,7 +291,7 @@ export function insertNewScannedStrmVideo(input: {
       locator: input.locator,
       displayName: input.displayName,
       isPrimary: true
-    })
+    }, recognition?.rules)
     return resourceId == null ? null : videoId
   })()
 }
@@ -298,7 +300,7 @@ export function insertNewScannedStrmVideo(input: {
  * Insert an initial (un-scraped) video record from a scan.
  * Returns the video id, or null if the path already exists.
  */
-export function insertScannedVideo(v: ScannedVideoInput): number | null {
+export function insertScannedVideo(v: ScannedVideoInput, recognition?: ScanRecognition): number | null {
   if (localVideoResourceExistsByLocator(v.libraryId, v.locator)) return null
 
   const existing = getVideoByCode(v.code)
@@ -311,20 +313,19 @@ export function insertScannedVideo(v: ScannedVideoInput): number | null {
       sizeBytes: v.size_bytes,
       durationSeconds: v.duration_seconds ?? null,
       fileMtimeMs: v.file_mtime_ms ?? null
-    })
+    }, recognition?.rules)
     return resourceId != null ? existing.id : null
   }
 
-  return insertNewScannedVideo(v)
+  return insertNewScannedVideo(v, recognition)
 }
 
 /** Create a distinct video record even when another video has the same normalized code. */
-export function insertNewScannedVideo(v: ScannedVideoInput): number | null {
+export function insertNewScannedVideo(v: ScannedVideoInput, recognition?: ScanRecognition): number | null {
   const db = getDb()
   if (localVideoResourceExistsByLocator(v.libraryId, v.locator)) return null
   return db.transaction(() => {
-    const info = db.prepare('INSERT INTO videos (code, scraped_status) VALUES (?, 0)').run(v.code)
-    const videoId = Number(info.lastInsertRowid)
+    const videoId = insertVideoWithDefaults(db, v.libraryId, v.code, null, recognition?.originalRecognition)
     const resourceId = insertLocalVideoResource({
       libraryId: v.libraryId,
       videoId,
@@ -334,7 +335,7 @@ export function insertNewScannedVideo(v: ScannedVideoInput): number | null {
       durationSeconds: v.duration_seconds ?? null,
       fileMtimeMs: v.file_mtime_ms ?? null,
       isPrimary: true
-    })
+    }, recognition?.rules)
     return resourceId != null ? videoId : null
   })()
 }
@@ -1063,11 +1064,8 @@ export function importVideoLinkResourceRecord(input: {
         : listVideosByCode(input.code).find((item) => item.id === targetVideoId) ?? null
       if (!video) throw new Error('所选影片不存在或番号已经变化')
     } else {
-      const info = db
-        .prepare('INSERT INTO videos (code, scraped_status) VALUES (?, 0)')
-        .run(input.code)
-      video = { id: Number(info.lastInsertRowid), code: input.code }
-      if (personal) db.prepare('UPDATE videos SET title=? WHERE id=?').run(input.title!.trim(), video.id)
+      const id = insertVideoWithDefaults(db, input.libraryId, input.code, personal ? input.title!.trim() : null)
+      video = { id, code: input.code }
       createdVideo = true
     }
     ensureVideoMembership(
@@ -1080,20 +1078,13 @@ export function importVideoLinkResourceRecord(input: {
     )
     let resource: VideoResource | null = null
     if (importedResources.length > 0) {
-      let resourceCount = (
-        db
-          .prepare(
-            'SELECT COUNT(*) AS count FROM video_resources WHERE library_id = ? AND video_id = ?'
-          )
-          .get(input.libraryId, video.id) as {
-          count: number
-        }
-      ).count
+      const { original, hasResources } = resourceDefaults(db, input.libraryId, video.id)
+      const rules = readEditionRecognition(db, input.libraryId)
       const insert = db.prepare(
         `INSERT INTO video_resources (
            library_id, video_id, kind, locator, resource_key, source_identity,
-           size_bytes, display_name, is_primary, add_time
-         ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`
+           size_bytes, display_name, is_primary, add_time, edition
+         ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`
       )
       for (const item of importedResources) {
         const info = insert.run(
@@ -1104,13 +1095,13 @@ export function importVideoLinkResourceRecord(input: {
           item.resourceKey,
           item.sizeBytes,
           item.displayName,
-          resourceCount === 0 ? 1 : 0,
-          nowIso()
+          !hasResources && !resource ? 1 : 0,
+          nowIso(),
+          editionForLink(original, item.kind, item.locator, item.displayName, rules)
         )
         const written = getVideoResourceInLibrary(input.libraryId, Number(info.lastInsertRowid))
         if (!written) throw new Error('影片资源写入失败')
         resource ??= written
-        resourceCount += 1
       }
     }
     if (relatedLinks.length > 0) {
@@ -2117,8 +2108,8 @@ export function splitVideoResourceRecord(
     if (!resource || resource.video_id !== videoId) throw new Error('资源不属于当前影片')
     if (resource.is_primary) throw new Error('请先将另一条资源设为主资源，再拆分当前主资源')
     const created = db
-      .prepare('INSERT INTO videos (code, scraped_status) VALUES (?, 0)')
-      .run(normalizeVideoCode(video.code))
+      .prepare('INSERT INTO videos (code, scraped_status, original_censorship) VALUES (?, 0, ?)')
+      .run(normalizeVideoCode(video.code), video.original_censorship ?? null)
     const createdVideoId = Number(created.lastInsertRowid)
     ensureVideoMembership(
       { libraryId, videoId: createdVideoId, addedVia: 'shared', addedAt: resource.add_time },

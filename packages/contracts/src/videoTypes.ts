@@ -131,6 +131,7 @@ export type StoredVideoDetail = Omit<VideoDetail, 'resources'> & {
 /** Maximum number of videos accepted by one `video:list` IPC request. */
 export const VIDEO_LIST_PAGE_LIMIT_MAX = 200
 
+export const CENSORSHIP_FILTERS = ['censored', 'uncensored', 'unmarked'] as const
 export const PLAYBACK_EDITIONS = ['original', 'leaked', 'decensored'] as const
 export const VR_PROJECTIONS = ['vr', 'vr180', 'vr360'] as const
 
@@ -138,10 +139,29 @@ export function isVrProjection(value: string | null | undefined): value is typeo
   return VR_PROJECTIONS.some(projection => projection === value)
 }
 
-export const PLAYBACK_FILTERS = ['censored','uncensored','original','decensored','vr','flat','multiple','multipart','missing'] as const
+export const PLAYBACK_FEATURES = ['vr', 'flat', 'multiple', 'multipart', 'missing'] as const
+/** Older desktop clients send the release or edition in the single playback field. */
+export const PLAYBACK_FILTERS = ['censored', 'uncensored', ...PLAYBACK_EDITIONS, ...PLAYBACK_FEATURES] as const
 export type PlaybackFilter = typeof PLAYBACK_FILTERS[number]
 
+export function resolvePlaybackFilters(filters: {
+  censorship?: string | null
+  edition?: string | null
+  playback?: string | null
+}) {
+  const legacy = PLAYBACK_FILTERS.find(value => value === filters.playback)
+  return {
+    censorship: CENSORSHIP_FILTERS.find(value => value === filters.censorship)
+      ?? CENSORSHIP_FILTERS.find(value => value === legacy),
+    edition: PLAYBACK_EDITIONS.find(value => value === filters.edition)
+      ?? PLAYBACK_EDITIONS.find(value => value === legacy),
+    playback: PLAYBACK_FEATURES.find(value => value === legacy)
+  }
+}
+
 export interface VideoQuery {
+  censorship?: typeof CENSORSHIP_FILTERS[number]
+  edition?: typeof PLAYBACK_EDITIONS[number]
   playback?: PlaybackFilter
   search?: string
   exactCode?: string

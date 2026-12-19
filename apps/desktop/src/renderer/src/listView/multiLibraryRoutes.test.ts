@@ -8,6 +8,7 @@ import {
 import {
   MEDIA_LIBRARY_SETTINGS_TABS,
   isMediaLibrarySettingsTab,
+  visibleLibrarySettingsTabs,
   mediaLibraryPath,
   mediaLibrarySettingsPath,
   mediaLibraryVideoActressPath,
@@ -86,6 +87,9 @@ describe('multi-library route builders and parsers', () => {
     assert.equal(parseMediaLibrarySettingsLibraryId('?library=003'), 3)
     assert.equal(parseMediaLibrarySettingsLibraryId('?library=invalid'), null)
     assert.equal(isMediaLibrarySettingsTab('scan'), false)
+    assert.equal(isMediaLibrarySettingsTab('recognition'), false)
+    assert.deepEqual(visibleLibrarySettingsTabs('studio'), MEDIA_LIBRARY_SETTINGS_TABS)
+    assert.deepEqual(visibleLibrarySettingsTabs('personal'), ['sources', 'general', 'display', 'danger'])
 
     assert.deepEqual(parseMediaLibraryRoute('/libraries/3'), {
       kind: 'list',

@@ -7,17 +7,18 @@ import FloatingLayer from './FloatingLayer'
 import SelectControl from './SelectControl'
 import TextInput from './TextInput'
 import { UI_ICON_MD } from './iconDefaults'
+import { formatVideoQuality } from './videoResourcePresentation'
 import selectStyles from './SelectControl.module.css'
 import styles from './PlaybackVersionEditor.module.css'
 
 const hints = {
-  原始发行状态: '按影片首次发行时的状态选择，所有版本共用。即使收藏了破解版本，原片有码时仍选「原始有码」。改回「未标注」会清空各版本的内容标记。',
+  原始发行状态: '按影片首次发行时的状态选择，所有版本共用。即使收藏了破解或流出版本，原片有码时仍选「原始有码」。改回「未标注」会清空各版本的内容标记。',
   版本名称: '给这套文件起一个便于区分的名称，例如「完整版」或「剪辑版」。留空时按顺序显示「版本 1」「版本 2」等，不会改动文件名。',
-  版本内容: '原始无码时自动选中「原版」并锁定，列表显示「无码」。原始有码时，选「原版」显示「有码」，选「破解无码」显示同名标签。未标注时不显示内容标签。',
+  版本内容: '原始无码时自动选中「原版」并锁定，列表显示「无码」。原始有码时，选「原版」显示「有码」，选「破解无码」或「流出」显示同名标签。未标注时不显示内容标签。',
   画面格式: '普通视频选「平面」。前方半球选「VR 180°」，全景选「VR 360°」。确定是 VR 但不清楚角度时，选「VR（角度未知）」。',
   资源文件: '当前版本包含的文件或链接。整理只更改媒体库里的分组和标记，不会移动、重命名或合并磁盘上的文件。',
   盘号: '按播放顺序填写 1 到 999 之间的整数，例如上集填 1、下集填 2。同一版本内盘号不能重复，缺盘时可保留原来的编号。',
-  清晰度: '点击选择常用清晰度，也可以直接输入其他分辨率，例如 1440p。每个分盘可单独设置，不确定时可以留空。',
+  清晰度: '点击选择常用清晰度，也可以直接输入其他分辨率，例如 1440P。每个分盘可单独设置，不确定时可以留空。',
   探测清晰度: '读取视频原始分辨率并填入清晰度。STRM 和外部链接会由本机直接访问，需指向可播放的视频。可继续修改，点击「保存整理」后生效。',
   所属版本: '选择另一个版本可将此文件移到该版本末尾。选「独立版本」可将此文件单独拆出。保存前可以继续调整盘号。'
 }
@@ -91,7 +92,7 @@ function EditorFields({ children }: { children: ReactNode }) {
   )
 }
 
-const qualityPresets = ['480p', '720p', '1080p', '2K', '4K']
+const qualityPresets = ['480p', '720p', '1080p', '2K', '4K'].map(value => ({ value, label: formatVideoQuality(value) }))
 
 interface QualityProbe {
   pending: boolean
@@ -106,7 +107,8 @@ function QualityField({ quality, onChange, probe }: {
 }) {
   const input = useRef<HTMLInputElement>(null)
   const [menu, setMenu] = useState<{ width: number; active: number } | null>(null)
-  const selected = qualityPresets.indexOf(quality)
+  const label = formatVideoQuality(quality)
+  const selected = qualityPresets.findIndex(preset => preset.label === label)
   const close = () => setMenu(null)
   function choose(value: string) {
     onChange(value)
@@ -144,7 +146,7 @@ function QualityField({ quality, onChange, probe }: {
                     setMenu({ width: event.currentTarget.offsetWidth, active })
                   } else if (event.key === 'Enter' && menu) {
                     event.preventDefault()
-                    if (menu.active >= 0) choose(qualityPresets[menu.active])
+                    if (menu.active >= 0) choose(qualityPresets[menu.active].value)
                     else close()
                   }
                 }}
@@ -153,14 +155,14 @@ function QualityField({ quality, onChange, probe }: {
                 <FloatingLayer open anchorRef={input} side="bottom" align="start" offset={5}
                   className={selectStyles.menu} style={{ width: menu.width }} onClose={close}
                   role="listbox" id={listId} ariaLabel="清晰度预选">
-                  {qualityPresets.map((value, index) => (
+                  {qualityPresets.map(({ value, label }, index) => (
                     <button key={value} type="button" id={listId + '-' + index} className={selectStyles.option}
                       role="option" tabIndex={-1} aria-selected={index === selected}
                       data-active={menu.active === index || undefined}
                       onMouseDown={event => event.preventDefault()}
                       onMouseEnter={() => setMenu({ ...menu, active: index })}
                       onClick={() => choose(value)}>
-                      {value}
+                      {label}
                     </button>
                   ))}
                 </FloatingLayer>
@@ -281,6 +283,7 @@ export default function PlaybackVersionEditor({
                       <option value="">未标注</option>
                       <option value="original">原版</option>
                       {original !== 'uncensored' && <option value="decensored">破解无码</option>}
+                      {original !== 'uncensored' && <option value="leaked">流出</option>}
                     </SelectControl>
                   )}
                 </Field>

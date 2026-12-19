@@ -221,14 +221,65 @@ export async function checkSettingsPage({ page, name, width, id, output }) {
     const targets = await page.evaluate(() => window.fixtureCalls
       .filter(call => call.name === 'appUpdate.openProjectPage').map(call => call.args[0]))
     assert.deepEqual(targets, ['project', 'releases', 'license'])
+  } else if (name === 'librarySettings-recognition') {
+    await page.waitForFunction(() => location.hash === '#/settings/library/sources?library=3')
+    await scroller.getByRole('tab', { name: '来源与扫描', selected: true }).waitFor()
+    await scroller.getByRole('region', { name: '版本识别' }).waitFor()
   } else if (name === 'librarySettings') {
     metrics.addRootRatio = await checkContrast(page.getByRole('button', { name: '添加目录' }), '添加目录')
     assert.ok(await page.getByRole('button', { name: '扫描并导入' }).isDisabled())
     const tabs = scroller.getByRole('tablist', { name: '媒体库设置页签' })
+    assert.equal(await tabs.getByRole('tab', { name: '版本识别' }).count(), 0)
+    const recognition = scroller.getByRole('region', { name: '版本识别', exact: true })
+    assert.equal(await recognition.getByRole('switch').count(), 2)
     await checkStickySurface(tabs, false)
     await scroller.evaluate(el => { el.scrollTop = el.scrollHeight })
     await checkStickySurface(tabs, true)
     await capture('pinned')
+    assert.equal(await recognition.getByRole('textbox').count(), 0)
+    const original = recognition.getByRole('switch', { name: '自动判断原片是否有码', exact: true })
+    const edition = recognition.getByRole('switch', { name: '自动识别文件版本', exact: true })
+    assert.equal(await scroller.getByText(/所有厂商制作库共用|仅当前库/).count(), 0)
+    assert.ok(await original.isChecked() && await edition.isChecked())
+    assert.equal((await original.boundingBox()).x, (await edition.boundingBox()).x)
+    const summary = title => recognition.locator('summary').filter({ hasText: title })
+    assert.equal(await summary('高级设置').count(), 0)
+    const bounds = await recognition.boundingBox()
+    const bar = await tabs.boundingBox()
+    const viewport = await scroller.boundingBox()
+    assert.ok(bounds.y >= bar.y + bar.height && bounds.y + bounds.height <= viewport.y + viewport.height + 1,
+      'The collapsed recognition panel must fit below the sticky tabs')
+    for (const [title, text, suffix] of [
+      ['无码番号白名单', 'ABCD-123', 'prefix'],
+      ['破解无码标记', 'ABC-123-UCC.mp4', 'decensored'],
+      ['流出标记', 'ABC-123-LEAKS.mp4', 'leaked']
+    ]) {
+      const row = summary(title)
+      const details = recognition.locator('details').filter({ has: page.locator('summary', { hasText: title }) })
+      await row.press('Enter')
+      await details.getByText(text, { exact: false }).first().waitFor()
+      assert.equal(await page.getByRole('dialog').count(), 0)
+      assert.equal(await details.getByRole('textbox').count(), 1)
+      assert.ok(await scroller.evaluate(el => el.scrollWidth <= el.clientWidth), 'Expanded settings overflow')
+      await page.waitForFunction(el => el.getBoundingClientRect().bottom <=
+        el.closest('[data-settings-scroll-region]').getBoundingClientRect().bottom + 1, await details.elementHandle())
+      const top = await tabs.boundingBox()
+      assert.ok((await row.boundingBox()).y >= top.y + top.height, 'Sticky tabs must not obscure an open rule')
+      await capture(suffix)
+      await row.press('Space')
+      await details.getByText(text, { exact: false }).first().waitFor({ state: 'hidden' })
+      await row.evaluate(el => { if (el !== document.activeElement) throw new Error('Rule row lost focus') })
+    }
+    await summary('破解无码标记').click()
+    await summary('流出标记').click()
+    assert.equal(await recognition.getByRole('textbox').count(), 2)
+    await scroller.getByRole('textbox', { name: '添加流出标记' }).fill('UC')
+    await scroller.getByRole('textbox', { name: '添加流出标记' }).press('Enter')
+    await scroller.getByRole('alert').filter({ hasText: '不能同时' }).waitFor()
+    await summary('流出标记').click()
+    await summary('流出标记').click()
+    assert.equal(await scroller.getByRole('textbox', { name: '添加流出标记' }).inputValue(), 'UC')
+    await scroller.getByRole('textbox', { name: '添加流出标记' }).fill('')
     await scroller.evaluate(el => { el.scrollTop = 0 })
     await checkStickySurface(tabs, false)
   } else if (name === 'librarySettings-general') {

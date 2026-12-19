@@ -157,6 +157,24 @@ export async function checkLibraryToolbar({ page, width, height, theme, id }) {
   await count.getByText('刷新失败').waitFor({ state: 'hidden' })
   await filter.press('Enter')
   const dialog = page.getByRole('dialog', { name: '筛选', exact: true })
+  const choose = async (name, options, choice) => {
+    await dialog.getByRole('button', { name, exact: true }).click()
+    const menu = page.locator('[data-select-control-menu]')
+    await menu.waitFor()
+    assert.deepEqual(await menu.getByRole('option').allTextContents(), ['全部', ...options])
+    await menu.getByRole('option', { name: choice, exact: true }).click()
+  }
+  await choose('类型', ['有码', '无码', '未标注'], '有码')
+  await choose('版本', ['原版', '流出', '破解无码'], '破解无码')
+  await page.waitForFunction(() => window.fixtureCalls.some(({ name, args }) =>
+    name === 'videos.list' && args[1]?.censorship === 'censored' && args[1]?.edition === 'decensored'))
+  await dialog.getByRole('button', { name: '完成' }).click()
+  await button('类型 有码').click()
+  await button('类型 有码').waitFor({ state: 'hidden' })
+  await button('版本 破解无码').waitFor()
+  await button('清除全部').click()
+  await button('版本 破解无码').waitFor({ state: 'hidden' })
+  await filter.press('Enter')
   if (!glass) {
     const status = dialog.getByRole('button', { name: /刮削状态/ })
     assert.match(await status.evaluate(el => getComputedStyle(el).backgroundImage),

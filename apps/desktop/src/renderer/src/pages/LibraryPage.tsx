@@ -1,4 +1,3 @@
-import { playbackFilterLabels } from '../listView/listQueryParams'
 import FilterTrigger from '../components/FilterTrigger'
 import { useTheme } from '../components/ThemeProvider'
 import PageHeader from '../components/PageHeader'
@@ -64,6 +63,7 @@ import {
   LIBRARY_DEFAULTS,
   LIST_PARAM,
   canonicalizeLibrarySearchParams,
+  libraryPlaybackFields,
   libraryQueryHash,
   libraryVideoQueryFromSearchParams,
   parseScrapedStatus,
@@ -73,6 +73,7 @@ import {
   parseVideoResourceFilters,
   parseYear,
   patchSearchParams,
+  playbackFilterLabels,
   videoResourceFiltersParam
 } from '../listView/listQueryParams'
 import { ROUTE_MATCH } from '../listView/routePaths'
@@ -227,12 +228,15 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
 
   useDismissOverlaysOnNavigate(dismissOverlays, location.pathname)
 
+  const canonical = useMemo(
+    () => canonicalizeLibrarySearchParams(searchParams, library?.productionType === 'personal'),
+    [searchParams, library?.productionType]
+  )
   useEffect(() => {
-    const canonical = canonicalizeLibrarySearchParams(searchParams)
     if (canonical.toString() !== searchParams.toString()) {
       setSearchParams(canonical, { replace: true })
     }
-  }, [searchParams, setSearchParams])
+  }, [canonical, searchParams, setSearchParams])
 
   const urlQ = searchParams.get(LIST_PARAM.q) ?? ''
   const [searchInput, setSearchInput] = useState(urlQ)
@@ -251,15 +255,15 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
   }, [debouncedQ, urlQ, setSearchParams])
 
   const queryHash = useMemo(
-    () => libraryQueryHash(searchParams, libraryDefaults),
-    [searchParams, libraryDefaults]
+    () => libraryQueryHash(canonical, libraryDefaults),
+    [canonical, libraryDefaults]
   )
   const scopedQueryHash = `${libraryId}:${queryHash}`
   const scrollMemoryKey = `library:${libraryId}:${queryHash}`
 
   const query = useMemo<VideoQuery>(
-    () => libraryVideoQueryFromSearchParams(searchParams, libraryDefaults),
-    [searchParams, libraryDefaults]
+    () => libraryVideoQueryFromSearchParams(canonical, libraryDefaults),
+    [canonical, libraryDefaults]
   )
 
   const { sortBy, sortDir } = parseSort(
@@ -302,6 +306,8 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
   }, [effectiveDefaultScraper])
 
   const filterState: LibraryFilterState = {
+    censorship: query.censorship,
+    edition: query.edition,
     playback: query.playback,
     status,
     pendingScrape,
@@ -315,7 +321,10 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
 
   const patchFilters = (patch: Partial<LibraryFilterState>): void => {
     const updates: Record<string, string | null | undefined> = {}
-    if (patch.playback !== undefined) updates[LIST_PARAM.playback] = patch.playback === 'all' ? null : patch.playback
+    for (const { key } of libraryPlaybackFields) {
+      const value = patch[key]
+      if (value !== undefined) updates[LIST_PARAM[key]] = value === 'all' ? null : value
+    }
     if (patch.status !== undefined) {
       updates[LIST_PARAM.status] = patch.status === 'all' ? null : String(patch.status)
     }
@@ -344,6 +353,8 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
     setSearchParams(
       (prev) =>
         patchSearchParams(prev, {
+          [LIST_PARAM.censorship]: null,
+          [LIST_PARAM.edition]: null,
           [LIST_PARAM.playback]: null,
           [LIST_PARAM.status]: null,
           [LIST_PARAM.pending]: null,
@@ -360,15 +371,6 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
 
   const hasNonDefaultSort =
     sortBy !== libraryDefaults.sortBy || sortDir !== libraryDefaults.sortDir
-  const hasAppliedFilters =
-    !!query.playback ||
-    status !== 'all' ||
-    pendingScrape !== 'all' ||
-    year !== 'all' ||
-    !!codePrefix ||
-    tagIds.length > 0 ||
-    resourceKinds.length > 0 ||
-    hasNonDefaultSort
 
   const handlePageError = useCallback(
     (e: unknown) => toast.show(String((e as Error).message ?? e), 'error'),
@@ -660,9 +662,15 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
   }
 
   const appliedFilters: AppliedFilterItem[] = []
-  if (query.playback) appliedFilters.push({
-    key:'playback',label:playbackFilterLabels[query.playback],onRemove:() => patchFilters({playback:'all'})
-  })
+  for (const { key, label } of libraryPlaybackFields) {
+    const value = query[key]
+    if (!value) continue
+    appliedFilters.push({
+      key,
+      label: key === 'playback' ? playbackFilterLabels[value] : `${label} ${playbackFilterLabels[value]}`,
+      onRemove: () => patchFilters({ [key]: 'all' })
+    })
+  }
   if (status !== 'all') {
     appliedFilters.push({
       key: 'status',
@@ -717,6 +725,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
         patchFilters({ resourceKinds: resourceKinds.filter((item) => item !== kind) })
     })
   }
+  const hasAppliedFilters = appliedFilters.length > 0
   const emptyDueToFilter = Boolean(debouncedQ.trim()) || hasAppliedFilters
   const openLibrarySettings = (): void => navigate(mediaLibrarySettingsPath(libraryId, 'sources'))
 

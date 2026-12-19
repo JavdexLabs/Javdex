@@ -1,5 +1,5 @@
 import TextInput from '../components/TextInput'
-import type { Dispatch, SetStateAction, ChangeEvent } from 'react'
+import type { Dispatch, SetStateAction, ChangeEvent, ReactNode } from 'react'
 import type { NavigateFunction } from 'react-router-dom'
 import {
   Archive,
@@ -11,6 +11,7 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Square,
+  Tags,
   Trash2
 } from 'lucide-react'
 import { AUTO_SCAN_INTERVAL_MINUTES } from '@shared/settingsTypes'
@@ -32,6 +33,7 @@ import SelectControl from '../components/SelectControl'
 import MediaLibraryProductionField, { PersonalCleanupSwitch } from '../components/MediaLibraryProductionField'
 import SettingsSwitchRow from '../components/SettingsSwitchRow'
 import SettingsToggleList from '../components/SettingsToggleList'
+import EditionRecognitionSettings from '../components/settings/EditionRecognitionSettings'
 import MediaLibraryScanRunButton from '../components/settings/MediaLibraryScanRunButton'
 import {
   SettingsEmptyPanel,
@@ -367,6 +369,26 @@ export function SourcesSettingsTab({
   )
 }
 
+function ScanSettingsPanel({ title, icon, description, children }: {
+  title: string
+  icon: ReactNode
+  description?: string
+  children: ReactNode
+}): JSX.Element {
+  return (
+    <section className={styles.scanSettingsPanel} aria-label={title}>
+      <div className={styles.scanSettingsPanelTitle}>
+        <span className={styles.scanSettingsPanelIcon} aria-hidden="true">{icon}</span>
+        <div>
+          <h4>{title}</h4>
+          {description && <p>{description}</p>}
+        </div>
+      </div>
+      {children}
+    </section>
+  )
+}
+
 export function ScanSettingsTab({
   libraryId,
   library,
@@ -477,19 +499,14 @@ export function ScanSettingsTab({
           )}
         </section>
       </section>
-      <section className={styles.scanSettingsPanel} aria-label="扫描设置">
-        <div className={styles.scanSettingsPanelHead}>
-          <div className={styles.scanSettingsPanelTitle}>
-            <span className={styles.scanSettingsPanelIcon} aria-hidden="true">
-              <SlidersHorizontal {...UI_ICON_SM} />
-            </span>
-            <div>
-              <h4>扫描设置</h4>
-              <p>配置资源归属、自动扫描与扫描后的清理策略。</p>
-            </div>
-          </div>
-        </div>
-        {library.productionType !== 'personal' && <><SettingsSectionBlock
+      <ScanSettingsPanel
+        title="扫描设置"
+        icon={<SlidersHorizontal {...UI_ICON_SM} />}
+        description={library.productionType === 'personal'
+          ? '配置自动扫描与扫描后的清理策略。'
+          : '配置资源归属、自动扫描与清理策略。'}
+      >
+        {library.productionType !== 'personal' && <SettingsSectionBlock
           className={styles.scanSettingsBlock}
           title="资源归属"
         >
@@ -511,7 +528,7 @@ export function ScanSettingsTab({
               }
             />
           </SettingsToggleList>
-        </SettingsSectionBlock></>}
+        </SettingsSectionBlock>}
         <SettingsSectionBlock
           className={styles.scanSettingsBlock}
           title="本地元数据"
@@ -595,7 +612,7 @@ export function ScanSettingsTab({
             )}
           </SettingsToggleList>
         </SettingsSectionBlock>
-      </section>
+      </ScanSettingsPanel>
     </>
   )
 }
@@ -603,13 +620,27 @@ export function ScanSettingsTab({
 type SourcesSettingsProps = Parameters<typeof SourcesSettingsTab>[0]
 type ScanSettingsProps = Parameters<typeof ScanSettingsTab>[0]
 
-export function SourcesAndScanSettingsTab(
-  props: SourcesSettingsProps & ScanSettingsProps
-): JSX.Element {
+export function SourcesAndScanSettingsTab({
+  configSaving, ...props
+}: SourcesSettingsProps & ScanSettingsProps & { configSaving: boolean }): JSX.Element {
+  const { library, configDraft, formDisabled, updateConfigImmediately } = props
   return (
     <div className={styles.importWorkspace}>
       <SourcesSettingsTab {...props} />
       <ScanSettingsTab {...props} />
+      {library.productionType !== 'personal' && (
+        <ScanSettingsPanel title="版本识别" icon={<Tags {...UI_ICON_SM} />}>
+          <EditionRecognitionSettings
+            key={library.id}
+            config={configDraft}
+            disabled={formDisabled}
+            saving={configSaving}
+            onChangeOriginal={enabled => void updateConfigImmediately('originalRecognitionEnabled', enabled)}
+            onChangeRules={rules => void updateConfigImmediately('editionRecognition', rules)}
+            onChangePrefixes={prefixes => void updateConfigImmediately('uncensoredPrefixes', prefixes)}
+          />
+        </ScanSettingsPanel>
+      )}
     </div>
   )
 }

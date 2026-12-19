@@ -6,6 +6,7 @@ import path from 'node:path'
 import { normalizeLocalPathIdentity } from '@library/localPathIdentity'
 import { LEGACY_CLEANUP_JOB_ID_PREFIX, LEGACY_CLEANUP_WAITING_ERROR } from '@shared/legacyLibraryCleanup'
 import { DEFAULT_MEDIA_LIBRARY_ID, type MediaLibraryRoot } from '@shared/mediaLibraryTypes'
+import { DEFAULT_EDITION_RECOGNITION, DEFAULT_UNCENSORED_PREFIXES } from '@shared/editionRecognition'
 import { closeDatabase, getDb, initDatabaseAtPath } from './database'
 import { ensureVideoMembership } from './libraryMembershipRepo'
 import {
@@ -147,6 +148,167 @@ afterEach(() => {
 })
 
 describe('mediaLibraryRepo', () => {
+  it('changes the original switch and file rules without revising another studio library', () => {
+    setupDb()
+    const first = createMediaLibrary({ name: 'A' })
+    const second = createMediaLibrary({ name: 'B' })
+    const personal = createMediaLibrary({ name: 'Private', productionType: 'personal' })
+    const snapshot = readMediaLibraryScanSnapshot(first.id)
+    assert.equal(snapshot.config.originalRecognitionEnabled, true)
+    const updated = updateMediaLibraryConfig({
+      libraryId: first.id, expectedRevision: first.config.revision,
+      patch: { originalRecognitionEnabled: false, uncensoredPrefixes: ['ABC'] }
+    })
+    assert.equal(updated.originalRecognitionEnabled, false)
+    assert.equal(snapshot.config.originalRecognitionEnabled, true)
+    const other = readMediaLibraryScanSnapshot(second.id).config
+    assert.equal(other.originalRecognitionEnabled, true)
+    assert.equal(other.revision, second.config.revision)
+    assert.deepEqual(other.uncensoredPrefixes, DEFAULT_UNCENSORED_PREFIXES)
+    assert.deepEqual(other.editionRecognition, DEFAULT_EDITION_RECOGNITION)
+    assert.equal(createMediaLibrary({ name: 'C' }).config.originalRecognitionEnabled, true)
+    const edited = updateMediaLibraryConfig({
+      libraryId: second.id, expectedRevision: second.config.revision,
+      patch: { editionRecognition: { ...DEFAULT_EDITION_RECOGNITION, enabled: false } }
+    })
+    assert.equal(edited.editionRecognition?.enabled, false)
+    assert.deepEqual(getMediaLibraryDetail(first.id)!.config, updated)
+    const enable = (libraryId: number, expectedRevision: number) => updateMediaLibraryConfig({
+      libraryId, expectedRevision, patch: { originalRecognitionEnabled: true }
+    })
+    assert.throws(() => enable(first.id, first.config.revision), hasCode('REVISION_CONFLICT'))
+    assert.throws(() => enable(personal.id, personal.config.revision))
+    assert.throws(() => createMediaLibrary({
+      name: 'Private 2', productionType: 'personal', config: { originalRecognitionEnabled: false }
+    }), /个人拍摄库/)
+    assert.throws(() => updateMediaLibraryConfig({
+      libraryId: personal.id, expectedRevision: personal.config.revision,
+      patch: { editionRecognition: DEFAULT_EDITION_RECOGNITION }
+    }), /个人拍摄库/)
+    assert.deepEqual(getMediaLibraryDetail(personal.id)!.config, personal.config)
+    assert.equal(personal.config.originalRecognitionEnabled, undefined)
+    const restored = enable(first.id, updated.revision)
+    assert.deepEqual(restored.uncensoredPrefixes, ['ABC'])
+    assert.equal(getMediaLibraryDetail(first.id)!.config.originalRecognitionEnabled, true)
+    assert.equal(getDb().prepare("SELECT count(*) FROM catalog_settings WHERE key LIKE 'library.originalRecognitionEnabled.%'").pluck().get(), 0)
+  })
+
+  it('isolates each allowlist, prevents stale writes and keeps empty distinct from default', () => {
+    setupDb()
+    const first = createMediaLibrary({ name: 'A' })
+    const second = createMediaLibrary({ name: 'B' })
+    const personal = createMediaLibrary({ name: 'Private', productionType: 'personal' })
+    const snapshot = readMediaLibraryScanSnapshot(first.id)
+    const config = (id: number) => getMediaLibraryDetail(id)!.config
+    const save = (libraryId: number, uncensoredPrefixes: string[], expectedRevision = config(libraryId).revision) =>
+      updateMediaLibraryConfig({ libraryId, expectedRevision, patch: { uncensoredPrefixes } })
+    const firstResult = save(first.id, ['1pondo', 'abc'])
+    assert.deepEqual(firstResult.uncensoredPrefixes, ['1PON', 'ABC'])
+    assert.deepEqual(snapshot.config.uncensoredPrefixes, DEFAULT_UNCENSORED_PREFIXES)
+    assert.deepEqual(readMediaLibraryScanSnapshot(first.id).config.uncensoredPrefixes, ['1PON', 'ABC'])
+    assert.deepEqual(listMediaLibraries().find(row => row.id === second.id)?.config.uncensoredPrefixes, DEFAULT_UNCENSORED_PREFIXES)
+    assert.throws(() => save(first.id, [], first.config.revision), hasCode('REVISION_CONFLICT'))
+    assert.throws(() => save(first.id, ['abc', 'ABC']))
+    assert.throws(() => save(personal.id, ['XYZ']))
+    assert.deepEqual(config(personal.id), personal.config)
+    assert.equal(config(personal.id).uncensoredPrefixes, undefined)
+    assert.deepEqual(config(first.id), firstResult)
+    save(second.id, [], second.config.revision)
+    assert.deepEqual(config(first.id).uncensoredPrefixes, ['1PON', 'ABC'])
+    assert.deepEqual(createMediaLibrary({ name: 'C' }).config.uncensoredPrefixes, DEFAULT_UNCENSORED_PREFIXES)
+    save(first.id, DEFAULT_UNCENSORED_PREFIXES)
+    assert.deepEqual(config(second.id).uncensoredPrefixes, [])
+    assert.deepEqual(getDb().prepare("SELECT key FROM catalog_settings WHERE key LIKE 'library.uncensoredPrefixes.%'").pluck().all(),
+      [`library.uncensoredPrefixes.${second.id}`])
+  })
+
+  it('copies legacy settings once to existing studio libraries, including archived ones', () => {
+    const dbPath = path.join(setupDb(), 'library.db')
+    const archived = createMediaLibrary({ name: 'Archived' })
+    archiveMediaLibrary({ libraryId: archived.id, expectedRevision: archived.revision })
+    const personal = createMediaLibrary({ name: 'Private', productionType: 'personal' })
+    const custom = createMediaLibrary({ name: 'Custom', config: { uncensoredPrefixes: ['XYZ'] } })
+    const put = getDb().prepare('INSERT INTO catalog_settings(key,value_json,updated_at) VALUES(?,?,CURRENT_TIMESTAMP)')
+    put.run('catalog.originalRecognitionEnabled', 'false')
+    put.run('catalog.uncensoredPrefixes', '["ABC"]')
+    closeDatabase()
+    initDatabaseAtPath(dbPath)
+    const config = (id: number) => getMediaLibraryDetail(id)!.config
+    for (const id of [DEFAULT_MEDIA_LIBRARY_ID, archived.id]) {
+      assert.equal(config(id).originalRecognitionEnabled, false)
+      assert.deepEqual(config(id).uncensoredPrefixes, ['ABC'])
+    }
+    assert.deepEqual(config(custom.id).uncensoredPrefixes, ['XYZ'])
+    assert.equal(getDb().prepare(`SELECT count(*) FROM catalog_settings WHERE key IN
+      ('catalog.originalRecognitionEnabled', 'catalog.uncensoredPrefixes', ?, ?)`).pluck()
+      .get(`library.originalRecognitionEnabled.${personal.id}`, `library.uncensoredPrefixes.${personal.id}`), 0)
+    updateMediaLibraryConfig({ libraryId: custom.id, expectedRevision: config(custom.id).revision,
+      patch: { originalRecognitionEnabled: true, uncensoredPrefixes: DEFAULT_UNCENSORED_PREFIXES } })
+    closeDatabase()
+    initDatabaseAtPath(dbPath)
+    assert.equal(config(custom.id).originalRecognitionEnabled, true)
+    assert.deepEqual(config(custom.id).uncensoredPrefixes, DEFAULT_UNCENSORED_PREFIXES)
+    assert.equal(config(DEFAULT_MEDIA_LIBRARY_ID).originalRecognitionEnabled, false)
+    const fresh = createMediaLibrary({ name: 'New' })
+    assert.equal(fresh.config.originalRecognitionEnabled, true)
+    assert.deepEqual(fresh.config.uncensoredPrefixes, DEFAULT_UNCENSORED_PREFIXES)
+  })
+
+  it('clears recognition overrides only for the deleted library', () => {
+    setupDb()
+    const config = {
+      originalRecognitionEnabled: false, uncensoredPrefixes: ['ABC'],
+      editionRecognition: { ...DEFAULT_EDITION_RECOGNITION, enabled: false }
+    }
+    const first = createMediaLibrary({ name: 'A', config })
+    const second = createMediaLibrary({ name: 'B', config })
+    const archived = archiveMediaLibrary({ libraryId: first.id, expectedRevision: first.revision })
+    const stored = () => getDb().prepare('SELECT count(*) FROM catalog_settings WHERE key IN (?, ?, ?)').pluck()
+      .get(`library.originalRecognitionEnabled.${first.id}`, `library.uncensoredPrefixes.${first.id}`, `library.editionRecognition.${first.id}`)
+    assert.equal(stored(), 3)
+    deleteMediaLibrary({
+      libraryId: first.id, expectedRevision: archived.revision,
+      expectedImpactRevision: previewMediaLibraryDeletion(first.id).impactRevision
+    })
+    assert.equal(stored(), 0)
+    assert.deepEqual(getMediaLibraryDetail(second.id)?.config, second.config)
+  })
+
+  it('stores validated edition rules per studio library, snapshots them and restores built-in defaults', () => {
+    setupDb()
+    const custom = { enabled: true, unmatched: 'unmarked' as const, decensoredTags: [' alt '], leakedTags: ['Raw'] }
+    const library = createMediaLibrary({ name: 'Custom', config: {
+      editionRecognition: custom, uncensoredPrefixes: ['XYZ'], originalRecognitionEnabled: false
+    } })
+    const expected = { ...custom, decensoredTags: ['ALT'], leakedTags: ['RAW'] }
+    const snapshot = readMediaLibraryScanSnapshot(library.id)
+    assert.deepEqual(snapshot.config.editionRecognition, expected)
+    assert.deepEqual(listMediaLibraries().find(item => item.id === library.id)?.config.editionRecognition, expected)
+    assert.deepEqual(getMediaLibraryDetail(DEFAULT_MEDIA_LIBRARY_ID)?.config.editionRecognition, DEFAULT_EDITION_RECOGNITION)
+    const save = (editionRecognition: typeof DEFAULT_EDITION_RECOGNITION, expectedRevision = library.config.revision) =>
+      updateMediaLibraryConfig({ libraryId: library.id, expectedRevision, patch: { editionRecognition } })
+    for (const leakedTags of [['alt'], [' raw ', 'RAW'], ['a-b'], ['a b'], [''], ['a'.repeat(33)]]) {
+      assert.throws(() => save({ ...custom, leakedTags }))
+    }
+    assert.deepEqual(readMediaLibraryScanSnapshot(library.id).config, snapshot.config)
+    const disabled = save({ ...custom, enabled: false })
+    assert.deepEqual(disabled.editionRecognition, { ...expected, enabled: false })
+    assert.deepEqual(snapshot.config.editionRecognition, expected)
+    assert.throws(() => save(DEFAULT_EDITION_RECOGNITION), hasCode('REVISION_CONFLICT'))
+    const reset = save(DEFAULT_EDITION_RECOGNITION, disabled.revision)
+    assert.deepEqual(reset.editionRecognition, DEFAULT_EDITION_RECOGNITION)
+    const stored = () => getDb().prepare("SELECT count(*) FROM catalog_settings WHERE key LIKE 'library.editionRecognition.%'").pluck().get()
+    assert.equal(stored(), 0)
+    save(custom, reset.revision)
+    assert.equal(stored(), 1)
+    const personal = updateMediaLibrary({ libraryId: library.id, expectedRevision: library.revision, patch: { productionType: 'personal' } })
+    assert.equal(personal.config.editionRecognition, undefined)
+    assert.equal(stored(), 0)
+    const restored = updateMediaLibrary({ libraryId: library.id, expectedRevision: personal.revision, patch: { productionType: 'studio' } })
+    assert.equal(restored.config.originalRecognitionEnabled, true)
+    assert.deepEqual(restored.config.uncensoredPrefixes, DEFAULT_UNCENSORED_PREFIXES)
+  })
+
   it('creates a library, typed config, and canonical root projection atomically', () => {
     setupDb()
     const mediaRoot = makeDirectory('media')

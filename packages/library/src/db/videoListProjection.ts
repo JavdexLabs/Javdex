@@ -40,14 +40,16 @@ export function cardPlaybackSelect(videoAlias: string, libraryId = `(
       'default_projection', MAX(projection),
       'default_quality', MAX(quality) FILTER (WHERE is_default),
       'mixed', MAX(mixed) FILTER (WHERE is_default),
-      'has_other_decensored', MAX(decensored) FILTER (WHERE NOT is_default)
+      'has_other_decensored', MAX(decensored) FILTER (WHERE NOT is_default),
+      'has_other_leaked', MAX(leaked) FILTER (WHERE NOT is_default)
     ) FROM (
       SELECT MAX(r.is_primary) AS is_default,
              MAX(r.edition) FILTER (WHERE r.is_primary) AS edition,
              MAX(r.projection) FILTER (WHERE r.is_primary) AS projection,
              MAX(r.edition = 'decensored') AS decensored,
+             MAX(r.edition = 'leaked') AS leaked,
              MIN(TRIM(COALESCE(r.quality, ''))) AS quality,
-             COUNT(DISTINCT NULLIF(TRIM(r.quality), '')) > 1 AS mixed
+             COUNT(DISTINCT NULLIF(TRIM(r.quality), '') COLLATE NOCASE) > 1 AS mixed
       FROM video_resources r
       WHERE r.video_id = ${videoAlias}.id AND r.library_id = ${libraryId}
       GROUP BY COALESCE(r.version_key, r.id)
@@ -62,6 +64,7 @@ export function cardPlaybackFields(json: string) {
     default_quality: string | null
     mixed: number | null
     has_other_decensored: number | null
+    has_other_leaked: number | null
   }
   const quality = row.mixed ? '混合清晰度' : row.default_quality
   return {
@@ -69,7 +72,8 @@ export function cardPlaybackFields(json: string) {
     ...(row.default_edition ? { default_edition: row.default_edition } : {}),
     ...(row.default_projection ? { default_projection: row.default_projection } : {}),
     ...(quality ? { default_quality: quality } : {}),
-    ...(row.has_other_decensored ? { has_other_decensored: true } : {})
+    ...(row.has_other_decensored ? { has_other_decensored: true } : {}),
+    ...(row.has_other_leaked ? { has_other_leaked: true } : {})
   }
 }
 

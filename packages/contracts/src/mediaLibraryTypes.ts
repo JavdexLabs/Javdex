@@ -1,4 +1,5 @@
 import type { VideoQuery } from './videoTypes'
+import type { EditionRecognition } from './editionRecognition'
 
 export const DEFAULT_MEDIA_LIBRARY_ID = 1 as const
 export const DEFAULT_AUTO_PERSONAL_COVER = true
@@ -95,6 +96,10 @@ export interface MediaLibraryConfig {
   autoScanIntervalMinutes: number
   minImportDurationMinutes: number
   useFilenameAsCode: boolean
+  editionRecognition?: EditionRecognition
+  /** Original recognition and its allowlist belong to this studio library. */
+  originalRecognitionEnabled?: boolean
+  uncensoredPrefixes?: string[]
   autoMergeSameCodeResources: boolean
   autoImportLocalNfo: boolean
   removeMissingPersonalResources?: boolean
@@ -288,6 +293,9 @@ export interface MediaLibraryConfigPatch {
   autoScanIntervalMinutes?: number
   minImportDurationMinutes?: number
   useFilenameAsCode?: boolean
+  editionRecognition?: EditionRecognition
+  originalRecognitionEnabled?: boolean
+  uncensoredPrefixes?: string[]
   autoMergeSameCodeResources?: boolean
   autoImportLocalNfo?: boolean
   removeMissingPersonalResources?: boolean

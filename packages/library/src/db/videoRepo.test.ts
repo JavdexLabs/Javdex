@@ -7,7 +7,10 @@ import { DEFAULT_MEDIA_LIBRARY_ID } from '@shared/mediaLibraryTypes'
 import { buildVideoResourceSourceIdentity } from '@library/videoResourceIdentity'
 import { closeDatabase, getDb, initDatabaseAtPath } from './database'
 import { createMediaLibrary } from './mediaLibraryRepo'
+import { setRecognitionOverrides } from './editionRecognitionSettings'
 import { insertTestVideoWithFile } from './testVideoFixtures'
+import { playbackDraft, playbackSnapshot } from '@shared/playbackVersions'
+import { savePlaybackPlan } from './playbackVersions'
 import { addAlias, upsertActressFromScrape } from './actressRepo'
 import {
   addManualVideoTag,
@@ -17,7 +20,10 @@ import {
   editVideoRecord,
   getVideoDetail,
   getPrimaryVideoResource,
+  getVideoById,
+  importVideoLinkResourceRecord,
   insertLocalVideoResource,
+  listVideoResources,
   listVideos,
   listVideosForBatchScrape,
   markScrapeFailed,
@@ -25,6 +31,7 @@ import {
   removeManualVideoTag,
   setVideoPosterPath,
   setPrimaryVideoResource,
+  splitVideoResourceRecord,
   updateVideoFields
 } from './videoRepo'
 
@@ -80,6 +87,83 @@ afterEach(() => {
 
 
 
+
+it('resolves manual links with the destination library rules even for a shared video', () => {
+  setupDb()
+  const other = createMediaLibrary({ name: 'Other', config: { editionRecognition: {
+    enabled: true, unmatched: 'unmarked', decensoredTags: ['DU'], leakedTags: ['LX']
+  } } })
+  const link = (name: string, displayName: string | null = null) => ({
+    kind: 'direct' as const, locator: 'https://example.test/' + name, resourceKey: 'http:' + name,
+    sizeBytes: null, displayName
+  })
+  const added = importVideoLinkResourceRecord({
+    code: 'ABC-123', libraryId: 1, target: { kind: 'new' }, resources: [link('clip-du.mp4')]
+  })
+  assert.ok('videoId' in added)
+  const { videoId } = added
+  importVideoLinkResourceRecord({
+    code: 'ABC-123', libraryId: other.id, target: { kind: 'existing', videoId },
+    resources: [link('clip-du.mp4'), link('mirror-DU.mp4', 'file-Lx'), link('clip-UC.mp4')]
+  })
+  assert.equal(listVideoResources(1, videoId)[0].edition, 'original')
+  assert.deepEqual(listVideoResources(other.id, videoId).sort((a,b) => a.id - b.id).map(row => row.edition),
+    ['decensored', 'leaked', null])
+  setRecognitionOverrides(getDb(), other.id, { uncensoredPrefixes: ['XYZ'] })
+  const fresh = importVideoLinkResourceRecord({
+    code: 'XYZ-321', libraryId: other.id, target: { kind: 'new' }, resources: [link('new-LX.mp4')]
+  })
+  assert.ok('videoId' in fresh)
+  assert.equal(getDb().prepare('SELECT original_censorship FROM videos WHERE id=?').pluck().get(fresh.videoId), 'uncensored')
+  assert.equal(listVideoResources(other.id, fresh.videoId)[0].edition, 'original')
+  setRecognitionOverrides(getDb(), other.id, { originalRecognitionEnabled: false })
+  const paused = importVideoLinkResourceRecord({
+    code: 'XYZ-322', libraryId: other.id, target: { kind: 'new' }, resources: [link('paused-LX.mp4')]
+  })
+  assert.ok('videoId' in paused)
+  assert.equal(getVideoById(paused.videoId)!.original_censorship, null)
+  assert.equal(listVideoResources(other.id, paused.videoId)[0].edition, null)
+  const unaffected = importVideoLinkResourceRecord({
+    code: 'XYZ-323', libraryId: 1, target: { kind: 'new' }, resources: [link('active-UC.mp4')]
+  })
+  assert.ok('videoId' in unaffected)
+  assert.equal(getVideoById(unaffected.videoId)!.original_censorship, 'censored')
+  assert.equal(listVideoResources(1, unaffected.videoId)[0].edition, 'decensored')
+})
+
+it('uses the shared manual release when adding links across libraries and splitting a version', () => {
+  setupDb()
+  const code = 'FC2-PPV-1234567'
+  const link = (name: string) => ({
+    kind: 'direct' as const, locator: 'https://example.test/' + name, resourceKey: 'http:' + name,
+    sizeBytes: null, displayName: null
+  })
+  const added = importVideoLinkResourceRecord({
+    code, libraryId: 1, target: { kind: 'new' }, resources: [link('file-UC.mp4'), link('file.mp4')]
+  })
+  assert.ok('videoId' in added)
+  const { videoId } = added
+  assert.equal(getVideoById(videoId)!.original_censorship, null)
+  const rows = listVideoResources(1, videoId)
+  assert.deepEqual(rows.map(row => row.edition), [null, null])
+  assert.equal(rows.filter(row => row.is_primary).length, 1)
+  const versions = playbackDraft(rows)
+  savePlaybackPlan(getDb(), { libraryId: 1, videoId, original: 'censored', versions,
+    snapshot: playbackSnapshot(rows) })
+  const other = createMediaLibrary({ name: 'Other' })
+  importVideoLinkResourceRecord({
+    code, libraryId: other.id, target: { kind: 'existing', videoId },
+    resources: [link('new-C.mp4'), link('new-UC.mp4')]
+  })
+  const shared = listVideoResources(other.id, videoId)
+  assert.equal(shared.find(row => row.is_primary)!.edition, 'original')
+  const alternate = shared.find(row => !row.is_primary)!
+  assert.equal(alternate.edition, 'decensored')
+  const split = splitVideoResourceRecord(other.id, videoId, alternate.id)
+  assert.equal(getVideoById(split.videoId)!.original_censorship, 'censored')
+  assert.equal(listVideoResources(other.id, split.videoId)[0].edition, 'decensored')
+  assert.equal(listVideoResources(1, videoId).find(row => row.id === versions[0].parts[0].id)!.edition, null)
+})
 
 describe('videoRepo.scrapeStatus', () => {
   it('keeps personal edits independent of scrape status and imported metadata', () => {

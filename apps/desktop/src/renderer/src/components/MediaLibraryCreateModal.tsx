@@ -2,7 +2,8 @@ import MediaLibraryProductionField, { PersonalCleanupSwitch, PersonalLibraryOpti
 import TextInput from './TextInput'
 import RemoteRootPicker from '../pages/RemoteRootPicker'
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
-import { FolderPlus, X } from 'lucide-react'
+import { FileText, FolderPlus, ListFilter, SlidersHorizontal, Tags, X, type LucideIcon } from 'lucide-react'
+import { DEFAULT_EDITION_RECOGNITION } from '@shared/editionRecognition'
 import {
   MEDIA_LIBRARY_COLORS,
   mediaLibraryDefaultSorts,
@@ -20,11 +21,13 @@ import {
 import Button from './Button'
 import { AppFormChoiceGroup, AppFormField, AppFormSection } from './FormPrimitives'
 import IconButton from './IconButton'
-import { UI_ICON_SM } from './iconDefaults'
+import { UI_ICON_MD, UI_ICON_SM } from './iconDefaults'
 import Modal from './Modal'
 import { NavIcon } from './NavIcons'
 import SelectControl from './SelectControl'
+import EditionRecognitionSettings from './settings/EditionRecognitionSettings'
 import SettingsSwitchRow from './SettingsSwitchRow'
+import SettingsToggleList from './SettingsToggleList'
 import { useToast } from './Toast'
 import styles from './MediaLibraryCreateModal.module.css'
 
@@ -51,10 +54,14 @@ const CREATE_STEPS = ['基本信息', '根目录', '扫描配置', '首次扫描
 type CreateStep = 0 | 1 | 2 | 3
 type CreateErrorFocus = 'alert' | 'name' | 'scanInterval' | 'minDuration'
 
+function configSectionTitle(Icon: LucideIcon, title: string): JSX.Element {
+  return <span className={styles.configTitle}><Icon {...UI_ICON_MD} />{title}</span>
+}
+
 function stepForCreateError(message: string): CreateStep {
   if (/名称/.test(message)) return 0
   if (/根目录|路径|来源/.test(message)) return 1
-  if (/扫描|周期|时长|刮削|排序/.test(message)) return 2
+  if (/扫描|周期|时长|刮削|排序|白名单|厂商标识|版本标记|重复标记|独立标记/.test(message)) return 2
   return 3
 }
 
@@ -83,6 +90,7 @@ export default function MediaLibraryCreateModal({
   const nameRef = useRef<HTMLInputElement>(null)
   const stepHeadingRef = useRef<HTMLHeadingElement>(null)
   const errorRef = useRef<HTMLDivElement>(null)
+  const scanConfigRef = useRef<HTMLDivElement>(null)
   const scanIntervalRef = useRef<HTMLInputElement>(null)
   const minDurationRef = useRef<HTMLInputElement>(null)
   const steps = CREATE_STEPS
@@ -167,12 +175,21 @@ export default function MediaLibraryCreateModal({
         })
         return false
       }
+      // The tag editor retains rejected input locally until it is corrected or cleared.
+      const invalidRule = scanConfigRef.current?.querySelector<HTMLInputElement>('details input[aria-invalid="true"]')
+      if (invalidRule) {
+        const disclosure = invalidRule.closest('details')
+        if (disclosure) disclosure.open = true
+        invalidRule.focus()
+        return false
+      }
     }
     return true
   }
 
   const goToStep = (nextStep: CreateStep): void => {
     if (busy || nextStep > furthestStep) return
+    if (nextStep > step && !validateCurrentStep()) return
     setError(null)
     setStep(nextStep)
   }
@@ -422,10 +439,10 @@ export default function MediaLibraryCreateModal({
             ) : null}
 
             {step === 2 ? (
-              <div className={styles.configSections}>
-                <AppFormSection title="扫描行为" className={styles.scanOptions}>
+              <div className={styles.configSections} ref={scanConfigRef}>
+                <AppFormSection title={configSectionTitle(SlidersHorizontal, '扫描行为')}>
                   <div className={styles.fieldGrid}>
-                    <AppFormField label="自动扫描周期" hint="5–10080 分钟">
+                    <AppFormField className={styles.rangeField} label="自动扫描周期" hint="5–10080 分钟">
                       <TextInput
                         ref={scanIntervalRef}
                         density="workspace" className={styles.control}
@@ -446,7 +463,7 @@ export default function MediaLibraryCreateModal({
                         }
                       />
                     </AppFormField>
-                    <AppFormField label="导入最小时长" hint="0–1440 分钟">
+                    <AppFormField className={styles.rangeField} label="导入最小时长" hint="0–1440 分钟">
                       <TextInput
                         ref={minDurationRef}
                         density="workspace" className={styles.control}
@@ -468,14 +485,34 @@ export default function MediaLibraryCreateModal({
                       />
                     </AppFormField>
                   </div>
-                  <SettingsSwitchRow
-                    title="自动扫描"
-                    description="按周期扫描当前库的启用目录。"
-                    checked={draft.config.autoScanEnabled}
-                    disabled={busy}
-                    onChange={(value) => patchConfig('autoScanEnabled', value)}
-                  />
-                  {draft.productionType === 'personal' ? (
+                  <SettingsToggleList className={styles.scanSwitches}>
+                    <SettingsSwitchRow
+                      title="自动扫描"
+                      description="按周期扫描当前库的启用目录。"
+                      checked={draft.config.autoScanEnabled}
+                      disabled={busy}
+                      onChange={(value) => patchConfig('autoScanEnabled', value)}
+                    />
+                    {draft.productionType === 'studio' && (
+                      <>
+                        <SettingsSwitchRow
+                          title="同番号自动合并资源"
+                          description="扫描到同番号文件时直接加入现有影片成员。"
+                          checked={draft.config.autoMergeSameCodeResources}
+                          disabled={busy}
+                          onChange={(value) => patchConfig('autoMergeSameCodeResources', value)}
+                        />
+                        <SettingsSwitchRow
+                          title="清理无资源成员"
+                          description="安全清理后移除当前库内不再拥有资源的影片成员。"
+                          checked={draft.config.removeResourceLessMemberships}
+                          disabled={busy}
+                          onChange={(value) => patchConfig('removeResourceLessMemberships', value)}
+                        />
+                      </>
+                    )}
+                  </SettingsToggleList>
+                  {draft.productionType === 'personal' && (
                     <>
                       <PersonalLibraryOptions draft={draft} disabled={busy} remoteMode={remoteMode} onChange={patchDraft} />
                       <PersonalCleanupSwitch
@@ -484,24 +521,24 @@ export default function MediaLibraryCreateModal({
                         onChange={(value) => patchConfig('removeMissingPersonalResources', value)}
                       />
                     </>
-                  ) : <><SettingsSwitchRow
-                    title="同番号自动合并资源"
-                    description="扫描到同番号文件时直接加入现有影片成员。"
-                    checked={draft.config.autoMergeSameCodeResources}
-                    disabled={busy}
-                    onChange={(value) => patchConfig('autoMergeSameCodeResources', value)}
-                  />
-                  <SettingsSwitchRow
-                    title="清理无资源成员"
-                    description="安全清理后移除当前库内不再拥有资源的影片成员。"
-                    checked={draft.config.removeResourceLessMemberships}
-                    disabled={busy}
-                    onChange={(value) => patchConfig('removeResourceLessMemberships', value)}
-                  /></>}
+                  )}
                 </AppFormSection>
 
+                {draft.productionType === 'studio' && (
+                  <AppFormSection title={configSectionTitle(Tags, '版本识别')}>
+                    <EditionRecognitionSettings
+                      mode="create"
+                      config={draft.config}
+                      disabled={busy}
+                      onChangeOriginal={enabled => patchConfig('originalRecognitionEnabled', enabled)}
+                      onChangeRules={rules => patchConfig('editionRecognition', rules)}
+                      onChangePrefixes={prefixes => patchConfig('uncensoredPrefixes', prefixes)}
+                    />
+                  </AppFormSection>
+                )}
+
                 <AppFormSection
-                  title="本地元数据"
+                  title={configSectionTitle(FileText, '本地元数据')}
                   hint="只在资源首次发现时读取；不会持续同步相邻文件。"
                 >
                   <SettingsSwitchRow
@@ -515,7 +552,10 @@ export default function MediaLibraryCreateModal({
                   />
                 </AppFormSection>
 
-                <AppFormSection title={draft.productionType === 'personal' ? '列表默认值' : '刮削与列表默认值'} hint="创建后仍可在媒体库设置中调整。">
+                <AppFormSection
+                  title={configSectionTitle(ListFilter, draft.productionType === 'personal' ? '列表默认值' : '刮削与列表默认值')}
+                  hint="创建后仍可在媒体库设置中调整。"
+                >
                   <div className={styles.fieldGrid}>
                     {draft.productionType !== 'personal' && <><AppFormField label="默认影片刮削器">
                       <SelectControl
@@ -610,7 +650,13 @@ export default function MediaLibraryCreateModal({
                         : '关闭'}
                     </dd>
                   </div>
-                  {draft.productionType === 'personal' && (
+                  <div className={styles.summaryItem}>
+                    <dt className={styles.summaryLabel}>首页发现</dt>
+                    <dd className={styles.summaryValue}>
+                      {draft.config.includeInHomeDiscovery ? '参与' : '不参与'}
+                    </dd>
+                  </div>
+                  {draft.productionType === 'personal' ? (
                     <>
                       <div className={styles.summaryItem}>
                         <dt className={styles.summaryLabel}>自动补齐封面</dt>
@@ -621,13 +667,20 @@ export default function MediaLibraryCreateModal({
                         <dd className={styles.summaryValue}>{draft.config.removeMissingPersonalResources === false ? '关闭' : '开启'}</dd>
                       </div>
                     </>
+                  ) : (
+                    <>
+                      <div className={styles.summaryItem}>
+                        <dt className={styles.summaryLabel}>自动判断原片是否有码</dt>
+                        <dd className={styles.summaryValue}>{draft.config.originalRecognitionEnabled === false ? '关闭' : '开启'}</dd>
+                      </div>
+                      <div className={styles.summaryItem}>
+                        <dt className={styles.summaryLabel}>自动识别文件版本</dt>
+                        <dd className={styles.summaryValue}>
+                          {(draft.config.editionRecognition ?? DEFAULT_EDITION_RECOGNITION).enabled ? '开启' : '关闭'}
+                        </dd>
+                      </div>
+                    </>
                   )}
-                  <div className={styles.summaryItem}>
-                    <dt className={styles.summaryLabel}>首页发现</dt>
-                    <dd className={styles.summaryValue}>
-                      {draft.config.includeInHomeDiscovery ? '参与' : '不参与'}
-                    </dd>
-                  </div>
                 </dl>
                 <SettingsSwitchRow
                   title="创建后立即扫描"

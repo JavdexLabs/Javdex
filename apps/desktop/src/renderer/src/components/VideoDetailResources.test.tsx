@@ -171,6 +171,18 @@ describe('video detail resource actions', () => {
     })
   }
 
+  it('uppercases quality on resources and cover sources without changing names or raw values', async () => {
+    const { coverSources } = await import('./VideoCoverPicker')
+    const local = resource({ kind: 'local', quality: '4k hdr', display_name: 'sample.mp4', version_label: 'cut A' })
+    const link = resource({ id: 12, is_primary: 0, quality: '720p' })
+    renderResources([local, link])
+    for (const label of ['4K HDR', '720P']) {
+      assert.deepEqual(renderer!.root.findByProps({ title: label }).children, [label])
+    }
+    assert.equal(coverSources(video([local]))[0].label, 'cut A · 4K HDR · sample.mp4')
+    assert.equal(local.quality, '4k hdr')
+  })
+
   it('keeps version names separate from content, quality and VR badges', async () => {
     const { default: PlaybackVersions } = await import('./PlaybackVersions')
     const movie = video([
@@ -191,15 +203,15 @@ describe('video detail resource actions', () => {
     render('censored')
     assert.doesNotMatch(JSON.stringify(renderer!.toJSON()), /原始有码/)
     assert.deepEqual(row('版本 1').findByType('strong').children, ['版本 1'])
-    assert.deepEqual(badges('版本 1'), ['默认版本', '有码', '1080p'])
+    assert.deepEqual(badges('版本 1'), ['默认版本', '有码', '1080P'])
     assert.deepEqual(badges('剪辑版'), ['破解无码', '4K', 'VR'])
-    assert.deepEqual(badges('版本 3'), ['720p'])
+    assert.deepEqual(badges('版本 3'), ['720P'])
     render('uncensored')
     assert.doesNotMatch(JSON.stringify(renderer!.toJSON()), /原始无码/)
-    assert.deepEqual(badges('版本 1'), ['默认版本', '无码', '1080p'])
-    assert.deepEqual(badges('版本 3'), ['无码', '720p'])
+    assert.deepEqual(badges('版本 1'), ['默认版本', '无码', '1080P'])
+    assert.deepEqual(badges('版本 3'), ['无码', '720P'])
     render(null)
-    assert.deepEqual(badges('版本 1'), ['默认版本', '1080p'])
+    assert.deepEqual(badges('版本 1'), ['默认版本', '1080P'])
     assert.deepEqual(badges('剪辑版'), ['破解无码', '4K', 'VR'])
     render(null, true)
     assert.deepEqual(badges('剪辑版'), ['4K', 'VR'])
@@ -211,18 +223,21 @@ describe('video detail resource actions', () => {
       resource({ id: 1, version_key: 'a', part_number: 1, quality: '4K' }),
       resource({ id: 2, version_key: 'a', part_number: 2, quality: '720p', is_primary: 0 }),
       resource({ id: 3, version_key: 'b', part_number: 1, quality: '1080p', is_primary: 0 }),
-      resource({ id: 4, version_key: 'b', part_number: 2, is_primary: 0 })
+      resource({ id: 4, version_key: 'b', part_number: 2, is_primary: 0 }),
+      resource({ id: 5, version_key: 'c', part_number: 1, quality: '2160p', is_primary: 0 }),
+      resource({ id: 6, version_key: 'c', part_number: 2, quality: '2160P', is_primary: 0 })
     ])
     act(() => {
       renderer = TestRenderer.create(<PlaybackVersions video={movie} libraryId={1}
         onChange={() => undefined} onPlay={() => undefined} onDefault={() => undefined} />)
     })
-    const [full, partial] = renderer!.root.findAllByProps({ role: 'group' })
+    const [full, partial, same] = renderer!.root.findAllByProps({ role: 'group' })
     assert.equal(full.findAllByType('span').filter(s => s.children.includes('混合清晰度')).length, 1)
     assert.equal(partial.findAllByType('span').filter(s => s.children.includes('混合清晰度')).length, 0)
+    assert.equal(same.findAllByType('span').filter(s => s.children.includes('2160P')).length, 1)
     assert.deepEqual(actionLabels().filter(name => name.startsWith('播放 CD')),
-      ['播放 CD1', '播放 CD2', '播放 CD1', '播放 CD2'])
-    assert.doesNotMatch(JSON.stringify(renderer!.toJSON()), /4K|720p|1080p/)
+      ['播放 CD1', '播放 CD2', '播放 CD1', '播放 CD2', '播放 CD1', '播放 CD2'])
+    assert.doesNotMatch(JSON.stringify(renderer!.toJSON()), /4K|720p|1080p/i)
   })
 
   it('plays only the selected disc and flags gaps without offering a next-disc action', async () => {
@@ -295,6 +310,11 @@ describe('video detail resource actions', () => {
     assert.deepEqual(editions(), ['original', 'decensored'], 'reselecting the same status preserves existing hints')
     change('censored')
     assert.deepEqual(editions(), ['original', 'decensored'])
+    const field = fields('版本内容')[1]
+    assert.ok(React.Children.toArray(field.props.children).some(child =>
+      React.isValidElement<{ value: string }>(child) && child.props.value === 'leaked'))
+    act(() => field.props.onChange({ target: { value: 'leaked' } }))
+    assert.deepEqual(editions(), ['original', 'leaked'])
     change('uncensored')
     assert.deepEqual(editions(), ['original', 'original'])
     assert.ok(fields('版本内容').every(field => field.props.disabled))

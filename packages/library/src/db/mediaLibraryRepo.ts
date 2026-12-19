@@ -1,5 +1,10 @@
 import { personalCoversEnabled, setPersonalCovers } from './personalCoverSettings'
 import { personalCleanupColumn, setPersonalCleanup } from './personalCleanupSettings'
+import {
+  clearRecognitionOverrides, editionRecognitionColumn, originalRecognitionColumns,
+  parseEditionRecognition, parseUncensoredPrefixes, setRecognitionOverrides
+} from './editionRecognitionSettings'
+import { editionRecognitionSchema, uncensoredPrefixesSchema } from '@shared/editionRecognition'
 import { createHash } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import {
@@ -67,6 +72,9 @@ interface MediaLibraryConfigRow {
   auto_scan_interval_minutes: number
   min_import_duration_minutes: number
   use_filename_as_code: 0 | 1
+  edition_recognition: string | null
+  original_recognition_enabled: 0 | 1
+  uncensored_prefixes: string | null
   auto_merge_same_code_resources: 0 | 1
   auto_import_local_nfo: 0 | 1
   remove_missing_personal_resources: number | null
@@ -109,6 +117,9 @@ interface MediaLibrarySummaryRow {
   auto_scan_interval_minutes: number
   min_import_duration_minutes: number
   use_filename_as_code: 0 | 1
+  edition_recognition: string | null
+  original_recognition_enabled: 0 | 1
+  uncensored_prefixes: string | null
   auto_merge_same_code_resources: 0 | 1
   auto_import_local_nfo: 0 | 1
   remove_missing_personal_resources: number | null
@@ -169,6 +180,8 @@ const SUMMARY_SELECT_SQL = `
     config.auto_scan_interval_minutes,
     config.min_import_duration_minutes,
     config.use_filename_as_code,
+    ${editionRecognitionColumn},
+    ${originalRecognitionColumns},
     config.auto_merge_same_code_resources,
     config.auto_import_local_nfo,
     ${personalCleanupColumn},
@@ -269,6 +282,20 @@ function normalizeScraper(value: string | null): string | null {
 function normalizeConfigPatch(input: MediaLibraryConfigPatch): MediaLibraryConfigPatch {
   const patch: MediaLibraryConfigPatch = {}
 
+  if (input.originalRecognitionEnabled !== undefined) {
+    if (typeof input.originalRecognitionEnabled !== 'boolean') validationError('有码或无码识别开关必须是布尔值。')
+    patch.originalRecognitionEnabled = input.originalRecognitionEnabled
+  }
+  if (input.uncensoredPrefixes !== undefined) {
+    const prefixes = uncensoredPrefixesSchema.safeParse(input.uncensoredPrefixes)
+    if (!prefixes.success) validationError(prefixes.error.issues[0].message)
+    patch.uncensoredPrefixes = prefixes.data
+  }
+  if (input.editionRecognition !== undefined) {
+    const rules = editionRecognitionSchema.safeParse(input.editionRecognition)
+    if (!rules.success) validationError(rules.error.issues[0].message)
+    patch.editionRecognition = rules.data
+  }
   if (input.autoScanEnabled !== undefined) {
     if (typeof input.autoScanEnabled !== 'boolean') validationError('自动扫描开关必须是布尔值。')
     patch.autoScanEnabled = input.autoScanEnabled
@@ -400,6 +427,11 @@ function hydrateConfig(row: MediaLibraryConfigRow): MediaLibraryConfig {
     autoScanIntervalMinutes: row.auto_scan_interval_minutes,
     minImportDurationMinutes: row.min_import_duration_minutes,
     useFilenameAsCode: Boolean(row.use_filename_as_code),
+    ...(row.edition_recognition == null ? {} : {
+      editionRecognition: parseEditionRecognition(row.edition_recognition),
+      originalRecognitionEnabled: Boolean(row.original_recognition_enabled),
+      uncensoredPrefixes: parseUncensoredPrefixes(row.uncensored_prefixes)
+    }),
     autoMergeSameCodeResources: Boolean(row.auto_merge_same_code_resources),
     autoImportLocalNfo: Boolean(row.auto_import_local_nfo),
     ...(row.remove_missing_personal_resources == null ? {} : {
@@ -450,6 +482,9 @@ function hydrateSummary(row: MediaLibrarySummaryRow): MediaLibrarySummary {
       auto_scan_interval_minutes: row.auto_scan_interval_minutes,
       min_import_duration_minutes: row.min_import_duration_minutes,
       use_filename_as_code: row.use_filename_as_code,
+      edition_recognition: row.edition_recognition,
+      original_recognition_enabled: row.original_recognition_enabled,
+      uncensored_prefixes: row.uncensored_prefixes,
       auto_merge_same_code_resources: row.auto_merge_same_code_resources,
       auto_import_local_nfo: row.auto_import_local_nfo,
       remove_missing_personal_resources: row.remove_missing_personal_resources,
@@ -509,7 +544,7 @@ function requireActiveLibrary(row: MediaLibraryRow): void {
 
 function getConfigRow(database: Database.Database, libraryId: number): MediaLibraryConfigRow | null {
   return (
-    (database.prepare(`SELECT config.*, ${personalCleanupColumn}
+    (database.prepare(`SELECT config.*, ${personalCleanupColumn}, ${editionRecognitionColumn}, ${originalRecognitionColumns}
       FROM media_library_configs config JOIN media_libraries library ON library.id=config.library_id
       WHERE config.library_id = ?`).get(libraryId) as
       | MediaLibraryConfigRow
@@ -994,6 +1029,13 @@ export function getMediaLibraryDetail(libraryId: number): MediaLibraryDetail | n
   }
 }
 
+function assertNoStudioRecognition(config: MediaLibraryConfigPatch): void {
+  if (config.originalRecognitionEnabled !== undefined || config.uncensoredPrefixes !== undefined ||
+      config.editionRecognition !== undefined) {
+    validationError('个人拍摄库不支持原片和文件版本识别。')
+  }
+}
+
 function personalDefaults(config: MediaLibraryConfigValues): MediaLibraryConfigValues {
   return {
     ...config, useFilenameAsCode: false, autoMergeSameCodeResources: false,
@@ -1011,6 +1053,7 @@ export function createMediaLibrary(input: CreateMediaLibraryInput, deviceId?: st
   if (!includesValue(MEDIA_LIBRARY_COLORS, color)) validationError('媒体库颜色无效。')
   const production = input.productionType ?? 'studio'
   if (production !== 'personal' && production !== 'studio') validationError('媒体库类型无效。')
+  if (production === 'personal' && input.config) assertNoStudioRecognition(input.config)
   const config = production === 'personal'
     ? personalDefaults(normalizeConfigValues({ minImportDurationMinutes: 0, ...input.config }))
     : normalizeConfigValues(input.config)
@@ -1045,6 +1088,7 @@ export function createMediaLibrary(input: CreateMediaLibraryInput, deviceId?: st
       setPersonalCovers(database, id, true, deviceId)
     }
     insertConfig(database, id, config)
+    if (production === 'studio') setRecognitionOverrides(database, id, config)
     if (production === 'personal' && config.removeMissingPersonalResources === false) setPersonalCleanup(database, id, false)
     for (const root of preparedRoots) {
       if (includesValue(MANAGED_ROOT_STATES, root.state)) assertRootAvailable(database, root)
@@ -1108,6 +1152,7 @@ export function updateMediaLibrary(input: {
       updates.push('production_type = @production')
       parameters.production = type
       setPersonalCleanup(database, input.libraryId, true)
+      clearRecognitionOverrides(database, input.libraryId)
       database.prepare(`UPDATE media_library_configs SET min_import_duration_minutes=?, use_filename_as_code=0,
         auto_merge_same_code_resources=?,auto_import_local_nfo=1,remove_resource_less_memberships=0,
         default_video_scraper=NULL,default_sort_by=CASE WHEN default_sort_by='code' THEN 'add_time' ELSE default_sort_by END,
@@ -1185,7 +1230,10 @@ export function updateMediaLibraryConfig(input: {
       includeInHomeDiscovery:
         patch.includeInHomeDiscovery ?? Boolean(currentRow.include_in_home_discovery)
     }
-    if (library.production_type === 'personal') Object.assign(next, personalDefaults(next))
+    if (library.production_type === 'personal') {
+      assertNoStudioRecognition(patch)
+      Object.assign(next, personalDefaults(next))
+    }
     const info = database
       .prepare(
         `UPDATE media_library_configs
@@ -1224,6 +1272,7 @@ export function updateMediaLibraryConfig(input: {
         '媒体库配置已被其他操作更新，请刷新后重试。'
       )
     }
+    if (library.production_type === 'studio') setRecognitionOverrides(database, input.libraryId, patch)
     if (library.production_type === 'personal' && patch.removeMissingPersonalResources !== undefined) {
       setPersonalCleanup(database, input.libraryId, patch.removeMissingPersonalResources)
     }
@@ -2001,6 +2050,7 @@ export function deleteMediaLibrary(input: {
         .run(input.libraryId)
       setPersonalCovers(database, input.libraryId, false)
       setPersonalCleanup(database, input.libraryId, true)
+      clearRecognitionOverrides(database, input.libraryId)
       database.prepare('DELETE FROM video_resources WHERE library_id = ?').run(input.libraryId)
       database
         .prepare('DELETE FROM library_unrecognized_files WHERE library_id = ?')

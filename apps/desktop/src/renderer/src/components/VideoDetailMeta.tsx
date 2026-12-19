@@ -26,7 +26,7 @@ import {
 } from '../listView/listNavigation'
 import { useEscapeKey } from '../hooks/useEscapeKey'
 import { isDismissExemptPortaledTarget } from '../lib/dismissLayerGuards'
-import { canMoveResourceIndividually, formatFileSize, VIDEO_RESOURCE_KIND_LABELS } from './videoResourcePresentation'
+import { canMoveResourceIndividually, formatFileSize, formatVideoQuality, VIDEO_RESOURCE_KIND_LABELS } from './videoResourcePresentation'
 import ScrapeStatusBadge from './ScrapeStatusBadge'
 import styles from './VideoDetailMeta.module.css'
 import SubtitleTasksModal from '../playback/SubtitleTasksModal'
@@ -224,10 +224,11 @@ function useResourceDetailMenu() {
 }
 
 function ResourceBadges({ resource }: { resource: VideoResourceDetail }) {
+  const quality = formatVideoQuality(resource.quality)
   return (
     <>
       {resource.part_number && <span className={styles.badge}>CD{resource.part_number}</span>}
-      {resource.quality && <span className={styles.badge} title={resource.quality}>{resource.quality}</span>}
+      {quality && <span className={styles.badge} title={quality}>{quality}</span>}
       {!!resource.is_missing && <span className={styles.badge} data-tone="warning">文件缺失</span>}
     </>
   )

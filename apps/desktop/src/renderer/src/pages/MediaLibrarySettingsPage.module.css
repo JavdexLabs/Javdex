@@ -152,15 +152,11 @@
   box-shadow: var(--shadow-sheet, none);
 }
 
-.importPanel {
+.panelStack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: var(--form-field-gap);
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
 }
 
 .importWorkspace {
@@ -179,14 +175,14 @@
 .scanSettingsPanel {
   display: flex;
   min-width: 0;
-  padding: 12px;
+  padding: var(--form-field-gap);
   overflow: hidden;
   flex-direction: column;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sheet, var(--radius-md));
   background: var(--surface-sheet, color-mix(in srgb, var(--surface-control) 38%, transparent));
   box-shadow: var(--shadow-sheet, none);
-  gap: 12px;
+  gap: var(--form-field-gap);
 }
 
 .textControl {
@@ -296,7 +292,6 @@
 }
 
 .sourcePanelHead,
-.scanSettingsPanelHead,
 .scanPanelHead {
   display: flex;
   align-items: flex-start;
@@ -326,6 +321,10 @@
   display: grid;
   min-width: 0;
   gap: 3px;
+}
+
+.scanSettingsPanelTitle > div {
+  align-self: center;
 }
 
 .sourcePanelTitle h4,
@@ -895,7 +894,6 @@
   }
 
   .sourcePanelHead,
-  .scanSettingsPanelHead,
   .scanPanelHead,
   .scanMessageRow,
   .scanAutoInterval {

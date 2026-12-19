@@ -1,4 +1,4 @@
-import { inferPlaybackVersions } from './playbackVersions'
+import { createScanPlaybackClassifier, inferPlaybackVersions, insertVideoWithDefaults } from './playbackVersions'
 import type Database from 'better-sqlite3'
 import type {
   PendingScanGroup,
@@ -714,6 +714,7 @@ export function resolvePendingScanGroup(
     const rawResourcesById = new Map(resourceRows.map((resource) => [resource.id, resource]))
     const existingVideoIds: number[] = []
     const createdVideoIds: number[] = []
+    const classifier = createScanPlaybackClassifier(database, libraryId)
 
     for (const assignments of assignmentsByTarget.values()) {
       const target = assignments[0].target
@@ -737,11 +738,7 @@ export function resolvePendingScanGroup(
           .get(libraryId, videoId) as { id: number } | undefined
         existingPrimaryResourceId = primary?.id ?? null
       } else {
-        videoId = Number(
-          database
-            .prepare('INSERT INTO videos (code, scraped_status) VALUES (?, 0)')
-            .run(group.normalized_code).lastInsertRowid
-        )
+        videoId = insertVideoWithDefaults(database, libraryId, group.normalized_code, null, classifier.originalRecognition)
         createdVideoIds.push(videoId)
         const assignedResources = assignments.map(
           (assignment) => resourcesById.get(assignment.resourceId)!
@@ -774,7 +771,7 @@ export function resolvePendingScanGroup(
             locator: raw.target_locator,
             displayName: resource.displayName,
             isPrimary
-          })
+          }, classifier.rules)
         } else {
           insertedResourceId = insertLocalVideoResource({
             libraryId,
@@ -786,11 +783,12 @@ export function resolvePendingScanGroup(
             fileMtimeMs: resource.fileMtimeMs,
             displayName: resource.displayName,
             isPrimary
-          })
+          }, classifier.rules)
         }
         if (insertedResourceId == null) {
           validationError('待确认资源已被其它影片或媒体库占用。')
         }
+        if (target.kind === 'existing') classifier.resource(videoId, insertedResourceId)
       }
 
       if (target.kind === 'existing' && existingPrimaryResourceId == null) {

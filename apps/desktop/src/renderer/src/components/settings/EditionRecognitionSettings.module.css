@@ -1,0 +1,30 @@
+.rules {
+  min-width: 0;
+
+  --settings-switch-row-pad-x: 0px;
+}
+
+.group,
+.options {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.disclosure {
+  scroll-margin-block-start: var(--control-h-lg);
+}
+
+.fallback {
+  min-width: 10em;
+}
+
+.editorActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--form-label-gap);
+}
+
+.warning {
+  color: var(--danger);
+}

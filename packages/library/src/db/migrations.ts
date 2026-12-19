@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3'
 import { upgradePlaybackVersions } from './playbackVersions'
+import { migrateSharedRecognitionSettings } from './editionRecognitionSettings'
 import { ensureDefaultExternalRating } from './externalRatings'
 import { normalizeActressName } from './actressNameNormalization'
 import { normalizeClassificationName } from '@shared/classificationNameNormalization'
@@ -1661,6 +1662,7 @@ export function migrateDatabase(database: Database.Database): void {
         migration.migrate(database)
         database.pragma(`user_version = ${next}`)
       }
+      if (tableExists(database, 'catalog_settings')) migrateSharedRecognitionSettings(database)
       const foreignKeyViolations = database.pragma('foreign_key_check') as Array<{
         table: string
         rowid: number | null

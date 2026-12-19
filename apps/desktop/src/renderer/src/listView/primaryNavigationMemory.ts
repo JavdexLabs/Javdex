@@ -21,6 +21,8 @@ const LIBRARY_SEARCH_KEYS = [
     LIST_PARAM.status,
     LIST_PARAM.year,
     LIST_PARAM.resources,
+    LIST_PARAM.censorship,
+    LIST_PARAM.edition,
     LIST_PARAM.playback,
     LIST_PARAM.pending
 ] as const

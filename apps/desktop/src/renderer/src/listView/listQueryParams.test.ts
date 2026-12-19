@@ -11,6 +11,40 @@ import {
 } from './listQueryParams'
 
 describe('library resource filter URL contract', () => {
+  it('restores the old combined playback filter under the corresponding field', () => {
+    for (const [old, key] of [
+      ['leaked', 'edition'], ['decensored', 'edition'], ['original', 'edition'],
+      ['censored', 'censorship'], ['uncensored', 'censorship'], ['vr', 'playback']
+    ] as const) {
+      const before = new URLSearchParams({ playback: old })
+      const params = canonicalizeLibrarySearchParams(before)
+      assert.deepEqual([...params], [[key, old]])
+      assert.equal(libraryVideoQueryFromSearchParams(params)[key], old)
+      assert.equal(libraryQueryHash(before), libraryQueryHash(params))
+      assert.equal(isDefaultLibraryParams(params), false)
+    }
+    const explicit = canonicalizeLibrarySearchParams(new URLSearchParams('edition=original&playback=leaked'))
+    assert.equal(explicit.toString(), 'edition=original')
+  })
+
+  it('keeps type, edition and playback feature independent in the list and scroll cache', () => {
+    const params = new URLSearchParams('censorship=censored&edition=leaked&playback=flat')
+    const query = libraryVideoQueryFromSearchParams(params)
+    assert.equal(query.censorship, 'censored')
+    assert.equal(query.edition, 'leaked')
+    assert.equal(query.playback, 'flat')
+    for (const key of ['censorship', 'edition', 'playback']) {
+      const rest = new URLSearchParams(params)
+      rest.delete(key)
+      assert.notEqual(libraryQueryHash(rest), libraryQueryHash(params))
+    }
+    const unmarked = new URLSearchParams('censorship=unmarked&edition=unmarked&playback=unknown')
+    assert.equal(canonicalizeLibrarySearchParams(unmarked).toString(), 'censorship=unmarked')
+    assert.equal(isDefaultLibraryParams(unmarked), false)
+    assert.equal(canonicalizeLibrarySearchParams(params, true).toString(), 'playback=flat')
+    assert.equal(canonicalizeLibrarySearchParams(new URLSearchParams('playback=original&q=ab'), true).toString(), 'q=ab')
+  })
+
   it('preserves external rating sorting in shared URLs', () => {
     const params = canonicalizeLibrarySearchParams(new URLSearchParams('sort=external_rating&dir=asc'))
     const query = libraryVideoQueryFromSearchParams(params)

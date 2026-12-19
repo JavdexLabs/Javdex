@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import type { MediaLibraryDetail } from '@shared/mediaLibraryTypes'
+import { DEFAULT_MEDIA_LIBRARY_CONFIG, type MediaLibraryDetail } from '@shared/mediaLibraryTypes'
+import { DEFAULT_EDITION_RECOGNITION } from '@shared/editionRecognition'
 import {
   buildMediaLibraryConfigPatch,
   buildCreateMediaLibraryInput,
@@ -53,6 +54,39 @@ const library: MediaLibraryDetail = {
 }
 
 describe('media-library settings state', () => {
+  it('saves the library switch independently of the prefixes and file edition settings', () => {
+    const config = { ...library.config, editionRecognition: DEFAULT_EDITION_RECOGNITION,
+      originalRecognitionEnabled: true, uncensoredPrefixes: ['ABC'] }
+    const draft = configDraftFromLibrary(structuredClone(config))
+    draft.originalRecognitionEnabled = false
+    assert.deepEqual(buildMediaLibraryConfigPatch(config, draft), { originalRecognitionEnabled: false })
+    draft.uncensoredPrefixes!.push('XYZ')
+    assert.deepEqual(buildMediaLibraryConfigPatch(config, draft, ['originalRecognitionEnabled']), {
+      originalRecognitionEnabled: false
+    })
+  })
+
+  it('only submits edition settings when the rules actually changed', () => {
+    const config = { ...library.config, editionRecognition: DEFAULT_EDITION_RECOGNITION }
+    const draft = configDraftFromLibrary(structuredClone(config))
+    assert.equal(buildMediaLibraryConfigPatch(config, draft), null)
+    draft.editionRecognition!.leakedTags.push('LX')
+    assert.deepEqual(buildMediaLibraryConfigPatch(config, draft), { editionRecognition: draft.editionRecognition })
+  })
+
+  it('omits studio recognition when switching to personal without discarding the draft', () => {
+    const draft = { ...createMediaLibraryDraft(), name: '新媒体库' }
+    draft.config.originalRecognitionEnabled = false
+    draft.config.uncensoredPrefixes = ['ABC']
+    draft.config.editionRecognition = { ...DEFAULT_EDITION_RECOGNITION, enabled: false }
+    const personal = { ...draft, productionType: 'personal' as const }
+    for (const input of [buildCreateMediaLibraryInput(personal), buildCreateMediaLibraryInput(personal, [])]) {
+      assert.deepEqual(input.config, DEFAULT_MEDIA_LIBRARY_CONFIG)
+    }
+    assert.deepEqual(buildCreateMediaLibraryInput(draft).config, draft.config)
+    assert.deepEqual(draft.config.uncensoredPrefixes, ['ABC'])
+  })
+
   it('defaults to automatic covers for personal libraries and submits explicit opt-outs locally and remotely', () => {
     const draft = { ...createMediaLibraryDraft(), name: '个人', productionType: 'personal' as const }
     const remoteRoots = [{ mountSelectionId: 'media' }]

@@ -1,8 +1,8 @@
-import { playbackFilterLabels } from '../listView/listQueryParams'
 import { useEffect, useRef, type RefObject } from 'react'
 import type { VideoPendingScrapeFilter, VideoQuery, VideoResourceFilter } from '@shared/videoTypes'
 import type { ScrapedStatus } from '@shared/commonTypes'
 import { InteractionLayerOwner, useInteractionLayer } from '../interaction/useInteractionLayer'
+import { libraryPlaybackFields, playbackFilterLabels } from '../listView/listQueryParams'
 import SelectControl from './SelectControl'
 import TextInput from './TextInput'
 import TagFilter from './TagFilter'
@@ -11,6 +11,8 @@ import VideoResourceFilterFieldset from './VideoResourceFilterFieldset'
 import styles from './LibraryFilterPopover.module.css'
 
 export interface LibraryFilterState {
+  censorship?: VideoQuery['censorship'] | 'all'
+  edition?: VideoQuery['edition'] | 'all'
   playback?: VideoQuery['playback'] | 'all'
   status: ScrapedStatus | 'all'
   pendingScrape: VideoPendingScrapeFilter
@@ -68,17 +70,33 @@ export default function LibraryFilterPopover({
     <FilterPanelShell panelRef={panelRef} role="dialog" aria-label="筛选">
       <FilterPanelContent onReset={onReset} onClose={onClose}>
       <FilterFields>
-        <FilterField label="影片与版本">
+        {libraryPlaybackFields.map(({ key, label, options }) => {
+          if (personal && key !== 'playback') return null
+          return (
+            <FilterField key={key} label={label}>
+              <SelectControl
+                aria-label={label}
+                variant="filter"
+                value={state[key] ?? 'all'}
+                onChange={(event) => onChange({ [key]: event.target.value })}
+              >
+                <option value="all">全部</option>
+                {options.map(value => (
+                  <option key={value} value={value}>{playbackFilterLabels[value]}</option>
+                ))}
+              </SelectControl>
+            </FilterField>
+          )
+        })}
+        <FilterField label="年份">
           <SelectControl
-            aria-label="影片与版本"
             variant="filter"
-            menuMinWidth={164}
-            value={state.playback ?? 'all'}
-            onChange={(e) => onChange({ playback: e.target.value as LibraryFilterState['playback'] })}
+            value={String(state.year)}
+            onChange={(e) => onChange({ year: e.target.value === 'all' ? 'all' : Number(e.target.value) })}
           >
             <option value="all">全部</option>
-            {Object.entries(playbackFilterLabels).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
+            {years.map((y) => (
+              <option key={y} value={y}>{y}</option>
             ))}
           </SelectControl>
         </FilterField>
@@ -115,34 +133,15 @@ export default function LibraryFilterPopover({
           </SelectControl>
         </FilterField>
 
-        </>}
-        <FilterField label="年份">
-          <SelectControl
-            variant="filter"
-            value={String(state.year)}
-            onChange={(e) =>
-              onChange({
-                year: e.target.value === 'all' ? 'all' : Number(e.target.value)
-              })
-            }
-          >
-            <option value="all">全部</option>
-            {years.map((y) => (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            ))}
-          </SelectControl>
-        </FilterField>
-
-        {!personal && <FilterField label="番号系列" wide>
+        <FilterField label="番号系列" wide>
           <TextInput
             variant="filter"
             placeholder="输入系列前缀"
             value={state.codePrefix}
             onChange={(e) => onChange({ codePrefix: e.target.value.toUpperCase() })}
           />
-        </FilterField>}
+        </FilterField>
+        </>}
       </FilterFields>
 
       <VideoResourceFilterFieldset

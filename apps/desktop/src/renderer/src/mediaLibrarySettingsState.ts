@@ -54,6 +54,12 @@ export function buildCreateMediaLibraryInput(
     ...draft.config,
     defaultVideoScraper: draft.config.defaultVideoScraper?.trim() || null
   }
+  // Keep the studio draft if the user goes back and switches types again.
+  if (draft.productionType === 'personal') {
+    delete config.originalRecognitionEnabled
+    delete config.uncensoredPrefixes
+    delete config.editionRecognition
+  }
   validateMediaLibraryConfigValues(config)
   return {
     name,
@@ -73,6 +79,9 @@ export const MEDIA_LIBRARY_CONFIG_KEYS = [
   'autoMergeSameCodeResources',
   'autoImportLocalNfo',
   'useFilenameAsCode',
+  'editionRecognition',
+  'originalRecognitionEnabled',
+  'uncensoredPrefixes',
   'removeMissingPersonalResources',
   'removeResourceLessMemberships',
   'defaultVideoScraper',
@@ -138,6 +147,8 @@ export function buildMediaLibraryConfigPatch(
   }
   const patch: MediaLibraryConfigPatch = {}
   for (const key of keys) {
+    if ((key === 'editionRecognition' || key === 'uncensoredPrefixes') &&
+        JSON.stringify(normalized[key]) === JSON.stringify(config[key])) continue
     if (normalized[key] !== config[key]) {
       Object.assign(patch, { [key]: normalized[key] })
     }

@@ -30,6 +30,7 @@ import { playbackSnapshot, playbackDraft, groupPlayback } from '@shared/playback
 import { createLibraryLocalNfoScanService } from '@library/nfo/libraryLocalNfoScanService'
 import { ensureCatalogIdentity } from '@library/catalog/catalogIdentity'
 import { scanFolders } from './scanner'
+import { DEFAULT_EDITION_RECOGNITION, type EditionRecognition } from '@shared/editionRecognition'
 
 const previous = process.env.JAVDEX_TEST_USER_DATA
 let directory: string
@@ -124,7 +125,8 @@ it('keeps existing quality independent of filename conflicts, manual grouping an
   const row = () => listVideoResources(libraryId, videoId)[0]
   const original = row()
   assert.equal(original.quality, '720p')
-  assert.equal(original.edition, 'decensored')
+  assert.equal(original.edition, null)
+  assert.deepEqual(db.prepare('SELECT original_censorship FROM videos WHERE id=?').get(videoId), { original_censorship: null })
   assert.equal(original.projection, 'vr')
 
   // An existing ungrouped resource with a conflicting file hint must also survive upgrade inference.
@@ -574,8 +576,10 @@ it('uses the ordinary code scanner in studio libraries and filters by edition in
   assert.equal(videos().length, 1)
   const detail = repo.get(scope, videoId)!
   assert.equal(detail.code, 'ABC-111')
+  assert.equal(detail.original_censorship, 'censored')
+  assert.ok(detail.resources.every(row => row.edition === 'original'))
   assert.equal(groupPlayback(detail.resources).length, 2)
-  for (const playback of ['multiple', 'vr', 'multipart'] as const) {
+  for (const playback of ['censored', 'original', 'multiple', 'vr', 'multipart'] as const) {
     assert.equal(repo.list(scope, { playback }).total, 1)
     assert.equal(repo.list({ kind: 'library', libraryId: 1 }, { playback }).total, 0)
   }
@@ -583,6 +587,303 @@ it('uses the ordinary code scanner in studio libraries and filters by edition in
   assert.equal(repo.list(scope, { playback: 'vr' }).items[0].version_count, 2)
   await scan()
   assert.equal(videos().length, 1)
+})
+
+it('classifies each studio version only once and preserves a manual clear across scans and new resources', async () => {
+  const { libraryId, library, mount, videos } = fixture()
+  updateMediaLibrary({ libraryId, expectedRevision: library.revision, patch: { productionType: 'studio' } })
+  const scan = () => scanFolders({ libraryId, runId: randomUUID(), roots: library.roots }, undefined, {
+    autoMergeSameCodeResources: true, autoImportLocalNfo: false, minImportDurationSeconds: null,
+    readDurationSeconds: async () => 60
+  })
+  const write = (file: string, content = 'clip') => fs.writeFileSync(path.join(mount, file), content)
+  write('XYZ-999-C.strm', 'https://example.test/wrong-UC.mp4')
+  write('XYZ-999-UC-CD1-4K-VR.mp4')
+  write('heyzo_hd_1234-UC.strm', 'https://example.test/clip.mp4')
+  write('1pondo_010117_001.mp4')
+  write('caribpr-010117-001.mp4')
+  write('FC2_PPV_1234567-UC.mp4')
+  write('fc2-1234567-破解.strm', 'https://example.test/file-UC.mp4')
+  await scan()
+  const repo = createScopedVideoCatalogRepo()
+  const scope = { kind: 'library' as const, libraryId }
+  const get = (code: string) => repo.get(scope, videos().find(v => v.code === code)!.id)!
+  assert.equal(videos().length, 5)
+  const checkFc2 = () => {
+    const fc2 = get('FC2-1234567')
+    assert.equal(fc2.original_censorship, null)
+    assert.deepEqual(fc2.resources.map(r => r.edition), [null, null])
+  }
+  checkFc2()
+  for (const code of ['HEYZO-1234', '010117_001-1PON', '010117_001-CARIBPR']) {
+    const detail = get(code)
+    assert.equal(detail.original_censorship, 'uncensored')
+    assert.equal(detail.resources[0].edition, 'original')
+  }
+  assert.equal(repo.list(scope, { playback: 'uncensored' }).total, 3)
+  assert.equal(repo.list(scope, { playback: 'decensored' }).total, 1)
+  assert.deepEqual(repo.list(scope, { censorship: 'unmarked' }).items.map(row => row.code), ['FC2-1234567'])
+  assert.equal(repo.list(scope, { censorship: 'unmarked', edition: 'original' }).total, 0)
+  assert.equal(repo.list(scope, { censorship: 'censored', edition: 'decensored', playback: 'vr' }).total, 1)
+  write('XYZ-999-UC-CD2-4K-VR.mp4')
+  await scan()
+  checkFc2()
+  const movie = get('XYZ-999')
+  assert.equal(movie.original_censorship, 'censored')
+  const versions = playbackDraft(movie.resources)
+  const discs = versions.find(version => version.parts.length === 2)!
+  assert.equal(discs.edition, 'decensored')
+  assert.equal(discs.projection, 'vr')
+  assert.deepEqual(discs.parts.map(part => [part.number, part.quality]), [[1, '4K'], [2, '4K']])
+  assert.equal(versions.find(version => version !== discs)!.edition, 'original')
+  for (const version of versions) version.edition = null
+  savePlaybackPlan(getDb(), {
+    libraryId, videoId: movie.id, original: null, versions,
+    snapshot: playbackSnapshot(movie.resources, movie.original_censorship)
+  })
+  write('XYZ-999-UC.strm', 'https://example.test/new.mp4')
+  await scan()
+  const cleared = get('XYZ-999')
+  assert.equal(cleared.original_censorship, null)
+  assert.equal(cleared.resources.length, 4)
+  assert.ok(cleared.resources.every(row => row.edition == null))
+  assert.equal(repo.list(scope, { playback: 'decensored' }).total, 0)
+})
+
+it('can pause release recognition without losing the list or stopping edition detection for known releases', async () => {
+  const { libraryId, library, mount, scan } = fixture()
+  updateMediaLibrary({ libraryId, expectedRevision: library.revision, patch: { productionType: 'studio' } })
+  const setEnabled = (originalRecognitionEnabled: boolean) => updateMediaLibraryConfig({
+    libraryId, expectedRevision: getMediaLibraryDetail(libraryId)!.config.revision, patch: { originalRecognitionEnabled }
+  })
+  const labels = () => getDb().prepare(`SELECT v.code, v.original_censorship, r.edition
+    FROM videos v JOIN video_resources r ON r.video_id=v.id WHERE r.library_id=? ORDER BY v.code`).raw().all(libraryId)
+  fs.writeFileSync(path.join(mount, 'ABC-123-UC.mp4'), 'clip')
+  await scan()
+  assert.deepEqual(labels(), [['ABC-123', 'censored', 'decensored']])
+  setEnabled(false)
+  assert.equal(getMediaLibraryDetail(1)!.config.originalRecognitionEnabled, true)
+  getDb().exec('UPDATE video_resources SET edition=NULL')
+  fs.writeFileSync(path.join(mount, 'HEYZO-1234.mp4'), 'clip')
+  fs.writeFileSync(path.join(mount, 'XYZ-456-LEAK.strm'), 'https://example.test/other.mp4')
+  const paused = [['ABC-123', 'censored', 'decensored'], ['HEYZO-1234', null, null], ['XYZ-456', null, null]]
+  await scan()
+  assert.deepEqual(labels(), paused)
+  await scan()
+  assert.deepEqual(labels(), paused)
+  setEnabled(true)
+  assert.deepEqual(labels(), paused)
+  await scan()
+  assert.deepEqual(labels(), [
+    ['ABC-123', 'censored', 'decensored'], ['HEYZO-1234', 'uncensored', 'original'], ['XYZ-456', 'censored', 'leaked']
+  ])
+})
+
+it('uses the target library settings on import and rescan without rewriting a saved release or a manual clear', async () => {
+  const { libraryId, library, mount, scan } = fixture()
+  updateMediaLibrary({ libraryId, expectedRevision: library.revision, patch: { productionType: 'studio' } })
+  const setPrefixes = (uncensoredPrefixes: string[]) => updateMediaLibraryConfig({
+    libraryId, expectedRevision: getMediaLibraryDetail(libraryId)!.config.revision, patch: { uncensoredPrefixes }
+  })
+  setPrefixes(['ABC', 'XYZ', '1PON'])
+  for (const name of ['ABC-123-UC.mp4', 'heyzo_hd_1234-UC.mp4', '1pondo_010117_001.mp4', 'FC2-1234567-U.mp4']) {
+    fs.writeFileSync(path.join(mount, name), 'clip')
+  }
+  fs.writeFileSync(path.join(mount, 'XYZ-456-LEAK.strm'), 'https://example.test/other.mp4')
+  const labels = () => getDb().prepare(`SELECT v.code, v.original_censorship, r.edition
+    FROM videos v JOIN video_resources r ON r.video_id=v.id WHERE r.library_id=? ORDER BY v.code`).raw().all(libraryId)
+  await scan()
+  const initial = [
+    ['010117_001-1PON', 'uncensored', 'original'], ['ABC-123', 'uncensored', 'original'],
+    ['FC2-1234567', null, null], ['HEYZO-1234', 'censored', 'decensored'], ['XYZ-456', 'uncensored', 'original']
+  ]
+  assert.deepEqual(labels(), initial)
+  setPrefixes([])
+  assert.deepEqual(labels(), initial)
+  await scan()
+  assert.deepEqual(labels(), initial)
+  getDb().exec(`UPDATE videos SET original_censorship=NULL WHERE code IN ('ABC-123','XYZ-456');
+    UPDATE video_resources SET edition=NULL, grouping_locked=(video_id IN (SELECT id FROM videos WHERE code='XYZ-456'))
+    WHERE video_id IN (SELECT id FROM videos WHERE code IN ('ABC-123','XYZ-456'))`)
+  await scan()
+  assert.deepEqual(labels(), [initial[0], ['ABC-123', 'censored', 'decensored'], initial[2], initial[3], ['XYZ-456', null, null]])
+})
+
+it('preserves the version edition when an earlier disc arrives after a marker change', async () => {
+  const { libraryId, library, mount, videos } = fixture()
+  updateMediaLibrary({ libraryId, expectedRevision: library.revision, patch: { productionType: 'studio' } })
+  const scan = () => scanFolders({ libraryId, runId: randomUUID(), roots: library.roots }, undefined, {
+    autoMergeSameCodeResources: true, autoImportLocalNfo: false, minImportDurationSeconds: null,
+    readDurationSeconds: async () => 60
+  })
+  fs.writeFileSync(path.join(mount, 'ABC-123-UC-CD2.mp4'), 'clip')
+  await scan()
+  const resources = () => listVideoResources(libraryId, videos()[0].id)
+  assert.equal(resources()[0].edition, 'decensored')
+  updateMediaLibraryConfig({
+    libraryId, expectedRevision: getMediaLibraryDetail(libraryId)!.config.revision,
+    patch: { editionRecognition: { enabled: true, unmatched: 'unmarked', decensoredTags: [], leakedTags: ['UC'] } }
+  })
+  fs.writeFileSync(path.join(mount, 'ABC-123-UC-CD1.mp4'), 'clip')
+  fs.writeFileSync(path.join(mount, 'ABC-123-UC-4K.mp4'), 'clip')
+  await scan()
+  const groups = groupPlayback(resources())
+  assert.equal(groups.length, 2)
+  assert.deepEqual(groups.find(g => g.length === 2)!.map(r => r.edition), ['decensored', 'decensored'])
+  assert.equal(groups.find(g => g.length === 1)![0].edition, 'leaked')
+})
+
+it('applies library markers and fallback on scan without rewriting existing labels or marking unchanged blanks as refreshed', async () => {
+  const { libraryId, library, mount, scan, videos } = fixture()
+  updateMediaLibrary({ libraryId, expectedRevision: library.revision, patch: { productionType: 'studio' } })
+  const setRules = (editionRecognition: EditionRecognition) => updateMediaLibraryConfig({
+    libraryId, expectedRevision: getMediaLibraryDetail(libraryId)!.config.revision, patch: { editionRecognition }
+  })
+  const rules: EditionRecognition = { enabled: true, unmatched: 'unmarked', decensoredTags: ['DU'], leakedTags: ['LX'] }
+  setRules(rules)
+  fs.writeFileSync(path.join(mount, 'ABC-123-du-4K.mp4'), 'clip')
+  fs.writeFileSync(path.join(mount, 'XYZ-123-DU-LX.strm'), 'https://example.test/movie.mp4')
+  fs.writeFileSync(path.join(mount, 'NFO-123-UC.strm'), 'https://example.test/movie-LX.mp4')
+  fs.writeFileSync(path.join(mount, 'FC2-1234567-LX.mp4'), 'clip')
+  fs.writeFileSync(path.join(mount, 'HEYZO-1234-LX.mp4'), 'clip')
+  await scan()
+  const row = (code: string) => listVideoResources(libraryId, videos().find(v => v.code === code)!.id)[0]
+  assert.equal(row('ABC-123').edition, 'decensored')
+  assert.equal(row('ABC-123').quality, '4K')
+  assert.equal(row('XYZ-123').edition, 'leaked')
+  assert.equal(row('NFO-123').edition, null)
+  assert.equal(row('FC2-1234567').edition, null)
+  assert.equal(row('HEYZO-1234').edition, 'original')
+  assert.equal((await scan()).refreshed, 0)
+  setRules({ ...rules, enabled: false })
+  fs.writeFileSync(path.join(mount, 'DEF-123-DU.mp4'), 'clip')
+  await scan()
+  assert.equal(row('DEF-123').edition, null)
+  assert.equal(row('XYZ-123').edition, 'leaked')
+  assert.equal((await scan()).refreshed, 0)
+  setRules(DEFAULT_EDITION_RECOGNITION)
+  assert.equal(row('DEF-123').edition, null, 'saving rules must not backfill')
+  assert.equal(row('NFO-123').edition, null)
+  assert.equal((await scan()).refreshed, 2)
+  assert.equal(row('DEF-123').edition, 'original')
+  assert.equal(row('NFO-123').edition, 'decensored')
+  assert.equal(row('XYZ-123').edition, 'leaked')
+  assert.equal(row('ABC-123').edition, 'decensored')
+  assert.equal((await scan()).refreshed, 0)
+})
+
+it('marks leaked files independently of release, respects STRM names and preserves saved editions on rescan', async () => {
+  const { libraryId, library, mount, scan, videos } = fixture()
+  updateMediaLibrary({ libraryId, expectedRevision: library.revision, patch: { productionType: 'studio' } })
+  fs.writeFileSync(path.join(mount, 'ABC-123-流出-UC.mp4'), 'clip')
+  fs.writeFileSync(path.join(mount, 'XYZ-123-leaked.strm'), 'https://example.test/file-UC.mp4')
+  fs.writeFileSync(path.join(mount, 'ZZZ-234.strm'), 'https://example.test/file-leaked.mp4')
+  fs.writeFileSync(path.join(mount, 'FC2-PPV-1234567-流出.mp4'), 'clip')
+  await scan()
+  const db = getDb()
+  const id = (code: string) => videos().find(v => v.code === code)!.id
+  const row = (code: string) => listVideoResources(libraryId, id(code))[0]
+  assert.equal(row('ABC-123').edition, 'leaked')
+  assert.equal(row('XYZ-123').edition, 'leaked')
+  assert.equal(row('ZZZ-234').edition, 'original')
+  assert.equal(row('FC2-1234567').edition, null)
+  const edit = (code: string, edition: 'leaked' | null) => {
+    const rows = [row(code)]
+    const versions = playbackDraft(rows)
+    versions[0].edition = edition
+    savePlaybackPlan(db, { libraryId, videoId: id(code), original: 'censored', versions,
+      snapshot: playbackSnapshot(rows, 'censored') })
+  }
+  edit('ABC-123', null)
+  edit('ZZZ-234', 'leaked')
+  db.prepare('UPDATE video_resources SET edition=NULL WHERE id=?').run(row('XYZ-123').id)
+  await scan()
+  assert.equal(row('ABC-123').edition, null)
+  assert.equal(row('XYZ-123').edition, 'leaked')
+  assert.equal(row('ZZZ-234').edition, 'leaked')
+  assert.equal(row('FC2-1234567').edition, null)
+  const repo = createScopedVideoCatalogRepo()
+  const scope = { kind: 'library' as const, libraryId }
+  assert.equal(repo.list(scope, { playback: 'leaked' }).total, 2)
+  assert.equal(repo.list(scope, { playback: 'decensored' }).total, 0)
+  assert.equal(repo.list(scope, { playback: 'censored' }).total, 3)
+})
+
+it('fills only missing labels on encountered files, including unchanged local and STRM resources', async () => {
+  const { libraryId, library, mount, scan, videos } = fixture()
+  updateMediaLibrary({ libraryId, expectedRevision: library.revision, patch: { productionType: 'studio' } })
+  const local = path.join(mount, 'ABC-123-UC-1080p.mp4')
+  const strm = path.join(mount, 'XYZ-123-C.strm')
+  const heyzo = path.join(mount, 'heyzo_hd_1234-U.mp4')
+  fs.writeFileSync(local, 'clip')
+  fs.writeFileSync(strm, 'https://example.test/clip-UC.mp4')
+  fs.writeFileSync(heyzo, 'clip')
+  await scan()
+  const db = getDb()
+  const id = (code: string) => videos().find(v => v.code === code)!.id
+  const abc = id('ABC-123')
+  const xyz = id('XYZ-123')
+  const heyzoId = id('HEYZO-1234')
+  db.exec(`UPDATE videos SET original_censorship=NULL,revision=42;
+    UPDATE video_resources SET edition=NULL,quality='4K',projection='vr',version_key='scan:1',part_number=1`)
+  const snapshot = (videoId: number) => db.prepare(`SELECT v.original_censorship,r.edition,v.revision
+    FROM videos v JOIN video_resources r ON r.video_id=v.id WHERE v.id=?`).raw().get(videoId)
+  const before = listVideoResources(libraryId, abc)[0]
+  const partial = await scanFolders({ libraryId, roots: library.roots, runId: randomUUID(), filePaths: [local] })
+  assert.equal(partial.refreshed, 1)
+  assert.deepEqual(snapshot(abc), ['censored', 'decensored', 43])
+  assert.deepEqual(listVideoResources(libraryId, abc)[0], { ...before, edition: 'decensored' })
+  assert.deepEqual(snapshot(xyz), [null, null, 42])
+  assert.deepEqual(snapshot(heyzoId), [null, null, 42])
+  assert.equal((await scan()).refreshed, 2)
+  assert.deepEqual(snapshot(xyz), ['censored', 'original', 43])
+  assert.deepEqual(snapshot(heyzoId), ['uncensored', 'original', 43])
+  assert.equal((await scan()).refreshed, 0)
+  assert.deepEqual(snapshot(abc), ['censored', 'decensored', 43])
+  assert.deepEqual(snapshot(xyz), ['censored', 'original', 43])
+  db.prepare("UPDATE video_resources SET edition='original' WHERE video_id=?").run(abc)
+  db.prepare("UPDATE videos SET original_censorship='censored' WHERE id=?").run(heyzoId)
+  db.prepare('UPDATE video_resources SET edition=NULL WHERE video_id=?').run(heyzoId)
+  await scan()
+  assert.deepEqual(snapshot(abc), ['censored', 'original', 43])
+  assert.deepEqual(snapshot(heyzoId), ['censored', 'decensored', 44])
+})
+
+it('includes links and playlist-only records only on full scans, respecting other libraries and manual clears', async () => {
+  const { libraryId, library } = fixture()
+  updateMediaLibrary({ libraryId, expectedRevision: library.revision, patch: { productionType: 'studio' } })
+  const db = getDb()
+  db.exec(`
+    INSERT INTO videos(id,code) VALUES (1,'ABC-123'),(2,'HEYZO-1234'),(3,'FC2-1234567'),
+      (4,'DEF-123'),(5,'XYZ-123'),(6,'SMD-123');
+    INSERT INTO library_video_memberships(library_id,video_id,discovery_key)
+      VALUES (${libraryId},1,1),(${libraryId},2,2),(${libraryId},3,3),(${libraryId},4,4),
+        (1,4,4),(1,5,5),(${libraryId},6,6);
+    INSERT INTO video_resources(id,library_id,video_id,kind,locator,resource_key,grouping_locked)
+      VALUES (1,${libraryId},1,'direct','https://example.test/a-UC.mp4','1',0),
+        (2,${libraryId},2,'direct','https://example.test/b-UC.mp4','2',0),
+        (3,${libraryId},3,'direct','https://example.test/c-UC.mp4','3',0),
+        (4,${libraryId},4,'direct','https://example.test/d-UC.mp4','4',0),
+        (5,1,4,'direct','https://example.test/e-UC.mp4','5',1),
+        (6,1,5,'direct','https://example.test/f.mp4','6',0);
+  `)
+  const releases = () => db.prepare('SELECT original_censorship FROM videos ORDER BY id').pluck().all()
+  const editions = () => db.prepare('SELECT edition FROM video_resources ORDER BY id').pluck().all()
+  const coordinator = createScanCoordinator({
+    scanFolders: (request, progress, options) => scanFolders(request, progress, {
+      ...options, localNfoService: createLibraryLocalNfoScanService()
+    })
+  })
+  await coordinator.run({ libraryId, rootIds: [library.roots[0].id] })
+  assert.deepEqual(releases(), Array(6).fill(null))
+  assert.deepEqual(editions(), Array(6).fill(null))
+  await coordinator.run({ libraryId })
+  assert.deepEqual(releases(), ['censored', 'uncensored', null, null, null, 'uncensored'])
+  assert.deepEqual(editions(), ['decensored', 'original', null, null, null, null])
+  const revisions = () => db.prepare('SELECT revision FROM videos ORDER BY id').pluck().all()
+  const first = revisions()
+  await coordinator.run({ libraryId })
+  assert.deepEqual(revisions(), first)
 })
 
 it('preserves a missing default studio CD1 and restores it without promoting an alternate version', async () => {

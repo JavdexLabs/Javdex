@@ -384,7 +384,7 @@ describe('primary navigation memory', () => {
     clearPrimaryNavigationMemory()
     rememberPrimaryListLocation(
       '/libraries/2/video/42',
-      '?q=hero&status=1&resources=local,web&lib=9'
+      '?q=hero&status=1&resources=local,web&censorship=censored&edition=leaked&playback=flat&lib=9'
     )
     rememberPrimaryListLocation('/search/video/42', '?q=hero&libraries=2,7&lib=2')
     rememberPrimaryListLocation('/actresses/8', '?q=sara&gender=female')
@@ -397,7 +397,7 @@ describe('primary navigation memory', () => {
 
     assert.deepEqual(primaryNavigationTarget('/libraries/2'), {
       pathname: '/libraries/2',
-      search: '?q=hero&status=1&resources=local%2Cweb'
+      search: '?q=hero&status=1&resources=local%2Cweb&censorship=censored&edition=leaked&playback=flat'
     })
     assert.deepEqual(primaryNavigationTarget('/search'), {
       pathname: '/search',
@@ -892,6 +892,11 @@ describe('settings route contract', () => {
       id: 'sources',
       label: '来源与扫描'
     })
+    assert.deepEqual(resolveSettingsRoute('/settings/library/recognition'), {
+      group: SETTINGS_GROUPS[1],
+      tab: 'sources'
+    })
+    assert.ok(!SETTINGS_GROUPS[1].tabs.some(tab => tab.label === '版本识别'))
     assert.equal(settingsPluginDevPath(), '/settings/plugin-dev')
     assert.deepEqual(resolveSettingsRoute('/settings/library/paths'), {
       group: SETTINGS_GROUPS[1],

@@ -1,4 +1,5 @@
 // 番号 (video code) extractor — layered patterns (javinizer-go matcher inspired).
+import { fc2Code, uncensoredCode } from './playbackClassification'
 
 const NOISE_PATTERNS: RegExp[] = [
   /\b[a-z0-9][-a-z0-9]*\.(?:com|net|org|xxx|ws|tv|cc|me|io|jp|cn|info|biz|top|site|xyz|live|vip)\b/gi,
@@ -16,15 +17,6 @@ const NOISE_PATTERNS: RegExp[] = [
 
 /** DMM content-id style: h_1472smkcx003 */
 const RE_DMM_H = /\b(h_\d+[a-z0-9]+\d+)\b/i
-
-/** Uncensored date IDs: 020326_001-1PON, 123025-001-CARIB */
-const RE_DATE_UNCENSORED = /\b(\d{6})[-_](\d{2,3})-(1PON|10MU|CARIB)\b/i
-
-/** FC2-PPV-123456 */
-const RE_FC2 = /\bFC2[-_\s]*(?:PPV[-_\s]*)?(\d{6,7})\b/i
-
-/** HEYZO-1234 */
-const RE_HEYZO = /\b(HEYZO)[-_\s]*(\d{3,5})\b/i
 
 /** 規格品番: ADV-R0484 */
 const RE_RISAN_LETTER = /\b([A-Za-z]{2,4})-([A-Za-z])(\d{3,5})\b/
@@ -51,11 +43,6 @@ function stripNoise(name: string): string {
     out = out.replace(p, ' ')
   }
   return out.replace(/\s+/g, ' ').trim()
-}
-
-/** Full normalize for generic patterns; breaks h_ / date_ ids — use stripNoise for those. */
-function denoise(name: string): string {
-  return stripNoise(name).replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
 function isPlausibleStandard(label: string, num: string): boolean {
@@ -104,19 +91,15 @@ function tryRisanCodes(cleaned: string): string | null {
   return null
 }
 
-function parseCleaned(cleaned: string): string | null {
-  const h = cleaned.match(RE_DMM_H)
+function parseName(name: string): string | null {
+  const light = stripNoise(name)
+  const h = light.match(RE_DMM_H)
   if (h) return h[1].toUpperCase()
 
-  const date = cleaned.match(RE_DATE_UNCENSORED)
-  if (date) return `${date[1]}_${date[2]}-${date[3].toUpperCase()}`
+  const special = fc2Code(light) ?? uncensoredCode(light)
+  if (special) return special
 
-  const fc2 = cleaned.match(RE_FC2)
-  if (fc2) return `FC2-${fc2[1]}`
-
-  const heyzo = cleaned.match(RE_HEYZO)
-  if (heyzo) return `HEYZO-${heyzo[2]}`
-
+  const cleaned = light.replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim()
   const risan = tryRisanCodes(cleaned)
   if (risan) return risan
 
@@ -129,29 +112,14 @@ function parseCleaned(cleaned: string): string | null {
   return null
 }
 
-/**
- * Parse a filename (without extension) into a standard code, or null.
- */
-function parseUnderscoreSensitive(cleaned: string): string | null {
-  const h = cleaned.match(RE_DMM_H)
-  if (h) return h[1].toUpperCase()
-
-  const date = cleaned.match(RE_DATE_UNCENSORED)
-  if (date) return `${date[1]}_${date[2]}-${date[3].toUpperCase()}`
-
-  return null
-}
-
+/** Parse a filename (without extension) into a standard code, or null. */
 export function parseCode(filenameNoExt: string): string | null {
   const at = filenameNoExt.lastIndexOf('@')
   if (at >= 0) {
-    const afterAt = stripNoise(filenameNoExt.slice(at + 1))
-    const fromAt = parseUnderscoreSensitive(afterAt) ?? parseCleaned(denoise(afterAt))
+    const fromAt = parseName(filenameNoExt.slice(at + 1))
     if (fromAt) return fromAt
   }
-
-  const light = stripNoise(filenameNoExt)
-  return parseUnderscoreSensitive(light) ?? parseCleaned(denoise(filenameNoExt))
+  return parseName(filenameNoExt)
 }
 
 export const VIDEO_EXTENSIONS = ['.mp4', '.mkv', '.avi', '.wmv', '.mov', '.ts', '.m4v', '.flv']

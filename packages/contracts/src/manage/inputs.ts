@@ -1,4 +1,5 @@
-import { PLAYBACK_FILTERS } from '../videoTypes'
+import { CENSORSHIP_FILTERS, PLAYBACK_EDITIONS, PLAYBACK_FILTERS } from '../videoTypes'
+import { editionRecognitionSchema, uncensoredPrefixesSchema } from '../editionRecognition'
 import { playbackPlanSchema } from '../playbackVersions'
 import { backupRequestSchema } from '../protocol/backup'
 import { actressProfileEditFieldsSchema } from '../actressEditContract'
@@ -365,6 +366,8 @@ const videoQuerySchema = z
     directorId: idSchema.optional(),
     codePrefix: z.string().max(32).optional(),
     resourceKinds: z.array(resourceFilterSchema).max(6).optional(),
+    censorship: z.enum(CENSORSHIP_FILTERS).optional(),
+    edition: z.enum(PLAYBACK_EDITIONS).optional(),
     playback: z.enum(PLAYBACK_FILTERS).optional(),
     pendingScrape: z.enum(['all', 'pending', 'none']).optional(),
     sortBy: z.enum(['add_time', 'release_date', 'rating', 'external_rating', 'code']).optional(),
@@ -474,6 +477,9 @@ const mediaLibraryConfigPatchSchema = z
     autoScanIntervalMinutes: z.number().int().positive().optional(),
     minImportDurationMinutes: z.number().int().nonnegative().optional(),
     useFilenameAsCode: z.boolean().optional(),
+    editionRecognition: editionRecognitionSchema.optional(),
+    originalRecognitionEnabled: z.boolean().optional(),
+    uncensoredPrefixes: uncensoredPrefixesSchema.optional(),
     autoMergeSameCodeResources: z.boolean().optional(),
     autoImportLocalNfo: z.boolean().optional(),
     removeMissingPersonalResources: z.boolean().optional(),

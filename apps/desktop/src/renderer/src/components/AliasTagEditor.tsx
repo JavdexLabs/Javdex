@@ -6,9 +6,13 @@ interface Props {
   id?: string
   aliases: string[]
   onChange: (aliases: string[]) => void
+  itemLabel?: string
+  validateAddition?: (items: string[]) => string | undefined
   /** When set, clicking an alias chip promotes it to main name. */
   onPromoteToMain?: (alias: string) => void
   disabled?: boolean
+  /** Keep focus between consecutive additions while an immediate save is pending. */
+  saving?: boolean
   'aria-describedby'?: string
 }
 
@@ -28,15 +32,27 @@ export default function AliasTagEditor({
   id,
   aliases,
   onChange,
+  itemLabel = '别名',
+  validateAddition,
   onPromoteToMain,
   disabled,
+  saving = false,
   'aria-describedby': ariaDescribedBy
 }: Props): JSX.Element {
   const [draft, setDraft] = useState('')
+  const [error, setError] = useState<string>()
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const addAliases = (parts: string[]): void => {
-    if (!parts.length) return
+  const addAliases = (parts: string[]): boolean => {
+    if (!parts.length) return true
+    if (validateAddition) {
+      const next = [...aliases, ...parts]
+      const message = validateAddition(next)
+      setError(message)
+      if (message) return false
+      onChange(next)
+      return true
+    }
     const next = [...aliases]
     const seen = new Set(next.map(aliasKey))
     for (const part of parts) {
@@ -46,16 +62,17 @@ export default function AliasTagEditor({
       next.push(part)
     }
     if (next.length !== aliases.length) onChange(next)
+    return true
   }
 
   const removeAt = (index: number): void => {
+    setError(undefined)
     onChange(aliases.filter((_, i) => i !== index))
   }
 
   const commitDraft = (): void => {
-    if (!draft.trim()) return
-    addAliases(splitAliasParts(draft))
-    setDraft('')
+    if (disabled || saving || !draft.trim()) return
+    if (addAliases(splitAliasParts(draft))) setDraft('')
   }
 
   return (
@@ -80,7 +97,7 @@ export default function AliasTagEditor({
                 e.stopPropagation()
                 onPromoteToMain(alias)
               }}
-              disabled={disabled}
+              disabled={disabled || saving}
               title={`将「${alias}」设为主名`}
             >
               {alias}
@@ -94,8 +111,8 @@ export default function AliasTagEditor({
               e.stopPropagation()
               removeAt(index)
             }}
-            disabled={disabled}
-            label={`移除别名 ${alias}`}
+            disabled={disabled || saving}
+            label={`移除${itemLabel} ${alias}`}
           />
         </span>
       ))}
@@ -105,8 +122,14 @@ export default function AliasTagEditor({
         className={styles.input}
         value={draft}
         disabled={disabled}
-        onChange={(e) => setDraft(e.target.value)}
+        readOnly={saving}
+        aria-busy={saving || undefined}
+        onChange={(e) => {
+          setError(undefined)
+          setDraft(e.target.value)
+        }}
         onKeyDown={(e) => {
+          if (saving || e.nativeEvent?.isComposing || e.keyCode === 229) return
           if (e.key === 'Enter' || e.key === ',') {
             e.preventDefault()
             commitDraft()
@@ -116,16 +139,18 @@ export default function AliasTagEditor({
         }}
         onBlur={commitDraft}
         onPaste={(e) => {
+          if (saving) return
           const text = e.clipboardData.getData('text')
           if (!/[,，、]/.test(text)) return
           e.preventDefault()
-          addAliases(splitAliasParts(text))
-          setDraft('')
+          setDraft(addAliases(splitAliasParts(text)) ? '' : text)
         }}
-        placeholder={aliases.length ? '添加别名…' : '输入后按 Enter 添加'}
-        aria-label="添加别名"
-        aria-describedby={ariaDescribedBy}
+        placeholder={aliases.length ? `添加${itemLabel}…` : '输入后按 Enter 添加'}
+        aria-label={`添加${itemLabel}`}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error && id ? id + '-error' : ariaDescribedBy}
       />
+      {error && <span id={id && id + '-error'} role="alert">{error}</span>}
     </div>
   )
 }

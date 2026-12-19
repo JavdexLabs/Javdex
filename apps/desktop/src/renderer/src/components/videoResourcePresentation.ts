@@ -1,6 +1,10 @@
 import type { MediaLibrary } from '@shared/mediaLibraryTypes'
 import type { VideoResourceDetail, VideoResourceFilter, VideoResourceKind } from '@shared/videoTypes'
 
+export function formatVideoQuality(quality: string | null | undefined): string | undefined {
+  return quality?.trim().toUpperCase() || undefined
+}
+
 export const VIDEO_RESOURCE_KIND_LABELS: Record<VideoResourceKind, string> = {
   local: '本地文件',
   direct: '视频直链',

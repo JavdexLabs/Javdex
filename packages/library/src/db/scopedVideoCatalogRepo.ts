@@ -3,10 +3,11 @@ import type Database from 'better-sqlite3'
 import type { CatalogScope } from '@shared/mediaLibraryTypes'
 import { normalizeVideoCode } from '@shared/videoCode'
 import type { MediaLibraryBadge, ScopedStoredVideoDetail, ScopedVideo, ScopedVideoListResult } from '@shared/catalogTypes'
-import type {
-  VideoQuery,
-  VideoResource,
-  VideoResourceKind
+import {
+  resolvePlaybackFilters,
+  type VideoQuery,
+  type VideoResource,
+  type VideoResourceKind
 } from '@shared/videoTypes'
 import { actressOwnedNameVideoIdsSql } from './actressSearchSql'
 import { getDb } from './database'
@@ -172,20 +173,49 @@ function buildWhere(
   const params: unknown[] = []
   let joins = scope.membershipJoin
 
-  const filter = query.playback
-  if (filter === 'censored' || filter === 'uncensored') {
-    conditions.push('v.original_censorship=?')
-    params.push(filter)
-  } else if (filter === 'multiple') {
-    conditions.push(memberVersions + ' > 1')
-  } else if (filter) {
-    const clause = filter === 'missing' ? 'vr.is_missing=1' : filter === 'multipart' ? 'vr.part_number IS NOT NULL'
-      : filter === 'vr' ? "vr.projection IN ('vr','vr180','vr360')"
-      : filter === 'flat' ? 'vr.projection=?'
-      : "CASE WHEN v.original_censorship='uncensored' THEN 'original' ELSE vr.edition END=?"
-    conditions.push(`EXISTS (SELECT 1 FROM video_resources vr WHERE vr.video_id=v.id
-      AND vr.library_id=scope_m.preferred_library_id AND ${clause})`)
-    if (filter !== 'missing' && filter !== 'multipart' && filter !== 'vr') params.push(filter)
+  const { censorship, edition, playback } = resolvePlaybackFilters(query)
+  if (censorship || edition) {
+    conditions.push("scope_m.preferred_library_id IN (SELECT id FROM media_libraries WHERE production_type = 'studio')")
+  }
+  if (censorship === 'unmarked') {
+    conditions.push('v.original_censorship IS NULL')
+  } else if (censorship) {
+    conditions.push('v.original_censorship = ?')
+    params.push(censorship)
+  }
+
+  // Match the selected edition and its features together, including non-default versions.
+  const versionConditions: string[] = []
+  if (edition) {
+    versionConditions.push("CASE WHEN v.original_censorship = 'uncensored' THEN 'original' ELSE vr.edition END = ?")
+    params.push(edition)
+  }
+  if (playback === 'multiple') conditions.push(memberVersions + ' > 1')
+  if (playback === 'missing') versionConditions.push('vr.is_missing = 1')
+  if (playback === 'multipart') versionConditions.push('vr.part_number IS NOT NULL')
+  if (playback === 'flat') versionConditions.push("vr.projection = 'flat'")
+  if (playback === 'vr') versionConditions.push("vr.projection IN ('vr','vr180','vr360')")
+  const kinds = [...new Set(query.resourceKinds)]
+  const concreteKinds = kinds.filter(kind => kind !== 'none')
+  const kindSlots = concreteKinds.map(() => '?').join(',')
+  if (versionConditions.length > 0) {
+    const match = versionConditions.join(' AND ')
+    let versionSql = `AND ${match}`
+    if (edition && kinds.length > 0) {
+      // Count every disc before testing features such as a single missing file.
+      // A version needs a matching source on each disc. 'none' cannot supply one.
+      const source = concreteKinds.length ? `vr.kind IN (${kindSlots})` : '0'
+      versionSql = `GROUP BY COALESCE(vr.version_key, vr.id)
+        HAVING MAX(${match})
+          AND COUNT(DISTINCT COALESCE(vr.part_number, 0)) =
+              COUNT(DISTINCT COALESCE(vr.part_number, 0)) FILTER (WHERE ${source})`
+      params.push(...concreteKinds)
+    }
+    conditions.push(`EXISTS (
+      SELECT 1 FROM video_resources vr
+      WHERE vr.video_id = v.id AND vr.library_id = scope_m.preferred_library_id
+      ${versionSql}
+    )`)
   }
 
   if (query.exactCode?.trim()) {
@@ -262,10 +292,8 @@ function buildWhere(
     conditions.push('v.code LIKE ?')
     params.push(`${query.codePrefix.trim().toUpperCase()}-%`)
   }
-  if (query.resourceKinds && query.resourceKinds.length > 0) {
-    const kinds = Array.from(new Set(query.resourceKinds))
+  if (kinds.length > 0 && !edition) {
     const includeNone = kinds.includes('none')
-    const concreteKinds = kinds.filter((kind) => kind !== 'none')
     const alternatives: string[] = []
     if (concreteKinds.length > 0) {
       alternatives.push(
@@ -273,7 +301,7 @@ function buildWhere(
           SELECT 1 FROM video_resources vrf
           WHERE vrf.video_id = v.id
             AND ${scope.resourceFilter('vrf')}
-            AND vrf.kind IN (${concreteKinds.map(() => '?').join(',')})
+            AND vrf.kind IN (${kindSlots})
         )`
       )
       params.push(...concreteKinds)

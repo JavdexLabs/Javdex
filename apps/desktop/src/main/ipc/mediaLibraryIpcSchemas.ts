@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { editionRecognitionSchema, uncensoredPrefixesSchema } from '@shared/editionRecognition'
 import { mountSelectionSchema } from '@shared/manage/primitives'
 import { IPC } from '@shared/ipc-channels'
 import type { MediaLibraryIpcContract } from '@shared/mediaLibraryIpcContract'
@@ -34,6 +35,9 @@ const mediaLibraryConfigSchema = z
     autoScanIntervalMinutes: z.number().int().min(5).max(10_080).optional(),
     minImportDurationMinutes: z.number().int().min(0).max(1_440).optional(),
     useFilenameAsCode: z.boolean().optional(),
+    editionRecognition: editionRecognitionSchema.optional(),
+    originalRecognitionEnabled: z.boolean().optional(),
+    uncensoredPrefixes: uncensoredPrefixesSchema.optional(),
     autoMergeSameCodeResources: z.boolean().optional(),
     removeMissingPersonalResources: z.boolean().optional(),
     removeResourceLessMemberships: z.boolean().optional(),

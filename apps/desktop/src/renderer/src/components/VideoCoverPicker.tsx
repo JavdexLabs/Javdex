@@ -14,6 +14,7 @@ import Modal from './Modal'
 import SelectControl from './SelectControl'
 import { useToast } from './Toast'
 import { discardFrame, positions, useCoverFrames } from './useCoverFrames'
+import { formatVideoQuality } from './videoResourcePresentation'
 import styles from './VideoCoverPicker.module.css'
 
 export interface SelectedCover { id: string; image: string }
@@ -38,7 +39,8 @@ export function coverSources(video: VideoDetail) {
     group.filter(canPickCover).map(resource => {
       const part = resource.part_number != null ? '第 ' + resource.part_number + ' 盘' : ''
       const name = resource.display_name || resource.display_locator.split(/[\\/]/).pop()
-      const label = [playbackTitle(group, index), ...playbackTags(video, resource), part, name].filter(Boolean).join(' · ')
+      const tags = playbackTags(video, resource, formatVideoQuality(resource.quality))
+      const label = [playbackTitle(group, index), ...tags, part, name].filter(Boolean).join(' · ')
       return { resource, label }
     }))
 }

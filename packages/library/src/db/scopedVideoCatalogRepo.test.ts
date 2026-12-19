@@ -87,16 +87,79 @@ function explainPlan(database: Database.Database, statement: string): string {
 }
 
 describe('scoped video catalog repo', () => {
+  it('matches any edition in the current library without combining different versions', () => {
+    const db = createFixture()
+    try {
+      db.exec(`
+        UPDATE videos SET original_censorship='censored' WHERE id=101;
+        UPDATE video_resources SET edition='original', projection='vr' WHERE video_id=101;
+        INSERT INTO video_resources (id, library_id, video_id, kind, locator, resource_key, edition, projection, version_key, part_number)
+          VALUES (1003, 2, 101, 'web', 'https://b.example/3', 'web:3', 'leaked', 'flat', NULL, NULL),
+                 (1004, 2, 101, 'direct', 'https://b.example/4', 'direct:4', 'decensored', 'flat', 'discs', 1),
+                 (1005, 2, 101, 'web', 'https://b.example/5', 'web:5', 'decensored', 'flat', 'discs', 2);
+        UPDATE video_resources SET is_missing=1 WHERE id=1004;
+      `)
+      const repo = createScopedVideoCatalogRepo(db)
+      const scope = { kind: 'library', libraryId: 2 } as const
+      const leaked = { censorship: 'censored', edition: 'leaked' } as const
+      assert.equal(repo.list({ kind: 'library', libraryId: 1 }, leaked).total, 0)
+      const page = repo.list(scope, { ...leaked, playback: 'flat' })
+      assert.equal(page.total, 1)
+      assert.deepEqual(page.items.map(row => row.id), [101])
+      assert.equal(page.items[0].default_edition, 'original')
+      assert.equal(repo.list(scope, { ...leaked, censorship: 'uncensored' }).total, 0)
+      assert.equal(repo.list(scope, { ...leaked, playback: 'vr' }).total, 0)
+      assert.equal(repo.list(scope, { ...leaked, playback: 'multiple' }).total, 1)
+      assert.equal(repo.list(scope, { ...leaked, resourceKinds: ['direct', 'none'] }).total, 0)
+      assert.equal(repo.list(scope, { ...leaked, resourceKinds: ['web'] }).total, 1)
+      assert.equal(repo.list(scope, { edition: 'decensored', resourceKinds: ['direct'] }).total, 0)
+      assert.equal(repo.list(scope, { edition: 'decensored', playback: 'missing', resourceKinds: ['direct'] }).total, 0)
+      assert.equal(repo.list(scope, { edition: 'decensored', playback: 'missing', resourceKinds: ['direct', 'web'] }).total, 1)
+      assert.equal(repo.list(scope, { edition: 'decensored', resourceKinds: ['web', 'direct'] }).total, 1)
+      assert.equal(repo.list(scope, { edition: 'decensored', playback: 'multipart' }).total, 1)
+      assert.equal(repo.list(scope, { edition: 'original', resourceKinds: ['none'] }).total, 0)
+      assert.deepEqual(repo.listPage(scope, { censorship: 'unmarked' }).map(row => row.id), [102])
+      assert.equal(repo.list(scope, { censorship: 'unmarked', edition: 'original' }).total, 0)
+    } finally {
+      db.close()
+    }
+  })
+
+  it('excludes personal footage from unmarked studio titles', () => {
+    const db = createFixture()
+    try {
+      db.exec(`
+        INSERT INTO media_libraries (id, name, icon, color, position, status, is_default, revision, production_type)
+          VALUES (3, '个人', 'star', 'amber', 2, 'active', 0, 1, 'personal');
+        INSERT INTO videos (id, code, title) VALUES (103, '', 'Personal video');
+        INSERT INTO library_video_memberships (library_id, video_id, added_at, updated_at, added_via, discovery_key)
+          VALUES (3, 103, '2025-01-01', '2025-01-01', 'scan', 301);
+      `)
+      const repo = createScopedVideoCatalogRepo(db)
+      const personal = { kind: 'library', libraryId: 3 } as const
+      assert.equal(repo.list(personal).total, 1)
+      assert.equal(repo.list(personal, { censorship: 'unmarked' }).total, 0)
+      assert.equal(repo.list({ kind: 'all' }, { censorship: 'unmarked' }).total, 2)
+    } finally {
+      db.close()
+    }
+  })
+
   it('filters by the shared uncensored release even when another library still has edition hints', () => {
     const db = createFixture()
     try {
       const repo = createScopedVideoCatalogRepo(db)
       db.exec(`UPDATE videos SET original_censorship='uncensored' WHERE id=101;
-        UPDATE video_resources SET edition='decensored' WHERE id=1002;`)
+        UPDATE video_resources SET edition='decensored' WHERE id=1002;
+        UPDATE video_resources SET edition='leaked' WHERE id=1001;`)
       for (const libraryId of [1, 2]) {
         const scope = { kind: 'library' as const, libraryId }
+        assert.equal(repo.list(scope, { censorship: 'uncensored', edition: 'original' }).total, 1)
+        assert.equal(repo.list(scope, { censorship: 'uncensored', edition: 'leaked' }).total, 0)
+        assert.equal(repo.list(scope, { censorship: 'uncensored', edition: 'decensored' }).total, 0)
         assert.ok(repo.list(scope, { playback: 'original' }).items.some(row => row.id === 101))
         assert.ok(!repo.list(scope, { playback: 'decensored' }).items.some(row => row.id === 101))
+        assert.ok(!repo.list(scope, { playback: 'leaked' }).items.some(row => row.id === 101))
       }
     } finally {
       db.close()
@@ -112,28 +175,35 @@ describe('scoped video catalog repo', () => {
         UPDATE video_resources SET version_key='main', edition='original', projection='vr', part_number=1, quality='1080p' WHERE id=1002;
         INSERT INTO video_resources (id, library_id, video_id, kind, locator, resource_key, version_key, part_number, quality, edition)
           VALUES (1003, 2, 101, 'direct', 'https://b.example/2', 'direct:2', 'main', 2, '720p', 'original'),
-                 (1004, 2, 101, 'direct', 'https://b.example/3', 'direct:3', NULL, NULL, '4K', 'decensored');
+                 (1004, 2, 101, 'direct', 'https://b.example/3', 'direct:3', NULL, NULL, '4K', 'decensored'),
+                 (1005, 2, 101, 'direct', 'https://b.example/4', 'direct:4', NULL, NULL, '4K', 'leaked');
       `)
       const repo = createScopedVideoCatalogRepo(db)
       const other = repo.list({ kind: 'library', libraryId: 1 }).items[0]
       assert.equal(other.version_count, 1)
       assert.equal(other.default_quality, '4K')
       assert.equal(other.has_other_decensored, undefined)
+      assert.equal(other.has_other_leaked, undefined)
+      assert.equal(repo.list({ kind: 'library', libraryId: 1 }, { playback: 'leaked' }).total, 0)
+      assert.equal(repo.list({ kind: 'library', libraryId: 2 }, { playback: 'leaked' }).total, 1)
       const selected = repo.listByIds({ kind: 'all' }, [101])[0]
       assert.equal(selected.preferredLibraryId, 2)
       const compact = () => videoCardSchema.parse(videoCardsByIds([101], db)[0])
       for (const card of [selected, toScopedVideoCard(selected), compact()]) {
         assert.equal(card.original_censorship, 'censored')
-        assert.equal(card.version_count, 2)
+        assert.equal(card.version_count, 3)
         assert.equal(card.default_edition, 'original')
         assert.equal(card.default_projection, 'vr')
         assert.equal(card.default_quality, '混合清晰度')
         assert.equal(card.has_other_decensored, true)
+        assert.equal(card.has_other_leaked, true)
       }
       db.exec('UPDATE video_resources SET quality=NULL WHERE id=1003')
       assert.equal(compact().default_quality, undefined)
       db.exec("UPDATE video_resources SET quality='1080p' WHERE id=1003")
       assert.equal(compact().default_quality, '1080p')
+      db.exec("UPDATE video_resources SET quality='1080P' WHERE id=1003")
+      assert.equal(compact().default_quality?.toUpperCase(), '1080P')
       db.exec('UPDATE library_video_memberships SET is_hidden=1 WHERE library_id=2 AND video_id=101')
       assert.equal(compact().default_quality, '4K')
       assert.equal(compact().version_count, 1)

@@ -9,6 +9,9 @@ import { openIsolatedCatalog } from '@library/catalog/catalogSnapshot'
 import { applyBackupTransforms } from './catalogBackupTransforms'
 import { ensureCatalogIdentity, readCatalogIdentity } from './catalogIdentity'
 import { insertTestVideoWithFile } from '@library/db/testVideoFixtures'
+import {
+  readEditionRecognition, readOriginalRecognition, setRecognitionOverrides
+} from '@library/db/editionRecognitionSettings'
 import { sha256File, unpackBackupArchive, packBackupArchive } from './catalogBackupArchive'
 import { BACKUP_CHUNK_BYTES, type BackupJob } from '@shared/protocol/backup'
 import { authenticateWriter, issueOneTimeToken, claimWriter } from './catalogWriter'
@@ -164,6 +167,31 @@ test('omitting a file preserves the chosen edition or promotes only an available
   }
 })
 
+test('restores studio recognition overrides without copying orphan or malformed settings', async () => {
+  const source = fixture()
+  const target = fixture('remote')
+  const rules = { enabled: false, unmatched: 'unmarked' as const, decensoredTags: [], leakedTags: ['LX'] }
+  source.db.exec(`INSERT INTO media_libraries (id,name,position,production_type) VALUES (2,'Other',1,'studio'),(3,'Private',2,'personal');
+    INSERT INTO media_library_configs (library_id) VALUES (2),(3)`)
+  const settings = { editionRecognition: rules, uncensoredPrefixes: ['ABC'], originalRecognitionEnabled: false }
+  setRecognitionOverrides(source.db, 1, settings)
+  setRecognitionOverrides(source.db, 2, { uncensoredPrefixes: [] })
+  setRecognitionOverrides(source.db, 3, settings)
+  setRecognitionOverrides(source.db, 999, settings)
+  source.db.prepare('INSERT INTO catalog_settings(key,value_json,updated_at) VALUES(?,?,?)')
+    .run('library.editionRecognition.1.extra', '{}', new Date().toISOString())
+  const { file } = await exported(source)
+  const id = await received(target, file)
+  const preview = target.request({ action: 'preview', id, mappings: [] }).preview!
+  target.request({ action: 'restore', id, digest: preview.digest })
+  await wait(target, id, 'completed')
+  assert.deepEqual(readEditionRecognition(target.db, 1), rules)
+  assert.deepEqual(readOriginalRecognition(target.db, 1), { enabled: false, prefixes: ['ABC'] })
+  assert.deepEqual(readOriginalRecognition(target.db, 2), { enabled: true, prefixes: [] })
+  assert.deepEqual(target.db.prepare('SELECT key FROM catalog_settings ORDER BY key').pluck().all(),
+    ['library.editionRecognition.1', 'library.originalRecognitionEnabled.1', 'library.uncensoredPrefixes.1', 'library.uncensoredPrefixes.2'])
+})
+
 test('restores the personal cleanup opt-out without carrying over runtime or unrelated settings', async () => {
   const source = fixture()
   const target = fixture('remote')
@@ -184,7 +212,7 @@ test('restores the personal cleanup opt-out without carrying over runtime or unr
 })
 
 test('older format-1 backups upgrade isolated copies through existing migrations and restore locally and remotely', async t => {
-  for (const version of [17, 18, 21, 22, CURRENT_SCHEMA_VERSION]) for (const mode of ['local', 'remote'] as const) await t.test(`${version} -> ${CURRENT_SCHEMA_VERSION}, ${mode}`, async () => {
+  for (const version of [17, 18, 21, 22, 23, 24, 25, CURRENT_SCHEMA_VERSION]) for (const mode of ['local', 'remote'] as const) await t.test(`${version} -> ${CURRENT_SCHEMA_VERSION}, ${mode}`, async () => {
     const source = fixture(); const target = fixture(mode)
     target.host.appVersion = '0.8.0-beta.1'
     const video = insertTestVideoWithFile(source.db, { code: 'OLD-BACKUP', filePath: '/source/old.avi', libraryId: 1 })

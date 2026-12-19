@@ -14,6 +14,7 @@ import {
 import { api } from '../api'
 import Button from './Button'
 import PlaybackVersionEditor from './PlaybackVersionEditor'
+import { formatVideoQuality } from './videoResourcePresentation'
 import { expectedVideoVersion } from '@shared/protocol/versions'
 import { useToast } from './Toast'
 import { Pin, Play, SquarePen } from 'lucide-react'
@@ -90,7 +91,7 @@ export default function PlaybackVersions({
         }
         return next
       })
-      toast.show('已探测到 ' + width + ' × ' + height + '，已填入 ' + quality, 'success')
+      toast.show('已探测到 ' + width + ' × ' + height + '，已填入 ' + formatVideoQuality(quality), 'success')
     })
     return () => {
       if (!pending) return
@@ -177,10 +178,10 @@ export default function PlaybackVersions({
         const gaps = missingParts(group)
         const isDefault = group.some((r) => r.is_primary)
         const single = group.length === 1
-        const qualities = new Set(group.map((r) => r.quality?.trim() || ''))
-        const incomplete = qualities.delete('')
+        const qualities = new Set(group.map((r) => formatVideoQuality(r.quality)))
+        const incomplete = qualities.delete(undefined)
         const title = playbackTitle(group, index)
-        const quality = qualities.size > 1 ? '混合清晰度' : incomplete ? '' : first.quality?.trim()
+        const quality = qualities.size > 1 ? '混合清晰度' : incomplete ? '' : formatVideoQuality(first.quality)
         const tags = playbackTags(video, first, quality)
         return (
           <div className={meta.file} key={first.id} role="group" aria-label={title}>

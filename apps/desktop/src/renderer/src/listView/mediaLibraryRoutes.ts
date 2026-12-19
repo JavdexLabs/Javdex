@@ -14,7 +14,9 @@ export const MEDIA_LIBRARY_SETTINGS_TABS = [
 export type MediaLibrarySettingsTab = (typeof MEDIA_LIBRARY_SETTINGS_TABS)[number]
 
 export function visibleLibrarySettingsTabs(type?: ProductionType): readonly MediaLibrarySettingsTab[] {
-  return type === 'personal' ? MEDIA_LIBRARY_SETTINGS_TABS.filter((tab) => tab !== 'scraping') : MEDIA_LIBRARY_SETTINGS_TABS
+  return type === 'personal'
+    ? MEDIA_LIBRARY_SETTINGS_TABS.filter(tab => tab !== 'scraping')
+    : MEDIA_LIBRARY_SETTINGS_TABS
 }
 
 export const MEDIA_LIBRARY_SETTINGS_TAB_LABELS: Record<MediaLibrarySettingsTab, string> = {

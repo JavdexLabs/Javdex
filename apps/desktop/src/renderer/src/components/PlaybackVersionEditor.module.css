@@ -151,6 +151,10 @@
   border-top-color: var(--text-accent);
 }
 
+.qualityControl > input {
+  text-transform: uppercase;
+}
+
 .qualityControl > input,
 .field > input {
   min-width: 0;

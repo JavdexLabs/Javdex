@@ -1,10 +1,15 @@
-import { PLAYBACK_FILTERS } from '@shared/videoTypes'
 import { z } from 'zod'
 import {
   MEDIA_LIBRARY_DEFAULT_SORTS,
   MEDIA_LIBRARY_SORT_DIRECTIONS
 } from '@shared/mediaLibraryTypes'
-import { VIDEO_LIST_PAGE_LIMIT_MAX, type VideoQuery } from '@shared/videoTypes'
+import {
+  CENSORSHIP_FILTERS,
+  PLAYBACK_EDITIONS,
+  PLAYBACK_FILTERS,
+  VIDEO_LIST_PAGE_LIMIT_MAX,
+  type VideoQuery
+} from '@shared/videoTypes'
 import { CODE_MAX } from '@shared/protocol/limits'
 
 export const positiveSafeInteger = z
@@ -40,6 +45,8 @@ const videoQueryShape = {
   directorId: positiveSafeInteger.optional(),
   codePrefix: z.string().trim().max(100).optional(),
   resourceKinds: uniqueResourceKinds.optional(),
+  censorship: z.enum(CENSORSHIP_FILTERS).optional(),
+  edition: z.enum(PLAYBACK_EDITIONS).optional(),
   playback: z.enum(PLAYBACK_FILTERS).optional(),
   pendingScrape: z.enum(['all', 'pending', 'none']).optional(),
   sortBy: z.enum([...MEDIA_LIBRARY_DEFAULT_SORTS, 'external_rating']).optional(),

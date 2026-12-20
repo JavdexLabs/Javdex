@@ -115,3 +115,38 @@
 .message {
   color: var(--text-success);
 }
+
+.results {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.results ul {
+  display: grid;
+  gap: 6px;
+  max-height: 160px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.results li {
+  display: grid;
+  grid-template-columns: 3em minmax(0, 1fr);
+  gap: 10px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.results li > span { color: var(--text-warning); }
+.results li[data-status='saved'] > span { color: var(--text-success); }
+.results li[data-status='failed'] > span { color: var(--text-danger); }
+
+.results p {
+  margin: 0;
+  color: var(--text-muted);
+}

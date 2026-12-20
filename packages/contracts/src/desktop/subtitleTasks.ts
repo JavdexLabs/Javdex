@@ -41,7 +41,18 @@ export interface SubtitleFileView {
   available: boolean
   error: string | null
 }
-export interface SubtitleFilesSnapshot { files: SubtitleFileView[]; error: string | null; serverSide?: boolean; readOnly?: boolean }
+export interface SubtitleAssociationResult {
+  name: string
+  status: 'saved' | 'conflict' | 'failed' | 'uncertain'
+  message: string
+}
+export interface SubtitleFilesSnapshot {
+  files: SubtitleFileView[]
+  error: string | null
+  serverSide?: boolean
+  readOnly?: boolean
+  associations?: SubtitleAssociationResult[]
+}
 export interface SubtitlePreparation {
   streamRevision?: string
   duration: number | null

@@ -8,6 +8,8 @@
 
 ## 网络存储
 
+[网络目录外挂字幕保存与恢复](network-subtitle-publication.md)记录受限 SSHFS、SMB、NFS 与本地盘的跨设备读回、播放和中断验收。
+
 [SMB、NFS 网络目录回归](network-roots-smb-nfs.md)记录各协议的挂载、混合媒体库、断线恢复和原库升级实测。
 
 [SSHFS 网络目录与原库转换回归](network-roots-sshfs.md)记录 0.10.1 镜像上的隔离实测、故障注入和未覆盖项。

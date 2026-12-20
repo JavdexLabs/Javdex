@@ -222,21 +222,50 @@ export function checkNetworkRoot(root: Readonly<MediaLibraryRoot>, binding = rea
   } finally { fs.closeSync(fd) }
 }
 
+function pinWritableDirectory(root: Readonly<MediaLibraryRoot>, dir: string) {
+  const mount = checkNetworkRoot(root)
+  if (mount.readOnly) throw Object.assign(new MountProblem('共享以只读方式挂载'), { code: 'EROFS' })
+  if (!below(root.path, dir) || path.normalize(dir) !== dir) {
+    throw new MountProblem('目标目录不在已授权的可写共享内', true)
+  }
+  const fd = pinMount(dir, mount.id)
+  const directory = `/proc/self/fd/${fd}`
+  function validate(): void {
+    const refreshed = checkNetworkRoot(root)
+    const pinned = fs.fstatSync(fd, { bigint: true })
+    const actual = fs.lstatSync(dir, { bigint: true })
+    if (refreshed.id !== mount.id || refreshed.readOnly || !actual.isDirectory() ||
+        pinned.dev !== actual.dev || pinned.ino !== actual.ino) {
+      throw new MountProblem('目录已变化，请刷新后重试', true)
+    }
+  }
+  return { fd, directory, validate, network: isNetworkMount(mount.type) }
+}
+
 // Anchor both sides of a rename to the same directory. A detached mount must
 // never redirect a write into the directory underneath it.
 export function withMediaDirectory<T>(
   root: Readonly<MediaLibraryRoot>, dir: string, apply: (directory: string) => T
 ): T {
   if (!root.networkBinding) return apply(dir)
-  const mount = checkNetworkRoot(root)
-  if (!below(root.path, dir) || path.normalize(dir) !== dir || mount.readOnly) {
-    throw new MountProblem('目标目录不在已授权的可写共享内', true)
-  }
-  const fd = pinMount(dir, mount.id)
+  const pin = pinWritableDirectory(root, dir)
   try {
-    checkNetworkRoot(root)
-    return apply(`/proc/self/fd/${fd}`)
-  } finally { fs.closeSync(fd) }
+    pin.validate()
+    return apply(pin.directory)
+  } finally { fs.closeSync(pin.fd) }
+}
+
+/** A promise must settle before the descriptor (and its /proc alias) can be reused. */
+export async function withWritableMediaDirectory<T>(
+  root: Readonly<MediaLibraryRoot>, dir: string,
+  apply: (directory: string, validate: () => void, network: boolean) => Promise<T>
+): Promise<T> {
+  if (!root.networkBinding) return apply(dir, () => {}, false)
+  const pin = pinWritableDirectory(root, dir)
+  try {
+    pin.validate()
+    return await apply(pin.directory, pin.validate, pin.network)
+  } finally { fs.closeSync(pin.fd) }
 }
 
 export function networkProblem(error: unknown): MountProblem {

@@ -164,6 +164,21 @@ try {
   await remotePage.getByRole('button', { name: '播放设置中的字幕管理', exact: true }).click()
   await remoteDialog.getByRole('article', { name: 'ABC-123.zh.srt' }).waitFor()
   await remotePage.close()
+  for (const theme of ['slate', 'light', 'glass-night', 'glass-day']) {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 640 }, reducedMotion: 'reduce' })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/subtitle-tasks.html?mode=remote&theme=${theme}`)
+    await page.getByRole('button', { name: '播放设置中的字幕管理', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '字幕管理', exact: true })
+    await dialog.getByRole('button', { name: '关联字幕文件', exact: true }).click()
+    const results = dialog.getByRole('list', { name: '关联结果' })
+    await results.waitFor()
+    assert.deepEqual(await results.locator('li > span').allTextContents(), ['成功', '冲突', '失败', '待核对'])
+    assert.equal(await results.evaluate(el => el.scrollWidth <= el.clientWidth), true)
+    await dialog.getByText('已关联 1 / 4 个文件', { exact: true }).waitFor()
+    await dialog.getByRole('button', { name: '刷新字幕文件', exact: true }).click()
+    await results.waitFor({ state: 'detached' })
+    await page.close()
+  }
   for (const [width, height, theme] of [[1440, 900, 'light'], [1000, 640, 'glass-night'], [1000, 720, 'glass-day']]) {
     const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' })
     page.setDefaultTimeout(5000)

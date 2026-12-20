@@ -43,14 +43,32 @@ function readDirectory(video: string) {
   return fs.readdir(path.dirname(video), { withFileTypes: true })
 }
 
+// The marker precedes exclusive creation of the final name and survives process loss.
+// All directory consumers, including Jellyfin, must exclude it until publication.
+export function subtitlePendingPath(file: string): string {
+  const key = createHash('sha256').update(path.basename(file).normalize('NFC').toLowerCase()).digest('hex')
+  return path.join(path.dirname(file), `.javdex-subtitle-${key}.pending`)
+}
+
+export async function subtitlePending(file: string): Promise<boolean> {
+  try { await fs.lstat(subtitlePendingPath(file)); return true }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
+}
+
 export async function discoverSubtitleFiles(video: string): Promise<string[]> {
   const directory = path.dirname(video)
   const entries = await readDirectory(video)
   const ownsSubtitle = subtitleOwner(video, entries)
+  const names = new Set(entries.map(entry => entry.name))
   const files: string[] = []
   for (const entry of entries) {
     // Do not follow a sidecar symlink out of the authorized media directory.
-    if (entry.isFile() && ownsSubtitle(entry.name)) files.push(path.join(directory, entry.name))
+    if (!entry.isFile() || !ownsSubtitle(entry.name)) continue
+    const file = path.join(directory, entry.name)
+    if (!names.has(path.basename(subtitlePendingPath(file)))) files.push(file)
   }
   return files.sort((a, b) => a.localeCompare(b))
 }
@@ -73,11 +91,16 @@ export async function assertUniqueSubtitleStem(video: string): Promise<void> {
   }
 }
 
-export async function inspectSubtitleOutput(filename: string): Promise<{ name: string; revision: string | null } | null> {
+export async function inspectSubtitleOutput(filename: string) {
+  const output = await inspectSubtitleEntry(filename)
+  return output && !(await subtitlePending(filename)) ? output : null
+}
+
+export async function inspectSubtitleEntry(filename: string, identity = filename): Promise<{ name: string; revision: string | null } | null> {
   try {
     const stat = await fs.lstat(filename, { bigint: true })
     const revision = stat.isFile() ? createHash('sha256').update(JSON.stringify([
-      filename, ...[stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].map(String)
+      identity, ...[stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].map(String)
     ])).digest('hex') : null
     return { name: path.basename(filename), revision }
   } catch (error) {
@@ -100,13 +123,13 @@ export async function inspectSubtitleOutputs(video: string): Promise<SubtitleOut
 
 /** Publish from a synced temporary file. Ordinary saves must never replace a sidecar. */
 export async function publishSubtitleFile(filename: string, content: string | Uint8Array, replace: boolean | string = false,
-  validate?: () => void | Promise<void>): Promise<void> {
+  validate?: () => void | Promise<void>, identity = filename): Promise<void> {
   const temporary = path.join(path.dirname(filename), `.javdex-subtitle-${randomUUID()}.tmp`)
+  const handle = await fs.open(temporary, 'wx', 0o600)
   try {
-    const handle = await fs.open(temporary, 'wx', 0o600)
     try { await handle.writeFile(content, 'utf8'); await handle.sync() } finally { await handle.close() }
     if (validate) await validate()
-    if (typeof replace === 'string' && (await inspectSubtitleOutput(filename))?.revision !== replace) {
+    if (typeof replace === 'string' && (await inspectSubtitleEntry(filename, identity))?.revision !== replace) {
       throw Object.assign(new Error('原字幕已变化，请另存或在保存对话框中确认替换'), { code: 'ESTALE' })
     }
     if (replace) return await fs.rename(temporary, filename)

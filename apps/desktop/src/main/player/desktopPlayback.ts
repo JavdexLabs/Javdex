@@ -321,7 +321,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     files: listSubtitleFiles,
     associate: async (source, paths) => {
       if (backend.mode === 'local') return subtitleDiscovery.associateFiles(source, paths)
-      try { await subtitleStorage.associateRemoteFiles(source, paths, () => resolver.validate(source)) }
+      try { return await subtitleStorage.associateRemoteFiles(source, paths, () => resolver.validate(source)) }
       finally { refreshSubtitleFiles(source) }
     },
     remove: async (source, revision) => {

@@ -17,7 +17,7 @@ export function inspectManagedMediaAnchor(resource: VideoResource) {
     path.normalize(file), stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs,
     ...(root.networkBinding ? [root.networkBinding] : [])
   ])).digest('hex')
-  return { file, revision, stat }
+  return { file, revision, stat, root }
 }
 
 /** A failed check must prevent saving a cover, but need not block ordinary stream playback. */

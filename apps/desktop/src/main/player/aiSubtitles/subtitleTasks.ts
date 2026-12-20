@@ -251,7 +251,10 @@ export function createSubtitleTasks(deps: Dependencies) {
     // Batch consent is for this resource's automatic output only. Re-read the current
     // regular file's revision before publishing, including after pause or restart.
     if (destination && job.existingPolicy === 'overwrite') replaceRevision = destination.files[job.output]?.revision ?? undefined
-    if (destination && destination.files[job.output]?.revision !== replaceRevision) {
+    // The server compares bytes before checking for a conflict. After a lost reply,
+    // an identical retry can complete without granting a new replacement revision.
+    if (destination && destination.files[job.output]?.revision !== replaceRevision &&
+      (destination.anchor || !destination.files[job.output]?.revision)) {
       throw new SubtitleTargetChanged(destination.files[job.output])
     }
     if (source && destination && !destination.anchor && deps.storage && job.anchorRevision) {
@@ -313,18 +316,26 @@ export function createSubtitleTasks(deps: Dependencies) {
       if (isSaved(job)) throw cause
       let failure = cause
       const code = (cause as NodeJS.ErrnoException)?.code
+      const uncertain = code === 'RECOVERY_REQUIRED'
       const conflict = code === 'EEXIST' || code === 'VERSION_CONFLICT' || code === 'ESTALE'
       if (job.existingPolicy === 'overwrite') {
-        if (conflict && retryRace) return saveGenerated(job, signal, revision, false)
+        if (conflict && retryRace && !job.remote) return saveGenerated(job, signal, revision, false)
+        if (conflict && job.remote) delete job.existingPolicy
         if (conflict) failure = new Error('字幕文件正在变化，请稍后重试保存')
-      } else if (!(cause instanceof SubtitleTargetChanged) && (conflict || revision)) {
+      } else if (!uncertain && !(cause instanceof SubtitleTargetChanged) && (conflict || revision)) {
         // Another writer may have changed the file between inspection and publication.
         const current = await resolve(job, 'metadata').then(source => checkedOutput(job, source, signal)).catch(() => null)
         if (current && current.files[job.output]?.revision !== revision) failure = new SubtitleTargetChanged(current.files[job.output])
       }
       const previous = job.saveConflict?.revision
       job.status = 'awaiting-save'
-      job.error = saveFailure(failure)
+      job.error = !job.remote ? saveFailure(failure)
+        : uncertain ? '字幕已生成，保存结果待核对。请恢复原共享后重试或另存。若目标文件不完整，请先核对并移走。'
+          : '字幕已生成，未保存到影片目录。' + saveFailure(failure)
+      if (uncertain) {
+        delete job.existingPolicy
+        delete job.saveConflict
+      }
       if (failure instanceof SubtitleTargetChanged) {
         const { file } = failure
         delete job.replaceRevision
@@ -346,7 +357,7 @@ export function createSubtitleTasks(deps: Dependencies) {
       // conflict immediately, but an unchanged retry still needs error feedback.
       if (!background) {
         await persist(); notify()
-        if (!job.saveConflict || previous === job.saveConflict.revision) throw new Error(saveFailure(failure))
+        if (!job.saveConflict || previous === job.saveConflict.revision) throw new Error(job.error ?? saveFailure(failure))
       }
     }
   }

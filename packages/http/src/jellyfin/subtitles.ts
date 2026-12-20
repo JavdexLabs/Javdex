@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { lstat, realpath } from 'node:fs/promises'
 import path from 'node:path'
-import { discoverSubtitleFiles } from '@library/sidecarSubtitles'
+import { discoverSubtitleFiles, subtitlePending } from '@library/sidecarSubtitles'
 import type { FileIdentity } from '../http'
 
 const maxSubtitleFiles = 128
@@ -38,7 +38,7 @@ export async function readJellyfinSubtitles(video: string, signal: AbortSignal):
   const candidates = await Promise.all(files.slice(0, maxSubtitleFiles).map(async file => {
     try {
       const stat = await lstat(file)
-      if (!stat.isFile() || stat.size > maxSubtitleBytes) return null
+      if (!stat.isFile() || stat.size > maxSubtitleBytes || await subtitlePending(file)) return null
       const resolved = await realpath(file)
       if (path.relative(directory, path.dirname(resolved)) !== '') return null
       const name = path.basename(file)

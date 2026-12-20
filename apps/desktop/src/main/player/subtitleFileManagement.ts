@@ -1,12 +1,12 @@
 import type { PlaybackTarget } from '@shared/desktop/playback'
-import type { SubtitleFilesSnapshot } from '@shared/desktop/subtitleTasks'
+import type { SubtitleAssociationResult, SubtitleFilesSnapshot } from '@shared/desktop/subtitleTasks'
 import type { PlaybackSource } from './playbackSource'
 
 interface Dependencies {
   resolve(target: PlaybackTarget): Promise<PlaybackSource>
   validate(source: PlaybackSource): Promise<void>
   files(source: PlaybackSource): Promise<SubtitleFilesSnapshot>
-  associate(source: PlaybackSource, files: string[]): Promise<void>
+  associate(source: PlaybackSource, files: string[]): Promise<void | SubtitleAssociationResult[]>
   remove(source: PlaybackSource, revision: string): Promise<void>
   choose(): Promise<string[] | null>
   changed(source: PlaybackSource): void
@@ -28,9 +28,13 @@ export function createSubtitleFileManagement(deps: Dependencies) {
       const selected = await deps.choose()
       if (!selected?.length) return null
       await deps.validate(source)
-      await deps.associate(source, selected)
+      const associations = await deps.associate(source, selected)
       deps.changed(source)
-      return deps.files(source)
+      if (!associations) return deps.files(source)
+      const snapshot = await deps.files(source).catch(() => ({
+        files: [], serverSide: true, error: '关联后未能读取字幕列表，请恢复连接后刷新。'
+      }))
+      return { ...snapshot, associations }
     }
   }
 }

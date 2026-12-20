@@ -1187,3 +1187,46 @@ test('a resumed STRM job refuses new remote content under the same anchor and ne
   assert.equal(publications.length, 1)
   assert.doesNotMatch(publications[0], /new/)
 })
+
+test('a lost remote acknowledgement retries the same result without replacing a new revision or running inference again', async () => {
+  const name = 'ABC-123.ja.ai.ass'
+  const sent: string[] = []
+  const f = await fixture({
+    inspect: async () => ({ anchorRevision: 'c'.repeat(64), files: sent.length ? { japanese: { name, revision: 'b'.repeat(64) } } : {} }),
+    readSaved: async () => [],
+    publishRemote: async (_source, _output, _anchor, body, revision) => {
+      assert.equal(revision, undefined)
+      sent.push(body)
+      if (sent.length === 1) throw Object.assign(new Error('lost response'), { code: 'RECOVERY_REQUIRED' })
+      return { name }
+    }
+  })
+  try {
+    const id = await f.jobs.enqueue(f.source, 1, 15, 'japanese')
+    await until(() => f.jobs.state(id)?.job.status === 'awaiting-save' && !f.leases())
+    assert.match(f.jobs.state(id)?.job.error ?? '', /保存结果待核对/)
+    await f.restart()
+    await f.jobs.action(id, 'retry-save')
+    assert.equal(f.jobs.state(id)?.job.status, 'completed')
+    assert.equal(f.recognizes(), 1)
+    assert.equal(sent.length, 2)
+    assert.equal(sent[1], sent[0])
+  } finally { await f.cleanup() }
+})
+
+test('remote write denial preserves generated cues for local Save As', async () => {
+  const f = await fixture({
+    inspect: async () => ({ anchorRevision: 'c'.repeat(64), files: {} }),
+    readSaved: async () => [],
+    publishRemote: async () => { throw new Error('共享只读') }
+  })
+  try {
+    const id = await f.jobs.enqueue(f.source, 1, 15, 'japanese')
+    await until(() => f.jobs.state(id)?.job.status === 'awaiting-save' && !f.leases())
+    assert.match(f.jobs.state(id)?.job.error ?? '', /字幕已生成，未保存到影片目录/)
+    const filename = path.join(f.root, 'saved.ass')
+    await f.jobs.action(id, 'retry-save', { filename, replace: false })
+    assert.match(await fs.readFile(filename, 'utf8'), /原文/)
+    assert.equal(f.recognizes(), 1)
+  } finally { await f.cleanup() }
+})

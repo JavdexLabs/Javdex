@@ -9,6 +9,8 @@ import EmptyState from '../components/EmptyState'
 import Modal from '../components/Modal'
 import styles from './SubtitleFilesPanel.module.css'
 
+const resultLabel = { saved: '成功', conflict: '冲突', failed: '失败', uncertain: '待核对' }
+
 export default function SubtitleFilesPanel({ target }: { target: PlaybackTarget }): JSX.Element {
   const [snapshot, setSnapshot] = useState<SubtitleFilesSnapshot | null>(null)
   const [loading, setLoading] = useState(true), [adding, setAdding] = useState(false)
@@ -63,7 +65,10 @@ export default function SubtitleFilesPanel({ target }: { target: PlaybackTarget 
     locked.current = true; sequence.current++; setAdding(true); setError(null); setMessage(null)
     try {
       const value = await api.playback.associateSubtitleFiles(target)
-      if (mounted.current && value) { setSnapshot(value); setMessage('字幕已关联，下次播放会自动加载。') }
+      if (mounted.current && value) {
+        setSnapshot(value)
+        if (!value.associations) setMessage('字幕已关联，下次播放会自动加载。')
+      }
     } catch (cause) {
       if (mounted.current) {
         setError(cause instanceof Error ? cause.message : '关联字幕失败')
@@ -87,6 +92,15 @@ export default function SubtitleFilesPanel({ target }: { target: PlaybackTarget 
       : '包含同目录自动发现和已关联的 SRT / ASS 字幕。关联保留原文件位置，不复制或移动文件。'}</p>}
     {(error || snapshot?.error) && <p className={styles.error} role="alert">{error || snapshot?.error}</p>}
     {message && <p className={styles.message} role="status">{message}</p>}
+    {snapshot?.associations?.length ? <div className={styles.results} role="status">
+      <strong>已关联 {snapshot.associations.filter(item => item.status === 'saved').length} / {snapshot.associations.length} 个文件</strong>
+      <ul aria-label="关联结果">
+        {snapshot.associations.map((item, index) => <li key={index} data-status={item.status}>
+          <span>{resultLabel[item.status]}</span>
+          <div><bdi>{item.name}</bdi>{item.message !== '已关联' && <p>{item.message}</p>}</div>
+        </li>)}
+      </ul>
+    </div> : null}
     {loading && !snapshot ? <EmptyState variant="compact" loading title="正在读取字幕文件…" /> :
       snapshot?.files.length ? <div className={styles.list}>
         {snapshot.files.map(file => <article className={styles.file} key={file.path} aria-label={file.name}>

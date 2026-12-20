@@ -57,6 +57,15 @@ window.api = { playback: {
   associateSubtitleFiles: async target => {
     window.associations.push(target)
     if (window.cancelAssociation) return null
+    if (remote) return {
+      ...await window.api.playback.subtitleFiles(target),
+      associations: [
+        { name: 'ABC-123.zh.srt', status: 'saved', message: '已关联' },
+        { name: 'ABC-123.ja.ass', status: 'conflict', message: '同名字幕已存在或已变化，请刷新后核对' },
+        { name: '字幕'.repeat(80) + '.srt', status: 'failed', message: '请选择 4 MiB 以内的非空 SRT / ASS 文件' },
+        { name: 'ABC-123.en.ass', status: 'uncertain', message: '保存结果待核对，请恢复原共享后用相同内容重试' }
+      ]
+    }
     const added = { path: 'D:/Subtitles/自选字幕/较长的文件夹名称用于检查路径换行/ABC-123.zh-Hans.ass', name: 'ABC-123.zh-Hans.ass', source: 'linked', available: true, error: null }
     if (!files.some(file => file.path === added.path)) files = [...files, added]
     return { files, error: null }

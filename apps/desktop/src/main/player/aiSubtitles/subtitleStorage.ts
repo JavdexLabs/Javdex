@@ -2,13 +2,20 @@ import path from 'node:path'
 import fs from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import type { SubtitleFilesSnapshot, SubtitleOutput, SubtitleOutputs } from '@shared/desktop/subtitleTasks'
+import type { SubtitleAssociationResult, SubtitleFilesSnapshot, SubtitleOutput, SubtitleOutputs } from '@shared/desktop/subtitleTasks'
 import type { PlaybackSource } from '../playbackSource'
 import type { CatalogBackend } from '../../application/catalogBackend'
 import { inspectManagedMediaAnchor } from '@library/scan/managedMediaAnchor'
 import { assertUniqueSubtitleStem, discoverSubtitleFiles, inspectSubtitleOutputs, subtitleOutputPath } from '@library/sidecarSubtitles'
 import { MANAGE_SUBTITLE_MAX_BYTES } from '@shared/protocol/subtitles'
 import { isStructuredError, structuredError } from '@shared/protocol/errors'
+
+function saveError(error: unknown) {
+  if (!isStructuredError(error) || error.code === 'CONNECTION_UNAVAILABLE') {
+    return structuredError('RECOVERY_REQUIRED', '保存结果待核对，请恢复原共享后用相同内容重试')
+  }
+  return error
+}
 
 export interface SubtitleInspection {
   anchor?: string
@@ -50,8 +57,10 @@ export function createSubtitleStorage(backend: CatalogBackend) {
     async publishRemote(source, output, anchorRevision, content, replaceRevision, signal) {
       if (!backend.assets.publishSubtitle) throw new Error('服务端尚未支持保存字幕')
       if (Buffer.byteLength(content) > MANAGE_SUBTITLE_MAX_BYTES) throw new Error('字幕超过服务端保存大小限制，请另存')
-      return backend.assets.publishSubtitle({ ...input(source), output, content, anchorRevision, replaceRevision },
-        { ...mutation(), signal })
+      try {
+        return await backend.assets.publishSubtitle({ ...input(source), output, content, anchorRevision, replaceRevision },
+          { ...mutation(), signal })
+      } catch (error) { throw saveError(error) }
     },
     async readSaved(source, signal, loaded) {
       if (backend.mode === 'local') {
@@ -134,51 +143,62 @@ export function createSubtitleStorage(backend: CatalogBackend) {
         error: file.available ? null : '文件不可读取或超过 4 MiB'
       })) }
     },
-    async associateRemoteFiles(source: PlaybackSource, filenames: string[], validate: () => Promise<void>): Promise<void> {
+    async associateRemoteFiles(source: PlaybackSource, filenames: string[], validate: () => Promise<void>): Promise<SubtitleAssociationResult[]> {
       const files = [...new Set(filenames)]
       if (files.length > 128) throw new Error('每次最多关联 128 个字幕文件')
-      for (const filename of files) {
-        const stat = await fs.stat(filename)
-        if (!stat.isFile() || !stat.size || stat.size > MANAGE_SUBTITLE_MAX_BYTES || !/\.(srt|ass)$/i.test(filename)) {
-          throw new Error(`${path.basename(filename)}：仅支持 4 MiB 以内的 SRT / ASS 字幕`)
-        }
+      let managed
+      try { managed = await listManaged(source) }
+      catch (error) {
+        const message = isStructuredError(error) ? error.message : '无法检查影片目录，请恢复连接后重试'
+        return files.map(file => ({ name: path.basename(file), status: 'failed', message }))
       }
-      const managed = await listManaged(source)
       if (!managed) throw legacyPackage()
-      const { anchorRevision } = managed
-      let attached = 0
-      try {
-        for (const filename of files) {
+      const results: SubtitleAssociationResult[] = []
+      for (const filename of files) {
+        const name = path.basename(filename)
+        let submitting = false
+        try {
           await validate()
-          const handle = await fs.open(filename, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0))
-          let content: Buffer
-          try {
-            const stat = await handle.stat()
-            if (!stat.isFile() || !stat.size || stat.size > MANAGE_SUBTITLE_MAX_BYTES) throw new Error('所选字幕已变化，请重新选择')
-            content = Buffer.alloc(stat.size)
-            let offset = 0
-            while (offset < content.length) {
-              const { bytesRead } = await handle.read(content, offset, content.length - offset, offset)
-              if (!bytesRead) break
-              offset += bytesRead
-            }
-            const current = await handle.stat()
-            if (offset !== content.length || stat.size !== current.size || stat.mtimeMs !== current.mtimeMs || stat.ctimeMs !== current.ctimeMs) {
-              throw new Error('字幕文件已变化，请重新选择')
-            }
-          } finally { await handle.close() }
+          const content = await readSelectedSubtitle(filename)
           await validate()
-          await backend.assets.attachSubtitleFile({ ...input(source), anchorRevision, name: path.basename(filename),
-            body: content.toString('base64') }, mutation())
-          attached++
+          submitting = true
+          const saved = await backend.assets.attachSubtitleFile({ ...input(source), anchorRevision: managed.anchorRevision,
+            name, body: content.toString('base64') }, mutation())
+          results.push({ name, status: 'saved', message: name === saved.name ? '已关联' : '已保存为 ' + saved.name })
+        } catch (cause) {
+          const error = submitting ? saveError(cause) : cause
+          const code = isStructuredError(error) ? error.code : null
+          const status = code === 'RECOVERY_REQUIRED' ? 'uncertain' : code === 'VERSION_CONFLICT' ? 'conflict' : 'failed'
+          const message = isStructuredError(error) ? error.message : '所选文件不可读取或已变化，请重新选择'
+          results.push({ name, status, message })
         }
-      } catch (error) {
-        if (attached) throw new Error(`已关联 ${attached} 个字幕文件。其余文件未全部关联：${error instanceof Error ? error.message : '请刷新列表后重试'}`)
-        throw error
       }
+      return results
     },
     async removeRemoteFile(source: PlaybackSource, name: string, revision: string): Promise<void> {
       await backend.assets.deleteSubtitleFile({ ...input(source), name, revision }, mutation())
     }
   }
+}
+
+async function readSelectedSubtitle(filename: string): Promise<Buffer> {
+  const invalid = () => structuredError('INVALID_INPUT', '请选择 4 MiB 以内的非空 SRT / ASS 文件')
+  if (!/\.(srt|ass)$/i.test(filename) || !(await fs.lstat(filename)).isFile()) throw invalid()
+  const handle = await fs.open(filename, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0))
+  try {
+    const stat = await handle.stat()
+    if (!stat.isFile() || !stat.size || stat.size > MANAGE_SUBTITLE_MAX_BYTES) throw invalid()
+    const content = Buffer.alloc(stat.size)
+    let offset = 0
+    while (offset < content.length) {
+      const { bytesRead } = await handle.read(content, offset, content.length - offset, offset)
+      if (!bytesRead) break
+      offset += bytesRead
+    }
+    const current = await handle.stat()
+    if (offset !== content.length || stat.size !== current.size || stat.mtimeMs !== current.mtimeMs || stat.ctimeMs !== current.ctimeMs) {
+      throw structuredError('FILE_CHANGED', '字幕文件已变化，请重新选择')
+    }
+    return content
+  } finally { await handle.close() }
 }

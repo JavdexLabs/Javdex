@@ -36,6 +36,7 @@ run([
   'apps/server/src/imageCodec.test.ts',
   'apps/server/src/catalogGate.test.ts',
   'apps/server/src/manageStorageProbe.test.ts',
+  'apps/server/src/subtitlePublication.test.ts',
   'apps/server/src/manageCatalogC1C7.test.ts',
   'apps/server/src/runtime.test.ts'
 ])

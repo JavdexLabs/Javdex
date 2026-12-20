@@ -9,7 +9,7 @@ import type { SubtitleFilesSnapshot, SubtitleFileView, SubtitleOutput } from '@s
 import type { NativePlayback } from './nativePlayback'
 import type { PlaybackSource } from './playbackSource'
 import { atomicWrite } from '../utils/atomicWrite'
-import { assertSubtitleFileOwner, discoverSubtitleFiles } from '@library/sidecarSubtitles'
+import { assertSubtitleFileOwner, discoverSubtitleFiles, subtitlePending } from '@library/sidecarSubtitles'
 import { inspectSubtitleOutput, normalizeSubtitlePath as normalize, subtitleOutputPath } from './aiSubtitles/subtitleFiles'
 import type { SubtitleStorage } from './aiSubtitles/subtitleStorage'
 import { remoteSubtitleContent } from './subtitleEncoding'
@@ -91,6 +91,7 @@ export function createSubtitleDiscovery(deps: Dependencies) {
     try {
       const stat = await fs.stat(file)
       if (!stat.isFile()) return '不是字幕文件'
+      if (await subtitlePending(file)) return '字幕尚未保存完成，请核对后刷新'
       if (stat.size > maxLocalSubtitleBytes) return '字幕文件超过 32 MiB'
       await fs.access(file, fs.constants.R_OK)
       return null

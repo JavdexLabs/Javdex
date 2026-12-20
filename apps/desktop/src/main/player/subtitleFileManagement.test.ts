@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import { structuredError } from '@shared/protocol/errors'
 import type { CatalogBackend } from '../application/catalogBackend'
 import { createSubtitleStorage } from './aiSubtitles/subtitleStorage'
@@ -67,4 +70,36 @@ test('legacy packages without subtitle APIs expose an empty read-only list and a
   assert.deepEqual(await storage.listRemoteFiles(source), { serverSide: true, readOnly: true, error: null, files: [] })
   assert.deepEqual(await storage.readSaved(source, new AbortController().signal), [])
   await assert.rejects(storage.inspect(source), { code: 'UNSUPPORTED_CAPABILITY' })
+})
+
+test('remote batch keeps each result and the original anchor even if the final refresh is offline', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'subtitle-picker-'))
+  t.after(() => fs.rm(dir, { recursive: true, force: true }))
+  const paths = ['first.srt', 'conflict.ass', 'empty.srt', 'denied.srt', 'lost.ass', 'last.srt'].map(name => path.join(dir, name))
+  for (const file of paths) await fs.writeFile(file, file === paths[2] ? '' : 'original')
+  const source = { target: { libraryId: 1, videoId: 2, resourceId: 3 }, revision: 'source', mode: 'remote' } as PlaybackSource
+  const sent: string[] = []
+  const storage = createSubtitleStorage({ mode: 'remote', supportsVideoSubtitleFiles: () => true, assets: {
+    listSubtitleFiles: async () => ({ files: [], anchorRevision: 'original-anchor' }),
+    attachSubtitleFile: async ({ name, body, anchorRevision }: { name: string; body: string; anchorRevision: string }) => {
+      sent.push(name)
+      assert.equal(anchorRevision, 'original-anchor')
+      assert.equal(Buffer.from(body, 'base64').toString(), 'original')
+      if (name === 'lost.ass') throw structuredError('CONNECTION_UNAVAILABLE', 'lost')
+      if (name === 'conflict.ass') throw structuredError('VERSION_CONFLICT', 'conflict')
+      if (name === 'denied.srt') throw structuredError('READ_ONLY_MOUNT', '只读')
+      return { name }
+    }
+  } } as unknown as CatalogBackend)
+  const management = createSubtitleFileManagement({
+    resolve: async () => source, validate: async () => {}, choose: async () => paths,
+    associate: (source, files) => storage.associateRemoteFiles(source, files, async () => {}),
+    changed: () => {}, remove: async () => {}, files: async () => { throw new Error('disconnected') }
+  })
+  const result = await management.add(source.target)
+  assert.deepEqual(sent, ['first.srt', 'conflict.ass', 'denied.srt', 'lost.ass', 'last.srt'])
+  assert.deepEqual(result?.associations?.map(item => item.status), ['saved', 'conflict', 'failed', 'failed', 'uncertain', 'saved'])
+  assert.match(result?.error ?? '', /刷新/)
+  assert.doesNotMatch(JSON.stringify(result), /subtitle-picker-/)
+  assert.equal(await fs.readFile(paths[0], 'utf8'), 'original')
 })

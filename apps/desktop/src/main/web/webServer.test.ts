@@ -3,10 +3,11 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createServer, request } from 'node:http'
+import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http'
+import { PassThrough } from 'node:stream'
 import { listenFetchServer, startFetchServer } from '../../../../../scripts/test-http'
 import { hashPassword, LoginLimiter, verifyPassword, WebSessions } from './auth'
-import { parseRange } from './http'
+import { parseRange, sendFile } from './http'
 import { isLocalPeer, WebServer } from './server'
 import type { WebCatalogReader } from './catalog'
 import { MANAGE_HTTP_SURFACE } from '@http/surfaces'
@@ -368,6 +369,24 @@ describe('Web authentication and streaming', () => {
       assert.equal(result.status, 416)
       assert.equal(result.headers.get('content-range'), 'bytes */16')
     }
+  })
+  it('finishes a full download at the verified length even if the file grows before streaming', async () => {
+    const growing = path.join(directory, 'growing.mp4')
+    fs.writeFileSync(growing, bytes)
+    const headers = new Map<string, string | number>()
+    const response = Object.assign(new PassThrough(), {
+      setHeader: (name: string, value: string | number) => headers.set(name, value)
+    })
+    const chunks: Buffer[] = []
+    response.on('data', chunk => chunks.push(chunk))
+    await sendFile(
+      { method: 'GET', headers: {} } as IncomingMessage,
+      response as unknown as ServerResponse,
+      growing, 'video/mp4', fs.statSync(growing),
+      () => fs.appendFileSync(growing, 'extra')
+    )
+    assert.equal(headers.get('Content-Length'), bytes.length)
+    assert.deepEqual(Buffer.concat(chunks), bytes)
   })
   it('downloads authenticated resources as attachments', async () => {
     const response = await fetch(base + '/api/videos/1/media/1?download=1', { headers: { Cookie: sessionCookie } })

@@ -4,7 +4,7 @@
 
 本文面向从源码运行、修改或打包 Javdex 的开发者。安装和日常操作见使用指南。
 
-0.10.2-beta.1 使用资料库 schema 25，模型管理文档使用格式 4，支持[媒体库类型、播放版本和分盘](MEDIA_LIBRARY_FIRST_RELEASE.md)。各版本的实际发布、同版本替换及验证范围见 [发布记录](reviews/README.md)。
+0.10.2-beta.2 使用资料库 schema 25，模型管理文档使用格式 4，支持[媒体库类型、播放版本和分盘](MEDIA_LIBRARY_FIRST_RELEASE.md)。各版本的实际发布、同版本替换及验证范围见 [发布记录](reviews/README.md)。
 
 ## 环境与本地启动
 

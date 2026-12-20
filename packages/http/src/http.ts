@@ -139,8 +139,10 @@ export async function sendFile(
       response.end()
       return
     }
+    // End with the advertised bytes. Waiting for another read to discover EOF
+    // lets a subsequent logout abort the still-tracked download on a reused socket.
     const stream = handle.createReadStream({
-      ...(range ?? {}),
+      ...(range ?? { start: 0, end: size - 1 }),
       autoClose: false
     })
     await pipeline(stream, response)

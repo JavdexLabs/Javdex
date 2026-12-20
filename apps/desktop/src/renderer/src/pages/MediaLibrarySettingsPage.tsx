@@ -1,3 +1,5 @@
+import type { NetworkRootRequest } from '@shared/networkRoot'
+import NetworkRootDialog from './NetworkRootDialog'
 import PersonalCoverPanel from '../components/PersonalCoverPanel'
 import {
   useEffect,
@@ -112,7 +114,9 @@ export function MediaLibrarySettingsContent({
   const libraryQuery = useQuery({
     queryKey,
     queryFn: () => api.mediaLibraries.get(libraryId),
-    enabled: catalogReadsEnabled
+    enabled: catalogReadsEnabled,
+    refetchInterval: query => session.mode === 'remote' && tab === 'sources' &&
+      query.state.data?.roots.some(root => root.networkStatus) ? 30000 : false
   })
   const activeLibrariesQuery = useQuery({
     queryKey: ['media-libraries', 'list', 'active'],
@@ -153,6 +157,7 @@ export function MediaLibrarySettingsContent({
   const [busy, setBusy] = useState<MediaLibrarySettingsBusyAction>(null)
   const mutationBusyRef = useRef(false)
   const [rootRemoval, setRootRemoval] = useState<RootRemovalState | null>(null)
+  const [networkRoot, setNetworkRoot] = useState<NetworkRootRequest | null>(null)
   const [rootRemount, setRootRemount] = useState<MediaLibraryRootRemountPreview | null>(null)
   const [rootMigration, setRootMigration] = useState<RootMigrationState | null>(
     null
@@ -748,6 +753,7 @@ export function MediaLibrarySettingsContent({
               navigate={navigate}
               addRoots={addRoots}
               remounts={remounts}
+              requestNetworkRoot={library.supportsNetworkRoots ? setNetworkRoot : undefined}
               requestRootRemount={setRootRemount}
               requestRootMigration={requestRootMigration}
               toggleRoot={toggleRoot}
@@ -798,6 +804,10 @@ export function MediaLibrarySettingsContent({
 
       {remoteRootOpen ? (
         <RemoteRootPicker busy={busy === 'add-root'} available={session.state === 'available'}
+          onNetwork={library.supportsNetworkRoots ? selection => {
+            setRemoteRootOpen(false)
+            setNetworkRoot({ action: 'add', libraryId, ...selection })
+          } : undefined}
           onCancel={() => setRemoteRootOpen(false)}
           onAdd={(selection) => void (async () => {
             const added = await runMutation('add-root', '来源目录已添加', () => api.mediaLibraries.addRoot({
@@ -808,6 +818,17 @@ export function MediaLibrarySettingsContent({
           })()} />
       ) : null}
 
+      {networkRoot && networkRoot.libraryId === libraryId && (
+        <NetworkRootDialog initial={networkRoot} busy={busy === 'network-root'} disabled={scan.running || session.state !== 'available'}
+          canRestore={networkRoot.action !== 'add' && library.roots.some(root => root.id === networkRoot.rootId && root.networkStatus?.canRestoreLocal)}
+          onCancel={() => setNetworkRoot(null)}
+          onCommit={async input => {
+            const ok = await runMutation('network-root', input.request.action === 'register' ? '已登记原目录，请在迁移后确认网络来源' : '来源目录设置已保存',
+              () => api.mediaLibraries.networkCommit(input))
+            if (ok) setNetworkRoot(null)
+            return ok
+          }} />
+      )}
       {rootRemount && (
         <RootRemountDialog
           preview={rootRemount}

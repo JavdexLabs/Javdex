@@ -11,7 +11,7 @@ interface Ports {
   list(): StrmVideoResourceRef[]
   get(id: number): Resource | null
   getByPath(sourcePath: string): Resource | null
-  inspect(sourcePath: string): 'present' | 'missing' | 'unknown'
+  inspect(sourcePath: string, rootId: number): 'present' | 'missing' | 'unknown'
   unavailableRootIds: ReadonlySet<number>
 }
 
@@ -39,7 +39,7 @@ export class StrmRelocationIndex {
 
   constructor(private readonly ports: Ports) {}
 
-  find(sourcePath: string, targetKey: string): StrmVideoResourceRef | null {
+  find(sourcePath: string, targetKey: string): Resource | null {
     const revision = this.ports.revision()
     if (!sameRevision(this.revision, revision)) {
       this.buckets.clear()
@@ -48,11 +48,11 @@ export class StrmRelocationIndex {
       this.revision = revision
     }
     const bucket = this.buckets.get(JSON.stringify([path.basename(sourcePath), targetKey]))
-    let candidate: StrmVideoResourceRef | null = null
+    let candidate: Resource | null = null
     for (const ref of bucket?.values() ?? []) {
       const current = this.ports.get(ref.resource_id)
       if (!current?.root_id || this.ports.unavailableRootIds.has(current.root_id)) continue
-      if (key(current) !== key(ref) || this.ports.inspect(current.source_path) !== 'missing') continue
+      if (key(current) !== key(ref) || this.ports.inspect(current.source_path, current.root_id) !== 'missing') continue
       if (candidate) return null
       candidate = current
     }

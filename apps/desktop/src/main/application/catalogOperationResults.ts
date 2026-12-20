@@ -314,6 +314,8 @@ export interface CatalogOperationResults {
   'playlists.applyImport': PlaylistApplyImportResult
   'libraries.list': MediaLibrarySummary[]
   'libraries.get': MediaLibraryDetail | null
+  'libraries.networkPreview': import('@shared/networkRoot').NetworkRootPreview
+  'libraries.networkCommit': MediaLibraryRoot
   'libraries.browseMount': BrowseMediaMountResult
   'libraries.create': MediaLibraryDetail
   'libraries.update': MediaLibraryDetail

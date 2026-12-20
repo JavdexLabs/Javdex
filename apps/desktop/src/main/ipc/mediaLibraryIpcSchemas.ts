@@ -1,3 +1,4 @@
+import { networkRootCommitSchema, networkRootRequestSchema } from '@shared/networkRoot'
 import { z } from 'zod'
 import { editionRecognitionSchema, uncensoredPrefixesSchema } from '@shared/editionRecognition'
 import { mountSelectionSchema } from '@shared/manage/primitives'
@@ -99,6 +100,8 @@ export const mediaLibraryIpcSchemas = {
     z.object({ includeArchived: z.boolean().optional() }).strict().optional()
   ]),
   [IPC.MEDIA_LIBRARY_GET]: z.tuple([positiveSafeInteger]),
+  [IPC.MEDIA_LIBRARY_NETWORK_PREVIEW]: z.tuple([networkRootRequestSchema]),
+  [IPC.MEDIA_LIBRARY_NETWORK_COMMIT]: z.tuple([networkRootCommitSchema.extend({ expectedRevision: positiveSafeInteger })]),
   [IPC.MEDIA_LIBRARY_MOUNT_BROWSE]: z.tuple([z.object({
     mountSelectionId: nonEmptyText.max(200).optional(),
     relativePath: z.string().max(1024).optional(),

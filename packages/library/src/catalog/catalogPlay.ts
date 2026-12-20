@@ -6,7 +6,8 @@ import type { PlayGrant, PlayGrantInput } from '@shared/protocol/play'
 import { PLAY_GRANT_TTL_MS } from '@shared/protocol/limits'
 import { structuredError } from '@shared/protocol/errors'
 import { getDb } from '@library/db/database'
-import { getMediaLibrary } from '@library/db/mediaLibraryRepo'
+import { networkStatus, probeResourceMount } from '@library/scan/networkMount'
+import { getMediaLibrary, getMediaLibraryRoot } from '@library/db/mediaLibraryRepo'
 import { getVideoById, getVideoResourceInLibrary } from '@library/db/videoRepo'
 import { createAuthorizedMediaLibraryRootFileInspector, MediaLibraryRootFileAccessError, MediaLibraryRootFileMissingError } from '@library/scan/mediaLibraryRootFileGuard'
 import { digestEquals, digestToken, generateSecret, sha256Hex } from './catalogSecrets'
@@ -239,8 +240,23 @@ function inspectLocalResourceFile(resource: VideoResource): {
     if (error instanceof MediaLibraryRootFileMissingError || code === 'ENOENT' || code === 'ENOTDIR') {
       throw structuredError('FILE_MISSING', '影片文件不存在，请检查资源位置及存储设备')
     }
+    const root = getMediaLibraryRoot(resource.library_id, resource.root_id)
+    if (root?.networkBinding) {
+      const status = networkStatus(root)
+      if (status.state === 'offline' || status.state === 'conflict') throw structuredError('ROOT_OFFLINE', status.message)
+    }
     throw structuredError('ROOT_OFFLINE', '媒体库根目录不可用、身份已变化或资源不在授权目录内，请检查原挂载')
   }
+}
+
+export async function inspectServerPlayStream(
+  input: { grantId: string; token: string }, database: Database.Database
+): Promise<InspectedPlayStream> {
+  const grant = readGrant(input.grantId, database)
+  if (grant && digestEquals(grant.tokenDigest, digestToken(input.token)) && Date.parse(grant.expiresAt) > Date.now()) {
+    await probeResourceMount(database, grant.libraryId, grant.resourceId)
+  }
+  return inspectPlayStream(input, database)
 }
 
 export function inspectPlayStream(

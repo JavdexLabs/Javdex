@@ -5,6 +5,8 @@ export const IPC = {
   // Named media libraries and cross-library home discovery
   MEDIA_LIBRARY_LIST: 'mediaLibrary:list',
   MEDIA_LIBRARY_GET: 'mediaLibrary:get',
+  MEDIA_LIBRARY_NETWORK_PREVIEW: 'mediaLibrary:networkPreview',
+  MEDIA_LIBRARY_NETWORK_COMMIT: 'mediaLibrary:networkCommit',
   MEDIA_LIBRARY_MOUNT_BROWSE: 'mediaLibrary:browseMount',
   MEDIA_LIBRARY_CREATE: 'mediaLibrary:create',
   MEDIA_LIBRARY_PERSONAL_COVERS: 'mediaLibrary:personalCovers',

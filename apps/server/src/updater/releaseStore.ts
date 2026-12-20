@@ -193,17 +193,13 @@ export class ReleaseStore {
     if (fs.existsSync(destination)) { await this.verify(destination, manifest); await this.checkNative(destination); await this.register(releaseId(manifest)); return }
     const entries = new Set<string>()
     let expanded = 0
-    const checkEntry = (name: string, entry: { type?: string; size?: number; mode?: number }): boolean => {
+    const filter = (name: string, entry: { type?: string; size?: number; mode?: number }): boolean => {
       const clean = entry.type === 'Directory' ? name.replace(/\/$/, '') : name
       if (!isServerReleasePath(clean) || !['File', 'Directory'].includes(entry.type ?? '') || entries.has(clean) || ((entry.mode ?? 0) & 0o7000)) throw new Error('发行包包含链接、重复或不安全条目')
       entries.add(clean)
       expanded += entry.size ?? 0
       if (entries.size > 22000 || expanded > manifest.archive.unpackedBytes || expanded > 8 * 1024 ** 3) throw new Error('发行包解压内容超过限制')
       return true
-    }
-    function filter(this: { abort(error: Error): void }, name: string, entry: { type?: string; size?: number; mode?: number }): boolean {
-      try { return checkEntry(name, entry) }
-      catch (error) { this.abort(error as Error); return false }
     }
     await list({ file: archive, strict: true, filter })
     if (expanded !== manifest.archive.unpackedBytes) throw new Error('发行包展开大小与签名清单不一致')

@@ -175,6 +175,8 @@ export interface CatalogPlaylistCommands {
 export interface CatalogLibraryCommands {
   list: Query<'libraries.list'>
   get: Query<'libraries.get'>
+  networkPreview: Query<'libraries.networkPreview'>
+  networkCommit: Command<'libraries.networkCommit'>
   browseMount: Query<'libraries.browseMount'>
   create: Command<'libraries.create'>
   coverTargets: Query<'libraries.coverTargets'>

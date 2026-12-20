@@ -128,12 +128,14 @@ export function recordCatalogScanProgress(taskId: string, progress: ScanProgress
 
 export function completeCatalogScanTask(taskId: string, outcome:
   | { state: 'failed'; error: string; result?: ScanCompletionResult }
-  | { state: 'cancelled' | 'succeeded'; result?: ScanCompletionResult }): void {
+  | { state: 'cancelled' | 'succeeded'; result?: ScanCompletionResult; warning?: string }): void {
   const task = readCatalogTask(taskId)
   if (!task || !['queued', 'running', 'cancelRequested'].includes(task.state)) return
   const result = outcome.result
   putCatalogTask({ ...task, state: outcome.state, taskRevision: task.taskRevision + 1, progressSeq: task.progressSeq + 1,
-    label: outcome.state === 'failed' ? outcome.error : outcome.state === 'cancelled' ? '扫描已取消' : '扫描完成',
+    label: outcome.state === 'failed' ? outcome.error : outcome.state === 'cancelled' ? '扫描已取消'
+      : outcome.warning && result ? `已扫描 ${result.scannedFiles} 个文件。${outcome.warning}`
+      : result?.offlineFolders.length ? `已扫描 ${result.scannedFiles} 个文件，跳过 ${result.offlineFolders.length} 个目录` : '扫描完成',
     ...(outcome.state === 'failed' ? { errorCode: 'SCAN_FAILED' } : {}),
     ...(result ? { scanResult: result, counts: {
       scanned: result.scannedFiles, imported: result.imported, failed: result.failed, pending: result.pendingGroups

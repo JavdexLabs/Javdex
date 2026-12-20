@@ -126,6 +126,8 @@ it('adds combined V16 to the released V15 schema without rewriting any legacy da
       'catalog_image_file_jobs',
       'catalog_image_uploads',
       'catalog_maintenance_plans',
+      'catalog_network_root_history',
+      'catalog_network_roots',
       'catalog_one_time_tokens',
       'catalog_operation_receipts',
       'catalog_root_markers',

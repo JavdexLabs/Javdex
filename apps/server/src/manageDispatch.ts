@@ -1,3 +1,4 @@
+import { probeManageStorage } from './manageStorageProbe'
 import { dispatchBackup } from './manageBackup'
 import { catalogVideoCommands, listTranslationTargets } from '@library/catalog/catalogVideoCommands'
 import type Database from 'better-sqlite3'
@@ -237,11 +238,15 @@ export function dispatchManageOperation(context: ManageHttpContext, database?: D
     if (!envelope.serverId || !envelope.catalogId) {
       throw structuredError('INVALID_INPUT', '请求格式无效')
     }
-    const auth = requireBearer(context, {
-      serverId: envelope.serverId,
-      catalogId: envelope.catalogId,
-      writerEpoch: envelope.writerEpoch
-    })
+    const identity = { serverId: envelope.serverId, catalogId: envelope.catalogId, writerEpoch: envelope.writerEpoch }
+    const auth = requireBearer(context, identity)
+    const ready = probeManageStorage(operation, envelope.input, catalogDb(database))
+    return ready ? ready.then(() => execute(envelope, requireBearer(context, identity))) : execute(envelope, auth)
+  }
+
+  throw structuredError('UNSUPPORTED_CAPABILITY', `尚未实现 ${operation}`)
+
+  function execute(envelope: ManageEnvelope, auth: ReturnType<typeof requireBearer>): unknown {
     if (operation === 'writer.status') return readWriterStatus(database, auth.claimId)
     if (operation === 'devices.list') return listTrustedDevices(auth.claimId, database)
     if (operation === 'devices.revoke') {
@@ -546,6 +551,4 @@ export function dispatchManageOperation(context: ManageHttpContext, database?: D
     if (catalogResult !== CATALOG_NOT_HANDLED) return catalogResult
     throw structuredError('UNSUPPORTED_CAPABILITY', `尚未实现 ${operation}`)
   }
-
-  throw structuredError('UNSUPPORTED_CAPABILITY', `尚未实现 ${operation}`)
 }

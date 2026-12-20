@@ -641,6 +641,9 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
     libraries: {
       list: (input, ctx) => query('libraries.list', input ?? {}, ctx?.signal),
       get: q('libraries.get'),
+      networkPreview: q('libraries.networkPreview'),
+      networkCommit: ({ request, token, expectedRevision }, ctx) =>
+        mutate('libraries.networkCommit', { request, token }, libraryMutation(ctx, expectedRevision, 'L', true)),
       browseMount: q('libraries.browseMount'),
       coverTargets: q('libraries.coverTargets'),
       fillCover: m('libraries.fillCover'),

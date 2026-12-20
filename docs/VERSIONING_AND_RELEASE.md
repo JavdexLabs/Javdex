@@ -68,6 +68,7 @@ GET https://api.github.com/repos/JavdexLabs/Javdex/releases/latest
 
 ```powershell
 npm ci
+npm run audit:dependencies
 npm run setup:desktop
 npm test
 npm run build
@@ -77,6 +78,8 @@ npm run packaging:list
 6. 确认 `build/packaging.targets.json` 中 Windows x64、macOS x64、macOS arm64、Linux x64 四个目标已启用，产出第 6 节规定的六个桌面包。各原生 runner 从固定源码构建播放运行库；Linux 在 Ubuntu 22.04 分别构建 GPU／CPU helper 及匹配 Electron 的 ANGLE，保留三套对应源码材料。打包后运行 `packaging:verify-playback-runtime`、`packaging:verify-agent-runtime`，macOS 另核对应用签名。四份平台源码包及对应 `.runtime.json` 留作 CI 汇总输入；Linux 的同一投影同时绑定两套运行库与 ANGLE。总源码包校验成功后才允许发布服务端镜像。`verify_only` 也执行桌面验证与源码汇总，但不发布镜像或 Release。
 7. 检查数据库迁移、设置兼容和插件格式变化是否有升级说明。
 8. 核对发布正文提供与本次源码提交对应的 Compose 示例、JSON 配置和部署说明链接；不将示例或公钥作为附件。所有发布都需通过 Ed25519 签名配置检查，私钥和 key ID 缺失时不得上传镜像；镜像内置公钥必须与生成升级包的签名配置一致。
+
+本次预发布为 [0.11.0 Beta 1](../.github/release-notes/v0.11.0-beta.1.md)。资料库从 schema 24 升至 25，模型管理文档格式 4、运行环境 2 保持不变。回退到正式版需要恢复升级前的备份。
 
 当前正式版为 `0.10.1` / `v0.10.1`。从 0.10.0 或 0.10.1-beta.1 升级时，资料库从 schema 23 迁移到 24，模型管理文档仍使用格式 4，托管运行环境仍为 2。升级前请备份资料库，回退时需恢复备份。个人拍摄库默认自动移除缺失资源，需保留记录时请在首次扫描前关闭此项。环境 1 的部署需更换基础镜像，保留资料卷和程序卷。从 0.8.0 升级仍须新增程序卷。原始 0.9.0 的一次整套替换记录见第 11 节。[0.10.1 发布审计](reviews/v0.10.1-release-audit.md) · [0.10.1 发布说明](../.github/release-notes/v0.10.1.md)
 
@@ -107,6 +110,8 @@ git push origin v0.9.0
 4. 仅在桌面打包和总源码包校验成功后，Linux amd64 / arm64 原生 runner 分别验证签名配置、构建服务端、运行容器烟测并上传 GHCR，合成固定版本的多架构镜像。
 5. 从已验证镜像取得各架构的完整程序闭包，封装签名清单和程序归档为两个 `.javdex-update`，读回验证内层字节；生成覆盖六个桌面包、总源码包和两个升级文件的 `SHA256SUMS.txt`。
 6. 创建 GitHub Release，上传第 6 节规定的 10 个附件；正文提供与本次源码提交对应的 Compose 示例、JSON 配置和部署说明链接。
+
+正常发布和恢复发布都检查生产依赖和完整锁文件，任一出现高危或严重告警即停止。服务端对 amd64、arm64 成品分别运行 Trivy。扫描失败、架构不符、缺少系统包或应用包清单、包含包管理工具，或发现已有修复版本的高危或严重告警时，均阻止发布。暂无修复版本的告警保留在报告和日志中，供后续复核。
 
 Linux 的包内与最终安装器门禁验证两个独立 ELF 闭包、ANGLE、启动器和 AppImage 运行时前缀，并在实际包内 Electron 加载 FD addon、分别解码 GPU／CPU libmpv 的 PCM 至 EOF。总源码汇总另检查两份 helper 材料的固定依赖、Ubuntu `.dsc` 与源码摘要、原生源码及 SDK。ANGLE 新构建交付 `angle-rebuild-v1` 重建材料：固定上游版本、DEPS、许可声明、补丁、配方及逐文件摘要，不再附完整源码树，重建时联网获取固定来源；旧完整归档继续验证和恢复。它们不能替代真机画面、硬解、音画同步或长播验收，详细合同见 [Linux 播放](LINUX_COMPATIBLE_PLAYBACK.md#validation-and-release-boundary)。
 

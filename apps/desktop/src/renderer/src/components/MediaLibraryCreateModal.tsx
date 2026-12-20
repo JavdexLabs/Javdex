@@ -401,7 +401,9 @@ export default function MediaLibraryCreateModal({
             {step === 1 ? (
               <AppFormSection
                 title="来源目录（可选）"
-                hint="所选目录会以启用状态加入；同一路径不能属于多个启用媒体库。"
+                hint={remoteMode
+                  ? '此处添加本地存储目录。使用网络存储时请先跳过，创建后在媒体库设置中添加网络目录。'
+                  : '所选目录会以启用状态加入；同一路径不能属于多个启用媒体库。'}
                 actions={
                   <Button size="sm" disabled={busy || (remoteMode && !catalogReadsEnabled)} onClick={() => void pickRoots()}>
                     <FolderPlus {...UI_ICON_SM} aria-hidden />

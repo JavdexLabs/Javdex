@@ -51,6 +51,24 @@ describe('catalog bind gate', () => {
     assert.equal((await catalog.collections()).libraries[0]?.name, 'secret-lib')
   })
 
+  it('forwards network probes through both server gates only while bound', async () => {
+    let bound = false
+    const calls: number[][] = []
+    const inner: WebCatalogReader = {
+      ...stub(),
+      async probeMedia(id, resourceId) {
+        calls.push([id, resourceId])
+        return false
+      }
+    }
+    const catalog = gateCatalogUntilBound(constrainMediaToMounts(inner, []), () => bound)
+    assert.throws(() => catalog.probeMedia?.(3, 7), { status: 503 })
+    assert.deepEqual(calls, [])
+    bound = true
+    assert.equal(await catalog.probeMedia?.(3, 7), false)
+    assert.deepEqual(calls, [[3, 7]])
+  })
+
   it('keeps STRM file checks behind the bind gate and configured mounts before redirecting', t => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-strm-mount-'))
     t.after(() => fs.rmSync(root, { recursive: true, force: true }))
@@ -67,7 +85,8 @@ describe('catalog bind gate', () => {
       }
     }
     let bound = false
-    const catalog = gateCatalogUntilBound(constrainMediaToMounts(inner, [mount]), () => bound)
+    const mounts = [path.join(root, 'offline'), fs.realpathSync(mount)]
+    const catalog = gateCatalogUntilBound(constrainMediaToMounts(inner, mounts), () => bound)
     const read = () => catalog.media(1, 2, true, { strm: true })
     assert.throws(read, { status: 503 })
     bound = true

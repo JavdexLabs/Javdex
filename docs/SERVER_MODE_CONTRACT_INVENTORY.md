@@ -129,6 +129,17 @@
 
 二进制 PUT `/manage/v1/uploads/:id` 不是 JSON 用例；JSON 只允许 purpose 与 contentType。
 
+## 网络媒体目录（开发版）
+
+资料库 schema 25 新增 `catalog_network_roots` 和 `catalog_network_root_history`。旧根不会自动登记。普通可移植导出剥离部署绑定，原地转换在现有资料库完成。服务端运行环境仍为 2。
+
+- 仅配对管理端使用 `libraries.networkPreview` 和 `libraries.networkCommit`。新增只接受挂载选择及相对路径，已有目录使用库 ID 与根 ID。预览令牌绑定设备、请求、配置、影响记录、标识和挂载实例，保留目录描述符两分钟。提交走维护互斥、版本检查和原有幂等回执。
+- 旧目录先登记本地身份与 UUID，再核对网络来源。确认已有目录变更前，服务端通过 SQLite 快照、完整性、外键和版本检查保护原库。标记写入与数据库提交异常时尝试还原本次标记，保留原绑定。原始设备号和 inode 仅用于核验本地回退。
+- 网络校验使用 Linux 挂载命名空间和目录描述符，要求宿主机可信且报告实际挂载来源。检查覆盖目录、文件、改名和 NFO。监听挂载点卸载以作废旧计划，避免复用的挂载号被当成原实例。复扫期间持有目录描述符，清理及其最终复核使用同一事务。扫描逐文件提交，先前已成功导入的文件由后续复扫核对。启动或重挂后按受影响目录调度复扫，突然清空需按挂载实例与记录范围单独确认。
+- SSHFS 保持原来源格式。SMB 2.1 与 3.x、NFS 3 与 4.x 复用 schema 25 的来源列，分别核对服务器、共享或导出路径、挂载内子目录。版本号用于显示和挂载实例校验。原始挂载参数不进入绑定和管理响应。
+- SMB、NFS 由独立 Node 子进程探测挂载和标识读取，单次预算 3 秒，最多同时运行 8 个，相同目录的并发探测合并。探测成功后仍须核对主进程所见的挂载实例、目录标识和文件边界。探测超时会使已有计划失效，无法中断内核已接收的所有文件操作。
+- [操作说明](../website/src/content/docs/server/deploy.md) · [SSHFS 验收](reviews/network-roots-sshfs.md) · [SMB、NFS 验收](reviews/network-roots-smb-nfs.md)
+
 ## 图片与路径
 
 正式图片引用是 `{kind:'upload', uploadId}`、`{kind:'asset', assetId}` 或 `{kind:'clear'}`。桌面另有不透明 `desktopTemp` handle，renderer 不能指定主机路径。远程根添加使用 `mountSelectionId`，不能提交任意宿主路径。详情 DTO 使用根名称 + 相对路径；绝对路径不作为可执行票据返回。

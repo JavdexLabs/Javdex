@@ -26,6 +26,16 @@ describe('scraperPluginSandbox', () => {
     await validateUserPluginCode('video', 'cheerio-test', CHEERIO_PLUGIN)
   })
 
+  it('supports nested selectors and Cheerio filters in the worker', async () => {
+    const result = await runUserActressPlugin('selector-test', `module.exports = {
+      async parseActress(ctx) {
+        const $ = ctx.cheerio.load('<ul><li>other</li><li><a href="/profile/1">A</a></li><li><a href="/profile/2">B</a></li></ul>');
+        return { profileSummary: $('li:has(> a[href^="/profile/"]):not(.hidden):eq(1) a').text() };
+      }
+    }`, 'Test Actress', [])
+    assert.equal(result?.profileSummary, 'B')
+  })
+
   it('keeps proxy credentials on the host when a plugin fetches a page', async () => {
     const proxy = 'http://user:fixture@proxy.test:8123'
     let hostProxy: string | undefined

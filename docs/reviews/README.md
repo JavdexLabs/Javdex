@@ -2,6 +2,12 @@
 
 本目录保留特定源码、日期、平台及检查范围的证据，不是当前开发待办。用户操作见文档站，发布流程见[发布规范](../VERSIONING_AND_RELEASE.md)。
 
+## 网络存储
+
+[SMB、NFS 网络目录回归](network-roots-smb-nfs.md)记录各协议的挂载、混合媒体库、断线恢复和原库升级实测。
+
+[SSHFS 网络目录与原库转换回归](network-roots-sshfs.md)记录 0.10.1 镜像上的隔离实测、故障注入和未覆盖项。
+
 ## Jellyfin API
 
 [Infuse Direct Mode 实机验收](jellyfin-infuse-direct-mode.md)记录桌面本地模式、独立服务端和 Jellyfin 对照实例的真机状态。

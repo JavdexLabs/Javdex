@@ -1,3 +1,4 @@
+import { checkNetworkRoot, currentMount } from './networkMount'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { MediaLibraryRoot } from '@shared/mediaLibraryTypes'
@@ -69,6 +70,8 @@ function hasSamePersistedIdentity(
   expected: Readonly<MediaLibraryRoot>
 ): boolean {
   return (
+    current.networkBinding?.id === expected.networkBinding?.id &&
+    current.networkBinding?.instance === expected.networkBinding?.instance &&
     current.id === expected.id &&
     current.libraryId === expected.libraryId &&
     current.normalizedPath === expected.normalizedPath &&
@@ -98,6 +101,10 @@ function requireCurrentRootIdentity(
     rejectManagedRootFile()
   }
 
+  if (root.networkBinding) {
+    try { checkNetworkRoot(root) } catch { rejectManagedRootFile() }
+    return root.realPath
+  }
   let currentRoot: ReturnType<typeof resolveMediaLibraryRootIdentity>
   try {
     currentRoot = resolveMediaLibraryRootIdentity(root.path, { throwOnAccessDenied: true })
@@ -139,6 +146,20 @@ function assertRootFile(
 }
 
 function inspectFileInsideRoot(filePath: string, root: Readonly<MediaLibraryRoot>, realPath: string) {
+  if (root.networkBinding) {
+    requireCurrentRootIdentity(root)
+    if (!isPathUnderRoot(filePath, realPath) || path.resolve(filePath) !== filePath ||
+        currentMount(filePath).instance !== root.networkBinding.instance) rejectManagedRootFile()
+    let parent = path.dirname(filePath)
+    while (parent !== realPath) {
+      if (parent === path.dirname(parent)) rejectManagedRootFile()
+      try {
+        if (fs.lstatSync(parent).isSymbolicLink()) rejectManagedRootFile()
+      } catch (error) { if (!isMissingPathError(error)) rejectManagedRootFile(error) }
+      parent = path.dirname(parent)
+    }
+    if (fs.lstatSync(filePath).isSymbolicLink()) rejectManagedRootFile()
+  }
   const file = resolveCanonicalMediaPath(filePath)
   const deviceId = root.deviceId
   const windowsMount = deviceId != null && isWindowsMediaMountIdentity(deviceId)
@@ -147,6 +168,7 @@ function inspectFileInsideRoot(filePath: string, root: Readonly<MediaLibraryRoot
   }
   const stat = fs.statSync(file.realPath)
   if (!stat.isFile()) rejectManagedRootFile()
+  if (root.networkBinding) requireCurrentRootIdentity(root)
   if (windowsMount) {
     if (!isMediaFileOnWindowsMount(deviceId, stat)) rejectManagedRootFile()
     // A cached plan may outlive the mount, even if the same filename exists on its replacement.

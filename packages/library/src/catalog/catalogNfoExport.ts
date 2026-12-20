@@ -1,3 +1,5 @@
+import { probeNetworkPath, withMediaDirectory } from '@library/scan/networkMount'
+import type { MediaLibraryRoot } from '@shared/mediaLibraryTypes'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -44,6 +46,7 @@ interface StoredNfoPlanFile {
   action: 'create' | 'replace' | 'skip-existing' | 'conflict' | 'unavailable'
   bytes: number
   targetPath: string
+  networkBinding?: MediaLibraryRoot['networkBinding']
   resourceId: number
   warning?: string
 }
@@ -94,9 +97,15 @@ function assertWritableDirectory(directory: string): void {
 function atomicWrite(targetPath: string, bytes: Buffer): void {
   const directory = path.dirname(targetPath)
   assertWritableDirectory(directory)
-  const temporary = `${targetPath}.javdex-tmp-${process.pid}`
-  fs.writeFileSync(temporary, bytes, { mode: 0o644 })
-  fs.renameSync(temporary, targetPath)
+  const temporary = `${targetPath}.javdex-tmp-${randomUUID()}`
+  const fd = fs.openSync(temporary, 'wx', 0o644)
+  try {
+    try { fs.writeFileSync(fd, bytes) } finally { fs.closeSync(fd) }
+    fs.renameSync(temporary, targetPath)
+  } catch (error) {
+    fs.rmSync(temporary, { force: true })
+    throw error
+  }
 }
 
 export function planCatalogNfoExport(request: NfoExportPlanRequest): NfoExportPlanPreview {
@@ -183,6 +192,7 @@ export function planCatalogNfoExport(request: NfoExportPlanRequest): NfoExportPl
           action,
           bytes: bytes.length,
           targetPath,
+          networkBinding: snapshot.root.networkBinding,
           resourceId: snapshot.resourceId
         })
         exportedVideoIds.add(snapshot.videoId)
@@ -211,7 +221,7 @@ export function planCatalogNfoExport(request: NfoExportPlanRequest): NfoExportPl
           .filter((file) => file.action === 'create' || file.action === 'replace')
           .reduce((total, file) => total + file.bytes, 0)
       },
-      files: files.map(({ targetPath: _targetPath, resourceId: _resourceId, ...file }) => file),
+      files: files.map(({ targetPath: _targetPath, networkBinding: _binding, resourceId: _resourceId, ...file }) => file),
       warnings
     }
     const stored: StoredNfoPlan = { preview, files }
@@ -349,6 +359,7 @@ async function applyNfoPlan(
     items: []
   }
   try {
+    const probed = new Set<number>()
     let completed = 0
     for (const file of stored.files) {
       if (handle.terminated) {
@@ -384,6 +395,10 @@ async function applyNfoPlan(
         if (!snapshot?.anchorPath || snapshot.rootId == null || !snapshot.root) {
           throw new Error('来源资源已变化')
         }
+        if (snapshot.root.networkBinding && !probed.has(snapshot.rootId)) {
+          await probeNetworkPath(snapshot.root.path)
+          probed.add(snapshot.rootId)
+        }
         authorizeMediaLibraryRootFile(
           snapshot.libraryId,
           snapshot.rootId,
@@ -406,7 +421,15 @@ async function applyNfoPlan(
           ratings: snapshot.ratings,
           identities: snapshot.identities
         })
-        atomicWrite(file.targetPath, bytes)
+        const anchor = fs.realpathSync.native(snapshot.anchorPath)
+        const target = path.join(path.dirname(anchor), path.parse(anchor).name + '.nfo')
+        if (target !== file.targetPath || snapshot.root.networkBinding?.id !== file.networkBinding?.id ||
+            snapshot.root.networkBinding?.instance !== file.networkBinding?.instance) {
+          throw new Error('资源位置或挂载已变化，请重新预览')
+        }
+        withMediaDirectory(snapshot.root, path.dirname(target), directory => {
+          atomicWrite(path.join(directory, path.basename(target)), bytes)
+        })
         report.writtenCount += 1
         report.items.push({
           id: file.id,

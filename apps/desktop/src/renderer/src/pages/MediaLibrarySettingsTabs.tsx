@@ -240,6 +240,7 @@ export function SourcesSettingsTab({
   formDisabled,
   addRoots,
   remounts,
+  requestNetworkRoot,
   requestRootRemount,
   requestRootMigration,
   toggleRoot,
@@ -251,6 +252,7 @@ export function SourcesSettingsTab({
   formDisabled: boolean
   addRoots: () => Promise<void>
   remounts: ReadonlyMap<number, MediaLibraryRootRemountPreview>
+  requestNetworkRoot?: (request: import('@shared/networkRoot').NetworkRootRequest) => void
   requestRootRemount: (preview: MediaLibraryRootRemountPreview) => void
   requestRootMigration: (root: MediaLibraryRoot) => Promise<void>
   toggleRoot: (root: MediaLibraryRoot) => Promise<void>
@@ -288,6 +290,7 @@ export function SourcesSettingsTab({
       ) : (
         <div className={styles.rootList}>
           {library.roots.map((root) => {
+            const network = remoteMode ? root.networkStatus : undefined
             const remount = remoteMode ? undefined : remounts.get(root.id)
             const needsConfirmation = remount && (
               remount.resourceCount + remount.pendingScanResourceCount + remount.unrecognizedFileCount > 0
@@ -310,6 +313,14 @@ export function SourcesSettingsTab({
                     <span className={styles.rootState} data-state={remount ? 'remount' : root.state}>
                       {ROOT_STATUS_LABELS[root.state]}{remount && ' · 挂载设备号已变化'}
                     </span>
+                    {network && <span className={styles.networkStatus} data-state={network.state}>
+                      {network.storage && [network.storage.protocol, network.storage.version].filter(Boolean).join(' ') + ' · '}
+                      {{ registered: '本地 · 已登记', online: '在线', offline: '离线', conflict: '身份冲突', recovering: '恢复核对中', empty: '清理已冻结' }[network.state]}
+                      {' · '}{network.message}
+                      {network.state === 'online' && network.verifiedAt
+                        ? ` · 上次复扫 ${new Date(network.verifiedAt).toLocaleString()}`
+                        : ` · ${new Date(network.checkedAt).toLocaleTimeString()} 核验`}
+                    </span>}
                     {root.realPath == null && root.state !== 'archived'
                       ? ' · 当前不可访问'
                       : ''}
@@ -318,6 +329,11 @@ export function SourcesSettingsTab({
                 <span className={styles.rootActions}>
                   {root.state === 'active' || root.state === 'disabled' ? (
                     <>
+                      {remoteMode && requestNetworkRoot && <Button size="sm" disabled={formDisabled}
+                        onClick={() => requestNetworkRoot({ libraryId: library.id, rootId: root.id,
+                          action: !network ? 'register' : network.state === 'empty' ? 'confirmEmpty' : 'bind' })}>
+                        {!network ? '登记网络迁移' : network.state === 'empty' ? '核对空目录' : network.source ? '存储模式' : '确认网络来源'}
+                      </Button>}
                       {!remoteMode && library.productionType !== 'personal' ? (
                         <Button
                           size="sm"

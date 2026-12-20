@@ -1,6 +1,7 @@
+import { networkStatus } from '@library/scan/networkMount'
 import { coverTargets, fillRemoteCover } from '@library/catalog/remotePersonalCovers'
 import { remoteCoverDetail } from '@library/db/personalCoverSettings'
-import { resolveMountSelectionPath } from '@library/scan/mountSelection'
+import { resolveLocalMountSelectionPath } from '@library/scan/mountSelection'
 import { initializeJavdexRootMarker, removeNewJavdexRootMarker, markJavdexRootInitialized } from '@library/scan/javdexRootMarker'
 import { editCatalogActress } from '@library/catalog/catalogActressEdit'
 import type Database from 'better-sqlite3'
@@ -770,6 +771,10 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
   'libraries.get'(args) {
     const input = args.envelope.input as { libraryId: number }
     const library = getMediaLibraryDetail(input.libraryId)
+    if (library) library.supportsNetworkRoots = process.platform === 'linux' && !!args.auth.claimId
+    for (const root of library?.roots ?? []) {
+      if (root.networkBinding) root.networkStatus = networkStatus(root)
+    }
     return library && remoteCoverDetail(library, args.auth.claimId)
   },
   'libraries.coverTargets'(args) {
@@ -790,7 +795,7 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
     return commit(args, () => runLibrary(() => {
       const { remoteRoots, ...fields } = input
       const roots = (remoteRoots ?? []).map(root => ({
-        path: resolveMountSelectionPath(root.mountSelectionId, root.relativePath),
+        path: resolveLocalMountSelectionPath(root.mountSelectionId, root.relativePath),
         state: 'active' as const
       }))
       const createdMarkers: string[] = []

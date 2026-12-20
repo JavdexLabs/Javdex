@@ -582,6 +582,12 @@ export class WebServer {
         return
       }
       const download = url.searchParams.get('download') === '1'
+      const probe = this.options.catalog.probeMedia?.(id, Number(match[3]))
+      if (probe) {
+        await probe
+        if (response.destroyed) return
+        if (!this.sessions.check(token(request))) throw new WebError(401, '请先登录')
+      }
       const media = this.options.catalog.media(id, Number(match[3]), download)
       if ('redirect' in media) {
         response.writeHead(302, { Location: media.redirect! })

@@ -4,11 +4,11 @@
 
 本文面向从源码运行、修改或打包 Javdex 的开发者。安装和日常操作见使用指南。
 
-0.10.1 使用资料库 schema 24，模型管理文档使用格式 4，支持[媒体库类型、播放版本和分盘](MEDIA_LIBRARY_FIRST_RELEASE.md)。各版本的实际发布、同版本替换及验证范围见 [发布记录](reviews/README.md)。
+0.11.0-beta.1 使用资料库 schema 25，模型管理文档使用格式 4，支持[媒体库类型、播放版本和分盘](MEDIA_LIBRARY_FIRST_RELEASE.md)。各版本的实际发布、同版本替换及验证范围见 [发布记录](reviews/README.md)。
 
 ## 环境与本地启动
 
-使用 Node.js 22、npm，以及 Windows、macOS 或 Linux。CI 使用 Node.js 22；依赖版本以仓库锁文件为准。
+使用 Node.js 22（桌面原生模块构建需要 22.22.2 或更高补丁版本）、npm，以及 Windows、macOS 或 Linux。CI 使用 Node.js 22，依赖版本以仓库锁文件为准。
 
 ```bash
 git clone https://github.com/JavdexLabs/Javdex.git
@@ -33,6 +33,8 @@ Linux Electron 图片元数据读取和缩略图使用 Sharp 官方 WASM 后端�
 读取时用 `videos.cardsByIds` 分批获取当前卡片字段，再按本机播放时间排序、筛选和分页。资料库确认影片已删除时清理对应记录。远程查询只传按 ID 排序的编号。服务端离线或查询失败时保留本机记录，恢复连接后再读取卡片。
 
 历史版本中，v0.6.2 使用 schema 15，v0.7.x 使用 schema 16，v0.8.0 使用 schema 19：17 引入 catalog 身份、写入凭据和操作回执；18 引入图片上传及关联实体版本保护；19 引入持久任务表。0.7.x 升级至 0.8.0 时执行 16 → 19，已有相同结构不重复升级。0.9.0 至 0.9.3 使用 **schema 21**。0.9.4 新增的 **schema 22** 在 `media_library_configs` 中增加默认关闭的 `use_filename_as_code`，保留已有设置和配置修订号。0.9.5-beta.2 仍使用 schema 22。0.10.0 一次升级到 **schema 23**，为旧库设置厂商制作类型，按文件名和目录证据整理连续分盘，并移除文件名与 NFO 番号冲突的待确认表。迁移不访问媒体文件，下次扫描会按现有规则重新识别。具体迁移以 [migrations.ts](../packages/library/src/db/migrations.ts) 为准。
+
+**Schema 25** 从 0.10.1 的 Schema 24 升级，增加网络目录绑定及核验历史。旧目录保留原有身份校验方式。详见[网络存储合同](SERVER_MODE_CONTRACT_INVENTORY.md)。
 
 **Schema 24** 从 0.10.0 与 0.10.1-beta.1 的 Schema 23 一次升级。重建一次 `video_resources`，同时支持「流出」和 `vr180`、`vr360`。原有 `vr` 保留为角度未知。保留资源 ID、自增序号、所有字段值以及应用索引和触发器。
 
@@ -78,6 +80,10 @@ npm start               # 预览生产构建
 `npm test` 会先运行架构边界、lint、CSS 架构和 UI 控件检查，再执行类型检查、打包运行时测试及 Electron 测试。Electron 测试自动发现 `apps/` 与 `packages/` 下的 `*.test.ts` / `*.test.tsx`，排除 `apps/server`。服务端测试单独运行 `npm run server:test`，发布元数据测试运行 `node --test scripts/release-metadata.test.mjs`；两者各有 CI 入口。测试具体入口见 [package.json](../package.json)。
 
 Fetch HTTP 测试夹具可使用 `scripts/test-http.ts` 的 `listenFetchServer`，在 49152–65535 范围内直接持有监听套接字，并对端口占用或系统保留端口重选。不要假定 `listen(0)` 总能获得 Fetch 允许的端口：宿主动态范围可能包含 4045、6000 等禁用端口，请求会在发出前以 `bad port` 失败。HTTP／GC 回归还要求请求确实到达服务端、GC 确实执行以及超时后对端连接关闭；不能仅以调用返回为通过。
+
+更新依赖后，运行 `npm ci`、`npm run check:workspaces` 和 `npm run audit:dependencies`。工作区检查按各调用方的实际加载路径核对 Pi、Cheerio 和桌面打包工具的安全覆盖版本。npm 10 遇到 Pi 的 `hasShrinkwrap` 会重新采用上游锁定，导致实际安装与根锁文件不一致，因此本项目锁文件不保留该字段。
+
+服务端镜像在 Node 22 构建阶段安装原生模块，运行阶段使用同系列 Debian Bookworm，只复制 Node 可执行文件、许可和应用所需依赖。`npm run server:smoke` 会以 `node` 用户验证原生模块，并检查包管理工具及安装目录没有进入成品。使用本机 Trivy 复核时，在构建后运行 `bash scripts/scan-server-image.sh javdex-server:smoke arm64`，x64 主机将参数改为 `amd64`。扫描报告保存在 `out/security-reports/`。
 
 `npm run server:updater:test` 包含真实目录 fsync 与 Linux 进程组检查，应在 Linux 宿主或 Linux 容器中运行。Windows 的目录 fsync 会返回 `EPERM`，不能通过忽略持久化错误替代 Linux 验证；HTTP、协议隔离及 Renderer 用例可另在 Windows 验证。
 
@@ -223,8 +229,6 @@ Windows/macOS 经审核的运行库通过 `JAVDEX_PLAYBACK_RUNTIME_DIR` 显式�
 `npm run playback:runtime:build` 从 [固定源码清单](../build/playback-sources.json) 构建正式打包输入。Windows/macOS 输出到 `out/playback-runtime/<platform>-<arch>`；Linux x64 默认构建 dmabuf GPU profile 到 `out/linux-portable-runtime/linux-x64`，另以 `--linux-software` 构建 `out/linux-software-runtime/linux-x64`，并由 `scripts/build-linux-angle.py` 生成 `out/linux-angle-runtime/linux-x64`。下载前后的大小与 SHA-256 必须匹配；清单包含 libmpv、FFmpeg、字幕/字体、AV1、TLS 依赖及 libplacebo 的固定子模块，也锁定 Electron headers 的 Node 版本和许可来源。Meson 禁止自动下载或探测未声明的可选依赖，不复制 Homebrew／系统 FFmpeg。源码和配方变化后使用新空前缀；pkgconf 保留私有 `-I/-L`，避免从系统静态库解析 FFmpeg。工具安装在任务自己的 Python venv，不改本机系统 Python。
 
 当前清单固定 mpv 0.41.0、FFmpeg 9.0.2、Electron 43.8.1 和 Node SDK headers 24.22.0；其余来源、版本、字节数、摘要与工具版本以清单及 [构建配方](../scripts/playback-source-build.mjs) 为准。这套播放 FFmpeg 与本地 AI 使用的 FFmpeg 8.1.3 是独立构建，不能混用版本或许可说明。
-
-Pi 的嵌套 Undici 与 brace-expansion 使用根 manifest 的安全覆盖版本。npm 10 在 `hasShrinkwrap` 存在时会重新采用上游锁定，忽略根锁文件中的覆盖；因此本项目锁文件明确不保留 Pi 的该字段。更新依赖后须以 `npm ci` 和 `npm run check:workspaces` 核对实际安装，不能仅依赖 `npm audit` 读取的锁文件结果。
 
 当前配置将解码和字幕依赖静态链接进一个共享 libmpv，另构建 Javdex 原生 addon／Linux helper；所有内置 FFmpeg 解码器保留，支持本地及内置网络协议，HTTPS 分别使用 macOS SecureTransport、Windows Schannel、Linux 自建 OpenSSL。视频编码／采集不进入播放配置，保留 PNG/MJPEG 图像编码。libass 保留系统字体提供者、HarfBuzz、FriBidi 和 libunibreak。Lua 5.2.4 是 mpv 0.41 支持的版本，保留它是为了使现有核心能够显式关闭脚本、ytdl、OSC，而不是忽略缺失的必需初始化选项。构建仅保留软件用到的基础播放能力，不加入额外的蓝光/DVD 导航、SFTP/SRT 等可选依赖；不能宣称与任意开发库的可选功能全集一致。
 

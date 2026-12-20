@@ -50,6 +50,42 @@ const library = {
   archivedRootCount: 0
 } satisfies MediaLibraryDetail
 
+it('offers remote network registration and only exposes empty cleanup for the affected root', async () => {
+  const { SourcesSettingsTab } = await import('./MediaLibrarySettingsTabs')
+  const calls: unknown[] = []
+  const unused = async () => { assert.fail('unexpected root action') }
+  const root = {
+    id: 7, libraryId: 1, path: '/media/A', normalizedPath: '/media/A', realPath: '/media/A',
+    normalizedRealPath: '/media/A', deviceId: '23', inode: '97', position: 0, state: 'active' as const,
+    createdAt: library.createdAt, updatedAt: library.updatedAt
+  }
+  const networkStatus = {
+    state: 'empty' as const, message: '请核对共享', source: 'nfs://host/share · /B',
+    storage: { protocol: 'NFS' as const, version: '4.2', server: 'host', share: '/share', relativePath: '/B' },
+    checkedAt: library.updatedAt, canRestoreLocal: true
+  }
+  await act(async () => {
+    renderer = TestRenderer.create(
+      <SourcesSettingsTab library={{ ...library, roots: [root, { ...root, id: 8, path: '/media/B', networkStatus }] }}
+        remoteMode formDisabled={false} addRoots={unused} requestRootMigration={unused}
+        remounts={new Map()} requestRootRemount={unused}
+        requestRootRemoval={unused} cancelRootRemoval={unused} toggleRoot={unused}
+        requestNetworkRoot={value => calls.push(value)} />
+    )
+  })
+  assert.match(nodeText(renderer!.root), /NFS 4\.2 · 清理已冻结 · 请核对共享/)
+  const buttons = renderer!.root.findAllByType('button')
+  for (const label of ['登记网络迁移', '核对空目录']) {
+    const matching = buttons.filter(button => nodeText(button) === label)
+    assert.equal(matching.length, 1)
+    matching[0].props.onClick()
+  }
+  assert.deepEqual(calls, [
+    { action: 'register', libraryId: 1, rootId: 7 },
+    { action: 'confirmEmpty', libraryId: 1, rootId: 8 }
+  ])
+})
+
 it('offers explicit remount confirmation only for the affected local root', async () => {
   const { SourcesSettingsTab } = await import('./MediaLibrarySettingsTabs')
   const preview = {

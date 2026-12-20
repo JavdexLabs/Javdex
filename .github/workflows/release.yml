@@ -114,6 +114,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Audit production and build dependencies
+        run: npm run audit:dependencies
+
       - name: Verify playback authorization on Windows
         # Native modules are prepared explicitly for the desktop runtime.
         # Root/workspace installs no longer trigger an Electron rebuild.
@@ -398,6 +401,15 @@ jobs:
       - name: Verify single-container updates before publishing this architecture
         run: npm run server:updater:smoke
       - run: npm run server:smoke
+      - name: Scan the tested server image before publishing
+        run: bash scripts/scan-server-image.sh javdex-server:smoke "${{ matrix.arch }}"
+      - name: Retain the server image scan
+        if: ${{ !cancelled() && hashFiles('out/security-reports/trivy-*.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Trivy-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: out/security-reports/trivy-*.json
+          if-no-files-found: error
       - name: Verify Jellyfin through the packaged HTTP and HTTPS gateway
         run: |
           if ! command -v ffmpeg >/dev/null; then
@@ -413,11 +425,21 @@ jobs:
       - name: Publish verified architecture image
         env:
           IMAGE: ${{ needs.metadata.outputs.image }}
-          VERSION: ${{ needs.metadata.outputs.version }}
+          ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          docker tag javdex-server:smoke "$IMAGE:build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.arch }}"
-          docker push "$IMAGE:build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.arch }}"
+          ref="$IMAGE:build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$ARCH"
+          docker tag javdex-server:smoke "$ref"
+          docker push "$ref"
+          digest=$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}')
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "$digest" > "verified-$ARCH.digest"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Server-digest-${{ matrix.arch }}
+          path: verified-${{ matrix.arch }}.digest
+          if-no-files-found: error
+          overwrite: true
 
   server-manifest:
     needs: [metadata, server]
@@ -437,6 +459,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/setup-buildx-action@v3
+      # A retry can reuse a successful architecture from a previous attempt.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Server-digest-*
+          path: verified-images
+          merge-multiple: true
       - name: Reject an existing version before publishing its fixed image tag
         run: node scripts/release-publication.mjs manifest
         env:
@@ -448,7 +476,10 @@ jobs:
           VERSION: ${{ needs.metadata.outputs.imageTag }}
         run: |
           set -euo pipefail
-          docker buildx imagetools create -t "$IMAGE:$VERSION" "$IMAGE:build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-amd64" "$IMAGE:build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-arm64"
+          amd64=$(cat verified-images/verified-amd64.digest)
+          arm64=$(cat verified-images/verified-arm64.digest)
+          [[ "$amd64" =~ ^sha256:[a-f0-9]{64}$ && "$arm64" =~ ^sha256:[a-f0-9]{64}$ && "$amd64" != "$arm64" ]]
+          docker buildx imagetools create -t "$IMAGE:$VERSION" "$IMAGE@$amd64" "$IMAGE@$arm64"
           docker buildx imagetools inspect "$IMAGE:$VERSION"
 
   release:

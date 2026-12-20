@@ -1,3 +1,5 @@
+import type { NetworkRootRequest, NetworkRootCommit } from '@shared/networkRoot'
+import { previewNetworkRoot, commitNetworkRoot } from '@library/scan/networkRootService'
 import fs from 'node:fs'
 import path from 'node:path'
 import { isStructuredError, structuredError, toStructuredError } from '@shared/protocol/errors'
@@ -55,7 +57,7 @@ import {
   removeNewJavdexRootMarker,
   markJavdexRootInitialized
 } from '@library/scan/javdexRootMarker'
-import { browseMediaMount, resolveMountSelectionPath } from '@library/scan/mountSelection'
+import { browseMediaMount, resolveLocalMountSelectionPath } from '@library/scan/mountSelection'
 import {
   commit,
   requireLibraryRevision,
@@ -329,6 +331,18 @@ function assertLibraryConfigVersions(
 }
 
 export const maintenanceHandlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
+  'libraries.networkPreview'(args) {
+    if (!args.auth.claimId) throw structuredError('AUTH_REQUIRED', '请使用配对管理端预览')
+    return runMaintenance(() => previewNetworkRoot(args.envelope.input as NetworkRootRequest, args.auth.claimId!))
+  },
+  'libraries.networkCommit'(args) {
+    if (!args.auth.claimId) throw structuredError('AUTH_REQUIRED', '请使用配对管理端确认')
+    const { request, token } = args.envelope.input as NetworkRootCommit
+    const { expectedVersions, operationId } = requireMutation(args.envelope)
+    requireRootGeneration(expectedVersions, operationId)
+    const revision = requireLibraryRevision(expectedVersions, 'L', operationId)
+    return runMaintenance(() => commitNetworkRoot(request, token, revision, args.auth.claimId!, apply => commit(args, apply)))
+  },
   'libraries.browseMount'(args) {
     return browseMediaMount(args.envelope.input as { mountSelectionId?: string; relativePath?: string; search?: string })
   },
@@ -341,7 +355,7 @@ export const maintenanceHandlers: Partial<Record<ManageOperationId, CatalogHandl
     requireRootGeneration(mutation.expectedVersions, mutation.operationId)
     return commit(args, () =>
       runMaintenance(() => {
-        const mountPath = resolveMountSelectionPath(input.root.mountSelectionId, input.root.relativePath)
+        const mountPath = resolveLocalMountSelectionPath(input.root.mountSelectionId, input.root.relativePath)
         const expectedRevision = requireLibraryRevision(mutation.expectedVersions, 'L', mutation.operationId)
         const markerCreated = initializeJavdexRootMarker(mountPath)
         try {

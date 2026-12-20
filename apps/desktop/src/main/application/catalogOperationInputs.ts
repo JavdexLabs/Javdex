@@ -156,6 +156,7 @@ export interface CatalogDesktopInputs {
   'libraries.updateConfig': CatalogWireInput<'libraries.updateConfig'> & {
     expectedRevision?: number
   }
+  'libraries.networkCommit': import('@shared/networkRoot').NetworkRootCommit
   'libraries.addRoot': CatalogWireInput<'libraries.addRoot'> | AddMediaLibraryRootInput
   'libraries.updateRoot': CatalogWireInput<'libraries.updateRoot'> | UpdateMediaLibraryRootInput
   'libraries.removeRoot': CatalogWireInput<'libraries.removeRoot'> | RemoveMediaLibraryRootInput

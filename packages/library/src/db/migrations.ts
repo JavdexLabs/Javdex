@@ -19,6 +19,7 @@ import {
   CATALOG_TASK_SCHEMA_SQL,
   MEDIA_LIBRARY_CORE_SCHEMA_SQL,
   LIBRARY_PLAYBACK_MIGRATION_SQL,
+  NETWORK_ROOT_SCHEMA_SQL,
   REBUILD_PLAYBACK_RESOURCES_SQL,
   MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL,
   MEDIA_LIBRARY_MEMBERSHIP_SCHEMA_SQL,
@@ -34,7 +35,7 @@ import {
   VIDEO_SOURCES_SCHEMA_SQL
 } from './schema'
 
-export const CURRENT_SCHEMA_VERSION = 24
+export const CURRENT_SCHEMA_VERSION = 25
 
 type Migration = {
   version: number
@@ -1586,7 +1587,8 @@ const MIGRATIONS: Migration[] = [
     migrate(database) {
       if (needsPlaybackUpgrade(database)) database.exec(REBUILD_PLAYBACK_RESOURCES_SQL)
     }
-  }
+  },
+  { version: 25, migrate(database) { database.exec(NETWORK_ROOT_SCHEMA_SQL) } }
 ]
 
 function migrationForVersion(version: number): Migration | undefined {
@@ -1646,6 +1648,7 @@ export function migrateDatabase(database: Database.Database): void {
       database.exec(CATALOG_MULTI_DEVICE_MIGRATION_SQL)
       database.exec(MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL)
       database.exec(LIBRARY_PLAYBACK_MIGRATION_SQL)
+      database.exec(NETWORK_ROOT_SCHEMA_SQL)
       database.pragma(`user_version = ${CURRENT_SCHEMA_VERSION}`)
     })()
     return

@@ -177,6 +177,8 @@ export const MANAGE_OPERATIONS = {
   'playlists.applyImport': { auth: 'manageWrite', versions: ['P', 'L', 'V'], completion: 'sync', summary: 'Atomically apply a desktop-collected playlist import plan including per-video links' },
   'libraries.list': { auth: 'manageRead', versions: [], completion: 'sync', summary: 'Media library list' },
   'libraries.get': { auth: 'manageRead', versions: ['L', 'C', 'G'], completion: 'sync', summary: 'Media library detail' },
+  'libraries.networkPreview': { auth: 'manageRead', versions: [], completion: 'sync', summary: 'Inspect a network mount or register the trusted local source' },
+  'libraries.networkCommit': { auth: 'manageWrite', versions: ['L', 'G'], completion: 'sync', summary: 'Confirm a verified media root binding' },
   'libraries.browseMount': { auth: 'manageRead', versions: [], completion: 'sync', summary: 'Browse directories within configured media mounts' },
   'libraries.create': { auth: 'manageWrite', versions: ['L'], completion: 'sync', summary: 'Create media library' },
   'libraries.coverTargets': { auth: 'manageRead', versions: [], completion: 'sync', summary: 'Preview missing personal covers or assigned new imports' },

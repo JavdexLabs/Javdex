@@ -52,6 +52,19 @@ buildArgs.push('.')
 const build = spawnSync('docker', buildArgs, { cwd: root, stdio: 'inherit' })
 if (build.status !== 0) process.exit(build.status ?? 1)
 
+const runtime = spawnSync('docker', [
+  'run', '--rm', '--network=none', '--user', 'node', '--entrypoint', 'sh', image, '-ec', `
+    test "$(id -u):$(id -g)" = 1000:1000
+    test -w /data
+    for tool in npm npx corepack yarn yarnpkg; do
+      if command -v "$tool" >/dev/null; then echo "Unexpected runtime tool: $tool" >&2; exit 1; fi
+    done
+    for dir in /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-*; do test ! -e "$dir"; done
+    node -e "require('sharp'); require('better-sqlite3')(':memory:').close()"
+  `
+], { stdio: 'inherit' })
+assert.equal(runtime.status, 0, 'server runtime must load native modules without package managers')
+
 // A Docker volume keeps SQLite on the container filesystem on every host.
 const dataMount = `javdex-server-smoke-${randomUUID()}`
 const media = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-server-media-'))

@@ -1,3 +1,4 @@
+import { checkNetworkRoot, freezeNetworkMount, readNetworkBinding } from '@library/scan/networkMount'
 import { personalCoversEnabled, setPersonalCovers } from './personalCoverSettings'
 import { personalCleanupColumn, setPersonalCleanup } from './personalCleanupSettings'
 import {
@@ -448,6 +449,7 @@ function hydrateConfig(row: MediaLibraryConfigRow): MediaLibraryConfig {
 
 function hydrateRoot(row: MediaLibraryRootRow): MediaLibraryRoot {
   return {
+    ...freezeNetworkMount(row.id, row.path),
     id: row.id,
     libraryId: row.library_id,
     path: row.path,
@@ -668,6 +670,11 @@ function assertContinuityOwnedRootIdentity(
   root: MediaLibraryRootRow,
   resolved: ResolvedMediaLibraryRootPath
 ): void {
+  if (readNetworkBinding(root.id)) {
+    try { checkNetworkRoot(hydrateRoot(root)) }
+    catch { validationError('目录绑定无法验证，请检查原挂载。') }
+    return
+  }
   if (!rootHasContinuityOwnedData(database, root.library_id, root.id)) return
 
   const stored = rootIdentityFromRow(root)
@@ -733,9 +740,16 @@ function findManagedRootConflict(
     )
     .all({ exceptRootId }) as MediaLibraryRootRow[]
 
-  const conflict = rows.find((row) =>
-    mediaLibraryRootIdentitiesOverlap(identity, rootIdentityFromRow(row))
-  )
+  const conflict = rows.find((row) => {
+    const stored = rootIdentityFromRow(row)
+    if (!mediaLibraryRootIdentitiesOverlap(identity, stored)) return false
+    // SSHFS may assign yesterday's inode for A to B. A cached physical match
+    // alone cannot establish overlap. Always retain lexical and real path checks.
+    if (!identity.deviceId || identity.deviceId !== stored.deviceId || identity.inode !== stored.inode ||
+        !readNetworkBinding(row.id)?.source) return true
+    const current = resolveMediaLibraryRootPath(row.path)
+    return mediaLibraryRootIdentitiesOverlap(identity, { ...stored, deviceId: current.deviceId, inode: current.inode })
+  })
   return conflict
     ? {
         rootId: conflict.id,
@@ -1420,6 +1434,29 @@ export function bindOnlineMediaLibraryRootIdentities(input: {
   return { boundRootIds, revision: input.expectedRevision + 1 }
 }
 
+export function readRootImpact(libraryId: number, rootId: number, seed: unknown, database = getDb()) {
+  // Resource ownership can change independently of the library revision.
+  const digest = createHash('sha256').update(JSON.stringify(seed))
+  function countAndHash(sql: string): number {
+    let count = 0
+    for (const row of database.prepare(sql).iterate(libraryId, rootId)) {
+      digest.update(JSON.stringify(row))
+      count++
+    }
+    return count
+  }
+  const resourceCount = countAndHash(
+    'SELECT id, video_id, locator, strm_source_path FROM video_resources WHERE library_id = ? AND root_id = ? ORDER BY id'
+  )
+  const pendingScanResourceCount = countAndHash(
+    'SELECT id, group_id, file_path FROM pending_scan_resources WHERE library_id = ? AND root_id = ? ORDER BY id'
+  )
+  const unrecognizedFileCount = countAndHash(
+    'SELECT normalized_path FROM library_unrecognized_files WHERE library_id = ? AND root_id = ? ORDER BY normalized_path'
+  )
+  return { resourceCount, pendingScanResourceCount, unrecognizedFileCount, impactRevision: digest.digest('hex') }
+}
+
 // Reconfirming a mount is deliberately separate from editing a root or scanning it.
 // A path match alone must never transfer the previous directory's records.
 function remountPreview(
@@ -1428,6 +1465,7 @@ function remountPreview(
   root: MediaLibraryRootRow,
   current: ResolvedMediaLibraryRootPath
 ): MediaLibraryRootRemountPreview | null {
+  if (readNetworkBinding(root.id)) return null
   if (
     library.status !== 'active' || (root.state !== 'active' && root.state !== 'disabled') ||
     !root.real_path || !root.normalized_real_path ||
@@ -1448,30 +1486,11 @@ function remountPreview(
   ).get({ libraryId: library.id, rootId: root.id, ...LEGACY_CLEANUP_QUERY_PARAMETERS })
   if (waiting) return null
 
-  // Resource ownership can change independently of the library revision.
-  const digest = createHash('sha256').update(JSON.stringify([library.revision, root, current.deviceId]))
-  function countAndHash(sql: string): number {
-    let count = 0
-    for (const row of database.prepare(sql).iterate(root.library_id, root.id)) {
-      digest.update(JSON.stringify(row))
-      count++
-    }
-    return count
-  }
-  const resourceCount = countAndHash(
-    'SELECT id, video_id, locator, strm_source_path FROM video_resources WHERE library_id = ? AND root_id = ? ORDER BY id'
-  )
-  const pendingScanResourceCount = countAndHash(
-    'SELECT id, group_id, file_path FROM pending_scan_resources WHERE library_id = ? AND root_id = ? ORDER BY id'
-  )
-  const unrecognizedFileCount = countAndHash(
-    'SELECT normalized_path FROM library_unrecognized_files WHERE library_id = ? AND root_id = ? ORDER BY normalized_path'
-  )
+  const impact = readRootImpact(library.id, root.id, [library.revision, root, current.deviceId], database)
   return {
     libraryId: library.id, rootId: root.id, libraryRevision: library.revision,
-    impactRevision: digest.digest('hex'), path: root.path,
-    previousDeviceId: root.device_id, currentDeviceId: current.deviceId,
-    resourceCount, pendingScanResourceCount, unrecognizedFileCount
+    ...impact, path: root.path,
+    previousDeviceId: root.device_id, currentDeviceId: current.deviceId
   }
 }
 
@@ -1544,6 +1563,7 @@ export function updateMediaLibraryRoot(input: {
       )
     }
     if (input.patch.path !== undefined) {
+      if (readNetworkBinding(current.id)) validationError('已登记的目录不能直接改绑路径。')
       assertRootPathHasNoOwnedData(database, input.libraryId, input.rootId)
     }
 

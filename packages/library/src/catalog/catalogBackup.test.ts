@@ -22,7 +22,7 @@ import { digestToken } from './catalogSecrets'
 import { spawnSync } from 'node:child_process'
 import Database from 'better-sqlite3'
 import { CURRENT_SCHEMA_VERSION } from '@library/db/migrations'
-import { CATALOG_TASK_SCHEMA_SQL, CATALOG_IMAGE_UPLOAD_SCHEMA_SQL, PENDING_RESOURCE_IDENTITIES_SCHEMA_SQL } from '@library/db/schema'
+import { CATALOG_TASK_SCHEMA_SQL, CATALOG_IMAGE_UPLOAD_SCHEMA_SQL, NETWORK_ROOT_SCHEMA_SQL, PENDING_RESOURCE_IDENTITIES_SCHEMA_SQL } from '@library/db/schema'
 
 const cleanups: Array<() => void> = []
 afterEach(() => { for (const clean of cleanups.splice(0).reverse()) clean() })
@@ -104,6 +104,7 @@ async function historicalBackup(source: ReturnType<typeof fixture>, version: num
         for (const row of added.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>) db.exec(`DROP TABLE ${row.name}`)
       } finally { added.close() }
     }
+    if (version < 25) removeTables(NETWORK_ROOT_SCHEMA_SQL)
     if (version < 23) {
       db.exec(`
         DROP TRIGGER personal_single_library;
@@ -212,7 +213,7 @@ test('restores the personal cleanup opt-out without carrying over runtime or unr
 })
 
 test('older format-1 backups upgrade isolated copies through existing migrations and restore locally and remotely', async t => {
-  for (const version of [17, 18, 21, 22, 23, CURRENT_SCHEMA_VERSION]) for (const mode of ['local', 'remote'] as const) await t.test(`${version} -> ${CURRENT_SCHEMA_VERSION}, ${mode}`, async () => {
+  for (const version of [17, 18, 21, 22, 23, 24, CURRENT_SCHEMA_VERSION]) for (const mode of ['local', 'remote'] as const) await t.test(`${version} -> ${CURRENT_SCHEMA_VERSION}, ${mode}`, async () => {
     const source = fixture(); const target = fixture(mode)
     target.host.appVersion = '0.8.0-beta.1'
     const video = insertTestVideoWithFile(source.db, { code: 'OLD-BACKUP', filePath: '/source/old.avi', libraryId: 1 })

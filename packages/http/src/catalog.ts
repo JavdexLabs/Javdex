@@ -14,6 +14,7 @@ import { isPersonalVideo } from '@library/db/playbackVersions'
 import { getVideoDetail } from '@library/db/videoRepo'
 import { createHomeDiscoveryRepo } from '@library/db/homeDiscoveryRepo'
 import { createAuthorizedMediaLibraryRootFileInspector } from '@library/scan/mediaLibraryRootFileGuard'
+import { probeResourceMount } from '@library/scan/networkMount'
 import { inspectManagedMediaAnchor } from '@library/scan/managedMediaAnchor'
 import { mediaAssetStore } from '@library/mediaAssetStore'
 import { VIDEO_MIMES, WebError } from './http'
@@ -277,6 +278,14 @@ export class WebCatalog {
       throw new WebError(404, '图片格式不可用')
     return image
   }
+  probeMedia(id: number, resourceId: number) {
+    if (process.platform !== 'linux') return
+    const resource = this.visibleDetail(id).resources.find(r => r.id === resourceId)
+    if (resource?.root_id != null && !resource.is_missing) {
+      return probeResourceMount(this.db, resource.library_id, resource.id)
+    }
+  }
+
   media(id: number, resourceId: number, download = false, options?: { strm: true }) {
     const resource = this.visibleDetail(id).resources.find(
       (r) => r.id === resourceId
@@ -308,6 +317,7 @@ export type WebCatalogReader = Pick<
   WebCatalog,
   'detail' | 'image' | 'media'
 > & {
+  probeMedia?: WebCatalog['probeMedia']
   collections(signal?: AbortSignal): ReturnType<WebCatalog['collections']> | Promise<ReturnType<WebCatalog['collections']>>
   browse(query: URLSearchParams, signal?: AbortSignal): ReturnType<WebCatalog['browse']> | Promise<ReturnType<WebCatalog['browse']>>
   home(seed: string, signal?: AbortSignal): ReturnType<WebCatalog['home']> | Promise<ReturnType<WebCatalog['home']>>

@@ -2,13 +2,15 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { structuredError } from '@shared/protocol/errors'
 import { resolveLibraryMediaMounts } from '@library/runtime/host'
+import { currentMount } from './networkMount'
+import { isNetworkMount } from './networkSource'
 import type { BrowseMediaMountInput, BrowseMediaMountResult } from '@shared/mediaLibraryIpcContract'
 
 function validSegment(segment: string): boolean {
   return Boolean(segment) && segment !== '.' && segment !== '..' && !segment.includes('\\') && !segment.includes(':')
 }
 
-export function resolveMountSelectionPath(mountSelectionId: string, relativePath = ''): string {
+export function mountSelection(mountSelectionId: string, relativePath = '') {
   const mounts = resolveLibraryMediaMounts()
   const configured = Object.hasOwn(mounts, mountSelectionId) ? mounts[mountSelectionId] : undefined
   if (!configured) {
@@ -16,14 +18,19 @@ export function resolveMountSelectionPath(mountSelectionId: string, relativePath
       field: 'root.mountSelectionId'
     })
   }
-  if (!fs.existsSync(configured)) {
-    throw structuredError('INVALID_INPUT', '媒体挂载不存在或已卸载')
-  }
-  const root = fs.realpathSync.native(configured)
   const segments = relativePath === '' ? [] : relativePath.split('/')
   if (segments.some((segment) => !validSegment(segment)) || relativePath.length > 1024) {
     throw structuredError('INVALID_INPUT', '无效的媒体挂载子目录', { field: 'root.relativePath' })
   }
+  return { configured, segments }
+}
+
+export function resolveMountSelectionPath(mountSelectionId: string, relativePath = ''): string {
+  const { configured, segments } = mountSelection(mountSelectionId, relativePath)
+  if (!fs.existsSync(configured)) {
+    throw structuredError('INVALID_INPUT', '媒体挂载不存在或已卸载')
+  }
+  const root = fs.realpathSync.native(configured)
   let selected = root
   for (const segment of segments) {
     selected = path.join(selected, segment)
@@ -42,6 +49,15 @@ export function resolveMountSelectionPath(mountSelectionId: string, relativePath
     throw structuredError('INVALID_INPUT', '所选目录不在媒体挂载内', { field: 'root.relativePath' })
   }
   return resolved
+}
+
+/** A local marker cannot establish the identity of a share after a remount. */
+export function resolveLocalMountSelectionPath(mountSelectionId: string, relativePath = ''): string {
+  const dir = resolveMountSelectionPath(mountSelectionId, relativePath)
+  if (process.platform === 'linux' && isNetworkMount(currentMount(dir).type)) {
+    throw structuredError('INVALID_INPUT', '此目录是网络共享，请先创建媒体库，再通过「添加目录 → 网络存储」核验来源')
+  }
+  return dir
 }
 
 export function browseMediaMount(input: BrowseMediaMountInput): BrowseMediaMountResult {

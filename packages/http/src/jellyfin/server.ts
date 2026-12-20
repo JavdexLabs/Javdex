@@ -676,6 +676,11 @@ export class JellyfinServer {
       try {
         const requestedSource = route.kind === 'subtitle' ? route.sourceId
           : detail ? undefined : params.get('mediasourceid') ?? body.get('mediasourceid')
+        if (this.media.probeMedia) {
+          currentMovie()
+          const resource = readJellyfinSource(this.catalog.database(), item)
+          if (resource) await this.media.probeMedia(item.videoId, resource.id)
+        }
         const source = this.mediaSource(namespace, item, requestedSource, currentMovie)
         const recheckSource = (): void => {
           const activeSource = this.mediaSource(namespace, item, source.id, currentMovie)

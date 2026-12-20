@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { gunzipSync } from 'node:zlib'
 import { type HeaderData } from 'tar'
 import { extractPosixRuntime, safeRuntimePath } from './runtimeArchive'
 import { runtimeTar } from './runtimeArchiveFixtures'
@@ -45,6 +48,41 @@ for (const [name, entries] of [
 ] as Array<[string, Array<HeaderData & { contents?: string }>]> ) {
   test(`POSIX extraction rejects ${name}`, async () => { await extract(entries, async (_directory, run) => { await assert.rejects(run()) }) })
 }
+test('POSIX extraction drains skipped bodies and finishes large writes before returning', async () => {
+  const contents = randomBytes(256 * 1024).toString('base64')
+  await extract([
+    { path: 'release/ignored', contents },
+    { path: 'release/bin/ffprobe', contents },
+    { path: 'release/NOTICE', contents: 'done' }
+  ], async (directory, run) => {
+    await run()
+    assert.equal(await fs.readFile(path.join(directory, 'bin/ffprobe'), 'utf8'), contents)
+    assert.equal(await fs.readFile(path.join(directory, 'NOTICE'), 'utf8'), 'done')
+  })
+})
+test('POSIX extraction never overwrites a pre-existing file', async () => {
+  await extract([{ path: 'release/LICENSE', contents: 'replacement' }], async (directory, run) => {
+    const file = path.join(directory, 'LICENSE')
+    await fs.writeFile(file, 'original')
+    await assert.rejects(run(), { code: 'EEXIST' })
+    assert.equal(await fs.readFile(file, 'utf8'), 'original')
+  })
+})
+test('POSIX extraction accepts xz downloads and propagates decompressor failure', async t => {
+  const tar = gunzipSync(runtimeTar([{ path: 'release/ffmpeg', contents: 'ffmpeg' }]))
+  const compressed = spawnSync('xz', ['-c'], { input: tar })
+  if ((compressed.error as NodeJS.ErrnoException)?.code === 'ENOENT') return t.skip('xz unavailable')
+  assert.equal(compressed.status, 0)
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-runtime-xz-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const file = path.join(root, 'download.tar.xz.part')
+  await fs.writeFile(file, compressed.stdout)
+  const run = () => extractPosixRuntime(file, root, 'release', new AbortController().signal)
+  await run()
+  assert.equal(await fs.readFile(path.join(root, 'ffmpeg'), 'utf8'), 'ffmpeg')
+  await fs.writeFile(file, 'invalid xz stream')
+  await assert.rejects(run())
+})
 test('runtime inventory paths reject non-portable paths', () => {
   for (const name of ['', '.', '..', '../bin', '/bin', 'a//b', 'a/../b', 'a\\b', 'C:bin', 'a\0b']) assert.equal(safeRuntimePath(name), false)
   assert.equal(safeRuntimePath('lib/libaudio.so.1'), true)

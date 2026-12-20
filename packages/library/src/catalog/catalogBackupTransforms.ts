@@ -58,6 +58,8 @@ const EXPORT_DELETE_TABLES = [
   'library_scan_runs',
   'catalog_image_file_jobs',
   'catalog_image_uploads',
+  'catalog_network_root_history',
+  'catalog_network_roots',
   'catalog_root_markers',
   'catalog_maintenance_plans',
   'catalog_operation_receipts',

@@ -32,6 +32,8 @@ export function registerMediaLibraryHandlers(
     backend.libraries.list(input ?? {})
   )
   adapter.register(IPC.MEDIA_LIBRARY_GET, (libraryId) => backend.libraries.get({ libraryId }))
+  adapter.register(IPC.MEDIA_LIBRARY_NETWORK_PREVIEW, input => backend.libraries.networkPreview(input))
+  adapter.register(IPC.MEDIA_LIBRARY_NETWORK_COMMIT, input => backend.libraries.networkCommit(input, ipcMutation()))
   adapter.register(IPC.MEDIA_LIBRARY_MOUNT_BROWSE, (input) =>
     backend.libraries.browseMount(input)
   )

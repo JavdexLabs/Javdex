@@ -50,11 +50,11 @@ export function enqueueLibraryScan(input: {
   return { taskId }
 }
 
-export async function startLibraryScan(taskId: string): Promise<void> {
+export async function startLibraryScan(taskId: string, rootIds?: number[]): Promise<void> {
   try {
     const task = readCatalogTask(taskId)
     if (task?.kind !== 'scan' || task.libraryId == null || task.state !== 'queued') return
-    await scanCoordinator.run({ libraryId: task.libraryId, trigger: task.scanTrigger ?? 'manual', taskId })
+    await scanCoordinator.run({ libraryId: task.libraryId, rootIds, trigger: task.scanTrigger ?? 'manual', taskId })
   } catch (error) {
     try {
       completeCatalogScanTask(taskId, { state: 'failed', error: sanitizeLibraryScanError(error) })

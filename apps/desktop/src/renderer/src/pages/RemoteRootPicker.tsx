@@ -18,6 +18,7 @@ export default function RemoteRootPicker({
   busy,
   available,
   onCancel,
+  onNetwork,
   onAdd
 }: {
   title?: string
@@ -25,8 +26,10 @@ export default function RemoteRootPicker({
   busy: boolean
   available: boolean
   onCancel: () => void
+  onNetwork?: (selection: { mountSelectionId: string; relativePath: string }) => void
   onAdd: (selection: { mountSelectionId: string; relativePath: string }, displayPath: string) => void
 }): JSX.Element {
+  const [network, setNetwork] = useState(false)
   const [mountSelectionId, setMountSelectionId] = useState('')
   const [relativePath, setRelativePath] = useState('')
   const [search, setSearch] = useState('')
@@ -61,12 +64,23 @@ export default function RemoteRootPicker({
   const segments = relativePath ? relativePath.split('/') : []
 
   return (
-    <ConfirmModal title={title} size="md" layout="form" confirmText={confirmText} busy={busy}
+    <ConfirmModal title={title} size="md" layout="form" confirmText={network ? '核验来源' : confirmText} busy={busy}
       confirmDisabled={!available || mountsQuery.isError || !current || browseQuery.isFetching}
       onCancel={onCancel}
-      onConfirm={() => current && onAdd({ mountSelectionId: current.mountSelectionId, relativePath: current.relativePath }, current.path)}>
+      onConfirm={() => {
+        if (!current) return
+        const selection = { mountSelectionId: current.mountSelectionId, relativePath: current.relativePath }
+        if (network && onNetwork) onNetwork(selection)
+        else onAdd(selection, current.path)
+      }}>
       <div className={styles.remoteRootPicker}>
-        <p className={styles.confirmText}>请选择服务端媒体挂载中的目录。下方显示服务端路径。</p>
+        {onNetwork ? <AppFormField label="存储模式">
+          <SelectControl value={network ? 'network' : 'local'} disabled={busy} onChange={e => setNetwork(e.target.value === 'network')}>
+            <option value="local">本地存储</option>
+            <option value="network">网络存储</option>
+          </SelectControl>
+        </AppFormField> : <p className={styles.confirmText}>请选择服务端媒体挂载中的目录。下方显示服务端路径。</p>}
+        {network && <p className={styles.confirmText}>选择服务端已挂载的目录，下一步将自动识别 SSHFS、SMB 或 NFS 并核验来源。</p>}
         {mountsQuery.isError ? (
           <div className={styles.remoteRootMessage} role="alert">挂载列表加载失败。<Button size="sm" onClick={() => void mountsQuery.refetch()}>重试</Button></div>
         ) : mountsQuery.isLoading ? (

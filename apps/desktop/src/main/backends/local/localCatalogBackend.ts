@@ -877,6 +877,8 @@ export function createLocalCatalogBackend(
     async get(input) {
       return getMediaLibraryDetail(input.libraryId)
     },
+    async networkPreview() { throw structuredError('UNSUPPORTED_CAPABILITY', '网络目录由独立服务端管理') },
+    async networkCommit() { throw structuredError('UNSUPPORTED_CAPABILITY', '网络目录由独立服务端管理') },
     async browseMount() {
       throw structuredError('UNSUPPORTED_CAPABILITY', '本地目录使用本机文件选择器')
     },

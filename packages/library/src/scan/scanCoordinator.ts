@@ -1,3 +1,5 @@
+import { NetworkScan } from './networkScan'
+import { checkNetworkRoot, readNetworkBinding } from './networkMount'
 import { notifyPersonalImports } from './personalFiles'
 import fs from 'node:fs'
 import { createScanCleanupPages, SCAN_CLEANUP_PAGE_SIZE, type CleanupCandidates } from '@library/scan/scanCleanupPages'
@@ -160,6 +162,10 @@ export interface ScanCoordinatorDependencies {
 
 async function inspectStableRoot(root: Readonly<MediaLibraryRoot>): Promise<boolean> {
   try {
+    if (root.networkBinding) {
+      checkNetworkRoot(root)
+      return true
+    }
     const current = resolveMediaLibraryRootPath(root.path)
     if (!current.realPath || !current.normalizedRealPath) return false
     await fs.promises.access(current.realPath, fs.constants.R_OK)
@@ -297,6 +303,7 @@ export class ScanCoordinator {
     const useEntries = this.dependencies.auditStorage !== 'json'
     const personalIds: number[] = []
     let result = this.emptyResult(request.libraryId, runId, useEntries)
+    const network = new NetworkScan()
     const offlineRoots: Readonly<MediaLibraryRoot>[] = []
     let eventFailure: string | null = null
     let snapshot: MediaLibraryScanSnapshot | null = null
@@ -340,9 +347,9 @@ export class ScanCoordinator {
           this.recordSummary(snapshot!, runId, trigger, startedAt, status, result, error, auditState, safeRoots, writer)
           if (request.taskId) {
             const completed = toScanCompletionResult(result)
-            completeCatalogScanTask(request.taskId, status === 'failed'
+            completeCatalogScanTask(request.taskId, status === 'failed' || (status === 'completed_with_errors' && !!error && safeRoots.length === 0)
               ? { state: 'failed', error: error ?? '扫描失败', result: completed }
-              : { state: status === 'cancelled' ? 'cancelled' : 'succeeded', result: completed })
+              : { state: status === 'cancelled' ? 'cancelled' : 'succeeded', result: completed, warning: error ?? undefined })
           }
         }
         if (request.taskId) getDb().transaction(publish)()
@@ -400,13 +407,14 @@ export class ScanCoordinator {
       if (hasNoRunnableWork) throw new Error(LEGACY_CLEANUP_WAITING_ERROR)
 
       const accessibleRoots: Readonly<MediaLibraryRoot>[] = []
+      await network.probe(selectedRoots)
       for (const root of selectedRoots) {
         if (controller.signal.aborted) {
           result = this.cancelledResult(request.libraryId, runId, offlineRoots, useEntries)
           finish('cancelled', null, [])
           return toScanCompletionResult(result)
         }
-        if (await this.dependencies.inspectRoot(root)) accessibleRoots.push(root)
+        if (network.begin(root) && await this.dependencies.inspectRoot(root)) accessibleRoots.push(root)
         else offlineRoots.push(root)
       }
 
@@ -427,7 +435,8 @@ export class ScanCoordinator {
         {
           signal: controller.signal,
           includeNonFileEntries: isFullScan && accessibleRoots.length > 0 && offlineRoots.length === 0,
-          unavailableRootIds: offlineRoots.map((root) => root.id),
+          networkScan: network,
+          unavailableRootIds: snapshot.roots.filter(root => !accessibleRoots.some(item => item.id === root.id)).map(root => root.id),
           minImportDurationSeconds: resolveMinScanImportDurationSeconds(
             snapshot.config.minImportDurationMinutes
           ),
@@ -448,10 +457,11 @@ export class ScanCoordinator {
         }
       )
       await waitForTestScanUnmount('afterEnumerate')
+      await network.probe(accessibleRoots)
 
       let safeRoots: Readonly<MediaLibraryRoot>[] = []
       for (const root of accessibleRoots) {
-        if (await this.dependencies.inspectRoot(root)) safeRoots.push(root)
+        if (!network.hasIssue(root) && await this.dependencies.inspectRoot(root)) safeRoots.push(root)
         else if (!offlineRoots.some((offline) => offline.id === root.id)) offlineRoots.push(root)
       }
       result.offlineFolders = offlineRoots.map((root) => root.path)
@@ -470,7 +480,7 @@ export class ScanCoordinator {
           result.omittedStrmFailures
       )
       if (processingFailures > 0) {
-        eventFailure = `有 ${processingFailures} 个文件处理失败，已跳过资源清理`
+        eventFailure = [`有 ${processingFailures} 个文件处理失败，已跳过资源清理`, network.summary()].filter(Boolean).join('。')
         finish('failed', eventFailure, [])
         return toScanCompletionResult(result)
       }
@@ -487,7 +497,7 @@ export class ScanCoordinator {
       const dropUnsafeRoots = async (): Promise<void> => {
         const stillSafe: Readonly<MediaLibraryRoot>[] = []
         for (const root of safeRoots) {
-          if (await this.dependencies.inspectRoot(root)) stillSafe.push(root)
+          if (!network.hasIssue(root) && await this.dependencies.inspectRoot(root)) stillSafe.push(root)
           else if (!offlineRoots.some((offline) => offline.id === root.id)) offlineRoots.push(root)
         }
         if (
@@ -504,6 +514,7 @@ export class ScanCoordinator {
         const pageIndex = cleanupPageIndex.get(kind) ?? 0
         cleanupPageIndex.set(kind, pageIndex + 1)
         await waitForTestScanUnmount('beforeCleanupPage', { kind, pageIndex })
+        if (kind === 'atomic') await network.probe(safeRoots)
         await dropUnsafeRoots()
       }
       const recordCleanupAudit = (event: ScanCleanupAuditEvent): void => {
@@ -560,7 +571,8 @@ export class ScanCoordinator {
         }
         return { value, removedMembershipCount }
       }
-      if (this.dependencies.cleanupMode === 'cooperative') {
+      // Network cleanup is one rollback boundary, including the final mount check.
+      if (this.dependencies.cleanupMode === 'cooperative' && !safeRoots.some(root => root.networkBinding)) {
         const pages = createScanCleanupPages(getDb(), request.libraryId)
         let cleanupFailure = false
         let cleanupError: unknown
@@ -643,6 +655,7 @@ export class ScanCoordinator {
       const cleanup = this.dependencies.runCleanupTransaction(() => {
         for (const root of safeRoots) {
           this.dependencies.authorizeRoot(request.libraryId, root.id, root)
+          network.beforeCleanup(root)
         }
         const inspectAuthorizedPendingPath = (filePath: string): LocalPathState => {
           const root = matchPendingRoot(filePath)
@@ -699,6 +712,7 @@ export class ScanCoordinator {
             removedMembershipCount += swept.length
           }
         }
+        for (const root of safeRoots) network.commit(root)
         return { ...resourceCleanup.value, removedMemberships, removedMembershipCount, deferredRemoved, deferredPromoted }
       })
       result.removed += cleanup.missingResources.removed + cleanup.deferredCleanup.removed
@@ -716,11 +730,13 @@ export class ScanCoordinator {
         auditState.deletedVideos.push(deletedVideoEntry(video))
       }
       }
+      for (const root of offlineRoots) network.skip(root, null)
+      const problem = network.summary()
       const status =
-        result.strmFailures.length + result.omittedStrmFailures > 0
+        problem || result.strmFailures.length + result.omittedStrmFailures > 0
           ? 'completed_with_errors'
           : 'success'
-      finish(status, null, safeRoots)
+      finish(status, problem, safeRoots)
       return toScanCompletionResult(result)
     } catch (error) {
       if (error instanceof ScanFoldersFailure && error.partialResult.libraryId === request.libraryId &&
@@ -755,6 +771,7 @@ export class ScanCoordinator {
       }
       throw new Error(errorSummary)
     } finally {
+      network.close()
       progressPublisher.close()
       if (this.activeRun?.controller === controller) this.activeRun = null
       // Each file commits independently. Cancelling or failing later does not undo those imports.
@@ -1044,7 +1061,7 @@ export class ScanCoordinator {
       if (pathState === 'missing') {
         this.dependencies.authorizeRootDeletionTarget(libraryId, root.id, ref.locator, root)
         // Authorization also permits existing files. Confirm absence before a cascading deletion.
-        if (missingPolicy === 'remove') pathState = this.dependencies.inspectPath(ref.locator)
+        if (missingPolicy === 'remove' || root.networkBinding) pathState = this.dependencies.inspectPath(ref.locator)
       }
       if (pathState === 'present') {
         restore(resource, root, ref.locator)
@@ -1083,13 +1100,17 @@ export class ScanCoordinator {
         .filter((item) => item.id !== resource.id)
       // A sibling may be on a later cleanup page. Check its source now so a restored
       // file can be selected and a missing STRM file is never promoted as an ordinary link.
-      const eligible = missingPolicy === 'remove' ? remaining.flatMap(item => {
+      const eligible = remaining.flatMap(item => {
         const source = item.kind === 'local' ? item.locator : item.strm_source_path
         if (!source) return [item]
         const owner = item.root_id && accessibleRoots.get(item.root_id)
+        // Never stat a skipped share or promote a STRM from an unverified mount.
+        if (!owner && item.root_id && readNetworkBinding(item.root_id)) return []
+        if (missingPolicy !== 'remove' && (!owner || !owner.networkBinding)) return [item]
+        if (owner && owner.networkBinding) this.dependencies.authorizeRootDeletionTarget(libraryId, owner.id, source, owner)
         if (!owner || this.dependencies.inspectPath(source) !== 'present') return []
         return [restore(item, owner, source)]
-      }) : remaining
+      })
       const promotedResource = selectPrimaryVideoResourceCandidate(
         eligible,
         (locator) => missingPolicy === 'remove' || this.dependencies.inspectPath(locator) === 'present'

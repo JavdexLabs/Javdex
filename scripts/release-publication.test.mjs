@@ -111,6 +111,17 @@ test('release upload requires a pre-existing source-bound tag instead of implici
   }
 })
 
+test('the manifest reuses each verified platform digest even after a partial rerun', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n')
+  const [server, manifest] = workflow.split('\n  server:\n')[1].split('\n  release:\n')[0].split('\n  server-manifest:\n')
+  assert.ok(server.includes('bash scripts/scan-server-image.sh'))
+  assert.ok(server.includes('path: out/security-reports/trivy-*.json'))
+  assert.ok(server.indexOf('docker push "$ref"') < server.indexOf('name: Server-digest-'))
+  assert.ok(manifest.includes('pattern: Server-digest-*'))
+  assert.ok(manifest.includes('"$IMAGE@$amd64" "$IMAGE@$arm64"'))
+  assert.ok(!manifest.includes('GITHUB_RUN_ATTEMPT'))
+})
+
 test('workflow serializes refs and wires fresh guards ahead of both fixed publications', () => {
   const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n')
   assert.match(workflow, /group: release-publication\n/)

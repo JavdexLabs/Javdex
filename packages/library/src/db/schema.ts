@@ -1768,6 +1768,39 @@ AND NOT EXISTS (SELECT 1 FROM video_resources WHERE video_id=OLD.video_id)
 BEGIN DELETE FROM videos WHERE id=OLD.video_id; END;
 `
 
+// Only explicitly enrolled roots have a row. NULL source keeps the original local identity
+// authoritative until the administrator confirms the new mount.
+export const NETWORK_ROOT_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS catalog_network_roots (
+    root_id INTEGER PRIMARY KEY REFERENCES media_library_roots(id) ON DELETE CASCADE,
+    root_uuid TEXT NOT NULL UNIQUE,
+    binding_id TEXT NOT NULL UNIQUE,
+    source TEXT,
+    local_device TEXT,
+    local_inode TEXT,
+    verified_mount TEXT,
+    last_issue TEXT,
+    last_device TEXT,
+    last_inode TEXT,
+    empty_permit TEXT,
+    empty_mount TEXT,
+    last_count INTEGER NOT NULL DEFAULT 0,
+    verified_at TEXT,
+    CHECK ((local_device IS NULL) = (local_inode IS NULL))
+);
+CREATE TABLE IF NOT EXISTS catalog_network_root_history (
+    id INTEGER PRIMARY KEY,
+    root_id INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    binding_id TEXT NOT NULL,
+    source TEXT,
+    previous_source TEXT,
+    device TEXT,
+    inode TEXT,
+    recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+`
+
 /** V23. An ungrouped resource stands for a whole, independently selectable edition. */
 export const LIBRARY_PLAYBACK_MIGRATION_SQL = `
 ALTER TABLE media_libraries ADD COLUMN production_type TEXT NOT NULL DEFAULT 'studio'

@@ -128,6 +128,9 @@ export const DEFAULT_MEDIA_LIBRARY_CONFIG: Readonly<MediaLibraryConfigValues> = 
 }
 
 export interface MediaLibraryRoot {
+  /** A frozen binding and mount instance for server-side file operations. */
+  networkBinding?: { id: string; instance: string | null }
+  networkStatus?: import('./networkRoot').NetworkRootStatus
   id: number
   libraryId: number
   path: string
@@ -157,6 +160,7 @@ export interface MediaLibrarySummary extends MediaLibrary {
 }
 
 export interface MediaLibraryDetail extends MediaLibrarySummary {
+  supportsNetworkRoots?: boolean
   roots: MediaLibraryRoot[]
 }
 

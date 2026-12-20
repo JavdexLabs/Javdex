@@ -122,6 +122,14 @@ export interface MediaLibraryIpcContract {
     args: [libraryId: number]
     result: MediaLibraryDetail | null
   }
+  [IPC.MEDIA_LIBRARY_NETWORK_PREVIEW]: {
+    args: [input: import('./networkRoot').NetworkRootRequest]
+    result: import('./networkRoot').NetworkRootPreview
+  }
+  [IPC.MEDIA_LIBRARY_NETWORK_COMMIT]: {
+    args: [input: import('./networkRoot').NetworkRootCommit]
+    result: MediaLibraryRoot
+  }
   [IPC.MEDIA_LIBRARY_MOUNT_BROWSE]: {
     args: [input: BrowseMediaMountInput]
     result: BrowseMediaMountResult

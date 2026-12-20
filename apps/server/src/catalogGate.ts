@@ -31,6 +31,10 @@ export function gateCatalogUntilBound(
       ensureBound()
       return inner.image(id, key, signal, size)
     },
+    probeMedia: (id, resourceId) => {
+      ensureBound()
+      return inner.probeMedia?.(id, resourceId)
+    },
     media: (id, resourceId, download, options) => {
       ensureBound()
       return inner.media(id, resourceId, download, options)
@@ -51,10 +55,9 @@ export function constrainMediaToMounts(
         throw new WebError(404, '未配置媒体挂载')
       }
       const file = fs.realpathSync(result.file)
-      const allowed = mountRoots.some((root) => {
-        const resolved = fs.realpathSync(root)
-        return file === resolved || file.startsWith(`${resolved}${path.sep}`)
-      })
+      // ensureMediaMounts already canonicalized these roots at startup. Resolving
+      // every root on each request would also touch unrelated offline shares.
+      const allowed = mountRoots.some(root => file === root || file.startsWith(`${root}${path.sep}`))
       if (!allowed) throw new WebError(404, '资源不在已配置的媒体挂载内')
       return result
     }

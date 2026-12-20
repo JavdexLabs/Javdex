@@ -1,6 +1,6 @@
 {
   "name": "Javdex",
-  "version": "0.10.1",
+  "version": "0.11.0-beta.1",
   "description": "Javdex — local JAV library manager",
   "main": "./out/main/index.js",
   "author": "Javdex",
@@ -16,13 +16,26 @@
       "minimatch": {
         ".": "11.0.10",
         "brace-expansion": "5.0.12"
+      },
+      "semver": "$semver",
+      "@google/genai": {
+        "protobufjs": "7.6.6"
       }
     },
     "postcss-nested": {
       "postcss-selector-parser": "7.1.6"
-    }
+    },
+    "@electron/rebuild": {
+      "node-gyp": "13.2.0"
+    },
+    "app-builder-lib": {
+      "tar": "$tar",
+      "semver": "$semver"
+    },
+    "css-what": "8.1.0"
   },
   "scripts": {
+    "audit:dependencies": "npm audit --package-lock-only --omit=dev --audit-level=high && npm audit --package-lock-only --audit-level=high",
     "dev": "npm run web:build && node scripts/dev.mjs",
     "pages:build": "node website/scripts/build.mjs",
     "pages:build:offline": "node website/scripts/build.mjs --offline",
@@ -91,7 +104,7 @@
     "server:build": "npm run web:build && node scripts/server-build.mjs && node scripts/check-server-production-closure.mjs",
     "server:updater:build": "node scripts/updater-build.mjs",
     "server:updater:smoke": "node --require ./scripts/register-test-paths.cjs --import tsx scripts/server-updater-smoke.ts",
-    "server:updater:test": "node --require ./scripts/register-test-paths.cjs --import tsx --test apps/server/src/updater/*.test.ts apps/server/src/updateGuard.test.ts packages/http/src/updateClient.test.ts packages/http/src/updateBundle.test.ts packages/http/src/pinnedFetch.test.ts packages/http/src/serverEnvironmentClient.test.ts packages/contracts/src/serverEnvironment.test.ts scripts/server-release-package.test.mjs scripts/server-update-release.test.mjs scripts/server-updater-smoke-legacy.test.mts",
+    "server:updater:test": "node --require ./scripts/register-test-paths.cjs --import tsx --test apps/server/src/updater/*.test.ts apps/server/src/updateGuard.test.ts packages/http/src/updateClient.test.ts packages/http/src/updateBundle.test.ts packages/http/src/pinnedFetch.test.ts packages/http/src/serverEnvironmentClient.test.ts packages/contracts/src/serverEnvironment.test.ts scripts/server-release-package.test.mjs scripts/server-update-release.test.mjs scripts/server-updater-smoke-legacy.test.mts scripts/check-server-image.test.mjs",
     "server:test": "npm run check:server-boundaries && node scripts/server-test.mjs",
     "server:smoke": "node --import tsx scripts/server-smoke.mjs",
     "server:smoke:agent": "node scripts/run-electron-tests.mjs apps/desktop/src/main/services/agentMetadata/agentMetadataDocker.smoke.ts",
@@ -114,11 +127,11 @@
     "music-metadata": "^11.16.0",
     "playwright-core": "1.62.1",
     "qrcode": "^1.5.4",
-    "semver": "7.8.5",
+    "semver": "7.8.6",
     "sharp": "0.35.5",
     "socks": "2.8.9",
     "strtok3": "^10.3.5",
-    "tar": "7.5.24",
+    "tar": "8.1.10",
     "undici": "^7.29.1",
     "yauzl": "3.4.0",
     "yet-another-react-lightbox": "^3.32.2",

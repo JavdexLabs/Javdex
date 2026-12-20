@@ -1,3 +1,6 @@
+import { releaseMountObservers } from '@library/scan/networkMount'
+import { releaseNetworkPreviews } from '@library/scan/networkRootService'
+import { recoverNetworkRoots } from './networkRootRecovery'
 import { transferBackup, setBackupRestoredHandler } from './manageBackup'
 import { recoverBackupOperations } from '@library/catalog/catalogBackup'
 import fs from 'node:fs'
@@ -8,7 +11,7 @@ import { closeDatabase, initDatabaseAtPath } from '@library/db/database'
 import { recoverInterruptedLibraryScanRuns } from '@library/db/libraryScanRepo'
 import { recoverCatalogImages } from '@library/catalog/catalogImageRecovery'
 import { recoverCatalogMaintenance } from '@library/catalog/catalogMaintenanceRecover'
-import { inspectPlayStream, pruneExpiredPlayGrants, setPlayGrantListener } from '@library/catalog/catalogPlay'
+import { inspectServerPlayStream, pruneExpiredPlayGrants, setPlayGrantListener } from '@library/catalog/catalogPlay'
 import { closePlayStreams } from '@http/play'
 import { scanCoordinator } from '@library/scan/scanCoordinator'
 import { automaticScanScheduler } from '@library/scan/automaticScanScheduler'
@@ -147,8 +150,12 @@ export async function startJavdexServer(
   let stopping = false
   let activationTimer: ReturnType<typeof setInterval> | undefined
   let stopCoverImports: (() => void) | undefined
+  let networkTimer: ReturnType<typeof setInterval> | undefined
   let playbackCleanupTimer: ReturnType<typeof setInterval> | undefined
   const fail = async (error: unknown): Promise<never> => {
+    clearInterval(networkTimer)
+    releaseNetworkPreviews()
+    releaseMountObservers()
     clearInterval(playbackCleanupTimer)
     clearInterval(activationTimer)
     setPlayGrantListener(null)
@@ -246,7 +253,7 @@ export async function startJavdexServer(
         getAsset: (context) => getManageAsset(context, database)
       },
       play: {
-        inspect: (input) => inspectPlayStream(input, database)
+        inspect: (input) => inspectServerPlayStream(input, database)
       }
     })
     setBackupRestoredHandler(revokeRestoredAccess)
@@ -265,6 +272,12 @@ export async function startJavdexServer(
       catch { console.warn('[playback] expired grant cleanup failed') }
     }, 60_000)
     playbackCleanupTimer.unref()
+    networkTimer = setInterval(() => {
+      if (ready && !stopping && !updatePending) {
+        void recoverNetworkRoots(() => stopping || !ready || updatePending).catch(() => console.warn('[media] network root recovery deferred'))
+      }
+    }, 30_000)
+    networkTimer.unref()
     const port = await http.start(config.port, config.listenHost)
     setManageBrowserSurface(createBrowserSurface(http, config, port))
     if (!updatePending) automaticScanScheduler.start()
@@ -292,6 +305,9 @@ export async function startJavdexServer(
       async stop(_signal?: NodeJS.Signals): Promise<void> {
         stopping = true
         clearInterval(activationTimer)
+        clearInterval(networkTimer)
+        releaseNetworkPreviews()
+        releaseMountObservers()
         clearInterval(playbackCleanupTimer)
         ready = false
         automaticScanScheduler.stop()

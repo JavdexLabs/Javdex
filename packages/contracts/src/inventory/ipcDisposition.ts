@@ -91,6 +91,8 @@ const workflow = (
 export const IPC_DISPOSITION = {
   MEDIA_LIBRARY_LIST: query('libraries.list'),
   MEDIA_LIBRARY_GET: query('libraries.get', ['L', 'C', 'G']),
+  MEDIA_LIBRARY_NETWORK_PREVIEW: query('libraries.networkPreview'),
+  MEDIA_LIBRARY_NETWORK_COMMIT: mutate('libraries.networkCommit', ['L', 'G']),
   MEDIA_LIBRARY_MOUNT_BROWSE: query('libraries.browseMount'),
   MEDIA_LIBRARY_CREATE: mutate('libraries.create', ['L']),
   MEDIA_LIBRARY_PERSONAL_COVERS: workflow('personalCovers', 'libraries.fillCover', ['V'], 'Desktop preview, playback grant, capture and conditional cover upload'),

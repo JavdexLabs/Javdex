@@ -17,6 +17,7 @@ import styles from './MediaLibrarySettingsPage.module.css'
 export type MediaLibrarySettingsBusyAction =
   | 'identity'
   | 'config'
+  | 'network-root'
   | 'add-root'
   | 'root-state'
   | 'remount-root'

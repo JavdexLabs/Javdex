@@ -912,3 +912,61 @@
     flex-basis: auto;
   }
 }
+
+.networkFacts,
+.networkSamples {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  gap: var(--form-label-gap);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.networkFacts {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17em), 1fr));
+  padding: var(--form-field-gap);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-control);
+}
+
+.networkFacts > div {
+  display: grid;
+  grid-template-columns: 6em minmax(0, 1fr);
+}
+
+.networkFacts > div:not(.networkPair) {
+  grid-column: 1 / -1;
+}
+
+.networkFacts dd {
+  margin: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.networkSamples span {
+  display: flex;
+  align-items: center;
+  gap: var(--form-label-gap);
+  overflow-wrap: anywhere;
+}
+
+.networkSamples svg {
+  flex-shrink: 0;
+}
+
+.networkStatus {
+  overflow-wrap: anywhere;
+}
+
+.networkStatus[data-state="online"] {
+  color: var(--text-success);
+}
+
+.networkStatus:is([data-state="conflict"], [data-state="offline"], [data-state="empty"]),
+.networkWarning {
+  color: var(--text-warning);
+  overflow-wrap: anywhere;
+}

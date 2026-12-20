@@ -83,6 +83,8 @@ jobs:
           fetch-depth: 0
       - run: npm ci
         if: steps.inspect.outputs.publishOnly != 'true'
+      - run: npm run audit:dependencies
+        if: steps.inspect.outputs.publishOnly != 'true'
       - name: Validate signing before publishing images
         if: steps.inspect.outputs.publishOnly != 'true'
         run: node scripts/server-update-release.mjs validate
@@ -146,8 +148,11 @@ jobs:
           docker cp verify-reused-arm:/app/package.json "$RUNNER_TEMP/arm-package.json"
           docker rm verify-reused-arm
           node --input-type=module -e 'import fs from "node:fs"; import assert from "node:assert/strict"; const info = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/arm-build-info.json")); assert.equal(info.build, process.env.CANDIDATE_SOURCE); assert.equal(JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/arm-package.json")).version, process.env.VERSION)'
+          [[ "$arm_digest" =~ ^ghcr.io/[a-z0-9/-]+@sha256:[a-f0-9]{64}$ ]]
+          bash scripts/scan-server-image.sh "$arm_digest" arm64
           amd_image="$AMD_IMAGE"
           if [[ -z "$amd_image" ]]; then
+            bash scripts/scan-server-image.sh javdex-server:smoke amd64
             amd_image="$IMAGE:build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-amd64"
             docker tag javdex-server:smoke "$amd_image"
             docker push "$amd_image"
@@ -160,8 +165,10 @@ jobs:
           docker cp verify-reused-amd:/app/package.json "$RUNNER_TEMP/amd-package.json"
           docker rm verify-reused-amd
           node --input-type=module -e 'import fs from "node:fs"; import assert from "node:assert/strict"; const info = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/amd-build-info.json")); assert.equal(info.build, process.env.CANDIDATE_SOURCE); assert.equal(JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/amd-package.json")).version, process.env.VERSION)'
-          [[ "$arm_digest" =~ ^ghcr.io/[a-z0-9/-]+@sha256:[a-f0-9]{64}$ ]]
           [[ "$amd_digest" =~ ^ghcr.io/[a-z0-9/-]+@sha256:[a-f0-9]{64}$ ]]
+          if [[ -n "$AMD_IMAGE" ]]; then
+            bash scripts/scan-server-image.sh "$amd_digest" amd64
+          fi
           printf 'arm=%s\namd=%s\n' "$arm_digest" "$amd_digest" >> "$GITHUB_OUTPUT"
         env:
           ARM_IMAGE: ${{ steps.inspect.outputs.armImage }}
@@ -169,6 +176,14 @@ jobs:
           IMAGE: ${{ steps.inspect.outputs.image }}
           VERSION: ${{ steps.inspect.outputs.version }}
           CANDIDATE_SOURCE: ${{ steps.inspect.outputs.source }}
+
+      - name: Retain the server image scans
+        if: ${{ !cancelled() && hashFiles('out/security-reports/trivy-*.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Trivy-resume-${{ github.run_attempt }}
+          path: out/security-reports/trivy-*.json
+          if-no-files-found: error
 
   manifest:
     needs: resume
@@ -222,6 +237,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run audit:dependencies
+        if: needs.resume.outputs.publishOnly == 'true'
       - name: Download only the original verified artifact IDs
         uses: actions/download-artifact@v4
         with:
@@ -288,6 +305,24 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/setup-buildx-action@v3
+      - name: Recheck both architectures when reusing an existing version tag
+        if: needs.resume.outputs.publishOnly == 'true'
+        env:
+          IMAGE: ${{ needs.resume.outputs.image }}
+          VERSION: ${{ needs.resume.outputs.version }}
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            docker pull --platform "linux/$arch" "$IMAGE:$VERSION"
+            bash scripts/scan-server-image.sh "$IMAGE:$VERSION" "$arch"
+          done
+      - name: Retain the rescanned image reports
+        if: ${{ !cancelled() && hashFiles('out/security-reports/trivy-*.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Trivy-publish-${{ github.run_attempt }}
+          path: out/security-reports/trivy-*.json
+          if-no-files-found: error
       - name: Package signed updates, verify image closures and reject existing Release
         run: |
           set -euo pipefail

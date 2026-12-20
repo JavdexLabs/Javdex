@@ -144,6 +144,8 @@ export const CATALOG_METHODS = {
     fillCover: true,
     list: true,
     get: true,
+    networkPreview: true,
+    networkCommit: true,
     browseMount: true,
     create: true,
     update: true,

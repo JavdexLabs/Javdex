@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { c as createTar, t as listTar } from 'tar'
+import { c as createTar, createSync, t as listTar } from 'tar'
 import { linuxReleaseFixture, write } from './test-support/linux-release-fixture.mjs'
 import { linuxReleaseComponents, linuxInventory, verifyLinuxSourceBundle, validateLinuxInventory } from './linux-release-materials.mjs'
 import { playbackFileSha256 as hash } from './playback-runtime.mjs'
@@ -241,9 +241,9 @@ test('ANGLE archive budget stays bounded and never relaxes path or link checks',
   const linked = path.join(root, 'linked.tar')
   // This tiny fixture needs a real hardlink, not async Pack's link-cache race.
   // Keep the source reader below asynchronous, as used for actual archives.
-  createTar({ cwd: path.join(root, 'source'), file: linked, sync: true }, ['a', 'link'])
+  createSync({ cwd: path.join(root, 'source'), file: linked }, ['a', 'link'])
   const entryTypes = []
-  await listTar({ file: linked, onReadEntry: entry => entryTypes.push(entry.type) })
+  await listTar({ file: linked, onEntry: entry => entryTypes.push(entry.type) })
   assert.deepEqual(entryTypes, ['File', 'Link'], 'the fixture must retain an actual tar hardlink')
   await assert.rejects(unpackPlaybackSources(linked, path.join(root, 'linked'), angleSourceLimits), /links\/special/)
   assert.equal(fs.existsSync(path.join(root, 'linked')), false)

@@ -38,6 +38,7 @@ export function createWorkerWebCatalog(
     collections: (signal) => reads.readWebCollections(signal),
     detail: (id) => resources.detail(id),
     image: (id, key, signal, size) => resources.image(id, key, signal, size),
+    probeMedia: (id, resourceId) => resources.probeMedia(id, resourceId),
     media: (id, resourceId, download, options) => resources.media(id, resourceId, download, options)
   }
 }

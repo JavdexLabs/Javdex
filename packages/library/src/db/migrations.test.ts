@@ -86,7 +86,7 @@ it('rejects an unreleased V24 snapshot without touching its data', () => {
   } finally { db.close() }
 })
 
-it('upgrades V23 to V24 in one step, preserving resource identities, locks, indexes and triggers', () => {
+it('upgrades V23 through V24, preserving resource identities, locks, indexes and triggers', () => {
   const db = releasedV23Database()
   try {
     db.exec(`
@@ -107,7 +107,7 @@ it('upgrades V23 to V24 in one step, preserving resource identities, locks, inde
     const before = rows()
     const beforeRules = rules()
     migrateDatabase(db)
-    assert.equal(db.pragma('user_version', { simple: true }), 24)
+    assert.equal(db.pragma('user_version', { simple: true }), 25)
     assert.deepEqual(rows(), before)
     assert.deepEqual(rules(), beforeRules)
     assert.deepEqual(db.pragma('foreign_key_check'), [])

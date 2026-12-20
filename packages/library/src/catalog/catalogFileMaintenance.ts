@@ -1,3 +1,5 @@
+import { networkProblem } from '@library/scan/networkMount'
+import type { MediaLibraryRoot } from '@shared/mediaLibraryTypes'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
@@ -9,7 +11,7 @@ import { getLocalVideoResourceByLocator, getVideoResourceInLibrary } from '@libr
 import { getDb } from '@library/db/database'
 import { normalizeLocalPathIdentity } from '@library/localPathIdentity'
 import { isPathUnderRoot } from '@library/scan/libraryPathUtils'
-import { authorizeMediaLibraryRootFile } from '@library/scan/mediaLibraryRootFileGuard'
+import { authorizeMediaLibraryRootFile, assertMediaLibraryRootDeletionTarget } from '@library/scan/mediaLibraryRootFileGuard'
 import {
   applyPreparedManualImport,
   prepareManualImport,
@@ -57,6 +59,7 @@ interface FileMaintenanceJournal {
   oldPath: string
   newPath: string
   rootId: number
+  networkBinding?: MediaLibraryRoot['networkBinding']
   remoteSafe?: boolean
   result?: RenameImportResult
 }
@@ -77,6 +80,7 @@ function rootBindingVersion(root: NonNullable<ReturnType<typeof getMediaLibraryR
     normalizedPath: root.normalizedPath,
     normalizedRealPath: root.normalizedRealPath,
     state: root.state,
+    networkBinding: root.networkBinding,
     updatedAt: root.updatedAt
   })
 }
@@ -189,6 +193,10 @@ function resolveLocation(
   if (!isPathUnderRoot(filePath, base)) {
     throw structuredError('INVALID_INPUT', '文件不在授权根目录内')
   }
+  if (root.networkBinding) {
+    try { assertMediaLibraryRootDeletionTarget(filePath, root) }
+    catch (error) { throw structuredError('ROOT_OFFLINE', networkProblem(error).message) }
+  }
   return { root, filePath }
 }
 
@@ -201,20 +209,27 @@ function fileFingerprint(filePath: string): { size: number; mtimeMs: number } | 
   }
 }
 
-export function filesRenameDigest(input: {
+type RenameTarget = {
   libraryId: number
   resourceId?: number
   location: { rootId: number; relativePath: string }
   newFileName: string
-}): string {
-  const { filePath } = resolveLocation(input.libraryId, input.location)
+}
+
+function renameDigest(input: RenameTarget, filePath: string, networkBinding: MediaLibraryRoot['networkBinding']): string {
   return sha256({
+    networkBinding,
     libraryId: input.libraryId,
     resourceId: input.resourceId ?? null,
     location: input.location,
     newFileName: input.newFileName,
     fingerprint: fileFingerprint(filePath)
   })
+}
+
+export function filesRenameDigest(input: RenameTarget): string {
+  const { filePath, root } = resolveLocation(input.libraryId, input.location)
+  return renameDigest(input, filePath, root.networkBinding)
 }
 
 export function previewRenameCatalogFile(input: {
@@ -388,6 +403,23 @@ export async function renameCatalogFile(input: {
   if (existingJournal?.phase === 'completed' && existingJournal.result) {
     return existingJournal.result
   }
+  const { root, filePath } = resolveLocation(input.libraryId, input.location)
+  if (existingJournal && existingJournal.networkBinding?.id !== root.networkBinding?.id) {
+    throw structuredError('VERSION_CONFLICT', '挂载已变化，请重新扫描并核对文件')
+  }
+  if (existingJournal?.networkBinding) {
+    // A restart changes the mount instance. Only reconcile an already completed
+    // move on the same verified binding. Never replay the physical rename.
+    const dest = existingJournal.newPath
+    if (existingJournal.oldPath !== filePath || dest !== renameDestination(filePath, input.newFileName) ||
+        fs.lstatSync(filePath, { throwIfNoEntry: false })) {
+      throw structuredError('RECOVERY_REQUIRED', '原文件状态已变化，请核对改名结果')
+    }
+    authorizeMediaLibraryRootFile(input.libraryId, root.id, dest, root)
+    if (renameDigest(input, dest, existingJournal.networkBinding) !== input.planDigest) {
+      throw structuredError('VERSION_CONFLICT', '改名后的文件与原文件不符，请核对来源')
+    }
+  }
   const oldPathExists = existingJournal ? fs.existsSync(existingJournal.oldPath) : false
   const newPathExists = existingJournal ? fs.existsSync(existingJournal.newPath) : false
   const resuming = Boolean(
@@ -395,10 +427,9 @@ export async function renameCatalogFile(input: {
     newPathExists &&
     (existingJournal.phase === 'moved' || (existingJournal.phase === 'prepared' && !oldPathExists))
   )
-  if (!resuming && filesRenameDigest(input) !== input.planDigest) {
+  if (!resuming && (existingJournal?.networkBinding || filesRenameDigest(input) !== input.planDigest)) {
     throw structuredError('VERSION_CONFLICT', '文件维护预览已过期，请刷新后重试')
   }
-  const { root, filePath } = resolveLocation(input.libraryId, input.location)
   if (options.mutation && !resuming) {
     assertFileMaintenanceVersions(input, options.mutation.expectedVersions, options.mutation.operationId)
   }
@@ -410,10 +441,12 @@ export async function renameCatalogFile(input: {
     root
   )
   if (!resuming) assertResourceOrUnrecognized(input.libraryId, input.resourceId, filePath)
-  try {
-    requireWritableParent(filePath)
-  } catch {
-    throw structuredError('INVALID_INPUT', '只读挂载不允许维护写入')
+  if (!resuming) {
+    try {
+      requireWritableParent(filePath)
+    } catch {
+      throw structuredError('INVALID_INPUT', '只读挂载不允许维护写入')
+    }
   }
   const newPath = resuming && existingJournal
     ? existingJournal.newPath
@@ -441,6 +474,7 @@ export async function renameCatalogFile(input: {
           oldPath: filePath,
           newPath,
           rootId: root.id,
+          networkBinding: root.networkBinding,
           remoteSafe: options.remoteSafe
         }
       : null
@@ -643,6 +677,37 @@ export async function executeCatalogFileMaintenance(
   }
 }
 
+// A share may still be offline during startup recovery. Revisit only its
+// outstanding journals after the mount and marker have been checked again.
+export async function recoverNetworkRenames(
+  available: ReadonlySet<number>, stopped: () => boolean, database = getDb()
+): Promise<void> {
+  if (!available.size) return
+  for (const { journal } of readFileMaintenanceJournals(database)) {
+    if (stopped() || !database.open || maintenanceTaskGate.active) return
+    if (!journal.networkBinding || !available.has(journal.rootId) || journal.operation !== 'files.rename') continue
+    const request = journal.request as RenameFileRequest
+    if (!readCatalogMutationIntent(journal.operationId, database) || !request.input.planDigest) continue
+    try {
+      const root = getMediaLibraryRoot(request.input.libraryId, journal.rootId)
+      if (!root || root.networkBinding?.id !== journal.networkBinding.id) continue
+      assertMediaLibraryRootDeletionTarget(journal.oldPath, root)
+      assertMediaLibraryRootDeletionTarget(journal.newPath, root)
+      if (journal.phase === 'prepared' && fs.lstatSync(journal.oldPath, { throwIfNoEntry: false })) {
+        abortCatalogMutation(request, database)
+        clearFileMaintenanceJournal(journal.operationId, database)
+        continue
+      }
+      // The foreground request may have completed during another journal's I/O.
+      if (hasFileMaintenanceJournal(journal.operationId, database)) {
+        await executeCatalogFileMaintenance(request, { database, remoteSafe: journal.remoteSafe })
+      }
+    } catch {
+      // Unverified or ambiguous paths retain their journal for a later check.
+    }
+  }
+}
+
 /**
  * Finish file maintenance operations left between the filesystem side effect
  * and the operation receipt. Recovery is intentionally conservative when both
@@ -662,6 +727,15 @@ export function recoverCatalogFileMaintenance(
       continue
     }
 
+    if (journal.networkBinding) {
+      const { libraryId } = journal.request.input as RenameFileRequest['input']
+      const root = getMediaLibraryRoot(libraryId, journal.rootId)
+      if (!root || root.networkBinding?.id !== journal.networkBinding.id) continue
+      try {
+        assertMediaLibraryRootDeletionTarget(journal.oldPath, root)
+        assertMediaLibraryRootDeletionTarget(journal.newPath, root)
+      } catch { continue }
+    }
     const oldExists = fs.existsSync(journal.oldPath)
     const newExists = fs.existsSync(journal.newPath)
     if (journal.phase === 'prepared' && oldExists) {

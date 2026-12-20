@@ -216,13 +216,14 @@ test('publisher archives a complete exact closure, dereferences internal links a
     fs.symlinkSync('test-data', path.join(source, 'node_modules/lib/alias'))
     const archive = path.join(temporary, 'release.tar.gz')
     const result = await packageRelease(source, archive, 'linux/amd64')
-    const names = [], descriptorChunks = []; let bytes = 0
-    await t({ file: archive, strict: true, onReadEntry: entry => {
+    const names = []
+    let bytes = 0, descriptor
+    await t({ file: archive, strict: true, async onEntry(entry) {
       names.push(entry.path); bytes += entry.size; assert.equal(entry.type, 'File')
-      if (entry.path === 'release.json') entry.on('data', chunk => descriptorChunks.push(chunk))
+      if (entry.path === 'release.json') descriptor = JSON.parse(await entry.text())
     } })
     assert.equal(result.descriptor.environmentVersion, SERVER_ENVIRONMENT_VERSION)
-    assert.deepEqual(JSON.parse(Buffer.concat(descriptorChunks).toString('utf8')), result.descriptor)
+    assert.deepEqual(descriptor, result.descriptor)
     assert.equal(bytes, result.unpackedBytes)
     assert.deepEqual(names.sort(), [...Object.keys(result.descriptor.files), 'release.json'].sort())
     assert.equal(names.some(name => name.includes('.bin')), false)

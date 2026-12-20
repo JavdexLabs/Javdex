@@ -1,3 +1,4 @@
+import { networkRootCommitSchema, networkRootRequestSchema } from '../networkRoot'
 import { CENSORSHIP_FILTERS, PLAYBACK_EDITIONS, PLAYBACK_FILTERS } from '../videoTypes'
 import { editionRecognitionSchema, uncensoredPrefixesSchema } from '../editionRecognition'
 import { playbackPlanSchema } from '../playbackVersions'
@@ -1189,6 +1190,8 @@ export const MANAGE_OPERATION_INPUTS = {
       patch: mediaLibraryConfigPatchSchema
     })
     .strict(),
+  'libraries.networkPreview': networkRootRequestSchema,
+  'libraries.networkCommit': networkRootCommitSchema,
   'libraries.browseMount': z
     .object({
       mountSelectionId: z.string().min(1).max(200).optional(),

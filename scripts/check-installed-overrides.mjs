@@ -22,13 +22,25 @@ function installedManifest(loader, dependency) {
   }
   throw new Error(`Missing installed manifest for ${dependency}`)
 }
-const agentRequire = createRequire(installedManifest(require, name))
-const minimatchRequire = createRequire(installedManifest(agentRequire, 'minimatch'))
+const from = (loader, dependency) => createRequire(installedManifest(loader, dependency))
+const agentRequire = from(require, name)
+const genaiRequire = from(from(agentRequire, '@earendil-works/pi-ai'), '@google/genai')
+const builderRequire = from(require, 'app-builder-lib')
+const rebuildRequire = from(require, '@electron/rebuild')
+const selectorRequire = from(from(require, 'cheerio'), 'cheerio-select')
 for (const [loader, dependency, expected] of [
   [agentRequire, 'undici', pinned.undici],
-  [minimatchRequire, 'brace-expansion', pinned.minimatch['brace-expansion']]
+  [agentRequire, 'semver', product.dependencies.semver],
+  [from(agentRequire, 'minimatch'), 'brace-expansion', pinned.minimatch['brace-expansion']],
+  [genaiRequire, 'protobufjs', pinned['@google/genai'].protobufjs],
+  [builderRequire, 'semver', product.dependencies.semver],
+  [builderRequire, 'tar', product.dependencies.tar],
+  [rebuildRequire, 'node-gyp', product.overrides['@electron/rebuild']['node-gyp']],
+  [from(rebuildRequire, 'node-gyp'), 'tar', product.dependencies.tar],
+  [selectorRequire, 'css-what', product.overrides['css-what']],
+  [from(selectorRequire, 'css-select'), 'css-what', product.overrides['css-what']]
 ]) {
   assert.equal(read(installedManifest(loader, dependency)).version, expected,
-    `Installed Pi ${dependency} differs from the security override`)
+    `Installed ${dependency} differs from the security override`)
 }
-console.log('Installed Pi security overrides match the product lockfile.')
+console.log('Installed security overrides match the product manifest.')

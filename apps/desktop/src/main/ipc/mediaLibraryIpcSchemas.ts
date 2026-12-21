@@ -1,7 +1,7 @@
-import { networkRootCommitSchema, networkRootRequestSchema } from '@shared/networkRoot'
+import { networkRootCommitSchema, networkRootPreviewRequestSchema } from '@shared/networkRoot'
 import { z } from 'zod'
 import { editionRecognitionSchema, uncensoredPrefixesSchema } from '@shared/editionRecognition'
-import { mountSelectionSchema } from '@shared/manage/primitives'
+import { createRootSelectionSchema, mountSelectionSchema } from '@shared/manage/primitives'
 import { IPC } from '@shared/ipc-channels'
 import type { MediaLibraryIpcContract } from '@shared/mediaLibraryIpcContract'
 import {
@@ -100,9 +100,10 @@ export const mediaLibraryIpcSchemas = {
     z.object({ includeArchived: z.boolean().optional() }).strict().optional()
   ]),
   [IPC.MEDIA_LIBRARY_GET]: z.tuple([positiveSafeInteger]),
-  [IPC.MEDIA_LIBRARY_NETWORK_PREVIEW]: z.tuple([networkRootRequestSchema]),
+  [IPC.MEDIA_LIBRARY_NETWORK_PREVIEW]: z.tuple([networkRootPreviewRequestSchema]),
   [IPC.MEDIA_LIBRARY_NETWORK_COMMIT]: z.tuple([networkRootCommitSchema.extend({ expectedRevision: positiveSafeInteger })]),
   [IPC.MEDIA_LIBRARY_MOUNT_BROWSE]: z.tuple([z.object({
+    includeStorage: z.boolean().optional(),
     mountSelectionId: nonEmptyText.max(200).optional(),
     relativePath: z.string().max(1024).optional(),
     search: z.string().max(100).optional()
@@ -118,7 +119,7 @@ export const mediaLibraryIpcSchemas = {
         position: nonNegativeSafeInteger.optional(),
         config: mediaLibraryConfigSchema.optional(),
         roots: z.array(createRoot).max(64).optional(),
-        remoteRoots: z.array(mountSelectionSchema).max(100).optional()
+        remoteRoots: z.array(createRootSelectionSchema).max(100).optional()
       })
       .strict()
   ]),
@@ -134,9 +135,8 @@ export const mediaLibraryIpcSchemas = {
     revisionInput.extend({ patch: mediaLibraryConfigPatch }).strict()
   ]),
   [IPC.MEDIA_LIBRARY_ROOT_ADD]: z.tuple([
-    revisionInput.extend({ root: z.union([createRoot, z.object({
+    revisionInput.extend({ root: z.union([createRoot, mountSelectionSchema.extend({
       mountSelectionId: nonEmptyText.max(200),
-      relativePath: z.string().max(1024).optional(),
       position: nonNegativeSafeInteger.optional(),
       state: ordinaryRootState.optional()
     }).strict()]) }).strict()

@@ -1,11 +1,11 @@
 import { isNetworkMount, shareDirectory } from './networkSource'
 import { resolveLibraryMediaMounts } from '@library/runtime/host'
-import type { MediaLibraryRoot } from '@shared/mediaLibraryTypes'
+import type { CreateMediaLibraryInput, MediaLibraryDetail, MediaLibraryRoot } from '@shared/mediaLibraryTypes'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import Database from 'better-sqlite3'
-import type { NetworkRootRequest, NetworkRootPreview } from '@shared/networkRoot'
+import type { NetworkRootRequest, NetworkRootPreviewRequest, NetworkRootPreview } from '@shared/networkRoot'
 import { structuredError } from '@shared/protocol/errors'
 import { getDb } from '@library/db/database'
 import {
@@ -15,9 +15,11 @@ import {
 import { hasOpenCatalogMaintenance } from '@library/catalog/catalogTasks'
 import { digestRequest } from '@library/catalog/catalogSecrets'
 import { maintenanceTaskGate } from './maintenanceTaskGate'
-import { isJavdexRootInitialized, JAVDEX_ROOT_MARKER, markJavdexRootInitialized } from './javdexRootMarker'
+import {
+  initializeJavdexRootMarker, isJavdexRootInitialized, JAVDEX_ROOT_MARKER, markJavdexRootInitialized
+} from './javdexRootMarker'
 import { isPathUnderRoot } from './libraryPathUtils'
-import { resolveMountSelectionPath } from './mountSelection'
+import { resolveLocalMountSelectionPath, resolveMountSelectionPath, selectionRevision } from './mountSelection'
 import {
   checkFdMount, currentMount, MountProblem, networkProblem, pinMount, readMarker,
   readNetworkBinding, requireResponsiveMount, rootMarkerBody
@@ -51,25 +53,28 @@ function sample(dir: string, file: string, size: number | null, id: string): boo
   } catch { return false }
 }
 
-function inspect(request: NetworkRootRequest, owner: string) {
+function inspect(request: NetworkRootPreviewRequest, owner: string) {
   const db = getDb()
-  const { libraryId, action } = request
-  const library = getMediaLibraryDetail(libraryId)
-  if (!library || library.status !== 'active') invalid('请先启用媒体库')
-  const root = request.action === 'add' ? null : library.roots.find(item => item.id === request.rootId)
+  const { action } = request
+  const library = action === 'create' ? null : getMediaLibraryDetail(request.libraryId)
+  if (action !== 'create' && library?.status !== 'active') invalid('请先启用媒体库')
+  const root = 'rootId' in request ? library?.roots.find(item => item.id === request.rootId) : null
   if (root === undefined || (root && !['disabled', 'active'].includes(root.state))) invalid('该目录不可操作')
   const binding = root && readNetworkBinding(root.id)
-  const dir = request.action === 'add' ? resolveMountSelectionPath(request.mountSelectionId, request.relativePath) : root!.path
+  const dir = 'mountSelectionId' in request ? resolveMountSelectionPath(request.mountSelectionId, request.relativePath) : root!.path
   if (!Object.values(resolveLibraryMediaMounts()).some(parent => isPathUnderRoot(dir, parent))) {
     invalid('目录不在服务端允许的媒体挂载内')
   }
   const result: NetworkRootPreview = {
-    revision: library.revision, path: dir, previousSource: binding?.source ?? null, source: null, marker: 'invalid',
+    revision: library?.revision ?? 0, path: dir, previousSource: binding?.source ?? null, source: null, marker: 'invalid',
     writable: false, resourceCount: 0, pendingScanResourceCount: 0, unrecognizedFileCount: 0, samples: [], blockers: []
   }
   const block = (message: string): void => { result.blockers.push(message) }
   const mount = currentMount(dir)
   requireResponsiveMount(mount, dir)
+  if ('selectionRevision' in request && request.selectionRevision && request.selectionRevision !== selectionRevision(dir, mount)) {
+    throw structuredError('VERSION_CONFLICT', '目录或挂载已变化，请重新选择目录')
+  }
   const identity = resolveMediaLibraryRootPath(dir)
   if (!identity.deviceId || !identity.inode || identity.realPath !== dir || (root && root.realPath !== dir)) {
     throw new MountProblem('请恢复实际目录，不能使用符号链接或未挂载路径')
@@ -99,7 +104,7 @@ function inspect(request: NetworkRootRequest, owner: string) {
     result.marker = marker.state
     if (marker.state === 'invalid') block('标识格式无效，请核对原目录')
     if (binding && binding.root_uuid !== marker.uuid) block('标识丢失或不符，请恢复原始标识')
-    if (root && isJavdexRootInitialized(libraryId, root.id) && marker.state === 'missing') block('原标记丢失，请恢复原始标记')
+    if (root && isJavdexRootInitialized(root.libraryId, root.id) && marker.state === 'missing') block('原标记丢失，请恢复原始标记')
     if (marker.uuid && db.prepare('SELECT 1 FROM catalog_network_roots WHERE root_uuid=? AND root_id<>?')
       .get(marker.uuid, root?.id ?? -1)) block('该标识已由其他目录使用')
     if (findManagedMediaLibraryRootConflict(identity, root?.id)) block('目录与已管理的来源重叠')
@@ -118,7 +123,7 @@ function inspect(request: NetworkRootRequest, owner: string) {
       result.writable = !mount.readOnly
     } catch { /* A pre-provisioned identifier also works on read-only storage. */ }
     if (!result.writable && !marker.uuid) block('只读目录须先在存储端预置有效的 .javdex-root 标识')
-    const impact = root ? readRootImpact(libraryId, root.id, mount.instance) : null
+    const impact = root ? readRootImpact(root.libraryId, root.id, mount.instance) : null
     if (root && impact) {
       result.resourceCount = impact.resourceCount
       result.pendingScanResourceCount = impact.pendingScanResourceCount
@@ -139,17 +144,23 @@ function inspect(request: NetworkRootRequest, owner: string) {
       block('清理范围已变化，请重新扫描')
     }
     const digest = digestRequest({ owner, request, result, marker, binding, identity, impact, mount: mount.instance,
-      config: library.config.revision, root })
-    return { result, digest, fd, mount, identity, impact, root, binding, uuid: marker.uuid }
+      config: library?.config.revision, root })
+    return { action, result, digest, fd, mount, identity, impact, root, binding, uuid: marker.uuid }
   } catch (error) { fs.closeSync(fd); throw error }
 }
 
-export function previewNetworkRoot(request: NetworkRootRequest, owner: string): NetworkRootPreview {
+export function previewNetworkRoot(request: NetworkRootPreviewRequest, owner: string): NetworkRootPreview {
   try {
     const { result, fd, digest } = inspect(request, owner)
     if (result.blockers.length) {
       fs.closeSync(fd)
       return result
+    }
+    // A wizard may stay open for a long time. Keep no descriptors or leases while
+    // editing. Re-inspect every selection in the create transaction before writing.
+    if (request.action === 'create') {
+      fs.closeSync(fd)
+      return { ...result, networkConfirmation: digest }
     }
     if (leases.size >= 32) release(leases.keys().next().value!)
     const token = randomUUID()
@@ -215,13 +226,124 @@ function writeMarker(plan: ReturnType<typeof inspect>, uuid: string, directoryFd
   return undo
 }
 
+type Plan = ReturnType<typeof inspect>
+
+function saveBinding(plan: Plan, root: MediaLibraryRoot, uuid: string): void {
+  const db = getDb()
+  const { mount, result, binding, identity } = plan
+  const action = plan.action === 'create' ? 'add' : plan.action
+  const { libraryId } = root
+  const source = action === 'register' || action === 'restoreLocal' ? null : mount.source
+  const key = randomUUID()
+  if (action === 'confirmEmpty') {
+    db.prepare('UPDATE catalog_network_roots SET empty_permit=?, binding_id=? WHERE root_id=?')
+      .run(plan.impact!.impactRevision, key, root.id)
+  } else {
+    // A new library has no lost records to recover. Let the wizard decide when
+    // to scan it, leaving verified_at empty until the first complete scan.
+    const verifiedMount = plan.action === 'create' ? mount.instance : null
+    db.prepare(`INSERT INTO catalog_network_roots(root_id,root_uuid,binding_id,source,local_device,local_inode,last_count,last_device,last_inode,verified_mount)
+      VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(root_id) DO UPDATE SET binding_id=excluded.binding_id,
+      source=excluded.source, verified_mount=NULL, verified_at=NULL, empty_mount=NULL, empty_permit=NULL,
+      last_issue=NULL, last_device=excluded.last_device, last_inode=excluded.last_inode,
+      last_count=max(last_count,excluded.last_count)`)
+      .run(root.id, uuid, key, source, plan.root?.deviceId ?? null, plan.root?.inode ?? null, result.resourceCount,
+        identity.deviceId, identity.inode, verifiedMount)
+  }
+  if (plan.root) {
+    const now = new Date().toISOString()
+    db.prepare('UPDATE media_library_roots SET device_id=?, inode=?, updated_at=? WHERE id=?')
+      .run(identity.deviceId, identity.inode, now, root.id)
+    db.prepare('UPDATE media_libraries SET revision=revision+1,updated_at=? WHERE id=?').run(now, libraryId)
+  }
+  markJavdexRootInitialized(libraryId, root.id)
+  db.prepare(`INSERT INTO catalog_network_root_history(root_id, action, binding_id, source, previous_source, device, inode)
+    VALUES(?,?,?,?,?,?,?)`)
+    .run(root.id, action, key, source, binding?.source ?? null, identity.deviceId, identity.inode)
+  if (currentMount(result.path).instance !== mount.instance || readMarker(result.path, mount.id).uuid !== uuid) {
+    invalid('写入期间挂载发生变化，请重新核验')
+  }
+}
+
+// All selected directories join a single catalog mutation, including marker
+// rollback when a later directory or the mutation receipt fails.
+export function createLibraryFromMounts<T>(
+  input: CreateMediaLibraryInput, owner: string | undefined,
+  create: (fields: CreateMediaLibraryInput) => MediaLibraryDetail,
+  commit: (apply: () => MediaLibraryDetail) => T
+): T {
+  const plans = new Map<string, Plan>()
+  const undo: (() => void)[] = []
+  try {
+    return commit(() => {
+      const { remoteRoots = [], ...fields } = input
+      const shares: string[] = []
+      const markers = new Set<string>()
+      const roots = remoteRoots.map(selection => {
+        const { mountSelectionId, relativePath, selectionRevision, networkConfirmation } = selection
+        if (!networkConfirmation) {
+          return { path: resolveLocalMountSelectionPath(selection) }
+        }
+        if (!owner) throw structuredError('AUTH_REQUIRED', '请使用配对管理端确认网络目录')
+        if (!selectionRevision || relativePath == null) invalid('缺少核验信息，请重新选择网络目录')
+        if (hasOpenCatalogMaintenance()) throw structuredError('MAINTENANCE_BUSY', '请等待扫描和文件任务完成')
+        const plan = inspect({ action: 'create', mountSelectionId, relativePath, selectionRevision }, owner)
+        const { result, uuid } = plan
+        if (plans.has(result.path)) {
+          fs.closeSync(plan.fd)
+          invalid('来源目录重复，请移除重复项')
+        }
+        plans.set(result.path, plan)
+        if (result.blockers.length) invalid(result.blockers.join('。'))
+        if (!result.source || networkConfirmation !== plan.digest) {
+          throw structuredError('VERSION_CONFLICT', '网络目录或标识已变化，请重新选择目录')
+        }
+        const share = shareDirectory(result.source)
+        if (shares.some(other => other.startsWith(share) || share.startsWith(other)) || (uuid && markers.has(uuid))) {
+          invalid('所选共享目录重叠或标识重复，请核对来源')
+        }
+        shares.push(share)
+        if (uuid) markers.add(uuid)
+        return { path: result.path }
+      })
+      const library = create({ ...fields, roots })
+      for (const root of library.roots) {
+        const plan = plans.get(root.path)
+        if (plan) {
+          if (currentMount(root.path).instance !== plan.mount.instance ||
+              root.deviceId !== plan.identity.deviceId || root.inode !== plan.identity.inode) {
+            invalid('网络目录已变化，请重新选择目录')
+          }
+          const uuid = plan.uuid ?? randomUUID()
+          undo.push(writeMarker(plan, uuid, plan.fd))
+          saveBinding(plan, root, uuid)
+        } else {
+          const dir = resolveLocalMountSelectionPath(remoteRoots[root.position])
+          if (dir !== root.path) invalid('来源目录已变化，请重新选择')
+          const rollback = initializeJavdexRootMarker(dir)
+          if (rollback) undo.push(rollback)
+          markJavdexRootInitialized(library.id, root.id)
+        }
+      }
+      return getMediaLibraryDetail(library.id)!
+    })
+  } catch (error) {
+    for (const restore of undo.reverse()) {
+      try { restore() } catch { /* Preserve the original failure. */ }
+    }
+    if (error instanceof MountProblem) invalid(error.message)
+    throw error
+  } finally {
+    for (const plan of plans.values()) fs.closeSync(plan.fd)
+  }
+}
+
 export function commitNetworkRoot<T>(
   request: NetworkRootRequest, token: string, revision: number, owner: string,
   commit: (apply: () => MediaLibraryRoot) => T
 ): T {
   return maintenanceTaskGate.runSync('resource-maintenance', () => {
     const lease = leases.get(token)
-    const db = getDb()
     let undo: (() => void) | undefined
     try {
       if (lease && request.action !== 'add') {
@@ -239,41 +361,15 @@ export function commitNetworkRoot<T>(
         if (hasOpenCatalogMaintenance()) throw structuredError('MAINTENANCE_BUSY', '请等待扫描和文件任务完成')
         const plan = inspect(request, owner)
         try {
-          const { mount, result, binding, identity } = plan
+          const { result } = plan
           if (result.blockers.length || lease.digest !== plan.digest || revision !== result.revision) {
             throw structuredError('VERSION_CONFLICT', '挂载、标识或资料库已变化，请重新预览')
           }
-          const { libraryId, action } = request
+          const { libraryId } = request
           const uuid = plan.uuid ?? randomUUID()
           undo = writeMarker(plan, uuid, lease.fd)
           const root = plan.root ?? addMediaLibraryRoot({ libraryId, expectedRevision: revision, root: { path: result.path } })
-          const source = action === 'register' || action === 'restoreLocal' ? null : mount.source
-          const key = randomUUID()
-          if (action === 'confirmEmpty') {
-            db.prepare('UPDATE catalog_network_roots SET empty_permit=?, binding_id=? WHERE root_id=?')
-              .run(plan.impact!.impactRevision, key, root.id)
-          } else {
-            db.prepare(`INSERT INTO catalog_network_roots(root_id,root_uuid,binding_id,source,local_device,local_inode,last_count,last_device,last_inode)
-              VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(root_id) DO UPDATE SET binding_id=excluded.binding_id,
-              source=excluded.source, verified_mount=NULL, verified_at=NULL, empty_mount=NULL, empty_permit=NULL,
-              last_issue=NULL, last_device=excluded.last_device, last_inode=excluded.last_inode,
-              last_count=max(last_count,excluded.last_count)`)
-              .run(root.id, uuid, key, source, plan.root?.deviceId ?? null, plan.root?.inode ?? null, result.resourceCount,
-                identity.deviceId, identity.inode)
-          }
-          if (plan.root) {
-            const now = new Date().toISOString()
-            db.prepare('UPDATE media_library_roots SET device_id=?, inode=?, updated_at=? WHERE id=?')
-              .run(identity.deviceId, identity.inode, now, root.id)
-            db.prepare('UPDATE media_libraries SET revision=revision+1,updated_at=? WHERE id=?').run(now, libraryId)
-          }
-          markJavdexRootInitialized(libraryId, root.id)
-          db.prepare(`INSERT INTO catalog_network_root_history(root_id, action, binding_id, source, previous_source, device, inode)
-            VALUES(?,?,?,?,?,?,?)`)
-            .run(root.id, action, key, source, binding?.source ?? null, identity.deviceId, identity.inode)
-          if (currentMount(result.path).instance !== mount.instance || readMarker(result.path, mount.id).uuid !== uuid) {
-            invalid('写入期间挂载发生变化，请重新核验')
-          }
+          saveBinding(plan, root, uuid)
           return getMediaLibraryRoot(libraryId, root.id)!
         } finally { fs.closeSync(plan.fd) }
       })

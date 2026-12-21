@@ -1,5 +1,6 @@
 import { IPC } from './ipc-channels'
 import { z } from 'zod'
+import { digestSchema, type MountSelection } from './manage/primitives'
 import type {
   GlobalSearchInput,
   GlobalSearchResult,
@@ -35,24 +36,28 @@ export interface MediaLibraryListInput {
 }
 
 export interface BrowseMediaMountInput {
+  includeStorage?: boolean
   mountSelectionId?: string
   relativePath?: string
   search?: string
 }
 
-export interface BrowseMediaMountResult {
-  mounts: { id: string; path: string }[]
-  current: { mountSelectionId: string; relativePath: string; path: string } | null
-  directories: { name: string; relativePath: string }[]
-  truncated: boolean
-}
+const mountStorageSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('local'), revision: digestSchema }).strict(),
+  z.object({ kind: z.literal('network'), revision: digestSchema, protocol: z.enum(['SSHFS', 'SMB', 'NFS']), version: z.string().optional() }).strict(),
+  z.object({ kind: z.literal('unavailable'), message: z.string() }).strict()
+])
+export type MountStorage = z.infer<typeof mountStorageSchema>
 
 export const browseMediaMountResultSchema = z.object({
   mounts: z.array(z.object({ id: z.string(), path: z.string() }).strict()),
-  current: z.object({ mountSelectionId: z.string(), relativePath: z.string(), path: z.string() }).strict().nullable(),
+  current: z.object({
+    mountSelectionId: z.string(), relativePath: z.string(), path: z.string(), storage: mountStorageSchema.optional()
+  }).strict().nullable(),
   directories: z.array(z.object({ name: z.string(), relativePath: z.string() }).strict()).max(500),
   truncated: z.boolean()
 }).strict()
+export type BrowseMediaMountResult = z.infer<typeof browseMediaMountResultSchema>
 
 export interface UpdateMediaLibraryInput {
   libraryId: number
@@ -69,7 +74,7 @@ export interface UpdateMediaLibraryConfigInput {
 export interface AddMediaLibraryRootInput {
   libraryId: number
   expectedRevision: number
-  root: CreateMediaLibraryRootInput | { mountSelectionId: string; relativePath?: string; position?: number; state?: 'active' | 'disabled' }
+  root: CreateMediaLibraryRootInput | (MountSelection & { position?: number; state?: 'active' | 'disabled' })
 }
 
 export interface UpdateMediaLibraryRootInput {
@@ -123,7 +128,7 @@ export interface MediaLibraryIpcContract {
     result: MediaLibraryDetail | null
   }
   [IPC.MEDIA_LIBRARY_NETWORK_PREVIEW]: {
-    args: [input: import('./networkRoot').NetworkRootRequest]
+    args: [input: import('./networkRoot').NetworkRootPreviewRequest]
     result: import('./networkRoot').NetworkRootPreview
   }
   [IPC.MEDIA_LIBRARY_NETWORK_COMMIT]: {

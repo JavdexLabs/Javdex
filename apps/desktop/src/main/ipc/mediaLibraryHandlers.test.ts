@@ -263,7 +263,13 @@ describe('media-library IPC schemas', () => {
 
   it('accepts remote wizard roots including an empty library and rejects unsafe selections', () => {
     const schema = mediaLibraryIpcSchemas[IPC.MEDIA_LIBRARY_CREATE]
-    for (const remoteRoots of [[], [{ mountSelectionId: 'media', relativePath: '中文 子目录' }]]) {
+    const selection = { mountSelectionId: 'media', relativePath: '中文 子目录' }
+    const request = { ...selection, selectionRevision: 'a'.repeat(64), action: 'create' }
+    assert.deepEqual(mediaLibraryIpcSchemas[IPC.MEDIA_LIBRARY_NETWORK_PREVIEW].parse([request]), [request])
+    assert.equal(mediaLibraryIpcSchemas[IPC.MEDIA_LIBRARY_NETWORK_COMMIT].safeParse([{
+      request, token: 'fab22352-2fa3-4ab0-a200-d4835b6c92d5', expectedRevision: 1
+    }]).success, false)
+    for (const remoteRoots of [[], [selection], [{ ...selection, selectionRevision: request.selectionRevision, networkConfirmation: 'b'.repeat(64) }]]) {
       const input = { name: '远程媒体库', config: DEFAULT_MEDIA_LIBRARY_CONFIG, remoteRoots }
       assert.deepEqual(schema.parse([input]), [input])
     }

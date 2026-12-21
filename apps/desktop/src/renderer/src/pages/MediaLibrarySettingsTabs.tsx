@@ -252,7 +252,7 @@ export function SourcesSettingsTab({
   formDisabled: boolean
   addRoots: () => Promise<void>
   remounts: ReadonlyMap<number, MediaLibraryRootRemountPreview>
-  requestNetworkRoot?: (request: import('@shared/networkRoot').NetworkRootRequest) => void
+  requestNetworkRoot?: (request: import('./NetworkRootDialog').ExistingNetworkRootRequest) => void
   requestRootRemount: (preview: MediaLibraryRootRemountPreview) => void
   requestRootMigration: (root: MediaLibraryRoot) => Promise<void>
   toggleRoot: (root: MediaLibraryRoot) => Promise<void>

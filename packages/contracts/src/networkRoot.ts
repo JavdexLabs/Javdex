@@ -1,14 +1,20 @@
 import { z } from 'zod'
+import { mountSelectionSchema } from './manage/primitives'
 
 const id = z.number().int().positive().safe()
 const existing = { libraryId: id, rootId: id }
 
 export const networkRootRequestSchema = z.union([
-  z.object({ action: z.literal('add'), libraryId: id, mountSelectionId: z.string().min(1).max(200),
-    relativePath: z.string().max(1024) }).strict(),
+  mountSelectionSchema.required({ relativePath: true }).extend({ action: z.literal('add'), libraryId: id }),
   z.object({ ...existing, action: z.enum(['register', 'bind', 'restoreLocal', 'confirmEmpty']) }).strict()
 ])
 export type NetworkRootRequest = z.infer<typeof networkRootRequestSchema>
+// The create wizard has no library ID yet. Its preview cannot be used for a standalone commit.
+export const networkRootPreviewRequestSchema = z.union([
+  networkRootRequestSchema,
+  mountSelectionSchema.required().extend({ action: z.literal('create') })
+])
+export type NetworkRootPreviewRequest = z.infer<typeof networkRootPreviewRequestSchema>
 export const networkRootCommitSchema = z.object({
   request: networkRootRequestSchema, token: z.string().uuid()
 }).strict()
@@ -36,6 +42,7 @@ export interface NetworkRootStatus {
 export interface NetworkRootPreview {
   storage?: NetworkStorage
   token?: string
+  networkConfirmation?: string
   revision: number
   path: string
   source: string | null

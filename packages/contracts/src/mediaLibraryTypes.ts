@@ -274,7 +274,7 @@ export interface CreateMediaLibraryInput {
   productionType?: ProductionType
   autoPersonalCover?: boolean
   /** Remote creation uses authorized mount selections, never desktop paths. */
-  remoteRoots?: { mountSelectionId: string; relativePath?: string }[]
+  remoteRoots?: import('./manage/primitives').CreateRootSelection[]
   name: string
   icon?: MediaLibraryIcon
   color?: MediaLibraryColor

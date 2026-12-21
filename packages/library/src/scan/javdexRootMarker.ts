@@ -18,8 +18,8 @@ function tableReady(database: Database.Database): boolean {
   )
 }
 
-/** Write the marker once inside the actual mount. Never recreate a lost initialized marker. */
-export function initializeJavdexRootMarker(mountPath: string): boolean {
+/** Return a rollback action only for the empty marker created by this call. */
+export function initializeJavdexRootMarker(mountPath: string): (() => void) | undefined {
   const realMount = fs.realpathSync.native(mountPath)
   const file = markerPath(realMount)
   try {
@@ -31,17 +31,23 @@ export function initializeJavdexRootMarker(mountPath: string): boolean {
     if (fs.realpathSync.native(path.dirname(file)) !== realMount) {
       throw new Error('媒体挂载标记必须位于实际挂载内')
     }
-    return false
+    return
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }
-  fs.writeFileSync(file, '', { flag: 'wx', mode: 0o644 })
-  return true
-}
-
-/** Roll back only a marker created by the current add-root attempt. */
-export function removeNewJavdexRootMarker(mountPath: string): void {
-  fs.unlinkSync(markerPath(fs.realpathSync.native(mountPath)))
+  const dir = fs.statSync(realMount, { bigint: true })
+  const fd = fs.openSync(file, 'wx', 0o644)
+  try {
+    const created = fs.fstatSync(fd, { bigint: true })
+    return () => {
+      // A different directory may occupy this path by the time a later root fails.
+      const parent = fs.lstatSync(realMount, { bigint: true })
+      if (!parent.isDirectory() || parent.dev !== dir.dev || parent.ino !== dir.ino) return
+      const current = fs.lstatSync(file, { bigint: true })
+      if (current.isFile() && current.size === 0n && current.dev === created.dev &&
+          current.ino === created.ino && current.ctimeNs === created.ctimeNs) fs.unlinkSync(file)
+    }
+  } finally { fs.closeSync(fd) }
 }
 
 export function javdexRootMarkerReadable(mountPath: string): boolean {

@@ -2347,7 +2347,7 @@ describe('server runtime lifecycle', () => {
     } finally { remote.dispose() }
   })
 
-  it('creates remote libraries atomically with mount subdirectories and scan config', async () => {
+  it('creates remote libraries atomically with mount subdirectories and scan config', async t => {
     const mount = path.join(root, 'create-wizard-mount')
     const selected = path.join(mount, '中文 子目录')
     fs.mkdirSync(selected, { recursive: true })
@@ -2364,7 +2364,18 @@ describe('server runtime lifecycle', () => {
     assert.deepEqual(await list(), before)
     const rawPath = await create({ name: 'Invalid', roots: [{ path: selected }] })
     assert.equal(rawPath.status, 400)
-    const input = { name: 'Remote wizard', remoteRoots: [{ mountSelectionId: 'media', relativePath: '中文 子目录' }], config: { minImportDurationMinutes: 0, autoImportLocalNfo: false } }
+    const selection = { mountSelectionId: 'media', relativePath: '中文 子目录' }
+    const browsed = await postManage(base, 'libraries.browseMount', {
+      ...identity, input: { ...selection, includeStorage: true }
+    }, { bearer: writer.secret })
+    assert.equal(browsed.status, 200)
+    const { storage } = (browsed.json as { current: { storage: { kind: string; revision: string } } }).current
+    assert.equal(storage.kind, 'local')
+    assert.match(storage.revision, /^[a-f0-9]{64}$/)
+    const stale = await create({ name: 'Stale', remoteRoots: [{ ...selection, selectionRevision: '0'.repeat(64) }] })
+    assert.equal(stale.status, 409)
+    assert.equal(fs.existsSync(path.join(selected, '.javdex-root')), false)
+    const input = { name: 'Remote wizard', remoteRoots: [{ ...selection, selectionRevision: storage.revision }], config: { minImportDurationMinutes: 0, autoImportLocalNfo: false } }
     const operationId = randomUUID()
     const result = await create(input, operationId)
     assert.equal(result.status, 200, JSON.stringify(result.json))
@@ -2380,6 +2391,21 @@ describe('server runtime lifecycle', () => {
     const overlap = await create({ ...input, name: 'Overlap' })
     assert.notEqual(overlap.status, 200)
     assert.deepEqual(await list(), after)
+
+    // An offline share must not mask either a completed request or an operation ID conflict.
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+    t.after(() => { Object.defineProperty(process, 'platform', platform) })
+    Object.defineProperty(process, 'platform', { value: 'linux' })
+    const read = fs.readFileSync
+    t.mock.method(fs, 'readFileSync', (file: string, ...args: unknown[]) =>
+      file === '/proc/self/mountinfo' ? '1 0 0:2 / / rw - cifs //nas/movies rw,vers=1.0'
+        : Reflect.apply(read, fs, [file, ...args]))
+    assert.notEqual((await create({ ...input, name: 'Fresh' })).status, 200)
+    const offlineReplay = await create(input, operationId)
+    assert.equal(offlineReplay.status, 200)
+    assert.equal((offlineReplay.json as { id: number }).id, library.id)
+    const reused = await create({ ...input, name: 'Different' }, operationId)
+    assert.match(JSON.stringify(reused.json), /OPERATION_KEY_REUSED/)
   })
 
   it('scans a real mount, writes XML-only NFO, and keeps marker vs unmount distinct', async () => {

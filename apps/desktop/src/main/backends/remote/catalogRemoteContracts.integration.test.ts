@@ -83,7 +83,8 @@ test('preserves playlist query fields and maps library revisions without replaci
       items: [], total: 0, limit: 60, offset: 0
     } : operation === 'libraries.browseMount' ? {
       mounts: [{ id: 'media', path: '/media' }],
-      current: { mountSelectionId: 'media', relativePath: 'Films', path: '/media/Films' },
+      current: { mountSelectionId: 'media', relativePath: 'Films', path: '/media/Films',
+        storage: { kind: 'local', revision: 'd'.repeat(64) } },
       directories: [], truncated: false
     } : operation === 'playlists.listPage' ? {
       items: [], total: 0, offset: 0, limit: 60, hasExactName: false
@@ -123,11 +124,19 @@ test('preserves playlist query fields and maps library revisions without replaci
     await backend.libraries.update({ libraryId: 1, expectedRevision: 4, patch: { name: 'Renamed' } }, context)
     assert.deepEqual(requests.at(-1)?.body.input, { libraryId: 1, name: 'Renamed' })
     assert.deepEqual(requests.at(-1)?.body.expectedVersions, { L: { generation: 1, revision: 4 } })
-    const browsed = await backend.libraries.browseMount({ mountSelectionId: 'media', relativePath: 'Films' })
+    const browsed = await backend.libraries.browseMount({ mountSelectionId: 'media', relativePath: 'Films', includeStorage: true })
     assert.equal(browsed.current?.path, '/media/Films')
-    assert.deepEqual(requests.at(-1)?.body.input, { mountSelectionId: 'media', relativePath: 'Films' })
-    await backend.libraries.addRoot({ libraryId: 1, expectedRevision: 4, root: { mountSelectionId: 'media', relativePath: 'Films' } } as Parameters<typeof backend.libraries.addRoot>[0], context)
-    assert.deepEqual(requests.at(-1)?.body.input, { libraryId: 1, root: { mountSelectionId: 'media', relativePath: 'Films' } })
+    assert.equal(browsed.current?.storage?.kind, 'local')
+    assert.deepEqual(requests.at(-1)?.body.input, { mountSelectionId: 'media', relativePath: 'Films', includeStorage: true })
+    const root = { mountSelectionId: 'media', relativePath: 'Films', selectionRevision: browsed.current.storage.revision }
+    const shared = { mountSelectionId: 'media', relativePath: 'NAS', selectionRevision: 'b'.repeat(64) }
+    await backend.libraries.networkPreview({ action: 'create', ...shared })
+    assert.deepEqual(requests.at(-1)?.body.input, { action: 'create', ...shared })
+    const draft = { name: 'Mixed', remoteRoots: [root, { ...shared, networkConfirmation: 'c'.repeat(64) }] }
+    await backend.libraries.create(draft, context)
+    assert.deepEqual(requests.at(-1)?.body.input, draft)
+    await backend.libraries.addRoot({ libraryId: 1, expectedRevision: 4, root } as Parameters<typeof backend.libraries.addRoot>[0], context)
+    assert.deepEqual(requests.at(-1)?.body.input, { libraryId: 1, root })
     assert.deepEqual(requests.at(-1)?.body.expectedVersions, { L: { generation: 1, revision: 4 }, G: { generation: 1, revision: 1 } })
     await backend.libraries.removeRoot({
       libraryId: 1,

@@ -313,4 +313,6 @@ NFO 预览跨多部影片、资源和目录，不要求单条聚合的 C/V/R/G �
 
 ### 新建媒体库向导
 
-`libraries.create` 支持基本信息、`config` 和 `remoteRoots` 一次提交；远程来源只接受 `mountSelectionId` 与 `relativePath`，拒绝本机绝对路径输入。服务端校验挂载授权、子目录边界与媒体库目录重叠后事务创建；失败清理本次新增的目录标记，重复 operationId 返回原结果。桌面端统一为基本信息、根目录、扫描配置、首次扫描四步，目录与首次扫描可跳过。
+桌面端向导包含基本信息、根目录、扫描配置和首次扫描四步，目录与首次扫描可跳过。向导和已有媒体库添加来源时通过 `libraries.browseMount` 的 `includeStorage` 获取当前目录的类型和 `selectionRevision`。点击选择或添加网络目录时自动执行 `libraries.networkPreview`，核验失败停留在原目录。向导使用 `action: 'create'`，无需媒体库 ID，返回的 `networkConfirmation` 仅供建库使用。已有媒体库使用 `action: 'add'`，通过后直接以返回的令牌和版本执行 `libraries.networkCommit`。
+
+`libraries.create` 一次提交基本信息、`config` 和 `remoteRoots`。远程来源用 `mountSelectionId` 与 `relativePath` 定位，拒绝本机绝对路径。服务端重新校验挂载授权、子目录边界、选择时的目录身份、网络来源确认和目录重叠。媒体库、各目录及网络绑定在同一事务内创建，失败清理本次新增的目录标记，重复 operationId 返回原结果。

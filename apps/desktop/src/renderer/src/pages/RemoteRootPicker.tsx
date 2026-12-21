@@ -1,11 +1,13 @@
 import TextInput from '../components/TextInput'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight, Folder } from 'lucide-react'
+import { ChevronRight, Folder, HardDrive, Network } from 'lucide-react'
+import type { CreateRootSelection } from '@shared/manage/primitives'
+import type { NetworkRootCommit, NetworkRootPreview } from '@shared/networkRoot'
 import type { BrowseMediaMountInput, BrowseMediaMountResult } from '@shared/mediaLibraryIpcContract'
 import { api } from '../api'
 import Button from '../components/Button'
-import ConfirmModal from '../components/ConfirmModal'
+import Modal from '../components/Modal'
 import { AppFormField } from '../components/FormPrimitives'
 import SelectControl from '../components/SelectControl'
 import styles from './MediaLibrarySettingsPage.module.css'
@@ -15,10 +17,10 @@ const EMPTY_MOUNTS: BrowseMediaMountResult['mounts'] = []
 export default function RemoteRootPicker({
   title = '添加服务端来源目录',
   confirmText = '添加此目录',
-  busy,
+  busy: parentBusy,
   available,
   onCancel,
-  onNetwork,
+  networkTarget,
   onAdd
 }: {
   title?: string
@@ -26,10 +28,13 @@ export default function RemoteRootPicker({
   busy: boolean
   available: boolean
   onCancel: () => void
-  onNetwork?: (selection: { mountSelectionId: string; relativePath: string }) => void
-  onAdd: (selection: { mountSelectionId: string; relativePath: string }, displayPath: string) => void
+  networkTarget?: 'create' | { libraryId: number; onCommit: (input: NetworkRootCommit) => Promise<void> }
+  onAdd: (selection: CreateRootSelection & { relativePath: string }, displayPath: string, storageLabel?: string) => void | Promise<void>
 }): JSX.Element {
-  const [network, setNetwork] = useState(false)
+  const includeStorage = networkTarget !== undefined
+  const [checking, setChecking] = useState(false)
+  const [verificationError, setVerificationError] = useState('')
+  const busy = parentBusy || checking
   const [mountSelectionId, setMountSelectionId] = useState('')
   const [relativePath, setRelativePath] = useState('')
   const [search, setSearch] = useState('')
@@ -39,6 +44,7 @@ export default function RemoteRootPicker({
     return () => clearTimeout(timer)
   }, [search])
   const navigateTo = (nextPath: string): void => {
+    setVerificationError('')
     setRelativePath(nextPath)
     setSearch('')
     setDebouncedSearch('')
@@ -54,33 +60,82 @@ export default function RemoteRootPicker({
     if (mounts.length === 1 && !mountSelectionId) setMountSelectionId(mounts[0].id)
   }, [mounts, mountSelectionId])
   const browseQuery = useQuery({
-    queryKey: ['media-mount', mountSelectionId, relativePath, debouncedSearch],
-    queryFn: () => api.mediaLibraries.browseMount({ mountSelectionId, relativePath, search: debouncedSearch } satisfies BrowseMediaMountInput),
+    queryKey: ['media-mount', mountSelectionId, relativePath, debouncedSearch, includeStorage],
+    queryFn: () => api.mediaLibraries.browseMount({
+      mountSelectionId, relativePath, search: debouncedSearch, ...(includeStorage ? { includeStorage: true } : {})
+    } satisfies BrowseMediaMountInput),
     enabled: Boolean(mountSelectionId),
-    staleTime: 0,
+    staleTime: 0, retry: false,
     refetchOnMount: 'always'
   })
   const current = browseQuery.isError ? null : browseQuery.data?.current
+  const storage = includeStorage ? current?.storage : undefined
+  const network = storage?.kind === 'network'
+  const storageLabel = network ? ['网络存储 · ' + storage.protocol, storage.version].filter(Boolean).join(' ') : '本地存储'
+  const issue = browseQuery.isError ? (browseQuery.error instanceof Error ? browseQuery.error.message : '目录无法访问，请检查挂载和权限。') :
+    storage?.kind === 'unavailable' ? storage.message :
+    current && includeStorage && !storage ? '服务端未返回存储类型，请检查服务端版本。' : null
+  const feedback = issue || verificationError
+  const canSelect = available && !busy && !mountsQuery.isError && !browseQuery.isFetching && !!current && !issue
   const segments = relativePath ? relativePath.split('/') : []
 
+  const selectCurrent = async (): Promise<void> => {
+    if (!current || !canSelect) return
+    const selection = { mountSelectionId: current.mountSelectionId, relativePath: current.relativePath }
+    if (!networkTarget) return onAdd(selection, current.path)
+    if (!storage || storage.kind === 'unavailable') return
+    const selected = { ...selection, selectionRevision: storage.revision }
+    if (storage.kind === 'local') return onAdd(selected, current.path, storageLabel)
+
+    const request = networkTarget === 'create'
+      ? { action: 'create' as const, ...selected }
+      : { action: 'add' as const, libraryId: networkTarget.libraryId, ...selected }
+    let preview: NetworkRootPreview
+    setChecking(true)
+    try {
+      preview = await api.mediaLibraries.networkPreview(request)
+      if (preview.blockers.length) throw new Error(preview.blockers.join('。'))
+    } catch (error) {
+      setVerificationError((error as Error)?.message || '网络目录核验失败，请检查共享和访问权限。')
+      void browseQuery.refetch()
+      return
+    } finally {
+      setChecking(false)
+    }
+    setVerificationError('')
+    if (networkTarget === 'create' && preview.networkConfirmation) {
+      return onAdd({ ...selected, networkConfirmation: preview.networkConfirmation }, preview.path, storageLabel)
+    }
+    if (networkTarget !== 'create' && request.action === 'add' && preview.token) {
+      try {
+        await networkTarget.onCommit({ request, token: preview.token, expectedRevision: preview.revision })
+      } catch (error) {
+        void browseQuery.refetch()
+        throw error
+      }
+      return
+    }
+    throw new Error('服务端未返回核验结果，请重试。')
+  }
+
   return (
-    <ConfirmModal title={title} size="md" layout="form" confirmText={network ? '核验来源' : confirmText} busy={busy}
-      confirmDisabled={!available || mountsQuery.isError || !current || browseQuery.isFetching}
-      onCancel={onCancel}
-      onConfirm={() => {
-        if (!current) return
-        const selection = { mountSelectionId: current.mountSelectionId, relativePath: current.relativePath }
-        if (network && onNetwork) onNetwork(selection)
-        else onAdd(selection, current.path)
-      }}>
+    <Modal key={JSON.stringify([mountSelectionId, relativePath])} title={title} size="md" layout="form" confirmText={confirmText} busy={busy}
+      confirmDisabled={!canSelect} onCancel={onCancel} onConfirm={selectCurrent}>
       <div className={styles.remoteRootPicker}>
-        {onNetwork ? <AppFormField label="存储模式">
-          <SelectControl value={network ? 'network' : 'local'} disabled={busy} onChange={e => setNetwork(e.target.value === 'network')}>
-            <option value="local">本地存储</option>
-            <option value="network">网络存储</option>
-          </SelectControl>
-        </AppFormField> : <p className={styles.confirmText}>请选择服务端媒体挂载中的目录。下方显示服务端路径。</p>}
-        {network && <p className={styles.confirmText}>选择服务端已挂载的目录，下一步将自动识别 SSHFS、SMB 或 NFS 并核验来源。</p>}
+        <div className={styles.remoteRootFeedback} role={feedback ? 'alert' : 'status'}>
+          {feedback ? (
+            <>
+              {feedback.length > 30 || feedback.includes('\n') ? (
+                <details><summary>目录核验未通过，查看详情</summary>{feedback}</details>
+              ) : <span>{feedback}</span>}
+              {issue && <Button size="sm" variant="ghost" disabled={busy || browseQuery.isFetching}
+                onClick={() => void browseQuery.refetch()}>重试</Button>}
+              {checking && <span>正在重新核验…</span>}
+            </>
+          ) : checking ? '正在核验网络目录…' : includeStorage
+            ? '请选择服务端目录，系统会自动识别存储类型并核验网络来源。'
+            : '请选择服务端媒体挂载中的目录。下方显示服务端路径。'}
+        </div>
         {mountsQuery.isError ? (
           <div className={styles.remoteRootMessage} role="alert">挂载列表加载失败。<Button size="sm" onClick={() => void mountsQuery.refetch()}>重试</Button></div>
         ) : mountsQuery.isLoading ? (
@@ -90,7 +145,7 @@ export default function RemoteRootPicker({
         ) : (
           <>
             <AppFormField label="媒体挂载">
-              <SelectControl className={styles.remoteRootMountSelect} value={mountSelectionId} onChange={(event) => {
+              <SelectControl className={styles.remoteRootMountSelect} value={mountSelectionId} disabled={busy} onChange={(event) => {
                 setMountSelectionId(event.target.value)
                 navigateTo('')
               }}>
@@ -112,9 +167,9 @@ export default function RemoteRootPicker({
                   </nav>
                   <TextInput density="workspace" className={styles.remoteRootSearch} type="search" aria-label="筛选当前目录" placeholder="筛选当前目录的子文件夹"
                     value={search} maxLength={100} disabled={busy} onChange={(event) => setSearch(event.target.value)} />
-                  <div className={styles.remoteRootDirectoryList} aria-label="子目录">
-                    {browseQuery.isLoading || browseQuery.isFetching ? <p className={styles.remoteRootMessage}>正在读取目录…</p> :
-                      browseQuery.isError ? <div className={styles.remoteRootMessage} role="alert">目录无法访问。<Button size="sm" onClick={() => void browseQuery.refetch()}>重试</Button></div> :
+                  <div className={styles.remoteRootDirectoryList} aria-label="子目录" aria-busy={browseQuery.isFetching}>
+                    {browseQuery.isLoading ? <p className={styles.remoteRootMessage}>正在读取目录…</p> :
+                      browseQuery.isError && !browseQuery.data ? null :
                       browseQuery.data?.directories.length ? browseQuery.data.directories.map((directory) => (
                         <button key={directory.relativePath} type="button" className={styles.remoteRootDirectory} title={directory.name}
                           onClick={() => navigateTo(directory.relativePath)} disabled={busy}>
@@ -122,19 +177,23 @@ export default function RemoteRootPicker({
                           <span className={styles.remoteRootDirectoryName}>{directory.name}</span>
                           <ChevronRight size={14} aria-hidden="true" />
                         </button>
-                      )) : <p className={styles.remoteRootMessage}>{debouncedSearch ? '没有匹配的子文件夹。' : '此目录没有子文件夹，可以直接添加。'}</p>}
+                      )) : <p className={styles.remoteRootMessage}>{debouncedSearch ? '没有匹配的子文件夹。' : '此目录没有子文件夹。'}</p>}
                   </div>
                   {browseQuery.data?.truncated ? <p className={styles.remoteRootMessage}>仅显示前 500 个子文件夹，可用上方筛选查找其他目录。</p> : null}
                 </>
               ) : <p className={styles.remoteRootMessage}>请选择媒体挂载。</p>}
             </div>
-            <div className={styles.remoteRootSelection}>
-              <span>将添加</span>
-              <strong className="copyable-text" title={current?.path ?? ''}>{current?.path ?? '请先选择目录'}</strong>
+            <div className={styles.remoteRootSelection} role="status">
+              <span>{browseQuery.isRefetching ? '刷新中…' : '当前目录'}</span>
+              <strong className="copyable-text" title={current?.path ?? ''}>{current?.path ??
+                (browseQuery.isFetching ? '正在读取…' : browseQuery.isError ? '无法读取' : '请先选择目录')}</strong>
+              {storage && !issue && <span className={styles.storageKind}>
+                {network ? <Network size={14} aria-hidden /> : <HardDrive size={14} aria-hidden />}{storageLabel}
+              </span>}
             </div>
           </>
         )}
       </div>
-    </ConfirmModal>
+    </Modal>
   )
 }

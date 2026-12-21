@@ -1,8 +1,7 @@
 import { networkStatus } from '@library/scan/networkMount'
 import { coverTargets, fillRemoteCover } from '@library/catalog/remotePersonalCovers'
 import { remoteCoverDetail } from '@library/db/personalCoverSettings'
-import { resolveLocalMountSelectionPath } from '@library/scan/mountSelection'
-import { initializeJavdexRootMarker, removeNewJavdexRootMarker, markJavdexRootInitialized } from '@library/scan/javdexRootMarker'
+import { createLibraryFromMounts } from '@library/scan/networkRootService'
 import { editCatalogActress } from '@library/catalog/catalogActressEdit'
 import type Database from 'better-sqlite3'
 import path from 'node:path'
@@ -792,27 +791,10 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
   'libraries.create'(args) {
     const input = args.envelope.input as CreateMediaLibraryInput
     requireCoverDevice(input, args.auth.claimId)
-    return commit(args, () => runLibrary(() => {
-      const { remoteRoots, ...fields } = input
-      const roots = (remoteRoots ?? []).map(root => ({
-        path: resolveLocalMountSelectionPath(root.mountSelectionId, root.relativePath),
-        state: 'active' as const
-      }))
-      const createdMarkers: string[] = []
-      try {
-        for (const root of roots) {
-          if (initializeJavdexRootMarker(root.path)) createdMarkers.push(root.path)
-        }
-        const library = mediaLibraries.create({ ...fields, roots }, args.auth.claimId)
-        for (const root of library.roots) markJavdexRootInitialized(library.id, root.id)
-        return remoteCoverDetail(getMediaLibraryDetail(library.id)!, args.auth.claimId)
-      } catch (error) {
-        for (const directory of createdMarkers) {
-          try { removeNewJavdexRootMarker(directory) } catch { /* Preserve the original error. */ }
-        }
-        throw error
-      }
-    }))
+    return createLibraryFromMounts(input, args.auth.claimId,
+      fields => mediaLibraries.create(fields, args.auth.claimId),
+      apply => commit(args, () => runLibrary(() => remoteCoverDetail(apply(), args.auth.claimId)))
+    )
   },
   'libraries.update'(args) {
     const input = args.envelope.input as {

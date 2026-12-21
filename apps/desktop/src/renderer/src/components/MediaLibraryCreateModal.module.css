@@ -264,12 +264,19 @@
 }
 
 .rootPath {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   color: var(--text-primary);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.storageKind {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
 }
 
 .fieldGrid {

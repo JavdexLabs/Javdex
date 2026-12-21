@@ -240,6 +240,12 @@ export function dispatchManageOperation(context: ManageHttpContext, database?: D
     }
     const identity = { serverId: envelope.serverId, catalogId: envelope.catalogId, writerEpoch: envelope.writerEpoch }
     const auth = requireBearer(context, identity)
+    // On replay let the normal commit path check the digest and return the
+    // receipt, even if this request's share has since gone offline.
+    if ((operation === 'libraries.create' || operation === 'libraries.addRoot' || operation === 'libraries.networkCommit') &&
+        envelope.operationId && readOperationReceipt(envelope.operationId, database)) {
+      return execute(envelope, auth)
+    }
     const ready = probeManageStorage(operation, envelope.input, catalogDb(database))
     return ready ? ready.then(() => execute(envelope, requireBearer(context, identity))) : execute(envelope, auth)
   }

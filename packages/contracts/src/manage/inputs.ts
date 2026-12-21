@@ -1,4 +1,4 @@
-import { networkRootCommitSchema, networkRootRequestSchema } from '../networkRoot'
+import { networkRootCommitSchema, networkRootPreviewRequestSchema } from '../networkRoot'
 import { CENSORSHIP_FILTERS, PLAYBACK_EDITIONS, PLAYBACK_FILTERS } from '../videoTypes'
 import { editionRecognitionSchema, uncensoredPrefixesSchema } from '../editionRecognition'
 import { playbackPlanSchema } from '../playbackVersions'
@@ -24,6 +24,7 @@ import {
   imageContentTypeSchema,
   limitedTextSchema,
   mountSelectionSchema,
+  createRootSelectionSchema,
   organizationAssignmentSchema,
   pageQuerySchema,
   relatedLinksSchema,
@@ -1156,7 +1157,7 @@ export const MANAGE_OPERATION_INPUTS = {
       name: limitedTextSchema.min(1),
       icon: z.string().max(40).optional(),
       color: z.string().max(40).optional(),
-      remoteRoots: z.array(mountSelectionSchema).max(100).optional(),
+      remoteRoots: z.array(createRootSelectionSchema).max(100).optional(),
       config: mediaLibraryConfigPatchSchema.optional()
     })
     .strict(),
@@ -1190,10 +1191,11 @@ export const MANAGE_OPERATION_INPUTS = {
       patch: mediaLibraryConfigPatchSchema
     })
     .strict(),
-  'libraries.networkPreview': networkRootRequestSchema,
+  'libraries.networkPreview': networkRootPreviewRequestSchema,
   'libraries.networkCommit': networkRootCommitSchema,
   'libraries.browseMount': z
     .object({
+      includeStorage: z.boolean().optional(),
       mountSelectionId: z.string().min(1).max(200).optional(),
       relativePath: z.string().max(1024).optional(),
       search: z.string().max(100).optional()

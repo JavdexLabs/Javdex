@@ -673,6 +673,25 @@
   gap: 12px;
 }
 
+.remoteRootFeedback {
+  display: flex;
+  min-height: var(--control-h-sm);
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.remoteRootFeedback[role='alert'] {
+  color: var(--text-warning);
+}
+
+.remoteRootFeedback summary {
+  cursor: pointer;
+}
+
 .remoteRootMountSelect {
   width: 100%;
 }
@@ -720,7 +739,7 @@
 }
 
 .remoteRootDirectoryList {
-  height: 220px;
+  height: clamp(150px, 100vh - var(--modal-viewport-inset) - 440px, 200px);
   min-height: 0;
   padding: 5px;
   overflow-y: auto;
@@ -781,14 +800,31 @@
 .remoteRootSelection {
   display: flex;
   min-width: 0;
-  align-items: baseline;
+  min-height: var(--control-h-sm);
+  align-items: center;
   gap: 10px;
   color: var(--text-muted);
   font-size: 12px;
 }
 
+.remoteRootSelection > span {
+  flex-shrink: 0;
+}
+
+.storageKind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-selected);
+  color: var(--text-accent);
+  font-weight: 500;
+}
+
 .remoteRootSelection strong {
   min-width: 0;
+  flex: 1;
   overflow: hidden;
   color: var(--text-primary);
   font-weight: 600;

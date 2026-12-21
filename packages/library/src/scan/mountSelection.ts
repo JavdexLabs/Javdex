@@ -1,10 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { structuredError } from '@shared/protocol/errors'
+import type { MountSelection } from '@shared/manage/primitives'
+import { digestRequest } from '@library/catalog/catalogSecrets'
 import { resolveLibraryMediaMounts } from '@library/runtime/host'
-import { currentMount } from './networkMount'
+import { currentMount, networkProblem, requireResponsiveMount } from './networkMount'
 import { isNetworkMount } from './networkSource'
-import type { BrowseMediaMountInput, BrowseMediaMountResult } from '@shared/mediaLibraryIpcContract'
+import type { BrowseMediaMountInput, BrowseMediaMountResult, MountStorage } from '@shared/mediaLibraryIpcContract'
 
 function validSegment(segment: string): boolean {
   return Boolean(segment) && segment !== '.' && segment !== '..' && !segment.includes('\\') && !segment.includes(':')
@@ -51,11 +53,50 @@ export function resolveMountSelectionPath(mountSelectionId: string, relativePath
   return resolved
 }
 
+type Mount = ReturnType<typeof currentMount>
+
+// Storage pools can expose local media without a /dev/ backing path. An
+// arbitrary FUSE provider, including one reporting /dev/fuse, is not proof.
+const localFilesystems = new Set([
+  'ext2', 'ext3', 'ext4', 'btrfs', 'xfs', 'zfs', 'overlay', 'tmpfs', 'ramfs', 'rootfs',
+  'virtiofs', 'fuseblk', 'fuse.shfs', 'fuse.mergerfs'
+])
+
+// Bind the choice to the directory and its current mount, never to the path text alone.
+export function selectionRevision(dir: string, mount: Mount | null): string {
+  const stat = fs.statSync(dir, { bigint: true })
+  return digestRequest({ dir, dev: String(stat.dev), ino: String(stat.ino), mount: mount?.instance ?? null })
+}
+
+function inspectStorage(dir: string): MountStorage {
+  try {
+    const mount = process.platform === 'linux' ? currentMount(dir) : null
+    if (mount && isNetworkMount(mount.type)) {
+      if (!mount.storage) return { kind: 'unavailable', message: '无法核验共享来源，请检查挂载路径和协议版本。' }
+      requireResponsiveMount(mount, dir)
+      const { protocol, version } = mount.storage
+      return { kind: 'network', protocol, version, revision: selectionRevision(dir, mount) }
+    }
+    if (mount && !localFilesystems.has(mount.type) &&
+        (!mount.remote.startsWith('/dev/') || mount.remote === '/dev/fuse' || mount.type.startsWith('fuse.'))) {
+      return { kind: 'unavailable', message: '无法确认此挂载的存储类型，请检查服务端挂载。' }
+    }
+    return { kind: 'local', revision: selectionRevision(dir, mount) }
+  } catch (error) {
+    return { kind: 'unavailable', message: networkProblem(error).message }
+  }
+}
+
 /** A local marker cannot establish the identity of a share after a remount. */
-export function resolveLocalMountSelectionPath(mountSelectionId: string, relativePath = ''): string {
+export function resolveLocalMountSelectionPath({ mountSelectionId, relativePath, selectionRevision }: MountSelection): string {
   const dir = resolveMountSelectionPath(mountSelectionId, relativePath)
-  if (process.platform === 'linux' && isNetworkMount(currentMount(dir).type)) {
-    throw structuredError('INVALID_INPUT', '此目录是网络共享，请先创建媒体库，再通过「添加目录 → 网络存储」核验来源')
+  const storage = inspectStorage(dir)
+  if (storage.kind === 'unavailable') throw structuredError('ROOT_OFFLINE', storage.message)
+  if (selectionRevision && storage.revision !== selectionRevision) {
+    throw structuredError('VERSION_CONFLICT', '目录或挂载已变化，请重新选择目录')
+  }
+  if (storage.kind === 'network') {
+    throw structuredError('INVALID_INPUT', '此目录属于网络存储，请重新选择目录以自动核验来源')
   }
   return dir
 }
@@ -80,7 +121,10 @@ export function browseMediaMount(input: BrowseMediaMountInput): BrowseMediaMount
     .sort((a, b) => a.name.localeCompare(b.name))
   return {
     mounts,
-    current: { mountSelectionId: input.mountSelectionId, relativePath, path: selected },
+    current: {
+      mountSelectionId: input.mountSelectionId, relativePath, path: selected,
+      ...(input.includeStorage ? { storage: inspectStorage(selected) } : {})
+    },
     directories: directories.slice(0, 500),
     truncated: directories.length > 500
   }

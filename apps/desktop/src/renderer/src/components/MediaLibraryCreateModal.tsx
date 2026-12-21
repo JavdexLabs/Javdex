@@ -4,6 +4,7 @@ import RemoteRootPicker from '../pages/RemoteRootPicker'
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { FileText, FolderPlus, ListFilter, SlidersHorizontal, Tags, X, type LucideIcon } from 'lucide-react'
 import { DEFAULT_EDITION_RECOGNITION } from '@shared/editionRecognition'
+import type { CreateRootSelection } from '@shared/manage/primitives'
 import {
   MEDIA_LIBRARY_COLORS,
   mediaLibraryDefaultSorts,
@@ -60,7 +61,7 @@ function configSectionTitle(Icon: LucideIcon, title: string): JSX.Element {
 
 function stepForCreateError(message: string): CreateStep {
   if (/名称/.test(message)) return 0
-  if (/根目录|路径|来源/.test(message)) return 1
+  if (/目录|路径|来源|挂载|共享/.test(message)) return 1
   if (/扫描|周期|时长|刮削|排序|白名单|厂商标识|版本标记|重复标记|独立标记/.test(message)) return 2
   return 3
 }
@@ -96,7 +97,7 @@ export default function MediaLibraryCreateModal({
   const steps = CREATE_STEPS
   const [remotePickerOpen, setRemotePickerOpen] = useState(false)
   const [remoteRoots, setRemoteRoots] = useState<
-    Record<string, { mountSelectionId: string; relativePath: string }>
+    Record<string, { selection: CreateRootSelection; label?: string }>
   >({})
 
   useEffect(() => {
@@ -212,7 +213,7 @@ export default function MediaLibraryCreateModal({
     try {
       const input = buildCreateMediaLibraryInput(
         draft,
-        remoteMode ? draft.roots.map((path) => remoteRoots[path]) : undefined
+        remoteMode ? draft.roots.map((path) => remoteRoots[path].selection) : undefined
       )
       const library = await api.mediaLibraries.create(input)
       onCreated(library, draft.scanAfterCreate && library.activeRootCount > 0)
@@ -402,7 +403,7 @@ export default function MediaLibraryCreateModal({
               <AppFormSection
                 title="来源目录（可选）"
                 hint={remoteMode
-                  ? '此处添加本地存储目录。使用网络存储时请先跳过，创建后在媒体库设置中添加网络目录。'
+                  ? '可同时选择服务端本地目录和网络目录。确认创建时才会写入目录标识。'
                   : '所选目录会以启用状态加入；同一路径不能属于多个启用媒体库。'}
                 actions={
                   <Button size="sm" disabled={busy || (remoteMode && !catalogReadsEnabled)} onClick={() => void pickRoots()}>
@@ -420,6 +421,9 @@ export default function MediaLibraryCreateModal({
                         <span className={`${styles.rootPath} copyable-text`} title={path}>
                           {path}
                         </span>
+                        {remoteMode && remoteRoots[path]?.label && (
+                          <span className={styles.storageKind}>{remoteRoots[path].label}</span>
+                        )}
                         <IconButton
                           size="sm"
                           label={`移除来源目录 ${path}`}
@@ -696,7 +700,7 @@ export default function MediaLibraryCreateModal({
                   onChange={(value) => patchDraft({ scanAfterCreate: value })}
                 />
                 <p className={styles.reviewNote}>
-                  创建只会写入媒体库配置；源文件不会被移动或删除。
+                  创建时会保存媒体库配置并按需写入目录标识，源文件不会被移动或删除。
                 </p>
               </div>
             ) : null}
@@ -705,15 +709,16 @@ export default function MediaLibraryCreateModal({
       </Modal>
       {remotePickerOpen && (
         <RemoteRootPicker
+          networkTarget="create"
           busy={busy}
           available={catalogReadsEnabled}
           title="选择服务端来源目录"
           confirmText="选择此目录"
           onCancel={() => setRemotePickerOpen(false)}
-          onAdd={(selection, displayPath) => {
+          onAdd={(selection, displayPath, label) => {
             setRemoteRoots((current) => ({
               ...current,
-              [displayPath]: selection
+              [displayPath]: { selection, label }
             }))
             patchDraft({ roots: [...new Set([...draft.roots, displayPath])] })
             setRemotePickerOpen(false)

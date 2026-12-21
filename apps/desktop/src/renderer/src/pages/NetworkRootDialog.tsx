@@ -11,15 +11,16 @@ import { UI_ICON_SM } from '../components/iconDefaults'
 import styles from './MediaLibrarySettingsPage.module.css'
 
 const actions = {
-  add: ['添加网络目录', '确认添加', '将当前网络共享与此目录绑定。今后重新挂载时自动核验来源和目录标识。'],
   register: ['登记原目录', '登记标识', '在原挂载仍可信时登记标识。完成后停止原服务，保留资料盘和程序卷，切换到网络共享后再确认绑定。'],
   bind: ['确认网络来源', '绑定网络目录', '请核对共享和影片样本。确认后保留原目录、影片记录和设备配对，系统将自动复扫。'],
   restoreLocal: ['恢复原本地目录', '恢复本地校验', '请先恢复登记时的原挂载。保留目录标识和当前资料库，重新按原设备和目录编号校验。'],
   confirmEmpty: ['核对空目录', '允许清理', '此目录此前有文件。仅在确认影片确已移除时继续。下次完整扫描会按当前清理设置处理缺失记录。']
 } as const
 
+export type ExistingNetworkRootRequest = Extract<NetworkRootRequest, { rootId: number }>
+
 export default function NetworkRootDialog({ initial, canRestore, busy, disabled, onCancel, onCommit }: {
-  initial: NetworkRootRequest
+  initial: ExistingNetworkRootRequest
   canRestore: boolean
   busy: boolean
   disabled: boolean
@@ -37,7 +38,7 @@ export default function NetworkRootDialog({ initial, canRestore, busy, disabled,
   const error = preview.error instanceof Error ? preview.error.message : preview.isError ? '无法核对来源，请检查共享和权限。' : null
   const available = !disabled && !preview.isFetching && !!data?.token && !data.blockers.length
   return (
-    <ConfirmModal title={title} size="md" layout={initial.action === 'add' ? 'picker' : 'form'}
+    <ConfirmModal title={title} size="md" layout="form"
       confirmDisabled={!available} busy={busy} danger={request.action === 'confirmEmpty'}
       onCancel={onCancel} confirmText={confirm}
       actionHint={<Button size="sm" variant="ghost" disabled={busy || preview.isFetching}
@@ -75,9 +76,9 @@ export default function NetworkRootDialog({ initial, canRestore, busy, disabled,
             <div className={styles.networkPair}><dt>访问权限</dt><dd>{data.writable ? '可读写' : '只读'}</dd></div>
             <div className={styles.networkPair}><dt>目录标识</dt><dd>{{ missing: '未创建', empty: '旧版空标记', verified: '已读取', invalid: '无效' }[data.marker]}
               {data.token && ['missing', 'empty'].includes(data.marker) && ' · 确认后写入'}</dd></div>
-            {request.action !== 'add' && <div><dt>原有记录</dt>
+            <div><dt>原有记录</dt>
               <dd>{data.resourceCount} 个资源 · {data.pendingScanResourceCount} 项待确认 · {data.unrecognizedFileCount} 个未识别文件</dd>
-            </div>}
+            </div>
           </dl>
           {data.samples.length > 0 && <div className={styles.networkSamples}>
             <strong>文件样本 · {data.samples.filter(item => item.matched).length}/{data.samples.length} 匹配</strong>
@@ -86,8 +87,7 @@ export default function NetworkRootDialog({ initial, canRestore, busy, disabled,
             </span>)}
           </div>}
           {data.blockers.length ? <div role="alert" className={styles.networkWarning}>{data.blockers.join('。')}</div> :
-            <div className={styles.migrationNotice}><FolderCheck {...UI_ICON_SM} aria-hidden />{' '}
-              {request.action === 'add' ? '取消不会写入目录。' : '确认前将自动创建并校验本地资料库备份。'}</div>}
+            <div className={styles.migrationNotice}><FolderCheck {...UI_ICON_SM} aria-hidden /> 确认前将自动创建并校验本地资料库备份。</div>}
         </>}
       </div>
     </ConfirmModal>

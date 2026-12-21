@@ -1,4 +1,6 @@
-import type { NetworkRootRequest, NetworkRootCommit } from '@shared/networkRoot'
+import type { NetworkRootPreviewRequest, NetworkRootCommit } from '@shared/networkRoot'
+import type { BrowseMediaMountInput } from '@shared/mediaLibraryIpcContract'
+import type { MountSelection } from '@shared/manage/primitives'
 import { previewNetworkRoot, commitNetworkRoot } from '@library/scan/networkRootService'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -54,7 +56,6 @@ import {
 } from '@library/scan/libraryPathCleanupService'
 import {
   initializeJavdexRootMarker,
-  removeNewJavdexRootMarker,
   markJavdexRootInitialized
 } from '@library/scan/javdexRootMarker'
 import { browseMediaMount, resolveLocalMountSelectionPath } from '@library/scan/mountSelection'
@@ -333,7 +334,7 @@ function assertLibraryConfigVersions(
 export const maintenanceHandlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
   'libraries.networkPreview'(args) {
     if (!args.auth.claimId) throw structuredError('AUTH_REQUIRED', '请使用配对管理端预览')
-    return runMaintenance(() => previewNetworkRoot(args.envelope.input as NetworkRootRequest, args.auth.claimId!))
+    return runMaintenance(() => previewNetworkRoot(args.envelope.input as NetworkRootPreviewRequest, args.auth.claimId!))
   },
   'libraries.networkCommit'(args) {
     if (!args.auth.claimId) throw structuredError('AUTH_REQUIRED', '请使用配对管理端确认')
@@ -344,40 +345,37 @@ export const maintenanceHandlers: Partial<Record<ManageOperationId, CatalogHandl
     return runMaintenance(() => commitNetworkRoot(request, token, revision, args.auth.claimId!, apply => commit(args, apply)))
   },
   'libraries.browseMount'(args) {
-    return browseMediaMount(args.envelope.input as { mountSelectionId?: string; relativePath?: string; search?: string })
+    return browseMediaMount(args.envelope.input as BrowseMediaMountInput)
   },
   'libraries.addRoot'(args) {
     const input = args.envelope.input as {
       libraryId: number
-      root: { mountSelectionId: string; relativePath?: string; position?: number; state?: 'active' | 'pending_removal' | 'disabled' }
+      root: MountSelection & { position?: number; state?: 'active' | 'pending_removal' | 'disabled' }
     }
     const mutation = requireMutation(args.envelope)
     requireRootGeneration(mutation.expectedVersions, mutation.operationId)
-    return commit(args, () =>
-      runMaintenance(() => {
-        const mountPath = resolveLocalMountSelectionPath(input.root.mountSelectionId, input.root.relativePath)
+    let rollback: (() => void) | undefined
+    try {
+      return commit(args, () => runMaintenance(() => {
+        const mountPath = resolveLocalMountSelectionPath(input.root)
         const expectedRevision = requireLibraryRevision(mutation.expectedVersions, 'L', mutation.operationId)
-        const markerCreated = initializeJavdexRootMarker(mountPath)
-        try {
-          const root = mediaLibraries.addRoot({
-            libraryId: input.libraryId,
-            expectedRevision,
-            root: {
-              path: mountPath,
-              position: input.root.position,
-              state: input.root.state
-            }
-          })
-          markJavdexRootInitialized(input.libraryId, root.id)
-          return root
-        } catch (error) {
-          if (markerCreated) {
-            try { removeNewJavdexRootMarker(mountPath) } catch { /* Keep the original failure. */ }
+        rollback = initializeJavdexRootMarker(mountPath)
+        const root = mediaLibraries.addRoot({
+          libraryId: input.libraryId,
+          expectedRevision,
+          root: {
+            path: mountPath,
+            position: input.root.position,
+            state: input.root.state
           }
-          throw error
-        }
-      })
-    )
+        })
+        markJavdexRootInitialized(input.libraryId, root.id)
+        return root
+      }))
+    } catch (error) {
+      try { rollback?.() } catch { /* Keep the original failure. */ }
+      throw error
+    }
   },
   'libraries.updateRoot'(args) {
     const input = args.envelope.input as {

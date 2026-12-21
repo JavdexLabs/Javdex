@@ -1,7 +1,7 @@
 import path from 'node:path'
 import type Database from 'better-sqlite3'
 import type { ManageOperationId } from '@shared/manage/operations'
-import type { NetworkRootCommit, NetworkRootRequest } from '@shared/networkRoot'
+import type { NetworkRootCommit, NetworkRootPreviewRequest } from '@shared/networkRoot'
 import { structuredError } from '@shared/protocol/errors'
 import { mountSelection } from '@library/scan/mountSelection'
 import { probeNetworkPath, probeResourceMount } from '@library/scan/networkMount'
@@ -36,8 +36,8 @@ export function probeManageStorage(operation: ManageOperationId, value: unknown,
   let ids: number[]
   let rootId: number | undefined
   if (operation === 'libraries.networkPreview' || operation === 'libraries.networkCommit') {
-    const request = operation === 'libraries.networkPreview' ? value as NetworkRootRequest : (value as NetworkRootCommit).request
-    if (request.action === 'add') return checkSelection(request)
+    const request = operation === 'libraries.networkPreview' ? value as NetworkRootPreviewRequest : (value as NetworkRootCommit).request
+    if (request.action === 'add' || request.action === 'create') return checkSelection(request)
     ids = [request.libraryId]
     rootId = request.rootId
   } else if (operation === 'libraries.restore' || operation === 'libraries.updateRoot') {

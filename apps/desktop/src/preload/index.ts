@@ -242,7 +242,7 @@ const api = {
     list: (input?: MediaLibraryListInput) =>
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_LIST, input),
     get: (libraryId: number) => invokeMediaLibrary(IPC.MEDIA_LIBRARY_GET, libraryId),
-    networkPreview: (input: import('@shared/networkRoot').NetworkRootRequest) =>
+    networkPreview: (input: import('@shared/networkRoot').NetworkRootPreviewRequest) =>
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_NETWORK_PREVIEW, input),
     networkCommit: (input: import('@shared/networkRoot').NetworkRootCommit) =>
       invokeMediaLibrary(IPC.MEDIA_LIBRARY_NETWORK_COMMIT, input),

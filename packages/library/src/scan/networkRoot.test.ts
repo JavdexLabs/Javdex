@@ -17,11 +17,11 @@ import { filesRenameDigest, hasFileMaintenanceJournal, previewRenameCatalogFile,
 import { ensureCatalogIdentity } from '@library/catalog/catalogIdentity'
 import { beginCatalogMutation, readCatalogMutationIntent, readOperationReceipt } from '@library/catalog/catalogOperations'
 import { writeCatalogSetting } from '@library/catalog/catalogSettings'
-import { resolveLocalMountSelectionPath } from './mountSelection'
+import { browseMediaMount, resolveLocalMountSelectionPath } from './mountSelection'
 import { authorizeMediaLibraryRootFile } from './mediaLibraryRootFileGuard'
 import { createScanCoordinator } from './scanCoordinator'
 import { scanFolders, type ScanOptions } from './scanner'
-import { commitNetworkRoot, previewNetworkRoot, releaseNetworkPreviews } from './networkRootService'
+import { commitNetworkRoot, createLibraryFromMounts, previewNetworkRoot, releaseNetworkPreviews } from './networkRootService'
 import { checkNetworkRoot, networkStatus, parseMountInfo, probeNetworkPath, readNetworkBinding, releaseMountObservers, rootMarkerBody } from './networkMount'
 import { maintenanceTaskGate } from './maintenanceTaskGate'
 
@@ -69,7 +69,7 @@ function fixture(t: TestContext) {
     resetLibraryHostForTests()
     fs.rmSync(tmp, { recursive: true, force: true })
   })
-  const mount = { id: 1, type: 'fuse.sshfs', version: '', remote: 'qa@nas:/movies', subpath: '/', readOnly: false, fdId: 0 }
+  const mount = { id: 1, point: tmp, type: 'fuse.sshfs', version: '', remote: 'qa@nas:/movies', subpath: '/', readOnly: false, fdId: 0 }
   // macOS does not expose Linux directory descriptors through procfs.
   if (platform.value !== 'linux') {
     const directories = new Map<number, string>()
@@ -88,7 +88,7 @@ function fixture(t: TestContext) {
   t.mock.method(fs, 'readFileSync', (name: string, ...args: unknown[]) => {
     if (name === '/proc/self/mountinfo') {
       if (mount.id === 1) return local
-      const info = sshfs(tmp, mount.id, mount.remote, mount.subpath)
+      const info = sshfs(mount.point, mount.id, mount.remote, mount.subpath)
         .replace('fuse.sshfs', mount.type).trimEnd() + (mount.version ? ',vers=' + mount.version : '')
       return mount.readOnly ? info.replace(' rw - ' + mount.type, ' ro - ' + mount.type) : info
     }
@@ -123,10 +123,122 @@ function fixture(t: TestContext) {
 
 test('ordinary directory selection cannot initialize a share as a local root', posix, t => {
   const f = fixture(t)
-  assert.equal(resolveLocalMountSelectionPath('media', 'B'), f.other)
+  const selection = { mountSelectionId: 'media', relativePath: 'B' }
+  assert.equal(resolveLocalMountSelectionPath(selection), f.other)
   f.mount.id = 2
-  assert.throws(() => resolveLocalMountSelectionPath('media', 'B'), { message: /网络存储/ })
+  assert.throws(() => resolveLocalMountSelectionPath(selection), { message: /网络存储/ })
   assert.deepEqual(fs.readdirSync(f.other), [])
+})
+
+function browse(relativePath: string) {
+  return browseMediaMount({ mountSelectionId: 'media', relativePath, includeStorage: true }).current!.storage!
+}
+
+test('browsing resolves nested mounts independently and fails closed on changed or unverifiable directories', posix, t => {
+  const f = fixture(t)
+  const localStorage = browse('B')
+  assert.equal(localStorage.kind, 'local')
+  Object.assign(f.mount, { point: f.other, id: 2 })
+  assert.equal(browse('').kind, 'local')
+  const share = browse('B')
+  assert.equal(share.kind, 'network')
+  assert.equal(share.protocol, 'SSHFS')
+  const selection = { mountSelectionId: 'media', relativePath: 'B', selectionRevision: localStorage.revision }
+  assert.throws(() => resolveLocalMountSelectionPath(selection), { code: 'VERSION_CONFLICT' })
+  assert.equal(browseMediaMount({ mountSelectionId: 'media', relativePath: 'B' }).current?.storage, undefined)
+  f.mount.id++
+  assert.throws(() => previewNetworkRoot({ action: 'add', libraryId: f.libraryId,
+    mountSelectionId: 'media', relativePath: 'B', selectionRevision: share.revision }, 'admin'), { code: 'VERSION_CONFLICT' })
+  f.mount.remote = 'hidden'
+  assert.equal(browse('B').kind, 'unavailable')
+  f.mount.type = 'fuse.unknown'
+  assert.equal(browse('B').kind, 'unavailable')
+  f.mount.id = 1
+  fs.renameSync(f.other, f.other + '-old')
+  fs.mkdirSync(f.other)
+  assert.throws(() => resolveLocalMountSelectionPath(selection), { code: 'VERSION_CONFLICT' })
+})
+
+test('local pools are selectable without treating unrecognized FUSE mounts as local disks', posix, t => {
+  const f = fixture(t)
+  for (const [type, remote] of [['fuse.shfs', 'shfs'], ['fuse.mergerfs', 'pool']]) {
+    Object.assign(f.mount, { point: f.other, id: 2, type, remote })
+    const storage = browse('B')
+    assert.equal(storage.kind, 'local')
+    assert.equal(resolveLocalMountSelectionPath({ mountSelectionId: 'media', relativePath: 'B', selectionRevision: storage.revision }), f.other)
+  }
+  Object.assign(f.mount, { type: 'fuse.unknown', remote: '/dev/fuse' })
+  assert.equal(browse('B').kind, 'unavailable')
+})
+
+test('rollback leaves a replacement directory and its marker untouched', posix, t => {
+  const f = fixture(t)
+  const storage = browse('B')
+  assert.equal(storage.kind, 'local')
+  const replacement = rootMarkerBody(randomUUID())
+  const marker = path.join(f.other, '.javdex-root')
+  assert.throws(() => createLibraryFromMounts({ name: 'Rollback', remoteRoots: [
+    { mountSelectionId: 'media', relativePath: 'B', selectionRevision: storage.revision }
+  ] }, 'owner', createMediaLibrary, apply => f.db.transaction(() => {
+    apply()
+    assert.equal(fs.readFileSync(marker, 'utf8'), '')
+    fs.renameSync(f.other, f.other + '-old')
+    fs.mkdirSync(f.other)
+    fs.writeFileSync(marker, replacement)
+    throw new Error('receipt failed')
+  })()), /receipt failed/)
+  assert.equal(fs.readFileSync(marker, 'utf8'), replacement)
+})
+
+test('wizard confirms before creation, atomically initializes mixed roots and restores markers on failure', posix, t => {
+  const f = fixture(t)
+  Object.assign(f.mount, { point: f.other, id: 2 })
+  const localPath = path.join(f.tmp, 'new-local')
+  fs.mkdirSync(localPath)
+  const localStorage = browse('new-local')
+  const share = browse('B')
+  assert.equal(localStorage.kind, 'local')
+  assert.equal(share.kind, 'network')
+  const selected = { mountSelectionId: 'media', relativePath: 'B', selectionRevision: share.revision }
+  const preview = previewNetworkRoot({ action: 'create', ...selected }, 'owner')
+  assert.equal(preview.token, undefined)
+  assert.ok(preview.networkConfirmation)
+  const marker = path.join(f.other, '.javdex-root')
+  const localMarker = path.join(localPath, '.javdex-root')
+  const count = () => f.db.prepare("SELECT count(*) FROM media_libraries WHERE name='Wizard'").pluck().get()
+  assert.equal(count(), 0)
+  assert.equal(fs.existsSync(marker), false)
+  const create = (owner: string, fail = false, networkConfirmation = preview.networkConfirmation) =>
+    createLibraryFromMounts({ name: 'Wizard', remoteRoots: [
+      { ...selected, networkConfirmation },
+      { mountSelectionId: 'media', relativePath: 'new-local', selectionRevision: localStorage.revision }
+    ] }, owner, createMediaLibrary, apply => f.db.transaction(() => {
+      const value = apply()
+      if (fail) throw new Error('receipt failed')
+      return value
+    })())
+  assert.throws(() => create('another-owner'), { code: 'VERSION_CONFLICT' })
+  assert.throws(() => create('owner', false, '0'.repeat(64)), { code: 'VERSION_CONFLICT' })
+  fs.writeFileSync(marker, rootMarkerBody(randomUUID()))
+  assert.throws(() => create('owner'), { code: 'VERSION_CONFLICT' })
+  fs.unlinkSync(marker)
+  assert.throws(() => create('owner', true), /receipt failed/)
+  assert.equal(count(), 0)
+  for (const file of [marker, localMarker]) assert.equal(fs.existsSync(file), false)
+  const library = create('owner')
+  assert.equal(count(), 1)
+  assert.equal(library.activeRootCount, 2)
+  assert.equal(library.revision, 1)
+  const [network, disk] = library.roots
+  assert.equal(network.path, f.other)
+  assert.equal(networkStatus(network).storage?.protocol, 'SSHFS')
+  assert.equal(networkStatus(network).state, 'online', 'a new library must not schedule a recovery scan')
+  assert.equal(networkStatus(network).verifiedAt, null, 'a new mount has not been scanned')
+  f.mount.id++
+  assert.equal(networkStatus(getMediaLibraryRoot(library.id, network.id)!).state, 'recovering')
+  assert.equal(readNetworkBinding(network.id)?.root_uuid, JSON.parse(fs.readFileSync(marker, 'utf8')).rootUuid)
+  assert.equal(readNetworkBinding(disk.id), undefined)
+  assert.equal(fs.statSync(localMarker).size, 0)
 })
 
 test('a remounted share can finish a moved rename without replaying the physical operation', posix, async t => {
@@ -528,24 +640,53 @@ test('network directory probes coalesce, bound waiting and work beyond the concu
   assert.deepEqual(results, Array(12).fill('ready'))
 })
 
+// Subprocesses cannot see this test's simulated mount namespace.
+function mockMountProbe(t: TestContext, unavailable = () => ''): void {
+  t.mock.method(childProcess, 'spawn', (_cmd: string, args: string[]) => {
+    const child = Object.assign(new EventEmitter(), { unref() {}, kill() {} })
+    queueMicrotask(() => child.emit('close', args.includes(unavailable()) ? 1 : 0))
+    return child
+  })
+}
+
 for (const [type, remote, version, protocol] of [
   ['cifs', '//nas/Movies', '3.1.1', 'SMB'], ['nfs', 'nas:/Movies', '3', 'NFS'], ['nfs4', 'nas:/Movies', '4.2', 'NFS']
 ]) {
+  test(protocol + ' ' + version + ' can be the only root of a new library after verification', posix, async t => {
+    const f = fixture(t)
+    mockMountProbe(t)
+    Object.assign(f.mount, { type, remote, version, id: 2, point: f.other })
+    assert.ok(await probeNetworkPath(f.other))
+    const storage = browse('B')
+    assert.equal(storage.kind, 'network')
+    const selection = { mountSelectionId: 'media', relativePath: 'B', selectionRevision: storage.revision }
+    const { networkConfirmation } = previewNetworkRoot({ action: 'create', ...selection }, 'admin')
+    assert.ok(networkConfirmation)
+    assert.deepEqual(fs.readdirSync(f.other), [])
+    const library = createLibraryFromMounts({
+      name: 'NAS', remoteRoots: [{ ...selection, networkConfirmation }]
+    }, 'admin', createMediaLibrary, apply => f.db.transaction(apply)())
+    assert.equal(library.activeRootCount, 1)
+    const status = networkStatus(library.roots[0])
+    assert.equal(status.storage?.protocol, protocol)
+    assert.equal(status.storage?.version, version)
+    assert.ok(readNetworkBinding(library.roots[0].id)?.source)
+  })
+
   test(protocol + ' ' + version + ' keeps the original catalog and rejects wrong shares and stale previews', posix, async t => {
     const f = fixture(t)
     let unavailable = ''
-    // The subprocess cannot see the simulated namespace of this fixture.
-    t.mock.method(childProcess, 'spawn', (_cmd: string, args: string[]) => {
-      const child = Object.assign(new EventEmitter(), { unref() {}, kill() {} })
-      queueMicrotask(() => child.emit('close', args.includes(unavailable) ? 1 : 0))
-      return child
-    })
+    mockMountProbe(t, () => unavailable)
     await f.scan()
     const original = f.resources()
     f.apply('register')
     Object.assign(f.mount, { type, remote, version, id: 2 })
     assert.throws(() => f.preview('bind'))
     assert.ok(await probeNetworkPath(f.dir))
+    const storage = browse('A')
+    assert.equal(storage.kind, 'network')
+    assert.equal(storage.protocol, protocol)
+    assert.equal(storage.version, version)
     const preview = f.preview('bind')
     assert.equal(preview.storage?.protocol, protocol)
     assert.equal(preview.storage?.version, version)

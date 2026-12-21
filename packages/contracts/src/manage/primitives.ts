@@ -135,9 +135,17 @@ export const seriesAssignmentSchema = z.union([
 export const mountSelectionSchema = z
   .object({
     mountSelectionId: z.string().min(1).max(200),
-    relativePath: z.string().max(1024).optional()
+    relativePath: z.string().max(1024).optional(),
+    selectionRevision: digestSchema.optional()
   })
   .strict()
+
+export const createRootSelectionSchema = mountSelectionSchema.extend({
+  networkConfirmation: digestSchema.optional()
+})
+
+export type MountSelection = z.infer<typeof mountSelectionSchema>
+export type CreateRootSelection = z.infer<typeof createRootSelectionSchema>
 
 export function parseUnknownRejected<T>(schema: z.ZodType<T>, value: unknown): z.ZodSafeParseResult<T> {
   return schema.safeParse(value)

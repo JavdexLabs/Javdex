@@ -8,6 +8,122 @@ import { chromium } from 'playwright-core'
 
 const repo = process.cwd()
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-modal-stability-'))
+
+async function checkAddRoot(page) {
+  const picker = page.getByRole('dialog', { name: '添加服务端来源目录' })
+  const click = name => picker.getByRole('button', { name, exact: true }).click()
+  await click('共享')
+  await picker.getByText('网络存储 · SMB 3.1.1').waitFor()
+  assert.deepEqual(await page.evaluate(() => window.networkChecks), [])
+  const add = picker.getByRole('button', { name: '添加此目录' })
+  const bounds = await add.boundingBox()
+  const list = picker.getByLabel('子目录')
+  await list.evaluate(node => { node.scrollTop = 100 })
+  const layout = async () => ({
+    picker: await picker.boundingBox(),
+    mount: await picker.locator('button[aria-haspopup="listbox"]').boundingBox(),
+    row: await list.getByRole('button', { name: '目录4', exact: true }).boundingBox(),
+    scrollTop: await list.evaluate(node => node.scrollTop),
+    add: await add.boundingBox()
+  })
+  const before = await layout()
+  assert.equal(before.scrollTop, 100)
+  await page.evaluate(() => { window.holdCheck = true; window.blockers = ['目录与已管理的来源重叠'] })
+  await add.click()
+  await page.waitForFunction(() => !!window.releaseCheck)
+  assert.ok(await add.isDisabled())
+  assert.ok(await picker.getByRole('button', { name: 'media', exact: true }).isDisabled())
+  assert.equal(await page.getByRole('dialog').count(), 1)
+  assert.deepEqual(await add.boundingBox(), bounds)
+  await page.evaluate(() => { window.holdCheck = false; window.holdBrowse = true; window.releaseCheck() })
+  await page.waitForFunction(() => !!window.releaseBrowse)
+  await picker.getByRole('alert').filter({ hasText: '目录与已管理的来源重叠' }).waitFor()
+  assert.deepEqual(await layout(), before)
+  assert.ok(await add.isDisabled())
+  await page.evaluate(() => { window.holdBrowse = false; window.releaseBrowse() })
+  assert.deepEqual(await page.evaluate(() => window.networkCommits), [])
+  await page.evaluate(() => {
+    window.blockers = []
+    window.commitFailure = '保存失败。'.repeat(60) + '错误详情末尾'
+  })
+  await add.click()
+  const summary = picker.getByRole('alert').locator('summary')
+  await summary.waitFor()
+  assert.deepEqual(await layout(), before)
+  const errorBox = await summary.boundingBox()
+  const actions = await picker.locator('[data-modal-part="actions"]').boundingBox()
+  assert.ok(errorBox.y + errorBox.height <= actions.y, '提交错误应在操作栏上方可见')
+  await summary.focus()
+  await page.keyboard.press('Enter')
+  await picker.getByText(/错误详情末尾$/).waitFor()
+  assert.ok(await summary.evaluate(node => node === document.activeElement))
+  assert.deepEqual(await add.boundingBox(), bounds)
+  await page.keyboard.press('Enter')
+  assert.deepEqual(await layout(), before)
+  await page.evaluate(() => { window.commitFailure = null })
+  await add.click()
+  await page.waitForFunction(() => window.networkCommits.length > 0)
+  const request = { action: 'add', libraryId: 5, mountSelectionId: 'media', relativePath: '共享', selectionRevision: 'b'.repeat(64) }
+  assert.deepEqual(await page.evaluate(() => window.networkChecks), [request, request, request])
+  assert.deepEqual(await page.evaluate(() => window.networkCommits), [
+    { request, token: 'fab22352-2fa3-4ab0-a200-d4835b6c92d5', expectedRevision: 7 }
+  ])
+  assert.equal(await page.evaluate(() => window.localSelection), undefined)
+  await click('media')
+  await click('本地')
+  await click('添加此目录')
+  assert.deepEqual(await page.evaluate(() => window.localSelection), {
+    mountSelectionId: 'media', relativePath: '本地', selectionRevision: 'a'.repeat(64)
+  })
+  assert.equal(await page.evaluate(() => window.networkChecks.length), 3)
+}
+
+async function checkRemoteWizard(page) {
+  const modal = name => page.getByRole('dialog', { name, exact: true })
+  const click = (dialog, name) => dialog.getByRole('button', { name, exact: true }).click()
+  const wizard = page.getByRole('dialog', { name: /^新建媒体库/ })
+  const picker = modal('选择服务端来源目录')
+  await wizard.getByPlaceholder('例如：本地影片、NAS 收藏').fill('混合库')
+  await click(wizard, '下一步')
+  await click(wizard, '选择目录')
+  await picker.getByText('本地存储', { exact: true }).waitFor()
+  assert.equal(await picker.getByText('存储模式').count(), 0)
+  const bounds = await picker.boundingBox()
+  await click(picker, '离线')
+  await picker.getByText('无法核验共享来源').waitFor()
+  assert.ok(await picker.getByRole('button', { name: '选择此目录' }).isDisabled())
+  await click(picker, 'media')
+  await click(picker, '共享')
+  await picker.getByText('网络存储 · SMB 3.1.1').waitFor()
+  assert.deepEqual(await picker.boundingBox(), bounds)
+  await page.evaluate(() => { window.checkFailure = '共享暂时不可用' })
+  await click(picker, '选择此目录')
+  await picker.getByText('共享暂时不可用').waitFor()
+  assert.deepEqual(await picker.boundingBox(), bounds)
+  assert.equal(await page.getByRole('dialog', { name: '核验网络目录' }).count(), 0)
+  assert.equal(await page.evaluate(() => window.wizardResult), undefined)
+  await page.evaluate(() => { window.checkFailure = null })
+  await click(picker, '选择此目录')
+  await wizard.getByText('/media/共享').waitFor()
+  assert.deepEqual(await page.evaluate(() => window.networkCommits), [])
+  assert.equal(await page.evaluate(() => window.wizardResult), undefined)
+  await click(wizard, '选择目录')
+  await click(picker, '本地')
+  await picker.getByText('/media/本地').waitFor()
+  await click(picker, '选择此目录')
+  await click(wizard, '下一步')
+  await click(wizard, '下一步')
+  await click(wizard, '创建媒体库')
+  await page.waitForFunction(() => window.wizardResult)
+  const selected = { mountSelectionId: 'media', relativePath: '共享', selectionRevision: 'b'.repeat(64) }
+  const request = { action: 'create', ...selected }
+  assert.deepEqual(await page.evaluate(() => window.networkChecks), [request, request])
+  assert.deepEqual(await page.evaluate(() => window.wizardResult.remoteRoots), [
+    { ...selected, networkConfirmation: 'c'.repeat(64) },
+    { mountSelectionId: 'media', relativePath: '本地', selectionRevision: 'a'.repeat(64) }
+  ])
+}
+
 let server, browser
 try {
   server = await createServer({ configFile: false, root: path.join(repo, 'scripts/ui-regression'),
@@ -22,13 +138,21 @@ try {
     [1440, 900, 'glass-night'], [1000, 640, 'glass-day']
   ]) {
     const viewport = { width, height }
-    for (const mode of ['move', 'loading', 'editor', 'compact']) {
+    for (const mode of ['wizard', 'add-root', 'move', 'loading', 'editor', 'compact']) {
       const compact = mode === 'compact'
       const page = await browser.newPage({ viewport, reducedMotion: 'reduce' })
       const errors = []
       page.on('pageerror', error => errors.push(error.message))
       const scrollMutation = process.env.JAVDEX_MODAL_SCROLL_MUTATION === 'clip' ? '&scroll-mutation=clip' : ''
       await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/modal-stability.html?theme=${theme}${mode === 'editor' ? '' : `&${mode}=1`}${scrollMutation}`)
+      if (mode === 'wizard' || mode === 'add-root') {
+        if (mode === 'wizard') await checkRemoteWizard(page)
+        else await checkAddRoot(page)
+        assert.deepEqual(errors, [])
+        console.log(`Remote library ${mode}: ${width}x${height}/${theme}, automatic mount detection PASS`)
+        await page.close()
+        continue
+      }
       const dialog = page.getByRole('dialog', { name: mode === 'move' ? '移动资源到其它媒体库'
         : compact ? '紧凑确认' : mode === 'loading' ? '动态表单' : '编辑导演资料', exact: true })
       await dialog.waitFor()

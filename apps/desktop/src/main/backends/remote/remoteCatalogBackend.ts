@@ -699,7 +699,7 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
         const local = input as {
           libraryId: number
           expectedRevision?: number
-          root: { mountSelectionId?: string; relativePath?: string; path?: string; position?: number; state?: 'active' | 'disabled' | 'pending_removal' }
+          root: { mountSelectionId?: string; relativePath?: string; selectionRevision?: string; path?: string; position?: number; state?: 'active' | 'disabled' | 'pending_removal' }
         }
         if (local.root.path) {
           throw structuredError('INVALID_INPUT', '远程添加根目录不能发送主机路径')
@@ -713,6 +713,7 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
             libraryId: local.libraryId,
             root: {
               mountSelectionId: local.root.mountSelectionId,
+              ...(local.root.selectionRevision ? { selectionRevision: local.root.selectionRevision } : {}),
               ...(local.root.relativePath != null ? { relativePath: local.root.relativePath } : {}),
               ...(local.root.position != null ? { position: local.root.position } : {}),
               ...(local.root.state != null ? { state: local.root.state } : {})

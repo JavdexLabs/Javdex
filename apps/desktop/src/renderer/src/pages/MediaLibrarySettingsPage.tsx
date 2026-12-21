@@ -1,5 +1,4 @@
-import type { NetworkRootRequest } from '@shared/networkRoot'
-import NetworkRootDialog from './NetworkRootDialog'
+import NetworkRootDialog, { type ExistingNetworkRootRequest } from './NetworkRootDialog'
 import PersonalCoverPanel from '../components/PersonalCoverPanel'
 import {
   useEffect,
@@ -157,7 +156,7 @@ export function MediaLibrarySettingsContent({
   const [busy, setBusy] = useState<MediaLibrarySettingsBusyAction>(null)
   const mutationBusyRef = useRef(false)
   const [rootRemoval, setRootRemoval] = useState<RootRemovalState | null>(null)
-  const [networkRoot, setNetworkRoot] = useState<NetworkRootRequest | null>(null)
+  const [networkRoot, setNetworkRoot] = useState<ExistingNetworkRootRequest | null>(null)
   const [rootRemount, setRootRemount] = useState<MediaLibraryRootRemountPreview | null>(null)
   const [rootMigration, setRootMigration] = useState<RootMigrationState | null>(
     null
@@ -189,9 +188,8 @@ export function MediaLibrarySettingsContent({
     previousScan.current = scan.running
   }, [scan.running, library?.productionType, refetchLibrary, queryClient, libraryId])
 
-  const runMutation = async (
+  const applyMutation = async (
     action: Exclude<MediaLibrarySettingsBusyAction, null>,
-    successMessage: string,
     operation: () => Promise<unknown>
   ): Promise<boolean> => {
     if (mutationBusyRef.current) return false
@@ -200,15 +198,30 @@ export function MediaLibrarySettingsContent({
     try {
       await operation()
       await refreshSurfaces()
+      return true
+    } finally {
+      mutationBusyRef.current = false
+      setBusy(null)
+    }
+  }
+
+  const runMutation = async (
+    action: Exclude<MediaLibrarySettingsBusyAction, null>,
+    successMessage: string,
+    operation: () => Promise<unknown>
+  ): Promise<boolean> => {
+    try {
+      if (!await applyMutation(action, operation)) return false
       toast.show(successMessage, 'success')
       return true
     } catch (error) {
       toast.show(messageFromError(error), 'error')
       return false
-    } finally {
-      mutationBusyRef.current = false
-      setBusy(null)
     }
+  }
+
+  const addRemoteRoot = async (operation: () => Promise<unknown>): Promise<void> => {
+    if (await applyMutation('add-root', operation)) setRemoteRootOpen(false)
   }
 
   const updateConfigDraft = <Key extends keyof MediaLibraryConfigValues>(
@@ -803,24 +816,20 @@ export function MediaLibrarySettingsContent({
       </div>
 
       {remoteRootOpen ? (
-        <RemoteRootPicker busy={busy === 'add-root'} available={session.state === 'available'}
-          onNetwork={library.supportsNetworkRoots ? selection => {
-            setRemoteRootOpen(false)
-            setNetworkRoot({ action: 'add', libraryId, ...selection })
+        <RemoteRootPicker busy={busy === 'add-root'} available={!formDisabled && session.state === 'available'}
+          networkTarget={library.supportsNetworkRoots ? {
+            libraryId,
+            onCommit: input => addRemoteRoot(() => api.mediaLibraries.networkCommit(input))
           } : undefined}
           onCancel={() => setRemoteRootOpen(false)}
-          onAdd={(selection) => void (async () => {
-            const added = await runMutation('add-root', '来源目录已添加', () => api.mediaLibraries.addRoot({
-              libraryId, expectedRevision: library.revision,
-              root: { ...selection, state: 'active' }
-            }))
-            if (added) setRemoteRootOpen(false)
-          })()} />
+          onAdd={selection => addRemoteRoot(() => api.mediaLibraries.addRoot({
+            libraryId, expectedRevision: library.revision, root: { ...selection, state: 'active' }
+          }))} />
       ) : null}
 
       {networkRoot && networkRoot.libraryId === libraryId && (
         <NetworkRootDialog initial={networkRoot} busy={busy === 'network-root'} disabled={scan.running || session.state !== 'available'}
-          canRestore={networkRoot.action !== 'add' && library.roots.some(root => root.id === networkRoot.rootId && root.networkStatus?.canRestoreLocal)}
+          canRestore={library.roots.some(root => root.id === networkRoot.rootId && root.networkStatus?.canRestoreLocal)}
           onCancel={() => setNetworkRoot(null)}
           onCommit={async input => {
             const ok = await runMutation('network-root', input.request.action === 'register' ? '已登记原目录，请在迁移后确认网络来源' : '来源目录设置已保存',

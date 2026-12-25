@@ -152,6 +152,7 @@ export const videoExternalStatsSchema = z.object({
   video_id: z.number(),
   source: z.string(),
   rating_average: z.number().nullable(),
+  source_url: z.string().nullable().optional(),
   rating_count: z.number().nullable(),
   fetched_at: z.string().nullable()
 })

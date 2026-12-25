@@ -789,7 +789,12 @@ export default function DetailPage(): JSX.Element {
             </div>
 
             <div className={styles.info}>
-              <VideoDetailRatings video={video} rating={displayedRating} onRatingChange={handleRating} />
+              <VideoDetailRatings
+                video={video}
+                rating={displayedRating}
+                onRatingChange={handleRating}
+                onOpenError={() => toast.show('无法在浏览器中打开评分来源页', 'error')}
+              />
 
               <VideoDetailPrimaryMeta video={video} />
 

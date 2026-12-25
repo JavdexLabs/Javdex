@@ -199,6 +199,7 @@ export type VideoFieldUpdateInput = Partial<
 export interface ExternalRatingEditInput {
   /** Null creates a source; an existing source identifies the row being edited. */
   originalSource: string | null
+  sourceUrl?: string | null
   source: string
   ratingAverage: number | null
   ratingCount: number | null

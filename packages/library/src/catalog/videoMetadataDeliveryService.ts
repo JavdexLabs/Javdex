@@ -78,7 +78,8 @@ export interface VideoScrapeApplyService {
     fields: VideoScrapeField[],
     mode?: VideoScrapeUpdateMode,
     sourceName?: string,
-    ratingSourceName?: string
+    ratingSourceName?: string,
+    ratingLinkSupported?: boolean
   ): VideoScrapeField[]
   resolveBatchTargets(filter: VideoBatchScrapeFilter): Array<{ id: number; code: string }>
   preflightClassifications(

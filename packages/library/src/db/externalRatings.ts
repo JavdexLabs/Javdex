@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3'
 import type { VideoEditInput, VideoExternalStats } from '@shared/videoTypes'
+import { normalizeExternalHttpUrl } from '@shared/externalHttpUrl'
 import { selectDefaultExternalRating } from '@shared/externalRatings'
 
 /** Call inside the rating mutation's transaction. Never replaces a valid manual choice. */
@@ -45,17 +46,22 @@ export function editExternalRatings(
     if (entry.ratingCount !== null && (!Number.isSafeInteger(entry.ratingCount) || entry.ratingCount < 0)) {
       throw new Error('评分人数须为不小于 0 的整数')
     }
-    return { ...entry, source }
+    const url = entry.sourceUrl === undefined && entry.originalSource !== null
+      ? originals.get(entry.originalSource)?.source_url
+      : entry.sourceUrl
+    const sourceUrl = normalizeExternalHttpUrl(url)
+    if (url?.trim() && !sourceUrl) throw new Error('评分来源链接必须是不含账号密码的 HTTP 或 HTTPS 地址')
+    return { ...entry, source, sourceUrl }
   })
   const remove = db.prepare('DELETE FROM video_external_stats WHERE video_id = ? AND source = ?')
   // Remove edited keys together to allow atomic renames, including exchanging two names.
   for (const source of new Set([...deleted, ...edited])) remove.run(videoId, source)
   const insert = db.prepare(`INSERT INTO video_external_stats
-    (id, video_id, source, rating_average, rating_count, fetched_at, is_default)
-    VALUES (?, ?, ?, ?, ?, ?, 0)`)
+    (id, video_id, source, rating_average, rating_count, fetched_at, source_url, is_default)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 0)`)
   for (const entry of normalized) {
     const original = entry.originalSource === null ? undefined : originals.get(entry.originalSource)
-    insert.run(original?.id ?? null, videoId, entry.source, entry.ratingAverage, entry.ratingCount, original?.fetched_at ?? null)
+    insert.run(original?.id ?? null, videoId, entry.source, entry.ratingAverage, entry.ratingCount, original?.fetched_at ?? null, entry.sourceUrl)
   }
   if (input.defaultSource !== null && !db.prepare(
     'SELECT id FROM video_external_stats WHERE video_id = ? AND source = ? AND rating_average IS NOT NULL'

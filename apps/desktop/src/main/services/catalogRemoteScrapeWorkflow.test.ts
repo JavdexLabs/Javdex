@@ -32,25 +32,26 @@ afterEach(() => {
 async function installVideo(results: unknown) {
   await installScraperPluginPackage({
     schemaVersion: 1, kind: 'video', name: 'Remote Workflow Video', version: '1.0.0',
-    description: 'Offline workflow fixture', supportedFields: ['title', 'cover', 'source'],
+    description: 'Offline workflow fixture', supportedFields: ['title', 'cover', 'source', 'rating'],
     code: `module.exports = { async parseVideo() { return ${JSON.stringify(results)} } }`
   })
 }
 
 describe('remote persistence adapters through the shared scrape binding', () => {
   it('uses authoritative effective fields and preserves captured video and pending revisions', async () => {
-    await installVideo({ code: 'ABC-123', title: 'New title', sourceUrl: 'https://example.test/one' })
+    await installVideo({ code: 'ABC-123', title: 'New title', ratingAverage: 4.3, sourceUrl: 'https://example.test/one' })
     const calls: string[] = []
     let appliedOperationId: string | undefined
     const backend = {
       mode: 'remote',
       queries: {
         getVideo: async () => ({ id: 7, code: 'ABC-123', generation: 2, revision: 5 }),
-        resolveScrapeFields: async (input: { fields: string[]; sourceName: string }) => {
+        resolveScrapeFields: async (input: { fields: string[]; sourceName: string; ratingLinkSupported?: boolean }) => {
           calls.push('fields')
-          assert.deepEqual(input.fields, ['title', 'source'])
+          assert.deepEqual(input.fields, ['title', 'rating', 'source'])
+          assert.equal(input.ratingLinkSupported, true)
           assert.equal(input.sourceName, 'Remote Workflow Video')
-          return { fields: ['title'] }
+          return { fields: ['title', 'rating'] }
         }
       },
       pendingVideoScrapes: {
@@ -68,7 +69,8 @@ describe('remote persistence adapters through the shared scrape binding', () => 
           input: Parameters<CatalogBackend['videos']['applyScrapeCandidate']>[0], ctx: MutationContext
         ) => {
           calls.push('apply')
-          assert.deepEqual(input.fields, ['title'])
+          assert.deepEqual(input.fields, ['title', 'rating'])
+          assert.equal((input.candidate as { sourceUrl: string }).sourceUrl, 'https://example.test/one')
           assert.ok(input.candidate && typeof input.candidate === 'object' && 'title' in input.candidate)
           assert.equal(input.candidate.title, 'New title')
           assert.equal(input.sourceName, 'Remote Workflow Video')
@@ -86,7 +88,7 @@ describe('remote persistence adapters through the shared scrape binding', () => 
       }
     } as unknown as CatalogBackend
     const outcome = await createScrapeCatalogBinding(backend).scrapeVideo(7, 'Remote Workflow Video', {
-      fields: ['title', 'source'], mode: 'fillEmpty', closeBrowser: false,
+      fields: ['title', 'rating', 'source'], mode: 'fillEmpty', closeBrowser: false,
       expectedVersion: { generation: 3, revision: 4 }
     })
     assert.equal(outcome.ok, true)

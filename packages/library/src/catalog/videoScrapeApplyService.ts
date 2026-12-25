@@ -1,3 +1,4 @@
+import { normalizeExternalHttpUrl } from '@shared/externalHttpUrl'
 import type { ActressGender } from '@shared/actressTypes'
 import type { Video } from '@shared/videoTypes'
 import type {
@@ -25,6 +26,7 @@ import {
   type ClassificationIdentityResolution
 } from '@library/catalog/classificationIdentityResolver'
 import { classificationMaintenanceService } from '@library/catalog/classificationMaintenanceService'
+import type { ProjectedVideoScrapeResult } from './videoScrapeFieldProjection'
 
 function scrapedCastGender(a: ScrapedActress): ActressGender {
   return a.gender ?? 'female'
@@ -117,12 +119,14 @@ function countVideoSources(videoId: number, sourceName?: string): number {
   return (row as { n: number }).n
 }
 
-function countVideoExternalStats(videoId: number, sourceName?: string): number {
+function countVideoExternalStats(videoId: number, sourceName?: string, requireLink = false): number {
   const db = getDb()
   const row = sourceName
     ? db
         .prepare(
-          'SELECT COUNT(*) AS n FROM video_external_stats WHERE video_id = ? AND source = ? AND rating_average IS NOT NULL'
+          `SELECT COUNT(*) AS n FROM video_external_stats
+           WHERE video_id = ? AND source = ? AND rating_average IS NOT NULL
+             ${requireLink ? 'AND source_url IS NOT NULL' : ''}`
         )
         .get(videoId, sourceName)
     : db
@@ -165,7 +169,8 @@ function isVideoFieldEmptyForFill(
   maleCastCount: number,
   tagCount: number,
   sourceName?: string,
-  ratingSourceName?: string
+  ratingSourceName?: string,
+  ratingLinkSupported = false
 ): boolean {
   switch (field) {
     case 'title':
@@ -195,7 +200,7 @@ function isVideoFieldEmptyForFill(
     case 'source':
       return countVideoSources(video.id, sourceName) === 0
     case 'rating':
-      return countVideoExternalStats(video.id, ratingSourceName ?? sourceName) === 0
+      return countVideoExternalStats(video.id, ratingSourceName ?? sourceName, ratingLinkSupported) === 0
     case 'samples':
       return !hasVideoSampleLink(video.id)
     default:
@@ -212,7 +217,8 @@ export function resolveEffectiveScrapeFields(
   fields: VideoScrapeField[],
   mode: VideoScrapeUpdateMode = 'replace',
   sourceName?: string,
-  ratingSourceName?: string
+  ratingSourceName?: string,
+  ratingLinkSupported = false
 ): VideoScrapeField[] {
   if (mode !== 'fillEmpty') return fields
   const video = getVideoById(videoId)
@@ -233,7 +239,8 @@ export function resolveEffectiveScrapeFields(
       maleCastCount,
       tagCount,
       sourceName,
-      ratingSourceName
+      ratingSourceName,
+      ratingLinkSupported
     )
   )
 }
@@ -335,21 +342,30 @@ function upsertVideoExternalStats(
   videoId: number,
   source: string,
   result: ScrapeResult,
+  sourceUrl: string | null,
+  mode: VideoScrapeUpdateMode,
   fetchedAt: string
 ): void {
   if (result.ratingAverage === undefined && result.ratingCount === undefined) return
   const db = getDb()
   db.prepare(
     `INSERT INTO video_external_stats
-       (video_id, source, rating_average, rating_count, fetched_at)
-     VALUES (@videoId, @source, @ratingAverage, @ratingCount, @fetchedAt)
+       (video_id, source, rating_average, rating_count, fetched_at, source_url)
+     VALUES (@videoId, @source, @ratingAverage, @ratingCount, @fetchedAt, @sourceUrl)
      ON CONFLICT(video_id, source) DO UPDATE SET
+       source_url = CASE @mode
+         WHEN 'replace' THEN excluded.source_url
+         WHEN 'fillEmpty' THEN COALESCE(video_external_stats.source_url, excluded.source_url)
+         ELSE COALESCE(excluded.source_url, video_external_stats.source_url)
+       END,
        rating_average = excluded.rating_average,
        rating_count = excluded.rating_count,
        fetched_at = excluded.fetched_at`
   ).run({
     videoId,
     source,
+    sourceUrl,
+    mode,
     ratingAverage: result.ratingAverage ?? null,
     ratingCount: result.ratingCount ?? null,
     fetchedAt
@@ -403,6 +419,8 @@ export interface VideoScrapeFieldImpact {
 }
 
 export interface VideoScrapeApplicationPlan {
+  ratingSourceUrl: string | null
+  writeRatingLinkOnly: boolean
   effectiveFields: VideoScrapeField[]
   impacts: VideoScrapeFieldImpact[]
   shouldApply: boolean
@@ -573,7 +591,7 @@ function planClassificationResolutions(
 /** Build a read-only field plan before any database row or asset reference is changed. */
 export function planVideoScrapeResult(
   videoId: number,
-  result: ScrapeResult,
+  result: ProjectedVideoScrapeResult,
   coverRelPath: string | null,
   sampleRelPaths: Array<string | null> = [],
   fields?: VideoScrapeField[],
@@ -583,12 +601,19 @@ export function planVideoScrapeResult(
   classificationOptions: VideoClassificationResolutionOptions = {}
 ): VideoScrapeApplicationPlan {
   const requested = fields ?? ALL_VIDEO_SCRAPE_FIELDS
+  // A projected null is authoritative, even when another plugin supplied the film URL.
+  const ratingSourceUrl = normalizeExternalHttpUrl(
+    result.ratingSourceUrl !== undefined
+      ? result.ratingSourceUrl
+      : !ratingSourceName || ratingSourceName === sourceName ? result.sourceUrl : null
+  )
   const effectiveFields = resolveEffectiveScrapeFields(
     videoId,
     requested,
     mode,
     sourceName,
-    ratingSourceName
+    ratingSourceName,
+    Boolean(ratingSourceUrl)
   )
   const effective = new Set(effectiveFields)
   const video = getVideoById(videoId)
@@ -652,6 +677,8 @@ export function planVideoScrapeResult(
     ['samples', listVideoAssetPaths(videoId, 'sample')]
   ])
 
+  const writeRatingLinkOnly = effective.has('rating') && Boolean(ratingSourceUrl && currentValues.get('rating')) &&
+    (mode === 'fillEmpty' || (mode === 'replaceIfPresent' && ratingValue === null))
   const impacts = requested.map((field): VideoScrapeFieldImpact => {
     const nextValue = values.get(field) ?? null
     const isCollection = Array.isArray(nextValue)
@@ -670,7 +697,7 @@ export function planVideoScrapeResult(
     } else if (effective.has(field) && mode === 'replace') {
       action = hasValue ? 'replace' : 'clear'
       reason = 'replace'
-    } else if (effective.has(field) && hasValue) {
+    } else if (effective.has(field) && (hasValue || (field === 'rating' && writeRatingLinkOnly))) {
       action = mode === 'fillEmpty' ? 'set' : 'replace'
       reason = mode
     }
@@ -697,6 +724,8 @@ export function planVideoScrapeResult(
       }
 
   return {
+    ratingSourceUrl,
+    writeRatingLinkOnly,
     effectiveFields,
     impacts,
     shouldApply:
@@ -764,7 +793,7 @@ export interface ApplyVideoScrapeResult extends VideoScrapeTextReceipt {
 
 export function applyScrapeResult(
   videoId: number,
-  result: ScrapeResult,
+  result: ProjectedVideoScrapeResult,
   coverRelPath: string | null,
   actressAvatars: Map<string, string | null>,
   sampleRelPaths: Array<string | null> = [],
@@ -967,8 +996,13 @@ export function applyScrapeResult(
     }
 
     if (writeRating && statsSource) {
-      if (ratingValue !== null) {
-        upsertVideoExternalStats(videoId, statsSource, result, scrapedAt)
+      if (plan.writeRatingLinkOnly) {
+        db.prepare(`UPDATE video_external_stats SET source_url = ?
+          WHERE video_id = ? AND source = ? AND rating_average IS NOT NULL
+            AND (? != 'fillEmpty' OR source_url IS NULL)`)
+          .run(plan.ratingSourceUrl, videoId, statsSource, mode)
+      } else if (ratingValue !== null) {
+        upsertVideoExternalStats(videoId, statsSource, result, plan.ratingSourceUrl, mode, scrapedAt)
       } else {
         deleteVideoExternalStats(videoId, statsSource)
       }
@@ -1007,9 +1041,10 @@ export function resolveEffectiveVideoScrapeFields(
   fields: VideoScrapeField[],
   mode: VideoScrapeUpdateMode = 'replace',
   sourceName?: string,
-  ratingSourceName?: string
+  ratingSourceName?: string,
+  ratingLinkSupported = false
 ): VideoScrapeField[] {
-  return resolveEffectiveScrapeFields(videoId, fields, mode, sourceName, ratingSourceName)
+  return resolveEffectiveScrapeFields(videoId, fields, mode, sourceName, ratingSourceName, ratingLinkSupported)
 }
 
 export function resolveVideoBatchTargets(

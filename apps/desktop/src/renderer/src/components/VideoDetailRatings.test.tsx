@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import React from 'react'
+import TestRenderer, { act } from 'react-test-renderer'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { VideoDetail, VideoExternalStats } from '@shared/videoTypes'
 import VideoDetailRatings from './VideoDetailRatings'
@@ -38,5 +39,48 @@ it('shows a zero score and includes the vote count only when it is known and pos
     const withoutCount = render([{ ...stat, rating_count }])
     assert.match(withoutCount, /title="JavDB"/)
     assert.doesNotMatch(withoutCount, / 人/)
+  }
+})
+
+it('only links the selected rating, with no fallback to another site or unsafe address', () => {
+  const other = { ...rating('Other', 0, ''), source_url: 'https://other.test/item' }
+  for (const source_url of [null, 'file:///test', 'https://user:password@site.test', 'http:/invalid']) {
+    const markup = render([{ ...rating('Site', 1, ''), source_url }, other])
+    assert.match(markup, /Site/)
+    assert.doesNotMatch(markup, /href=|在浏览器中打开|external-link/)
+  }
+})
+
+it('opens the selected rating on this desktop and reports both browser and IPC failures', async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const opened: string[] = []
+  let errors = 0
+  const open = async (target: string) => {
+    opened.push(target)
+    if (opened.length === 3) throw new Error('IPC')
+    return opened.length === 1
+  }
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { api: { externalLinks: { open } } } })
+  const detail = (first: boolean) => <VideoDetailRatings video={{ rating: 0, external_stats: [
+    { ...rating('A', Number(first), ''), source_url: 'https://a.test/1' },
+    { ...rating('B', Number(!first), ''), source_url: 'https://b.test/1' }
+  ] } as VideoDetail} onRatingChange={() => {}} onOpenError={() => { errors++ }} />
+  let tree!: TestRenderer.ReactTestRenderer
+  try {
+    act(() => { tree = TestRenderer.create(detail(true)) })
+    for (const first of [true, false, false]) {
+      act(() => tree.update(detail(first)))
+      const link = tree.root.findByType('a')
+      assert.equal(link.props.title, `在浏览器中打开 ${first ? 'A' : 'B'}`)
+      let prevented = false
+      await act(async () => { link.props.onClick({ preventDefault: () => { prevented = true } }) })
+      assert.ok(prevented)
+    }
+    assert.deepEqual(opened, ['https://a.test/1', 'https://b.test/1', 'https://b.test/1'])
+    assert.equal(errors, 2)
+  } finally {
+    act(() => tree.unmount())
+    if (original) Object.defineProperty(globalThis, 'window', original)
+    else Reflect.deleteProperty(globalThis, 'window')
   }
 })

@@ -83,7 +83,8 @@ export function remoteVideoTargetListInput(filter: VideoBatchScrapeFilter): Targ
     status: filter.status,
     missingFields: filter.missingFields,
     sourceName: filter.sourceName,
-    ratingSourceName: filter.ratingSourceName
+    ratingSourceName: filter.ratingSourceName,
+    ratingLinkSupported: filter.ratingLinkSupported
   })
   const input = { kind: 'videos.filter', videoFilter }
   return { ...input, filterDigest: targetListRequestDigest(input) }

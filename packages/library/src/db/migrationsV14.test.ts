@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import Database from 'better-sqlite3'
 import { normalizeLocalPathIdentity } from '@library/localPathIdentity'
+import { VIDEO_SOURCES_SCHEMA_SQL } from './schema'
 import { CURRENT_SCHEMA_VERSION, migrateDatabase } from './migrations'
 
 const V13_SCHEMA_VERSION = 13
@@ -140,6 +141,7 @@ function createV13ReleaseFixture(database: Database.Database): void {
     );
 
   `)
+  database.exec(VIDEO_SOURCES_SCHEMA_SQL)
   database.exec(`CREATE TABLE IF NOT EXISTS video_external_stats (
     id INTEGER PRIMARY KEY, video_id INTEGER NOT NULL, source TEXT NOT NULL,
     rating_average REAL, rating_count INTEGER, fetched_at TEXT, UNIQUE(video_id,source));

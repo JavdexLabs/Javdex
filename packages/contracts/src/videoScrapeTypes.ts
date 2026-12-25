@@ -196,6 +196,7 @@ export interface VideoBatchScrapeFilter {
   missingFields?: VideoScrapeField[]
   sourceName?: string
   ratingSourceName?: string
+  ratingLinkSupported?: boolean
   scraperName?: string
 }
 export interface VideoBatchScrapeRequest extends VideoBatchScrapeFilter {

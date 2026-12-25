@@ -34,6 +34,8 @@ Linux Electron 图片元数据读取和缩略图使用 Sharp 官方 WASM 后端�
 
 历史版本中，v0.6.2 使用 schema 15，v0.7.x 使用 schema 16，v0.8.0 使用 schema 19：17 引入 catalog 身份、写入凭据和操作回执；18 引入图片上传及关联实体版本保护；19 引入持久任务表。0.7.x 升级至 0.8.0 时执行 16 → 19，已有相同结构不重复升级。0.9.0 至 0.9.3 使用 **schema 21**。0.9.4 新增的 **schema 22** 在 `media_library_configs` 中增加默认关闭的 `use_filename_as_code`，保留已有设置和配置修订号。0.9.5-beta.2 仍使用 schema 22。0.10.0 一次升级到 **schema 23**，为旧库设置厂商制作类型，按文件名和目录证据整理连续分盘，并移除文件名与 NFO 番号冲突的待确认表。迁移不访问媒体文件，下次扫描会按现有规则重新识别。具体迁移以 [migrations.ts](../packages/library/src/db/migrations.ts) 为准。
 
+开发版的 **Schema 26** 在 `video_external_stats` 增加可空的 `source_url`。从 Schema 25 升级时只按同一影片和来源名称匹配一次，完整备份保留修改和清空结果。详见[评分来源链接](EXTERNAL_RATING_LINKS.md)。
+
 **Schema 25** 从 0.10.1 的 Schema 24 升级，增加网络目录绑定及核验历史。旧目录保留原有身份校验方式。详见[网络存储合同](SERVER_MODE_CONTRACT_INVENTORY.md)。
 
 **Schema 24** 从 0.10.0 与 0.10.1-beta.1 的 Schema 23 一次升级。重建一次 `video_resources`，同时支持「流出」和 `vr180`、`vr360`。原有 `vr` 保留为角度未知。保留资源 ID、自增序号、所有字段值以及应用索引和触发器。

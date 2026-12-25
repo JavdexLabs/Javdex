@@ -11,7 +11,7 @@ import { ActressIdentityConflictWorkflow } from '../../../../apps/desktop/src/ma
 import { normalizeLocalPathIdentity } from '@library/localPathIdentity'
 import { releasedV19Database } from '../testFixtures/releasedV19Database'
 import { releasedV22Database } from '../testFixtures/releasedV22Database'
-import { CATALOG_MULTI_DEVICE_MIGRATION_SQL, LIBRARY_PLAYBACK_MIGRATION_SQL, SCHEMA_SQL } from './schema'
+import { CATALOG_MULTI_DEVICE_MIGRATION_SQL, LIBRARY_PLAYBACK_MIGRATION_SQL, SCHEMA_SQL, VIDEO_SOURCES_SCHEMA_SQL } from './schema'
 import { authenticateWriter } from '../catalog/catalogWriter'
 import { digestToken } from '../catalog/catalogSecrets'
 import { randomUUID } from 'node:crypto'
@@ -38,6 +38,29 @@ it('upgrades V22 by grouping only consecutive unambiguous discs while retaining 
     assert.ok(rows.slice(2).every(row => !row.version_key))
     assert.deepEqual(rows.filter(row => row.is_primary).map(row => row.id),[2])
     assert.deepEqual(db.pragma('foreign_key_check'),[])
+  } finally { db.close() }
+})
+
+it('seeds rating links once from exact video and source matches without changing scores or defaults', () => {
+  const db = new Database(':memory:')
+  try {
+    migrateDatabase(db)
+    db.exec(`ALTER TABLE video_external_stats DROP COLUMN source_url;
+      PRAGMA user_version = 25;
+      INSERT INTO videos(id, code) VALUES (1,'ABC-123'),(2,'XYZ-123');
+      INSERT INTO video_external_stats (video_id, source, rating_average, is_default) VALUES
+        (1,'A',4.3,1),(1,'B',3.1,0),(1,'C',4.2,0),(1,'D',4,0),(2,'A',3,1);
+      INSERT INTO video_sources(video_id,source,url) VALUES
+        (1,'A','https://a.example/movie'),(1,'b','https://b.example/movie'),
+        (1,'C','file:///path'),(1,'D','https://user:password@d.example/');`)
+    migrateDatabase(db)
+    const rows = db.prepare('SELECT source_url, rating_average, is_default FROM video_external_stats ORDER BY id').raw()
+    assert.deepEqual(rows.all(), [
+      ['https://a.example/movie', 4.3, 1], [null, 3.1, 0], [null, 4.2, 0], [null, 4, 0], [null, 3, 1]
+    ])
+    db.exec('UPDATE video_external_stats SET source_url = NULL')
+    migrateDatabase(db)
+    assert.equal(db.prepare('SELECT count(source_url) FROM video_external_stats').pluck().get(), 0)
   } finally { db.close() }
 })
 
@@ -107,7 +130,7 @@ it('upgrades V23 through V24, preserving resource identities, locks, indexes and
     const before = rows()
     const beforeRules = rules()
     migrateDatabase(db)
-    assert.equal(db.pragma('user_version', { simple: true }), 25)
+    assert.equal(db.pragma('user_version', { simple: true }), CURRENT_SCHEMA_VERSION)
     assert.deepEqual(rows(), before)
     assert.deepEqual(rules(), beforeRules)
     assert.deepEqual(db.pragma('foreign_key_check'), [])
@@ -537,6 +560,7 @@ describe('database schema', () => {
                    '/library', 'WAIT-001.mp4')`
       ).run()
 
+      db.exec(VIDEO_SOURCES_SCHEMA_SQL)
       migrateFixture(db)
 
       assert.equal(db.pragma('user_version', { simple: true }), CURRENT_SCHEMA_VERSION)
@@ -982,7 +1006,7 @@ describe('database schema', () => {
         db.exec('ALTER TABLE video_resources DROP COLUMN ' + column)
       }
       db.pragma('user_version = 8')
-      db.exec('ALTER TABLE video_external_stats DROP COLUMN is_default')
+      db.exec('ALTER TABLE video_external_stats DROP COLUMN source_url; ALTER TABLE video_external_stats DROP COLUMN is_default')
       db.exec('ALTER TABLE media_library_configs DROP COLUMN use_filename_as_code')
 
       migrateFixture(db)

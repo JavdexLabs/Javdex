@@ -54,10 +54,10 @@
 }
 
 .score {
-  color: var(--text-primary);
+  color: var(--rating-link-color, var(--text-primary));
   font-size: 16px;
   font-weight: 800;
-  line-height: 1;
+  line-height: var(--target-min);
 }
 
 .meta {
@@ -66,7 +66,7 @@
   flex-wrap: wrap;
   column-gap: 3px;
   min-width: 0;
-  color: var(--text-muted);
+  color: var(--rating-link-color, var(--text-muted));
   font-size: 11px;
   font-weight: 600;
   line-height: 1.35;
@@ -78,6 +78,32 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.link {
+  min-height: var(--target-min);
+  padding-inline: var(--focus-ring-space);
+  margin-inline: calc(-1 * var(--focus-ring-space));
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  text-decoration: none;
+  transition: background var(--motion-fast), color var(--motion-fast);
+}
+
+.link:is(:hover, :focus-visible) {
+  --rating-link-color: var(--text-accent);
+
+  background: var(--surface-selected);
+  color: var(--rating-link-color);
+}
+
+.link:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.icon {
+  align-self: center;
+  flex-shrink: 0;
 }
 
 @container video-ratings (max-width: 420px) {
@@ -92,10 +118,6 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 4px;
-  }
-
-  .score {
-    line-height: 24px;
   }
 }
 

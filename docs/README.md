@@ -20,6 +20,7 @@
 ## 决策与证据
 
 - [影片与演员筛选、卡片播放和个人拍摄库分盘](LIBRARY_FILTERS_AND_PLAYBACK.md)说明组合筛选、快捷播放和分盘识别规则。
+- [从外部评分打开来源页](EXTERNAL_RATING_LINKS.md)说明评分跳转、链接维护与旧库升级规则。
 - [ADR](adr) 保存架构选择及其理由；现行实现以相应合同和代码为准。
 - [媒体库类型与播放版本设计](MEDIA_LIBRARY_TYPES_AND_PLAYBACK_VERSIONS.md)记录已确认的扫描、影片归属、版本管理和播放规则，附[验收场景](MEDIA_LIBRARY_TYPES_AND_PLAYBACK_VERSIONS.md#验收场景)。首版的交付边界和验证记录见[实施计划](MEDIA_LIBRARY_FIRST_RELEASE.md)。
 - [三平台播放统一方案](adr/0033-unify-desktop-playback-capabilities.md)已落地；各平台实测和未覆盖范围见[播放评审记录](reviews/README.md#三平台播放统一)，历史通过不自动覆盖后续改动。

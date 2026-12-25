@@ -49,7 +49,7 @@ function actressVersions(
 
 export async function resolveRemoteScrapeFields<T extends VideoScrapeField | ActressScrapeField>(
   backend: CatalogBackend,
-  input: { kind: 'video' | 'actress'; id: number; fields: T[]; sourceName?: string; ratingSourceName?: string }
+  input: { kind: 'video' | 'actress'; id: number; fields: T[]; sourceName?: string; ratingSourceName?: string; ratingLinkSupported?: boolean }
 ): Promise<T[]> {
   if (input.fields.length === 0) return []
   const result = await backend.queries.resolveScrapeFields(input)

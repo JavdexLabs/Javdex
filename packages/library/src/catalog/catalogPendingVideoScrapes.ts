@@ -23,10 +23,7 @@ import {
 } from '@library/db/videoRepo'
 import { mediaAssetStore } from '@library/mediaAssetStore'
 import { selectPrimaryVideoResourceCandidate } from '@shared/videoResourcePromotion'
-import {
-  mergeVideoScrapeResults,
-  projectVideoScrapeResult
-} from '@library/catalog/videoScrapeFieldProjection'
+import { mergeVideoScrapeResults } from '@library/catalog/videoScrapeFieldProjection'
 import {
   findVideoBusinessIdentityConflictForScrape,
   videoScrapeApplyService
@@ -145,7 +142,8 @@ export function confirmPendingVideoScrape(
   for (const item of chosen) {
     merged = mergeVideoScrapeResults(
       merged,
-      projectVideoScrapeResult(item.candidate.result, new Set(item.source.selectedFields))
+      item.candidate.result,
+      new Set(item.source.selectedFields)
     )
   }
   if (!merged) throw new Error('待确认结果不包含候选')

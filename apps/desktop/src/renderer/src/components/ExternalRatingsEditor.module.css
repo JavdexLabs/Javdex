@@ -1,4 +1,5 @@
 .tableWrap {
+  container: rating-editor / inline-size;
   min-width: 0;
   overflow-x: auto;
   padding: var(--focus-ring-space);
@@ -7,7 +8,7 @@
 
 .table {
   width: 100%;
-  min-width: 440px;
+  min-width: 320px;
   table-layout: fixed;
   border-collapse: collapse;
   color: var(--text-primary);
@@ -29,19 +30,42 @@
 }
 
 .choiceColumn {
-  width: 64px;
+  width: 56px;
 }
 
 .actionColumn {
-  width: 48px;
+  width: calc(2 * var(--control-h-sm) + var(--form-field-gap));
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--focus-ring-space);
+}
+
+.linkCell {
+  padding: var(--form-label-gap) var(--focus-ring-space);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-info);
+}
+
+.linkField {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: var(--form-label-gap);
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: center;
 }
 
 .scoreColumn {
-  width: 22%;
+  width: 20%;
 }
 
 .countColumn {
-  width: 26%;
+  width: 24%;
 }
 
 .choice {
@@ -123,4 +147,22 @@
   height: var(--control-h-md);
   color: var(--text-muted);
   font-size: 12px;
+}
+
+@container rating-editor (max-width: 440px) {
+  .choiceColumn {
+    width: calc(var(--control-h-sm) + 2 * var(--focus-ring-space));
+  }
+
+  .scoreColumn {
+    width: 18%;
+  }
+
+  .countColumn {
+    width: 22%;
+  }
+
+  .headingCell:first-child {
+    text-align: center;
+  }
 }

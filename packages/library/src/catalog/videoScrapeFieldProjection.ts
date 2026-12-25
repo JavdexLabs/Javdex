@@ -1,3 +1,4 @@
+import { normalizeExternalHttpUrl } from '@shared/externalHttpUrl'
 import type { ScrapeResult, VideoScrapeField } from '@shared/videoScrapeTypes'
 
 /** Keep one scrape result inside the plugin-declared or user-selected field boundary. */
@@ -35,14 +36,20 @@ export function projectVideoScrapeResult(
   return projected
 }
 
-/** Combine field-source projections without partially merging collection-valued fields. */
+// Internal projection only. A composite's independent source field may belong to another site.
+export type ProjectedVideoScrapeResult = ScrapeResult & { ratingSourceUrl?: string | null }
+
 export function mergeVideoScrapeResults(
-  base: ScrapeResult | null,
-  next: ScrapeResult
-): ScrapeResult {
+  base: ProjectedVideoScrapeResult | null,
+  candidate: ScrapeResult,
+  fields: ReadonlySet<VideoScrapeField>,
+  fallbackCode = candidate.code
+): ProjectedVideoScrapeResult {
+  const next = projectVideoScrapeResult(candidate, fields, fallbackCode)
   return {
-    ...(base ?? { code: next.code }),
+    ...base,
     ...next,
+    ...(fields.has('rating') ? { ratingSourceUrl: normalizeExternalHttpUrl(candidate.sourceUrl) } : {}),
     actresses: [...(base?.actresses ?? []), ...(next.actresses ?? [])],
     tags: next.tags ?? base?.tags,
     sampleImageUrls: next.sampleImageUrls ?? base?.sampleImageUrls

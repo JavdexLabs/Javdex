@@ -475,6 +475,7 @@ describe('videoRepo.getVideoDetail', () => {
     const db = getDb()
     db.prepare(`INSERT INTO video_external_stats (video_id, source, rating_average, rating_count, fetched_at)
       VALUES (1, 'A', 4.275, 10, '2024-06-01'), (1, 'B', 3, NULL, '2024-05-01'), (2, 'A', 2, 5, NULL)`).run()
+    db.exec("UPDATE video_external_stats SET source_url = 'https://site.test/' || source WHERE video_id = 1")
     const previous = getVideoDetail(1)!.external_stats
     editVideoRecord(1, { externalRatings: { deletedSources: [], defaultSource: 'B', entries: [
       { originalSource: 'A', source: 'B', ratingAverage: 4.5, ratingCount: null },
@@ -485,6 +486,8 @@ describe('videoRepo.getVideoDetail', () => {
     const b = next.find((rating) => rating.source === 'B')!
     assert.equal(b.id, previous.find((rating) => rating.source === 'A')!.id)
     assert.equal(b.fetched_at, '2024-06-01')
+    assert.equal(b.source_url, 'https://site.test/A')
+    assert.equal(next.find((rating) => rating.source === 'A')!.source_url, 'https://site.test/B')
     assert.equal(b.rating_count, null)
     assert.equal(b.is_default, 1)
     assert.deepEqual(next.find((rating) => rating.source === 'Manual')?.rating_average, 8.5)
@@ -503,6 +506,8 @@ describe('videoRepo.getVideoDetail', () => {
       [entry, { ...entry, source: 'Other' }],
       [{ ...entry, originalSource: 'Missing' }],
       [{ ...entry, ratingAverage: NaN }],
+      [{ ...entry, sourceUrl: 'file:///tmp/movie' }],
+      [{ ...entry, sourceUrl: 'https://user:pass@site.test/' }],
       [{ ...entry, ratingCount: 1.5 }],
       [{ ...entry, source: ' ' }]
     ]) {

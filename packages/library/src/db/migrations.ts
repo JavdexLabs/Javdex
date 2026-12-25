@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3'
 import { upgradePlaybackVersions } from './playbackVersions'
+import { normalizeExternalHttpUrl } from '@shared/externalHttpUrl'
 import { ensureDefaultExternalRating } from './externalRatings'
 import { normalizeActressName } from './actressNameNormalization'
 import { normalizeClassificationName } from '@shared/classificationNameNormalization'
@@ -19,6 +20,7 @@ import {
   CATALOG_TASK_SCHEMA_SQL,
   MEDIA_LIBRARY_CORE_SCHEMA_SQL,
   LIBRARY_PLAYBACK_MIGRATION_SQL,
+  EXTERNAL_RATING_LINK_MIGRATION_SQL,
   NETWORK_ROOT_SCHEMA_SQL,
   REBUILD_PLAYBACK_RESOURCES_SQL,
   MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL,
@@ -35,7 +37,7 @@ import {
   VIDEO_SOURCES_SCHEMA_SQL
 } from './schema'
 
-export const CURRENT_SCHEMA_VERSION = 25
+export const CURRENT_SCHEMA_VERSION = 26
 
 type Migration = {
   version: number
@@ -1588,7 +1590,31 @@ const MIGRATIONS: Migration[] = [
       if (needsPlaybackUpgrade(database)) database.exec(REBUILD_PLAYBACK_RESOURCES_SQL)
     }
   },
-  { version: 25, migrate(database) { database.exec(NETWORK_ROOT_SCHEMA_SQL) } }
+  { version: 25, migrate(database) { database.exec(NETWORK_ROOT_SCHEMA_SQL) } },
+  {
+    version: 26,
+    migrate(database) {
+      database.exec(EXTERNAL_RATING_LINK_MIGRATION_SQL)
+      // Only seed once. A later manual clear must not fall back to video_sources.
+      const matches = database.prepare<[number], { id: number; url: string }>(
+        `SELECT r.id, s.url FROM video_external_stats r
+         JOIN video_sources s ON s.video_id = r.video_id AND s.source = r.source
+         WHERE r.id > ? AND s.url IS NOT NULL AND r.rating_average IS NOT NULL
+         ORDER BY r.id LIMIT 500`
+      )
+      const save = database.prepare('UPDATE video_external_stats SET source_url = ? WHERE id = ?')
+      let after = 0
+      for (;;) {
+        const rows = matches.all(after)
+        if (!rows.length) break
+        for (const row of rows) {
+          const url = normalizeExternalHttpUrl(row.url)
+          if (url) save.run(url, row.id)
+          after = row.id
+        }
+      }
+    }
+  }
 ]
 
 function migrationForVersion(version: number): Migration | undefined {
@@ -1649,6 +1675,7 @@ export function migrateDatabase(database: Database.Database): void {
       database.exec(MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL)
       database.exec(LIBRARY_PLAYBACK_MIGRATION_SQL)
       database.exec(NETWORK_ROOT_SCHEMA_SQL)
+      database.exec(EXTERNAL_RATING_LINK_MIGRATION_SQL)
       database.pragma(`user_version = ${CURRENT_SCHEMA_VERSION}`)
     })()
     return

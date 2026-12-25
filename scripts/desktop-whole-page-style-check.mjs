@@ -212,6 +212,13 @@ try {
           assert.ok(readings.every(star => star.width >= 24 && star.height >= 24), `${id}: rating targets`)
           if (surface.name === 'videoDetail') {
             const ratings = scope.getByRole('group', { name: '评分', exact: true })
+            const link = ratings.getByRole('link')
+            assert.equal(await link.getAttribute('title'), '在浏览器中打开 JavDB')
+            await link.hover()
+            await link.press('Enter')
+            assert.equal(await page.evaluate(() => window.openedRatingUrl), 'https://ratings.test/1')
+            await link.blur()
+            await page.mouse.move(0, 0)
             const [personal, external, firstStar, lastStar, score] = await Promise.all([
               ratings.getByText('自定义评分', { exact: true }), ratings.getByText('外部评分', { exact: true }),
               stars.first(), stars.last(), ratings.getByText('4.6', { exact: true })

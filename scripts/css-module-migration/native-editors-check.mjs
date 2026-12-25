@@ -37,7 +37,22 @@ export async function checkNativeEditor({ page, name, width, theme, output }) {
     await dialog.getByRole('radio', { name: '将 来源乙 设为默认外部评分', exact: true }).check()
     await dialog.getByRole('button', { name: '删除 来源甲 评分', exact: true }).click()
     await dialog.getByRole('button', { name: '撤销删除 来源甲 评分', exact: true }).click()
+    await dialog.getByRole('button', { name: '编辑 来源乙 的评分来源链接' }).click()
+    const link = dialog.getByRole('textbox', { name: '来源链接 2' })
+    await link.fill('file:///tmp/invalid')
+    assert.equal(await link.getAttribute('aria-invalid'), 'true')
+    assert.equal(await dialog.getByText('请输入不含账号密码的 HTTP 或 HTTPS 地址，或留空').isVisible(), true)
+    assert.equal(await save.isDisabled(), true)
+    await link.fill('https://ratings.test/2')
+    assert.equal(await link.getAttribute('aria-invalid'), 'false')
+    const table = dialog.getByRole('table', { name: '外部评分来源' })
+    assert.ok(await table.evaluate(el => el.parentElement.scrollWidth <= el.parentElement.clientWidth))
     await snapshot('ratings')
+    for (const palette of ['glass-day', 'glass-night']) {
+      await page.evaluate(tone => { document.documentElement.dataset.theme = tone }, palette)
+      await snapshot(`ratings-${palette}`)
+    }
+    await page.evaluate(tone => { document.documentElement.dataset.theme = tone }, theme)
   }
   await save.click()
   await page.waitForFunction(() => typeof window.rejectNativeEditor === 'function')
@@ -45,7 +60,11 @@ export async function checkNativeEditor({ page, name, width, theme, output }) {
   assert.equal(await dialog.getAttribute('aria-busy'), 'true')
   assert.equal(await page.evaluate(() => window.nativeEditorSaveCount), 1)
   if (name === 'nativeEditorVideo') {
-    assert.deepEqual(await page.evaluate(() => window.nativeEditorInput.externalRatings), { deletedSources: [], defaultSource: '来源乙', entries: [] })
+    assert.deepEqual(await page.evaluate(() => window.nativeEditorInput.externalRatings), {
+      deletedSources: [], defaultSource: '来源乙', entries: [{
+        originalSource: '来源乙', source: '来源乙', ratingAverage: 4.5, ratingCount: 200, sourceUrl: 'https://ratings.test/2'
+      }]
+    })
     assert.equal(await dialog.getByRole('radio', { name: '将 来源乙 设为默认外部评分', exact: true }).isDisabled(), true)
   }
   await snapshot('busy')

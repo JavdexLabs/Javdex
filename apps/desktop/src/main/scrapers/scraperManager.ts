@@ -56,10 +56,7 @@ import {
   loadBundledVideoScrapers,
   loadUserVideoScrapers
 } from './scraperPluginService'
-import {
-  mergeVideoScrapeResults,
-  projectVideoScrapeResult
-} from './videoScrapeFieldProjection'
+import { mergeVideoScrapeResults } from './videoScrapeFieldProjection'
 
 function buildRegistry(): Map<string, BaseScraper> {
   return buildPluginRegistry(loadUserVideoScrapers, loadBundledVideoScrapers)
@@ -283,7 +280,6 @@ async function scrapeCompositeVideo(
     sources.push({ pluginName, descriptor, selectedFields, supportedFields, candidates: collected.candidates })
     const selected = new Set(selectedFields)
     const candidate = collected.candidates[0]
-    const projected = projectVideoScrapeResult(candidate.result, selected, videoCode)
     assets.push(
       ...projectCompositeCandidateAssets(
         candidate,
@@ -292,7 +288,7 @@ async function scrapeCompositeVideo(
       )
     )
     matchedFields.push(...selectedFields)
-    merged = mergeVideoScrapeResults(merged, projected)
+    merged = mergeVideoScrapeResults(merged, candidate.result, selected, videoCode)
   }
   return { result: merged, assets, matchedFields, sources, warnings, quietNoMatch }
 }
@@ -316,16 +312,24 @@ function resolveVideoFieldSourceNames(
 export function resolveVideoScrapeFieldSources(scraperName?: string): {
   sourceName: string
   ratingSourceName: string
+  ratingLinkSupported?: boolean
 } {
   const settings = getSettings()
   const resolvedName = scraperName || settings.defaultScraper
-  assertVideoScraperRunnable(resolvedName)
+  const descriptor = assertVideoScraperRunnable(resolvedName)
   if (resolvedName === LOCAL_NFO_SOURCE_NAME || resolvedName === LOCAL_NFO_SOURCE_ID) {
     return { sourceName: LOCAL_NFO_SOURCE_NAME, ratingSourceName: LOCAL_NFO_SOURCE_NAME }
   }
   const composite = findCompositeScraper('video', resolvedName)
   const scraper = composite ? null : getScraper(scraperName)
-  return resolveVideoFieldSourceNames(scraper, scraperName, settings.defaultScraper)
+  const names = resolveVideoFieldSourceNames(scraper, scraperName, settings.defaultScraper)
+  const ratingPlugin = composite
+    ? listMergedPluginDescriptors('video').find((plugin) => plugin.name === composite.fieldPluginMap.rating)
+    : descriptor
+  const fields = ratingPlugin?.supportedFields ?? []
+  return fields.includes('source') && fields.includes('rating')
+    ? { ...names, ratingLinkSupported: true }
+    : names
 }
 
 /** Re-export apply bridge for scrape integration tests. */
@@ -439,13 +443,14 @@ export async function scrapeVideo(
   const requested = (options?.fields ?? ALL_VIDEO_SCRAPE_FIELDS).filter((field) =>
     supportedFields.has(field)
   )
-  const { sourceName, ratingSourceName } = resolveVideoScrapeFieldSources(resolvedScraperName)
+  const { sourceName, ratingSourceName, ratingLinkSupported } = resolveVideoScrapeFieldSources(resolvedScraperName)
   const effective = resolveEffectiveVideoScrapeFields(
     videoId,
     requested,
     mode,
     sourceName,
-    ratingSourceName
+    ratingSourceName,
+    ratingLinkSupported
   )
 
   if (effective.length === 0) {

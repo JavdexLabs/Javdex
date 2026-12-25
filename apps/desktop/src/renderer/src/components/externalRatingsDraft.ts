@@ -1,3 +1,4 @@
+import { normalizeExternalHttpUrl } from '@shared/externalHttpUrl'
 import { selectDefaultExternalRating } from '@shared/externalRatings'
 import type { VideoEditInput, VideoExternalStats } from '@shared/videoTypes'
 
@@ -7,6 +8,7 @@ export interface ExternalRatingDraftRow {
   source: string
   score: string
   count: string
+  url: string
   removed: boolean
 }
 
@@ -19,7 +21,7 @@ export function createExternalRatingsDraft(ratings: VideoExternalStats[]): Exter
   const selected = selectDefaultExternalRating(ratings)
   return {
     rows: ratings.map((rating) => ({
-      key: `rating-${rating.id}`, original: rating, source: rating.source,
+      key: `rating-${rating.id}`, original: rating, source: rating.source, url: rating.source_url ?? '',
       score: rating.rating_average?.toString() ?? '', count: rating.rating_count?.toString() ?? '', removed: false
     })),
     defaultKey: selected ? `rating-${selected.id}` : null
@@ -45,12 +47,14 @@ export function reconcileExternalRatingsDraft(value: ExternalRatingsDraft): Exte
   return { ...value, defaultKey: selected?.key ?? null }
 }
 
-export function externalRatingsDraftErrors(value: ExternalRatingsDraft): Map<string, Partial<Record<'source' | 'score' | 'count', string>>> {
-  const errors = new Map<string, Partial<Record<'source' | 'score' | 'count', string>>>()
+type RowErrors = Partial<Record<'source' | 'score' | 'count' | 'url', string>>
+
+export function externalRatingsDraftErrors(value: ExternalRatingsDraft): Map<string, RowErrors> {
+  const errors = new Map<string, RowErrors>()
   const sources = new Map<string, string[]>()
   for (const row of value.rows) {
     if (row.removed) continue
-    const fields: Partial<Record<'source' | 'score' | 'count', string>> = {}
+    const fields: RowErrors = {}
     const source = row.source.trim()
     if (!source) fields.source = '请输入来源名称'
     else if (source.length > 256) fields.source = '来源名称最多 256 个字符'
@@ -60,6 +64,9 @@ export function externalRatingsDraftErrors(value: ExternalRatingsDraft): Map<str
     else if (score !== null && (!Number.isFinite(score) || score < 0)) fields.score = '评分须为不小于 0 的有效数字'
     const count = numberFromDraft(row.count)
     if (count !== null && (!Number.isSafeInteger(count) || count < 0)) fields.count = '人数须为不小于 0 的整数'
+    if (row.url.trim() && !normalizeExternalHttpUrl(row.url)) {
+      fields.url = '请输入不含账号密码的 HTTP 或 HTTPS 地址，或留空'
+    }
     if (Object.keys(fields).length) errors.set(row.key, fields)
   }
   for (const keys of sources.values()) {
@@ -69,6 +76,10 @@ export function externalRatingsDraftErrors(value: ExternalRatingsDraft): Map<str
   return errors
 }
 
+function changedLink(row: ExternalRatingDraftRow): boolean {
+  return row.url.trim() !== (row.original?.source_url ?? '')
+}
+
 export function externalRatingsFromDraft(value: ExternalRatingsDraft): NonNullable<VideoEditInput['externalRatings']> {
   const errors = externalRatingsDraftErrors(value)
   if (errors.size) throw new Error(Object.values(errors.values().next().value!)[0])
@@ -76,9 +87,10 @@ export function externalRatingsFromDraft(value: ExternalRatingsDraft): NonNullab
   return {
     deletedSources: value.rows.filter((row) => row.removed && row.original).map((row) => row.original!.source),
     defaultSource: selected.rows.find((row) => row.key === selected.defaultKey)?.source.trim() ?? null,
-    entries: value.rows.filter((row) => !row.removed && (!row.original || row.source.trim() !== row.original.source ||
+    entries: value.rows.filter((row) => !row.removed && (!row.original || changedLink(row) || row.source.trim() !== row.original.source ||
       numberFromDraft(row.score) !== row.original.rating_average || numberFromDraft(row.count) !== row.original.rating_count))
       .map((row) => ({ originalSource: row.original?.source ?? null, source: row.source.trim(),
-        ratingAverage: numberFromDraft(row.score), ratingCount: numberFromDraft(row.count) }))
+        ratingAverage: numberFromDraft(row.score), ratingCount: numberFromDraft(row.count),
+        ...(changedLink(row) ? { sourceUrl: row.url.trim() || null } : {}) }))
   }
 }

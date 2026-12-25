@@ -23,7 +23,7 @@ import {
 } from '../services/videoPendingScrapeService'
 import { scrapeBrowser } from './scrapeBrowser'
 import { createCompositeScraper, installScraperPluginPackage } from './scraperPluginService'
-import { scrapeVideo, videoScrapeApplyBridge } from './scraperManager'
+import { resolveVideoScrapeFieldSources, scrapeVideo, videoScrapeApplyBridge } from './scraperManager'
 
 const MINIMAL_JPEG = Buffer.from(
   'ffd8ffe000104a4649460000010101004800480000ffdb004300080606070605080707070909080a0c140d0c0b0b0c1912130f141d1a1f1e1d1a1c1c20242e2720222c231c1c2837292c30313434341f27393d38323c2e333432ffc0000b080001000101011100ffc4001f0000010501010101010100000000000000000102030405060708090a0bffc400b5100002010303020403050504040000017d01020300041105122131410613516107227114328191082242b1c11552d1f0243362728292a35363738393a434445464748494a535455565758595a636465666768696a737475767778797a838485868788898a92939495969798999aa2a3a4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1f2f3f4f5f6f7f8f9faffda0008010100003f007b941100ffd9',
@@ -1094,8 +1094,10 @@ describe('scraperManager.scrapeVideo', () => {
       name: 'Rating Field Source',
       version: '1.0.0',
       description: 'Returns the site rating',
-      supportedFields: ['rating'],
-      code: `module.exports = { async parseVideo(ctx) { return { code: ctx.code, ratingAverage: 4.5, ratingCount: 10 }; } };`
+      supportedFields: ['rating', 'source'],
+      code: `module.exports = { async parseVideo(ctx) { return {
+        code: ctx.code, ratingAverage: 4.5, ratingCount: 10, sourceUrl: 'https://rating.example/TEST-001'
+      }; } };`
     })
     createCompositeScraper('video', {
       name: 'Metadata Composite',
@@ -1118,10 +1120,75 @@ describe('scraperManager.scrapeVideo', () => {
     )
     assert.deepEqual(
       getDb()
-        .prepare('SELECT source, rating_average, rating_count FROM video_external_stats WHERE video_id = 1')
+        .prepare('SELECT source, rating_average, rating_count, source_url FROM video_external_stats WHERE video_id = 1')
         .all(),
-      [{ source: 'Rating Field Source', rating_average: 4.5, rating_count: 10 }]
+      [{ source: 'Rating Field Source', rating_average: 4.5, rating_count: 10, source_url: 'https://rating.example/TEST-001' }]
     )
+    getDb().prepare('UPDATE video_external_stats SET source_url = NULL, rating_average = 4.3, rating_count = 226').run()
+    assert.equal(resolveVideoScrapeFieldSources('Metadata Composite').ratingLinkSupported, true)
+    const fill = await scrapeVideo(1, 'Metadata Composite', {
+      fields: ['rating'], mode: 'fillEmpty', closeBrowser: false
+    })
+    assert.ok(fill.ok)
+    assert.deepEqual(getDb().prepare('SELECT rating_average, rating_count, source_url FROM video_external_stats').get(),
+      { rating_average: 4.3, rating_count: 226, source_url: 'https://rating.example/TEST-001' })
+    assert.deepEqual(getDb().prepare('SELECT url FROM video_sources').all(), [{ url: 'https://link.example/TEST-001' }])
+  })
+
+  it('keeps only the confirmed rating candidate link without writing the film source', async () => {
+    await installScraperPluginPackage({
+      schemaVersion: 1, kind: 'video', name: 'Rating Candidates', version: '1.0.0',
+      supportedFields: ['rating', 'source'],
+      code: `module.exports = { async parseVideo(ctx) { return [1, 2].map(n => ({
+        code: ctx.code, ratingAverage: n, sourceUrl: 'https://site.example/' + n
+      })) } };`
+    })
+    const out = await scrapeVideo(1, 'Rating Candidates', { fields: ['rating'], closeBrowser: false })
+    assert.ok(out.pending)
+    const pending = getPendingVideoScrapeForVideo(1)!
+    const [source] = pending.sources
+    const result = videoPendingScrapeService.confirm({
+      pendingScrapeId: pending.id,
+      selections: [{ sourceId: source.id, candidateId: source.candidates[1].id }]
+    })
+    assert.equal(result.status, 'applied')
+    assert.deepEqual(getDb().prepare('SELECT rating_average, source_url FROM video_external_stats').get(),
+      { rating_average: 2, source_url: 'https://site.example/2' })
+    assert.deepEqual(getDb().prepare('SELECT url FROM video_sources').all(), [])
+  })
+
+  it('keeps a valid rating when the candidate page is unusable', async () => {
+    for (const [index, sourceUrl] of [42, 'https://user:secret@site.test/1', 'file:///tmp/file'].entries()) {
+      const name = `Invalid Page ${index}`
+      await installScraperPluginPackage({
+        schemaVersion: 1, kind: 'video', name, version: '1.0.0', supportedFields: ['rating', 'source'],
+        code: `module.exports = { async parseVideo(ctx) { return {
+          code: ctx.code, ratingAverage: 4.3, sourceUrl: ${JSON.stringify(sourceUrl)}
+        } } };`
+      })
+      const out = await scrapeVideo(1, name, { fields: ['rating'], closeBrowser: false })
+      assert.ok(out.ok, out.error)
+      assert.deepEqual(getDb().prepare('SELECT rating_average, source_url FROM video_external_stats WHERE source = ?').get(name),
+        { rating_average: 4.3, source_url: null })
+    }
+  })
+
+  it('never borrows the film link or a plugin URL outside its declared fields', async () => {
+    for (const name of ['Score', 'Page']) {
+      await installScraperPluginPackage({
+        schemaVersion: 1, kind: 'video', name, version: '1.0.0',
+        supportedFields: name === 'Score' ? ['rating'] : ['source'],
+        code: `module.exports = { async parseVideo(ctx) { return {
+          code: ctx.code, ratingAverage: 4, sourceUrl: 'https://site.example/${name}'
+        } } };`
+      })
+    }
+    createCompositeScraper('video', { name: 'Separate', fieldPluginMap: { rating: 'Score', source: 'Page' } })
+    assert.ok(!resolveVideoScrapeFieldSources('Separate').ratingLinkSupported)
+    const out = await scrapeVideo(1, 'Separate', { fields: ['rating', 'source'], closeBrowser: false })
+    assert.ok(out.ok)
+    assert.deepEqual(getDb().prepare('SELECT source_url FROM video_external_stats').get(), { source_url: null })
+    assert.deepEqual(getDb().prepare('SELECT url FROM video_sources').get(), { url: 'https://site.example/Page' })
   })
 
   it('persists and confirms composite candidates independently per source', async () => {

@@ -106,6 +106,7 @@ const videoBatchScrapeFilter = z
     missingFields: videoScrapeFields.optional(),
     sourceName: text.optional(),
     ratingSourceName: text.optional(),
+    ratingLinkSupported: z.boolean().optional(),
     scraperName: text.optional()
   })
   .strict()

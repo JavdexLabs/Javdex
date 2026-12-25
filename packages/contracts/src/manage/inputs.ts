@@ -327,7 +327,8 @@ const targetVideoFilterSchema = z
     status: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal('all')]).optional(),
     missingFields: videoScrapeFieldsSchema.optional(),
     sourceName: limitedTextSchema.max(200).optional(),
-    ratingSourceName: limitedTextSchema.max(200).optional()
+    ratingSourceName: limitedTextSchema.max(200).optional(),
+    ratingLinkSupported: z.boolean().optional()
   })
   .strict()
 const targetActressFilterSchema = z
@@ -387,6 +388,7 @@ const videoEditFields = z
       defaultSource: z.string().min(1).max(256).nullable(),
       entries: z.array(z.object({
         originalSource: z.string().min(1).max(256).nullable(),
+        sourceUrl: z.string().max(2048).nullable().optional(),
         source: z.string().trim().min(1).max(256),
         ratingAverage: z.number().nonnegative().nullable(),
         ratingCount: z.number().int().nonnegative().nullable()
@@ -575,7 +577,8 @@ export const MANAGE_OPERATION_INPUTS = {
         id: idSchema,
         fields: videoScrapeFieldsSchema,
         sourceName: limitedTextSchema.optional(),
-        ratingSourceName: limitedTextSchema.optional()
+        ratingSourceName: limitedTextSchema.optional(),
+        ratingLinkSupported: z.boolean().optional()
       })
       .strict(),
     z

@@ -45,6 +45,7 @@ export interface TargetListCreateInput {
     missingFields?: string[]
     sourceName?: string
     ratingSourceName?: string
+    ratingLinkSupported?: boolean
   }
   actressFilter?: {
     scope?: 'all' | 'female' | 'male'

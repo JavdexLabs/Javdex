@@ -95,3 +95,29 @@ it('preserves score precision and null metadata on untouched rows', () => {
   assert.equal(value.rows[0].score, '4.275')
   assert.deepEqual(externalRatingsFromDraft(value), { deletedSources: [], defaultSource: 'JavLibrary', entries: [] })
 })
+
+it('stages links per rating, validates, and restores changes on undo', () => {
+  const e = editor()
+  assert.equal(e.field('来源链接 1'), undefined)
+  e.click('编辑 JavLibrary 的评分来源链接')
+  for (const url of ['not a URL', 'file:///file', 'https://user@site.test', 'javascript:alert(1)']) {
+    e.change('来源链接 1', url)
+    assert.equal(e.field('来源链接 1').props['aria-invalid'], true)
+    assert.throws(() => externalRatingsFromDraft(e.value()), /HTTP/)
+  }
+  e.change('来源链接 1', ' https://site.test/1 ')
+  e.change('来源 1', 'Renamed')
+  e.click('删除 Renamed 评分')
+  assert.deepEqual(externalRatingsFromDraft(e.value()).entries, [])
+  e.click('撤销删除 Renamed 评分')
+  assert.deepEqual(externalRatingsFromDraft(e.value()).entries, [{
+    originalSource: 'JavLibrary', source: 'Renamed', ratingAverage: 3.5, ratingCount: null, sourceUrl: 'https://site.test/1'
+  }])
+  e.unmount()
+  const value = createExternalRatingsDraft([{ ...ratings[0], source_url: 'https://site.test/1' }])
+  assert.deepEqual(externalRatingsFromDraft(value).entries, [])
+  value.rows[0].url = ' '
+  assert.deepEqual(externalRatingsFromDraft(value).entries, [{
+    originalSource: 'JavLibrary', source: 'JavLibrary', ratingAverage: 3.5, ratingCount: null, sourceUrl: null
+  }])
+})

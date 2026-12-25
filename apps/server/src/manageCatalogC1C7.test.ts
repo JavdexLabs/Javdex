@@ -96,6 +96,28 @@ describe('C1-C7 catalog manage handlers', () => {
     assert.deepEqual(dispatch('scrape.fields', { kind: 'video', id: 1, fields: ['source'], sourceName: 'Other' }), { fields: [] })
   })
 
+  it('checks the rating plugin link capability for remote single and batch fill', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-rating-fill-'))
+    roots.push(root)
+    const db = initDatabaseAtPath(path.join(root, 'catalog.db'))
+    db.exec(`INSERT INTO videos(id,code) VALUES(1,'RATING-001');
+      INSERT INTO video_external_stats(video_id,source,rating_average) VALUES(1,'Site',4)`)
+    const check = (ratingLinkSupported: boolean, missing: boolean) => {
+      const source = { ratingSourceName: 'Site', ratingLinkSupported }
+      const fields = MANAGE_OPERATION_INPUTS['scrape.fields'].parse({ kind: 'video', id: 1, fields: ['rating'], ...source })
+      assert.deepEqual(dispatch('scrape.fields', fields), { fields: missing ? ['rating'] : [] })
+      const input = { kind: 'videos.filter', videoFilter: {
+        status: 'all' as const, missingFields: ['rating' as const], ...source
+      } }
+      const count = MANAGE_OPERATION_INPUTS['targetLists.count'].parse({ ...input, filterDigest: targetListRequestDigest(input) })
+      assert.deepEqual(dispatch('targetLists.count', count), { count: missing ? 1 : 0 })
+    }
+    check(false, false)
+    check(true, true)
+    db.exec("UPDATE video_external_stats SET source_url = 'https://site.test/1'")
+    check(true, false)
+  })
+
   it('T1 locates queue pages, exact pending presence, scrape ids, and audit filters', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-c1c7-t1-'))
     roots.push(root)

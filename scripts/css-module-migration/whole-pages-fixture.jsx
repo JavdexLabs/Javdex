@@ -72,7 +72,7 @@ const videoDetail = scopedVideoDetailSchema.parse({
   maker: null, publisher: null, director: null, series: null, maker_organization_id: null,
   publisher_organization_id: null, director_id: null, series_id: null, duration_seconds: 7200,
   last_scraped_at: null, updated_at: null, add_time: '2026-09-20T08:00:00Z',
-  external_stats: [{ id: 1, video_id: 1, source: 'JavDB', rating_average: 4.6, rating_count: 5920,
+  external_stats: [{ id: 1, video_id: 1, source: 'JavDB', source_url: 'https://ratings.test/1', rating_average: 4.6, rating_count: 5920,
     is_default: 1, fetched_at: '2026-09-20' }],
   actresses: [], tags: [], links: [], assets: [], resource_count: 1,
   primary_resource_kind: 'local', resolved_duration_seconds: 7200,
@@ -172,6 +172,7 @@ function catalog(items, query = {}, extra = {}, readState = catalogState) {
 }
 const forbidWrite = () => { throw new Error('Unexpected write in read-only page fixture') }
 const definitions = {
+  externalLinks: { open: async url => { window.openedRatingUrl = url; return true } },
   tags: {
     filterOptions: async ({ offset, limit, search }) => {
       const tags = Array.from({ length: 420 }, (_, i) => ({ id: i + 1, label: '标签 ' + (i + 1), video_count: i + 1 }))

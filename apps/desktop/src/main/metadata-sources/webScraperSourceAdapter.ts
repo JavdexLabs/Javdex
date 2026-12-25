@@ -1,6 +1,7 @@
 import type { ScraperPluginDescriptor } from '@shared/scraperPluginTypes'
 import type { ScrapeResult, VideoScrapeField } from '@shared/videoScrapeTypes'
 import { ALL_VIDEO_SCRAPE_FIELDS } from '@shared/videoScrapeTypes'
+import { normalizeExternalHttpUrl } from '@shared/externalHttpUrl'
 import { normalizeVideoCode } from '@shared/videoCode'
 import type { BaseScraper } from '../scrapers/BaseScraper'
 import { normalizeVideoScrapeCandidates } from '../scrapers/scraperResultValidation'
@@ -84,7 +85,10 @@ function pickDeclaredRawVideoFields(
     result.actresses = source.actresses
   }
   copy('tags', 'tags')
-  copy('source', 'sourceUrl')
+  // Keep usable ratings if a plugin also returns a malformed page address.
+  if (!supportedFields.has('rating') || normalizeExternalHttpUrl(source.sourceUrl)) {
+    copy('source', 'sourceUrl')
+  }
   copy('rating', 'ratingAverage', 'ratingCount')
   copy('samples', 'sampleImageUrls')
   return result

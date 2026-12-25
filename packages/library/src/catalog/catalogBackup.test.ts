@@ -120,6 +120,7 @@ async function historicalBackup(source: ReturnType<typeof fixture>, version: num
       }
       db.exec(PENDING_RESOURCE_IDENTITIES_SCHEMA_SQL)
     }
+    if (version < 26) db.exec('ALTER TABLE video_external_stats DROP COLUMN source_url')
     if (version < 22) db.exec('ALTER TABLE media_library_configs DROP COLUMN use_filename_as_code')
     if (version < 20) {
       db.exec("DELETE FROM playlists WHERE system_kind IS NOT NULL; DROP INDEX idx_playlists_system_kind; ALTER TABLE playlists DROP COLUMN system_kind; ALTER TABLE playlists DROP COLUMN remove_after_play;")
@@ -214,13 +215,17 @@ test('restores the personal cleanup opt-out without carrying over runtime or unr
 })
 
 test('older format-1 backups upgrade isolated copies through existing migrations and restore locally and remotely', async t => {
-  for (const version of [17, 18, 21, 22, 23, 24, CURRENT_SCHEMA_VERSION]) for (const mode of ['local', 'remote'] as const) await t.test(`${version} -> ${CURRENT_SCHEMA_VERSION}, ${mode}`, async () => {
+  for (const version of [17, 18, 21, 22, 23, 24, 25, CURRENT_SCHEMA_VERSION]) for (const mode of ['local', 'remote'] as const) await t.test(`${version} -> ${CURRENT_SCHEMA_VERSION}, ${mode}`, async () => {
     const source = fixture(); const target = fixture(mode)
     target.host.appVersion = '0.8.0-beta.1'
     const video = insertTestVideoWithFile(source.db, { code: 'OLD-BACKUP', filePath: '/source/old.avi', libraryId: 1 })
     source.db.prepare('UPDATE videos SET cover_path = ? WHERE id = ?').run('covers/test.png', video.videoId)
     fs.writeFileSync(path.join(source.host.imagesDir!, 'covers/test.png'), 'image')
     source.db.prepare('INSERT INTO playlists (name) VALUES (?)').run('保留清单')
+    source.db.prepare(`INSERT INTO video_external_stats(video_id,source,rating_average,source_url)
+      VALUES (?, 'A', 4, 'https://rating.test/a'), (?, 'B', 3, NULL)`).run(video.videoId, video.videoId)
+    source.db.prepare(`INSERT INTO video_sources(video_id,source,external_code,url)
+      VALUES (?, 'B', 'OLD-BACKUP', 'https://rating.test/b')`).run(video.videoId)
     source.db.prepare('UPDATE media_library_configs SET use_filename_as_code = 1 WHERE library_id = 1').run()
     const file = await historicalBackup(source, version, (_db, manifest) => { manifest.optionalDescription = '未知可选字段不会影响格式 1 的读取' })
     const checksum = sha256File(file); const oldIdentity = readCatalogIdentity(target.db)!
@@ -232,6 +237,10 @@ test('older format-1 backups upgrade isolated copies through existing migrations
     const preview = target.request({ action: 'preview', id, mappings: [], omitUnrooted: true }).preview!
     target.request({ action: 'restore', id, digest: preview.digest }); await wait(target, id, 'completed')
     assert.equal((target.db.prepare('SELECT code FROM videos').get() as { code: string }).code, 'OLD-BACKUP')
+    assert.deepEqual(target.db.prepare('SELECT source,source_url FROM video_external_stats ORDER BY source').all(), [
+      { source: 'A', source_url: version >= 26 ? 'https://rating.test/a' : null },
+      { source: 'B', source_url: version >= 26 ? null : 'https://rating.test/b' }
+    ])
     assert.equal((target.db.prepare('SELECT name FROM playlists WHERE system_kind IS NULL').get() as { name: string }).name, '保留清单')
     assert.deepEqual(target.db.prepare('SELECT use_filename_as_code FROM media_library_configs WHERE library_id = 1').get(), {
       use_filename_as_code: version < 22 ? 0 : 1

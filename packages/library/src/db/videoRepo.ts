@@ -1950,9 +1950,9 @@ export function mergeVideoRecords(
     ).run(retained.id, source.id)
     db.prepare(
       `INSERT INTO video_external_stats (
-         video_id, source, rating_average, rating_count, fetched_at
+         video_id, source, rating_average, rating_count, fetched_at, source_url
        )
-       SELECT ?, source, rating_average, rating_count, fetched_at
+       SELECT ?, source, rating_average, rating_count, fetched_at, source_url
        FROM video_external_stats WHERE video_id = ? AND 1
        ON CONFLICT(video_id, source) DO NOTHING`
     ).run(retained.id, source.id)
@@ -2171,7 +2171,8 @@ function videoMissingFieldCondition(
   field: VideoScrapeField,
   params: unknown[],
   sourceName?: string,
-  ratingSourceName?: string
+  ratingSourceName?: string,
+  ratingLinkSupported = false
 ): string {
   switch (field) {
     case 'title':
@@ -2227,6 +2228,7 @@ function videoMissingFieldCondition(
         return `NOT EXISTS (
           SELECT 1 FROM video_external_stats ves
           WHERE ves.video_id = v.id AND ves.source = ? AND ves.rating_average IS NOT NULL
+            ${ratingLinkSupported ? 'AND ves.source_url IS NOT NULL' : ''}
         )`
       }
       return `NOT EXISTS (
@@ -2294,7 +2296,7 @@ function buildBatchScrapeWhere(filter: VideoBatchScrapeFilter): {
     conditions.push(
       `(${missingFields
         .map((field) =>
-          videoMissingFieldCondition(field, params, filter.sourceName, filter.ratingSourceName)
+          videoMissingFieldCondition(field, params, filter.sourceName, filter.ratingSourceName, filter.ratingLinkSupported)
         )
         .join(' OR ')})`
     )

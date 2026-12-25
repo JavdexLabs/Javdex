@@ -1482,7 +1482,7 @@ describe('server runtime lifecycle', () => {
     }
   }
 
-  it('edits a title and cover through RemoteCatalogBackend without a second local catalog', async () => {
+  it('edits a title, rating link and cover through RemoteCatalogBackend without a second local catalog', async () => {
     const dataDir = path.join(root, 'remote-backend')
     const { base, config } = await boot(dataDir)
     const writer = await claimInitialWriter(base, config)
@@ -1501,8 +1501,14 @@ describe('server runtime lifecycle', () => {
       })) as { title: string; generation: number; revision: number; cover_path: string | null }
       assert.equal(detail.title, 'S07-REMOTE')
       const operationId = randomUUID()
+      const input = { videoId, fields: {
+        title: 'Remote After',
+        externalRatings: { deletedSources: [], defaultSource: 'Site', entries: [{
+          originalSource: null, source: 'Site', ratingAverage: 4.3, ratingCount: 226, sourceUrl: 'https://site.test/1'
+        }] }
+      } }
       const edited = await backend.videos.edit(
-        { videoId, fields: { title: 'Remote After' } },
+        input,
         {
           operationId,
           expectedVersions: { V: { generation: detail.generation, revision: detail.revision } }
@@ -1510,7 +1516,7 @@ describe('server runtime lifecycle', () => {
       )
       assert.equal(edited, true)
       const retry = await backend.videos.edit(
-        { videoId, fields: { title: 'Remote After' } },
+        input,
         {
           operationId,
           expectedVersions: { V: { generation: detail.generation, revision: detail.revision } }
@@ -1520,8 +1526,10 @@ describe('server runtime lifecycle', () => {
       const afterEdit = (await backend.queries.getVideo({
         scope: { kind: 'all' },
         videoId
-      })) as { title: string; revision: number; generation: number }
+      }))!
+      assert.ok(afterEdit.generation != null)
       assert.equal(afterEdit.title, 'Remote After')
+      assert.equal(afterEdit.external_stats[0]?.source_url, 'https://site.test/1')
       assert.equal(afterEdit.revision, detail.revision + 1)
 
       const created = (await backend.assets.createUpload(

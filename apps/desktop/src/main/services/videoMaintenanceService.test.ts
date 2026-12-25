@@ -1725,10 +1725,10 @@ describe('VideoMaintenanceService', () => {
     ).run(source.videoId, source.videoId)
     db.prepare(
       `INSERT INTO video_external_stats (
-         video_id, source, rating_average, rating_count, fetched_at
-       ) VALUES (1, 'same', 3.5, 10, '2024-01-01'),
-                (?, 'same', 4.5, 20, '2025-01-01'),
-                (?, 'other', 4.0, 15, '2025-01-02')`
+         video_id, source, rating_average, rating_count, fetched_at, source_url
+       ) VALUES (1, 'same', 3.5, 10, '2024-01-01', NULL),
+                (?, 'same', 4.5, 20, '2025-01-01', 'https://discarded.test/1'),
+                (?, 'other', 4.0, 15, '2025-01-02', 'https://ratings.test/2')`
     ).run(source.videoId, source.videoId)
 
     createVideoMaintenanceService().mergeVideos({
@@ -1755,12 +1755,12 @@ describe('VideoMaintenanceService', () => {
     )
     assert.deepEqual(
       db.prepare(
-        `SELECT source, rating_average, rating_count
+        `SELECT source, rating_average, rating_count, source_url
          FROM video_external_stats WHERE video_id = 1 ORDER BY source`
       ).all(),
       [
-        { source: 'other', rating_average: 4, rating_count: 15 },
-        { source: 'same', rating_average: 3.5, rating_count: 10 }
+        { source: 'other', rating_average: 4, rating_count: 15, source_url: 'https://ratings.test/2' },
+        { source: 'same', rating_average: 3.5, rating_count: 10, source_url: null }
       ]
     )
     assert.deepEqual(

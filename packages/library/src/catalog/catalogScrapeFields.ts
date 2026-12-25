@@ -12,7 +12,7 @@ export function resolveCatalogScrapeFields(input: ManageOperationInput<'scrape.f
     fields: input.kind === 'video'
       ? resolveEffectiveVideoScrapeFields(
           input.id, input.fields as VideoScrapeField[], 'fillEmpty',
-          input.sourceName, input.ratingSourceName
+          input.sourceName, input.ratingSourceName, input.ratingLinkSupported
         )
       : resolveEffectiveActressScrapeFields(
           input.id, input.fields as ActressScrapeField[], 'fillEmpty'

@@ -735,6 +735,44 @@ describe('videoScrapeApplyService.applyScrapeResult', () => {
     )
   })
 
+  it('fills only a missing rating link and uses the same eligibility for single and batch targets', () => {
+    setupDb()
+    getDb().exec(`INSERT INTO video_external_stats (video_id, source, rating_average, rating_count, fetched_at, is_default)
+      VALUES (1, 'Site', 4.3, 226, '2025-01-01', 0), (1, 'Other', 4, 6, '2024-01-01', 1)`)
+    const eligible = (supported: boolean, expected: boolean) => {
+      assert.deepEqual(resolveEffectiveScrapeFields(1, ['rating'], 'fillEmpty', 'Other', 'Site', supported),
+        expected ? ['rating'] : [])
+      assert.deepEqual(resolveVideoBatchTargets({
+        status: 'all', missingFields: ['rating'], ratingSourceName: 'Site', ratingLinkSupported: supported
+      }).some(video => video.id === 1), expected)
+    }
+    const before = getVideoDetail(1)!.external_stats.find(stat => stat.source === 'Site')!
+    eligible(false, false)
+    eligible(true, true)
+    const result = { code: 'IPX-535', ratingAverage: 4.5, ratingCount: 250 }
+    const apply = (sourceUrl: string | undefined, mode: 'fillEmpty' | 'replace' | 'replaceIfPresent') =>
+      applyScrapeResult(1, { ...result, sourceUrl }, null, new Map(), [], ['rating'], 'Site', mode)
+    assert.equal(apply('https://user:pass@site.example/', 'fillEmpty').applied, false)
+    assert.equal(apply('https://site.example/1', 'fillEmpty').applied, true)
+    const current = () => getVideoDetail(1)!.external_stats.find(stat => stat.source === 'Site')!
+    assert.deepEqual(current(), { ...before, source_url: 'https://site.example/1' })
+    eligible(true, false)
+    assert.equal(apply('https://site.example/2', 'fillEmpty').applied, false)
+    apply(undefined, 'replaceIfPresent')
+    assert.equal(current().rating_average, 4.5)
+    assert.equal(current().source_url, 'https://site.example/1')
+    apply('https://site.example/3', 'replaceIfPresent')
+    assert.equal(current().source_url, 'https://site.example/3')
+    applyScrapeResult(1, { code: 'IPX-535', sourceUrl: 'https://site.example/4' },
+      null, new Map(), [], ['rating'], 'Site', 'replaceIfPresent')
+    assert.equal(current().source_url, 'https://site.example/4')
+    assert.equal(current().rating_average, 4.5)
+    apply('file:///tmp/foo', 'replace')
+    assert.equal(current().source_url, null)
+    assert.equal(current().rating_average, 4.5)
+    assert.deepEqual(getDb().prepare('SELECT * FROM video_sources').all(), [])
+  })
+
   it('stores external stats under ratingSourceName when provided', () => {
     setupDb()
     const db = getDb()

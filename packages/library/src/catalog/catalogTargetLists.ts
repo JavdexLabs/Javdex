@@ -45,7 +45,8 @@ export function compactTargetVideoFilter(filter: VideoFilter): VideoFilter {
       ? { missingFields: filter.missingFields as VideoScrapeField[] }
       : {}),
     ...(filter.sourceName ? { sourceName: filter.sourceName } : {}),
-    ...(filter.ratingSourceName ? { ratingSourceName: filter.ratingSourceName } : {})
+    ...(filter.ratingSourceName ? { ratingSourceName: filter.ratingSourceName } : {}),
+    ...(filter.ratingLinkSupported ? { ratingLinkSupported: true } : {})
   }
 }
 
@@ -120,7 +121,8 @@ function evaluateVideoFilter(filter: VideoFilter): number[] {
     status: (filter.status ?? 'all') as 0 | 1 | 2 | 'all',
     missingFields: filter.missingFields as VideoScrapeField[] | undefined,
     sourceName: filter.sourceName,
-    ratingSourceName: filter.ratingSourceName
+    ratingSourceName: filter.ratingSourceName,
+    ratingLinkSupported: filter.ratingLinkSupported
   }).map((row) => row.id)
 }
 

@@ -909,6 +909,7 @@ export const appIpcSchemas = {
   [IPC.TAG_LIST_MANUAL]: noArgs,
   [IPC.TAG_LABELS]: z.tuple([z.array(positiveSafeInteger).max(100)]),
   [IPC.TAG_FILTER_OPTIONS]: z.tuple([z.object({
+    libraryId: positiveSafeInteger.optional(),
     search: z.string().max(500).optional(),
     offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
     limit: z.number().int().min(1).max(100).optional()
@@ -1046,7 +1047,7 @@ export const appIpcSchemas = {
   [IPC.PLAYLIST_IMPORT_START]: z.tuple([playlistImportStart]),
   [IPC.PLAYLIST_IMPORT_SNAPSHOT]: z.tuple([nonEmptyText.optional()]),
   [IPC.PLAYLIST_IMPORT_CONTROL]: z.tuple([nonEmptyText, playlistImportControl]),
-  [IPC.PLAYER_PLAY]: z.tuple([id, id]),
+  [IPC.PLAYER_PLAY]: z.union([z.tuple([id, id]), z.tuple([id, id, z.literal('card')])]),
   [IPC.PLAYER_REVEAL]: z.tuple([id, id]),
   [IPC.PLAYER_OPEN_RESOURCE]: z.tuple([id, id, id.optional(), z.literal('external').optional()]),
   [IPC.PLAYER_REVEAL_RESOURCE]: z.tuple([id, id]),

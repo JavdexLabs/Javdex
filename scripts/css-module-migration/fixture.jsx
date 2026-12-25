@@ -258,7 +258,7 @@ function Selection() {
       <FilterTrigger ref={filterRef} open={filterOpen} active={false} onClick={() => setFilterOpen(value => !value)} />
       {libraryMode ? <LibraryFilterPopover open={filterOpen} anchorRef={filterRef} state={libraryFilter} years={[2026, 2025]}
         onChange={patch => setLibraryFilter(value => ({ ...value, ...patch }))}
-        onReset={() => setLibraryFilter(emptyLibraryFilter)} onClose={() => setFilterOpen(false)} /> : <ActressFilterPopover open={filterOpen} anchorRef={filterRef} state={actressFilter}
+        onReset={() => setLibraryFilter(emptyLibraryFilter)} onClose={() => setFilterOpen(false)} /> : <ActressFilterPopover filters={{}} gender="female" onFilter={() => {}} open={filterOpen} anchorRef={filterRef} state={actressFilter}
         onChange={patch => setActressFilter(value => ({ ...value, ...patch }))}
         onReset={() => setActressFilter({ status: 'all', avatar: 'all' })} onClose={() => setFilterOpen(false)} />}
     </FilterPanelAnchor>

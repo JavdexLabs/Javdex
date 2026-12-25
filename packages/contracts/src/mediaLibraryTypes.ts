@@ -103,6 +103,7 @@ export interface MediaLibraryConfig {
   autoMergeSameCodeResources: boolean
   autoImportLocalNfo: boolean
   removeMissingPersonalResources?: boolean
+  autoDetectPersonalDiscs?: boolean
   removeResourceLessMemberships: boolean
   defaultVideoScraper: string | null
   defaultSortBy: MediaLibraryDefaultSortBy
@@ -303,6 +304,7 @@ export interface MediaLibraryConfigPatch {
   autoMergeSameCodeResources?: boolean
   autoImportLocalNfo?: boolean
   removeMissingPersonalResources?: boolean
+  autoDetectPersonalDiscs?: boolean
   removeResourceLessMemberships?: boolean
   defaultVideoScraper?: string | null
   defaultSortBy?: MediaLibraryDefaultSortBy

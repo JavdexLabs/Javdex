@@ -1,6 +1,7 @@
 import { SCAN_CLEANUP_PAGE_SIZE } from './scanCleanupPages'
 import fs from 'node:fs'
 import path from 'node:path'
+import { getMediaLibraryConfig } from '@library/db/mediaLibraryRepo'
 import { getDb } from '@library/db/database'
 import { fileHints, inferPlaybackVersions, isPersonalLibrary } from '@library/db/playbackVersions'
 import { getPrimaryVideoResource, insertLocalVideoResource, insertStrmVideoResource } from '@library/db/videoRepo'
@@ -33,9 +34,9 @@ const fileStat = (file: string) => {
   return { size_bytes: stat.size, mtime_ms: Math.round(stat.mtimeMs) }
 }
 
-function attach(libraryId: number, file: DiscoveredFile, videoId?: number) {
+function attach(libraryId: number, file: DiscoveredFile, detectDiscs: boolean, videoId?: number) {
   const db = getDb()
-  const info = fileHints(file.path)
+  const info = fileHints(file.path, detectDiscs)
   const id =
     videoId ??
     Number(
@@ -61,7 +62,7 @@ function attach(libraryId: number, file: DiscoveredFile, videoId?: number) {
         durationSeconds: file.duration_seconds
       })
   if (!resourceId) throw new Error('文件已经入库，请重新扫描')
-  inferPlaybackVersions(db, libraryId, id)
+  inferPlaybackVersions(db, libraryId, id, { detectDiscs })
   return {
     videoId: id,
     resourceId,
@@ -74,18 +75,24 @@ function attach(libraryId: number, file: DiscoveredFile, videoId?: number) {
 export async function personalFileDiscovery(libraryId: number, signal?: AbortSignal) {
   const db = getDb()
   if (!isPersonalLibrary(db, libraryId)) return null
-  const seen = new Map<string, number | null>()
+  const detectDiscs = getMediaLibraryConfig(libraryId)?.autoDetectPersonalDiscs ?? true
+  const seen = new Map<string, { videoId: number; parts: Set<number> } | null>()
+  const remember = (stem: string, part: number, videoId: number) => {
+    const group = seen.get(stem)
+    if (group === undefined) seen.set(stem, { videoId, parts: new Set([part]) })
+    else if (group && group.videoId === videoId && !group.parts.has(part)) group.parts.add(part)
+    else seen.set(stem, null) // More than one possible film or duplicate disc number.
+  }
   const page =
-    db.prepare(`SELECT id,video_id,locator,kind,strm_source_path FROM video_resources
-    WHERE library_id=? AND id>? AND (kind='local' OR strm_source_path IS NOT NULL) ORDER BY id LIMIT ?`)
+    db.prepare(`SELECT id,video_id,locator,kind,strm_source_path,part_number FROM video_resources
+    WHERE library_id=? AND id>? AND grouping_locked=0 AND part_number IS NOT NULL AND (kind='local' OR strm_source_path IS NOT NULL) ORDER BY id LIMIT ?`)
   let cursor = 0
-  while (!signal?.aborted) {
+  while (detectDiscs && !signal?.aborted) {
     const owned = page.all(libraryId, cursor, SCAN_CLEANUP_PAGE_SIZE) as VideoResource[]
     for (const row of owned) {
       const file = source(row)!
       const { stem, part } = fileHints(file)
-      if (part && stem)
-        seen.set(stem, seen.has(stem) && seen.get(stem) !== row.video_id ? null : row.video_id)
+      if (part && stem && part === row.part_number) remember(stem, part, row.video_id)
       cursor = row.id
     }
     if (owned.length < SCAN_CLEANUP_PAGE_SIZE) break
@@ -99,10 +106,11 @@ export async function personalFileDiscovery(libraryId: number, signal?: AbortSig
       title,
       ...fileStat(filePath)
     }
-    const { stem, part } = fileHints(filePath)
-    const target = part && stem ? seen.get(stem) : undefined
-    const added = attach(libraryId, file, target ?? undefined)
-    if (part && stem && target !== null) seen.set(stem, added.videoId)
+    const { stem, part } = fileHints(filePath, detectDiscs)
+    const group = part && stem ? seen.get(stem) : undefined
+    const target = group && part && !group.parts.has(part) ? group.videoId : undefined
+    const added = attach(libraryId, file, detectDiscs, target)
+    if (part && stem) remember(stem, part, added.videoId)
     return added
   }
 }

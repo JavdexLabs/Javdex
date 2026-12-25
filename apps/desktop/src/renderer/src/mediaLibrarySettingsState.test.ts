@@ -81,8 +81,11 @@ describe('media-library settings state', () => {
     draft.config.editionRecognition = { ...DEFAULT_EDITION_RECOGNITION, enabled: false }
     const personal = { ...draft, productionType: 'personal' as const }
     for (const input of [buildCreateMediaLibraryInput(personal), buildCreateMediaLibraryInput(personal, [])]) {
-      assert.deepEqual(input.config, DEFAULT_MEDIA_LIBRARY_CONFIG)
+      assert.deepEqual(input.config, { ...DEFAULT_MEDIA_LIBRARY_CONFIG, autoDetectPersonalDiscs: false })
     }
+    const enabled = { ...personal, config: { ...personal.config, autoDetectPersonalDiscs: true } }
+    assert.equal(buildCreateMediaLibraryInput(enabled).config?.autoDetectPersonalDiscs, true)
+    assert.equal(buildCreateMediaLibraryInput(enabled, []).config?.autoDetectPersonalDiscs, true)
     assert.deepEqual(buildCreateMediaLibraryInput(draft).config, draft.config)
     assert.deepEqual(draft.config.uncensoredPrefixes, ['ABC'])
   })

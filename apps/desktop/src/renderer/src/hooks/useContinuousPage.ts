@@ -49,7 +49,9 @@ export function useContinuousPage<P extends ContinuousPage<unknown>>(scope: stri
           if (stale()) return
           invalidated.current.delete(offset)
           setSnapshot(old => {
-            if (old.key !== key || !session.isCurrent(token)) return old
+            // Check the request token before dispatch. React may replay this updater
+            // after the next window has started loading and still needs this page.
+            if (old.key !== key) return old
             const pages = new Map(old.pages); pages.set(offset, page ?? { items: [], total: 0 } as unknown as P)
             const errors = new Map(old.errors); errors.delete(offset)
             const total = page?.total ?? (page ? offset + page.items.length + (page.hasMore ? size : 0) : 0)
@@ -87,7 +89,7 @@ export function useContinuousPage<P extends ContinuousPage<unknown>>(scope: stri
     setVersion(value => value + 1)
   }, [])
   const items = useMemo(() => [...state.pages].sort(([a], [b]) => a - b).flatMap(([, page]) => page.items as T[]), [state.pages])
-  const page = useMemo((): P | undefined => {
+  const page = useMemo((): (P & { offset: number }) | undefined => {
     const ordered = [...state.pages].sort(([a], [b]) => a - b)
     if (!ordered.length) return undefined
     const [firstOffset, first] = ordered[0]
@@ -99,7 +101,7 @@ export function useContinuousPage<P extends ContinuousPage<unknown>>(scope: stri
       offset: first.offset ?? firstOffset,
       hasMore: state.exact ? loadedEnd < state.total : Boolean(last.hasMore),
       hasExactName: state.hasExactName || ordered.some(([, entry]) => entry.hasExactName)
-    } as P
+    }
   }, [state.pages, state.total, state.exact, state.hasExactName])
   const error = state.errors.values().next().value ?? null
   const window: ContinuousWindow<T> = { total: state.total, getItem: index => state.pages.get(Math.floor(index / size) * size)?.items[index % size] as T | undefined, findIndex: predicate => { for (const [offset, page] of state.pages) { const index = (page.items as T[]).findIndex(predicate); if (index >= 0) return offset + index } return -1 }, onVisibleRange, retry: reload, error, loading: enabled && !state.known && !error }

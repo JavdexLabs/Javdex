@@ -199,7 +199,8 @@ test('restores the personal cleanup opt-out without carrying over runtime or unr
   source.db.exec("UPDATE media_libraries SET production_type = 'personal' WHERE id = 1")
   const key = 'library.removeMissingPersonalResources.1'
   const put = source.db.prepare('INSERT INTO catalog_settings(key,value_json,updated_at) VALUES(?,?,?)')
-  for (const name of [key, key + '0', key + '.other', 'desktop.personalCover.1', 'play-token:abc', 'other']) {
+  const discs = 'library.autoDetectPersonalDiscs.1'
+  for (const name of [key, discs, discs + '.other', key + '0', key + '.other', 'desktop.personalCover.1', 'play-token:abc', 'other']) {
     put.run(name, 'false', new Date().toISOString())
   }
   const { file } = await exported(source)
@@ -207,8 +208,8 @@ test('restores the personal cleanup opt-out without carrying over runtime or unr
   const preview = target.request({ action: 'preview', id, mappings: [] }).preview!
   target.request({ action: 'restore', id, digest: preview.digest })
   await wait(target, id, 'completed')
-  assert.deepEqual(target.db.prepare('SELECT key,value_json FROM catalog_settings').all(), [
-    { key, value_json: 'false' }
+  assert.deepEqual(target.db.prepare('SELECT key,value_json FROM catalog_settings ORDER BY key').all(), [
+    { key: discs, value_json: 'false' }, { key, value_json: 'false' }
   ])
 })
 

@@ -1,4 +1,4 @@
-import MediaLibraryProductionField, { PersonalCleanupSwitch, PersonalLibraryOptions } from './MediaLibraryProductionField'
+import MediaLibraryProductionField, { PersonalCleanupSwitch, PersonalDiscSwitch, PersonalLibraryOptions } from './MediaLibraryProductionField'
 import TextInput from './TextInput'
 import RemoteRootPicker from '../pages/RemoteRootPicker'
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
@@ -521,6 +521,11 @@ export default function MediaLibraryCreateModal({
                   {draft.productionType === 'personal' && (
                     <>
                       <PersonalLibraryOptions draft={draft} disabled={busy} remoteMode={remoteMode} onChange={patchDraft} />
+                      <PersonalDiscSwitch
+                        enabled={draft.config.autoDetectPersonalDiscs ?? false}
+                        disabled={busy}
+                        onChange={(value) => patchConfig('autoDetectPersonalDiscs', value)}
+                      />
                       <PersonalCleanupSwitch
                         enabled={draft.config.removeMissingPersonalResources}
                         disabled={busy}
@@ -667,6 +672,10 @@ export default function MediaLibraryCreateModal({
                       <div className={styles.summaryItem}>
                         <dt className={styles.summaryLabel}>自动补齐封面</dt>
                         <dd className={styles.summaryValue}>{draft.autoPersonalCover ? '开启' : '关闭'}</dd>
+                      </div>
+                      <div className={styles.summaryItem}>
+                        <dt className={styles.summaryLabel}>自动分盘识别</dt>
+                        <dd className={styles.summaryValue}>{draft.config.autoDetectPersonalDiscs ? '开启' : '关闭'}</dd>
                       </div>
                       <div className={styles.summaryItem}>
                         <dt className={styles.summaryLabel}>自动移除缺失资源</dt>

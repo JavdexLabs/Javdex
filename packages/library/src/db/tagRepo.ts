@@ -71,16 +71,17 @@ export function getTagLabels(ids: number[]): TagLabel[] {
 }
 
 /** Validate raw input before folding; Unicode folding may expand beyond 500 chars. */
-export function normalizeTagOptionsQuery(query: TagOptionsQuery): { limit: number; offset: number; search: string } {
+export function normalizeTagOptionsQuery(query: TagOptionsQuery) {
   const limit = query.limit ?? 100
   const offset = query.offset ?? 0
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100
     || !Number.isSafeInteger(offset) || offset < 0
+    || (query.libraryId !== undefined && (!Number.isSafeInteger(query.libraryId) || query.libraryId < 1))
     || (query.search !== undefined && (typeof query.search !== 'string' || query.search.length > 500))) {
     throw new Error('无效的标签候选查询')
   }
   const search = (query.search ?? '').trim().toLowerCase()
-  return { limit, offset, search }
+  return { limit, offset, search, libraryId: query.libraryId }
 }
 
 /** Alphabetical manual-tag candidates, with no visibility counts or full-name payloads. */
@@ -102,24 +103,36 @@ export function listManualTagOptions(query: TagOptionsQuery): TagOptionsPage {
 
 /** Select a bounded name page before counting its visible associations. */
 export function listTagFilterOptions(query: TagOptionsQuery, connection?: Database.Database): TagFilterOptionsPage {
-  const { limit, offset, search } = normalizeTagOptionsQuery(query)
+  const { limit, offset, search, libraryId } = normalizeTagOptionsQuery(query)
   const db = connection ?? getDb()
   return db.transaction(() => {
+    const scope = libraryId == null ? [] : [libraryId]
+    const visible = `EXISTS (
+      SELECT 1 FROM library_video_memberships m JOIN media_libraries l ON l.id=m.library_id
+      WHERE m.video_id=vt.video_id AND m.is_hidden=0 AND l.status='active'
+        ${scope.length ? 'AND m.library_id=?' : ''}
+    )`
+    const conditions: string[] = []
+    if (search) conditions.push('tag_name_contains_folded(name, ?)')
+    // Only the library picker excludes unused tags. Check existence before LIMIT,
+    // then count just the bounded page using the same membership predicate.
+    if (scope.length) conditions.push(`EXISTS (
+      SELECT 1 FROM video_tag vt INDEXED BY idx_video_tag_tag_id
+      WHERE vt.tag_id=tags.id AND ${visible}
+    )`)
     const rows = db.prepare(`SELECT id,
       substr(name, 1, 128) || CASE WHEN length(name) > 128 THEN '…' ELSE '' END AS label
-      FROM tags ${search ? 'WHERE tag_name_contains_folded(name, ?)' : ''}
+      FROM tags ${conditions.length ? 'WHERE ' + conditions.join(' AND ') : ''}
       ORDER BY name, id LIMIT ? OFFSET ?`)
-      .all(...(search ? [search] : []), limit + 1, offset) as TagLabel[]
+      .all(...(search ? [search] : []), ...scope, limit + 1, offset) as TagLabel[]
     const page = rows.slice(0, limit)
     if (page.length === 0) return { items: [], hasMore: false }
     // video_tag PK makes each video/tag pair unique; EXISTS avoids counting
-    // shared library memberships twice. All origins and zero-count tags remain.
+    // shared library memberships twice. Keep both manual and scraped associations.
     const counts = db.prepare(`SELECT vt.tag_id, COUNT(*) AS video_count
       FROM video_tag vt INDEXED BY idx_video_tag_tag_id
-      WHERE vt.tag_id IN (${page.map(() => '?').join(',')}) AND EXISTS (
-        SELECT 1 FROM library_video_memberships m JOIN media_libraries l ON l.id=m.library_id
-        WHERE m.video_id=vt.video_id AND m.is_hidden=0 AND l.status='active'
-      ) GROUP BY vt.tag_id`).all(...page.map(row => row.id)) as { tag_id: number; video_count: number }[]
+      WHERE vt.tag_id IN (${page.map(() => '?').join(',')}) AND ${visible}
+      GROUP BY vt.tag_id`).all(...page.map(row => row.id), ...scope) as { tag_id: number; video_count: number }[]
     const byId = new Map(counts.map(row => [row.tag_id, row.video_count]))
     return { items: page.map(row => ({ ...row, video_count: byId.get(row.id) ?? 0 })), hasMore: rows.length > limit }
   })()

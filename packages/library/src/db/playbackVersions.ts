@@ -35,9 +35,9 @@ export function isPersonalVideo(db: Database.Database, videoId: number): boolean
 
 // Keep the full directory and every non-disc token in the identity. A different
 // cut, projection or quality with the same part number is not a replacement.
-export function fileHints(file: string) {
+export function fileHints(file: string, detectDiscs = true) {
   const { name, directory } = localFileStem(file)
-  const part = /(?:^|[ ._-])(?:cd|part|disc)[ ._-]*0*([1-9]\d{0,2})(?=$|[ ._-])/i.exec(name)
+  const part = detectDiscs && /(?:^|[ ._-])(?:cd|part|disc)[ ._-]*0*([1-9]\d{0,2})(?=$|[ ._-])/i.exec(name)
   const base = part ? (name.slice(0, part.index) + name.slice(part.index + part[0].length)).trim() : name
   const quality = /(?:^|[ ._-])(720p|1080p|2160p|4k|8k)(?=$|[ ._-])/i.exec(name)?.[1]
   const projection = /(?:^|[ ._-])(vr180|vr360|vr)(?=$|[ ._-])/i.exec(name)?.[1].toLowerCase()
@@ -115,7 +115,7 @@ export function inferPlaybackVersions(
   db: Database.Database,
   libraryId: number,
   videoId: number,
-  upgrading = false
+  { upgrading = false, detectDiscs = true } = {}
 ): void {
   const rows = db
     .prepare('SELECT * FROM video_resources WHERE library_id=? AND video_id=? ORDER BY id')
@@ -127,7 +127,7 @@ export function inferPlaybackVersions(
   for (const row of rows) {
     const file = row.strm_source_path ?? (row.kind === 'local' ? row.locator : null)
     if (!file) continue
-    const h = fileHints(file)
+    const h = fileHints(file, detectDiscs)
     if (h.quality) fillMissingQuality(db, row, h.quality)
     if (row.grouping_locked) continue
     if (!row.version_key && (h.part || h.quality || h.projection)) {
@@ -166,7 +166,7 @@ export function upgradePlaybackVersions(db: Database.Database): void {
     for (const row of batch) {
       libraryId = row.library_id
       videoId = row.video_id
-      inferPlaybackVersions(db, libraryId, videoId, true)
+      inferPlaybackVersions(db, libraryId, videoId, { upgrading: true })
     }
   }
 }

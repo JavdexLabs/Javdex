@@ -172,7 +172,15 @@ function catalog(items, query = {}, extra = {}, readState = catalogState) {
 }
 const forbidWrite = () => { throw new Error('Unexpected write in read-only page fixture') }
 const definitions = {
-  tags: { filterOptions: async () => ({ items: [], hasMore: false }) },
+  tags: {
+    filterOptions: async ({ offset, limit, search }) => {
+      const tags = Array.from({ length: 420 }, (_, i) => ({ id: i + 1, label: '标签 ' + (i + 1), video_count: i + 1 }))
+        .filter(t => t.label.includes(search))
+      return { items: tags.slice(offset, offset + limit), hasMore: offset + limit < tags.length }
+    },
+    labels: async ids => ids.map(id => ({ id, label: '标签 ' + id }))
+  },
+  player: { play: async () => ({ ok: true }) },
   desktop: { pointerTiming: async () => ({ doubleClickMs: 500, source: 'chromium' }) },
   metadataTranslation: { onApplied: subscribe, list: async () => ({ attention: 0 }) },
   playback: { observation: async () => ({ snapshot: null, revision: 0 }), onChanged: subscribe, onQualityChanged: subscribe,

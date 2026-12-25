@@ -3,6 +3,7 @@ import { CENSORSHIP_FILTERS, PLAYBACK_EDITIONS, PLAYBACK_FILTERS } from '../vide
 import { editionRecognitionSchema, uncensoredPrefixesSchema } from '../editionRecognition'
 import { playbackPlanSchema } from '../playbackVersions'
 import { backupRequestSchema } from '../protocol/backup'
+import { actressFiltersSchema } from '../actressFilters'
 import { actressProfileEditFieldsSchema } from '../actressEditContract'
 import { z } from 'zod'
 import { applyMetadataTranslationSchema, translationTargetsSchema } from '../metadataTranslation'
@@ -485,6 +486,7 @@ const mediaLibraryConfigPatchSchema = z
     autoMergeSameCodeResources: z.boolean().optional(),
     autoImportLocalNfo: z.boolean().optional(),
     removeMissingPersonalResources: z.boolean().optional(),
+    autoDetectPersonalDiscs: z.boolean().optional(),
     removeResourceLessMemberships: z.boolean().optional(),
     defaultVideoScraper: z.string().max(200).nullable().optional(),
     defaultSortBy: z.enum(['add_time', 'release_date', 'rating', 'code']).optional(),
@@ -814,6 +816,7 @@ export const MANAGE_OPERATION_INPUTS = {
   'tags.labels': z.object({ ids: idListSchema }).strict(),
   'tags.filterOptions': z
     .object({
+      libraryId: idSchema.optional(),
       search: searchTextSchema.optional(),
       ...pageQuerySchema.shape
     })
@@ -834,6 +837,7 @@ export const MANAGE_OPERATION_INPUTS = {
     .strict(),
   'actresses.listPage': z
     .object({
+      filters: actressFiltersSchema.optional(),
       search: searchTextSchema.optional(),
       gender: z.enum(['female', 'male', 'all']).optional(),
       status: z.enum(['all', 'success', 'unscraped', 'failed']).optional(),

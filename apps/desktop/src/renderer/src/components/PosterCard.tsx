@@ -3,11 +3,13 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { navigateToVideoDetail } from '../listView/listNavigation'
 import { moveMenuItemFocus } from '../lib/menuNavigation'
 import type { Video, VideoCard } from '@shared/videoTypes'
-import { assetUrl } from '../api'
+import { api, assetUrl } from '../api'
+import { ALL_CATALOG_SCOPE } from '../query/catalogScopes'
+import { useToast } from './Toast'
 import { useDisplayMode } from './DisplayModeContext'
 import GridImage from './GridImage'
 import { useDismissOverlaysOnNavigate } from '../hooks/useDismissOverlaysOnNavigate'
-import { Camera, Ellipsis, Film, ListMinus, Pencil } from 'lucide-react'
+import { Camera, Ellipsis, Film, ListMinus, Pencil, Play } from 'lucide-react'
 import FloatingLayer from './FloatingLayer'
 import { PosterActionButton, PosterActions } from './PosterActions'
 import { prepareMediaTileAction } from './MediaTileActionButton'
@@ -93,6 +95,9 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
   builtinActions
 }: PosterCardProps<TVideo>): JSX.Element {
   const navigate = useNavigate()
+  const toast = useToast()
+  const [opening, setOpening] = useState(false)
+  const playRequest = useRef<symbol | null>(null)
   const location = useLocation()
   const { mode, videoBadges } = useDisplayMode()
   const cover = assetUrl(video.cover_path, 640)
@@ -151,6 +156,42 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
     }
     if (onOpen) onOpen(video)
     else navigateToVideoDetail(navigate, location, video.id, { libraryId: detailLibraryId })
+  }
+
+  useEffect(() => {
+    setOpening(false)
+    return () => { playRequest.current = null }
+  }, [video.id, detailLibraryId, location.pathname, selectionMode])
+
+  const quickPlay = async (event: React.MouseEvent): Promise<void> => {
+    event.stopPropagation()
+    if (playRequest.current) return
+    dismissMenu()
+    const request = Symbol()
+    playRequest.current = request
+    setOpening(true)
+    try {
+      // Related lists use the same stable global membership as their detail route.
+      const libraryId = detailLibraryId ?? (await api.videos.get(ALL_CATALOG_SCOPE, video.id))?.activeLibraryId
+      if (request !== playRequest.current) return
+      if (!libraryId) {
+        toast.show('影片没有可用的媒体库', 'info')
+        openVideo()
+        return
+      }
+      const result = await api.player.play(libraryId, video.id, 'card')
+      if (request !== playRequest.current || result.ok) return
+      const choose = result.chooseResource || result.fileMissing
+      toast.show(result.error ?? '播放失败', choose ? 'info' : 'error')
+      if (choose) openVideo()
+    } catch (error) {
+      if (request === playRequest.current) toast.show(error instanceof Error ? error.message : '播放失败', 'error')
+    } finally {
+      if (request === playRequest.current) {
+        playRequest.current = null
+        setOpening(false)
+      }
+    }
   }
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
@@ -258,6 +299,19 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
             label={selected ? `取消选择 ${identity}` : `选择 ${identity}`}
             onClick={stopAndToggleSelect}
           />
+        )}
+        {!selectionMode && (
+          <button
+            type="button"
+            className={styles.quickPlay}
+            aria-label={`播放 ${identity}`}
+            aria-busy={opening}
+            aria-disabled={opening}
+            title=""
+            onClick={quickPlay}
+          >
+            <Play aria-hidden size="48%" fill="currentColor" strokeWidth={1.5} />
+          </button>
         )}
         {!selectionMode && hasActions && (
           <PosterActions label={`${identity} 快捷操作`}>

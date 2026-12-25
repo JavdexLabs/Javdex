@@ -26,8 +26,8 @@ export function registerPlayerHandlers(
       if (playlistId != null) watchLaterRemoved?.(playlistId, videoId)
     }
   })
-  appCommandAdapter.register(IPC.PLAYER_PLAY, async (libraryId, videoId): Promise<PlayResult> =>
-    service.playVideo(libraryId, videoId))
+  appCommandAdapter.register(IPC.PLAYER_PLAY, async (libraryId, videoId, source): Promise<PlayResult> =>
+    service.playVideo(libraryId, videoId, source))
 
   appCommandAdapter.register(IPC.PLAYER_REVEAL, (libraryId, videoId): PlayResult =>
     service.revealVideo(libraryId, videoId) as PlayResult

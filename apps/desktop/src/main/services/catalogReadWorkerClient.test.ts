@@ -480,3 +480,19 @@ it('shares catalog admission with tags, independently cancels merged subscribers
     assert.equal(worker.sent.length, 4)
   } finally { await f.close() }
 })
+
+it('keeps concurrent tag candidate reads in separate libraries independent', async () => {
+  const f = fixture()
+  try {
+    const first = f.client.read({ libraryId: 1 })
+    const second = f.client.read({ libraryId: 2 })
+    const worker = f.transports[0]
+    worker.ready()
+    assert.equal((worker.sent[0].query as TagOptionsQuery).libraryId, 1)
+    worker.result()
+    await first
+    assert.equal((worker.sent[1].query as TagOptionsQuery).libraryId, 2)
+    worker.result()
+    await second
+  } finally { await f.close() }
+})

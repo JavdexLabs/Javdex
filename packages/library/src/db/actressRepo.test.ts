@@ -2420,3 +2420,33 @@ describe('actressRepo.applyActressScrapeResult', () => {
     assert.deepEqual(getActressDetail(2)?.aliases, [])
   })
 })
+
+it('filters profile ranges and missing data before pagination and counts only distinct visible works', () => {
+  setupDb()
+  const db = getDb()
+  const video = insertTestVideoWithFile(db, { code: 'A-10', filePath: 'trip.mp4', libraryId: 1 })
+  db.prepare('INSERT INTO video_actress(video_id,actress_id) VALUES (?,1)').run(video.videoId)
+  db.exec(`INSERT INTO media_libraries(id,name,status) VALUES(2,'Shared','active');
+    INSERT INTO library_video_memberships(library_id,video_id,added_at,discovery_key)
+      SELECT 2,video_id,'2026',video_id FROM library_video_memberships WHERE library_id=1;
+    UPDATE actresses SET cup_size='E', scraped_status=1 WHERE id=1;
+    UPDATE actresses SET birth_date='1990-05', blood_type='O', debut_date='2012' WHERE id=2;
+    UPDATE actresses SET birth_date='2023-02-29', cup_size='E' WHERE gender='male';`)
+  const age = new Date().getFullYear() - 1990
+  const matches = listActressPage({ gender: 'all', filters: {
+    age: { min: age, max: age }, height: { min: 160 }, bust: { min: 90 }, waist: { max: 60 },
+    hip: { max: 88 }, blood: ['B', 'A'], cup: ['E'], nationality: ['Japan'], zodiac: ['Aries'],
+    debutYear: { max: 2010 }, works: { min: 1, max: 1 }, gallery: { min: 1 }
+  } })
+  assert.deepEqual(matches.items.map(row => row.id), [1])
+  assert.deepEqual(matches.statusCounts, { all: 1, success: 1, failed: 0, unscraped: 0 })
+  assert.equal(listActressPage({ gender: 'all', filters: { age: { min: 0 } } }).total, 1)
+  assert.equal(listActressPage({ gender: 'all', filters: { cup: ['E'] } }).total, 1)
+  assert.equal(listActressPage({ filters: { debutYear: { min: 2012 }, works: { max: 0 }, gallery: { max: 0 } } }).total, 1)
+  assert.deepEqual(listActressPage({ gender: 'all', filters: { missing: ['measurements', 'cupSize'] } }).items.map(a => a.id), [2])
+  const page = listActressPage({ limit: 1, offset: 1, filters: { blood: ['A', 'O'] } })
+  assert.equal(page.total, 2)
+  assert.equal(page.items[0].id, 2)
+  db.exec("UPDATE library_video_memberships SET is_hidden=1 WHERE library_id=1; UPDATE media_libraries SET status='archived' WHERE id=2")
+  assert.equal(listActressPage({ filters: { works: { max: 0 } } }).total, 2)
+})

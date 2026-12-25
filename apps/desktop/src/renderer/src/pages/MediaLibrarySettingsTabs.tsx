@@ -30,7 +30,7 @@ import { AppFormChoiceGroup, AppFormField, AppFormSection } from '../components/
 import { UI_ICON_SM } from '../components/iconDefaults'
 import { NavIcon } from '../components/NavIcons'
 import SelectControl from '../components/SelectControl'
-import MediaLibraryProductionField, { PersonalCleanupSwitch } from '../components/MediaLibraryProductionField'
+import MediaLibraryProductionField, { PersonalCleanupSwitch, PersonalDiscSwitch } from '../components/MediaLibraryProductionField'
 import SettingsSwitchRow from '../components/SettingsSwitchRow'
 import SettingsToggleList from '../components/SettingsToggleList'
 import EditionRecognitionSettings from '../components/settings/EditionRecognitionSettings'
@@ -519,32 +519,42 @@ export function ScanSettingsTab({
         title="扫描设置"
         icon={<SlidersHorizontal {...UI_ICON_SM} />}
         description={library.productionType === 'personal'
-          ? '配置自动扫描与扫描后的清理策略。'
+          ? '配置分盘识别、自动扫描与清理策略。'
           : '配置资源归属、自动扫描与清理策略。'}
       >
-        {library.productionType !== 'personal' && <SettingsSectionBlock
+        <SettingsSectionBlock
           className={styles.scanSettingsBlock}
           title="资源归属"
         >
           <SettingsToggleList compact>
-            <SettingsSwitchRow
-              title="直接用文件名作为番号导入"
-              description="下次手动或自动扫描时，用去掉扩展名的完整文件名作为新资源的番号。"
-              checked={configDraft.useFilenameAsCode}
-              disabled={formDisabled}
-              onChange={(value) => void updateConfigImmediately('useFilenameAsCode', value)}
-            />
-            <SettingsSwitchRow
-              title="同番号自动合并资源"
-              description="新发现的同番号文件加入现有影片；已有待确认组保留。"
-              checked={configDraft.autoMergeSameCodeResources}
-              disabled={formDisabled}
-              onChange={(value) =>
-                void updateConfigImmediately('autoMergeSameCodeResources', value)
-              }
-            />
+            {library.productionType === 'personal' ? (
+              <PersonalDiscSwitch
+                enabled={configDraft.autoDetectPersonalDiscs ?? true}
+                disabled={formDisabled}
+                onChange={(value) => void updateConfigImmediately('autoDetectPersonalDiscs', value)}
+              />
+            ) : (
+              <>
+                <SettingsSwitchRow
+                  title="直接用文件名作为番号导入"
+                  description="下次手动或自动扫描时，用去掉扩展名的完整文件名作为新资源的番号。"
+                  checked={configDraft.useFilenameAsCode}
+                  disabled={formDisabled}
+                  onChange={(value) => void updateConfigImmediately('useFilenameAsCode', value)}
+                />
+                <SettingsSwitchRow
+                  title="同番号自动合并资源"
+                  description="新发现的同番号文件加入现有影片；已有待确认组保留。"
+                  checked={configDraft.autoMergeSameCodeResources}
+                  disabled={formDisabled}
+                  onChange={(value) =>
+                    void updateConfigImmediately('autoMergeSameCodeResources', value)
+                  }
+                />
+              </>
+            )}
           </SettingsToggleList>
-        </SettingsSectionBlock>}
+        </SettingsSectionBlock>
         <SettingsSectionBlock
           className={styles.scanSettingsBlock}
           title="本地元数据"

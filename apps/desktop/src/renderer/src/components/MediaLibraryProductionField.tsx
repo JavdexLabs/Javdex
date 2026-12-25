@@ -56,7 +56,7 @@ export default function MediaLibraryProductionField({
       {current && (current !== type ? (
         <p className={styles.warning} role="status">
           仅空库可切换。保存后保留来源目录，最短时长改为 {personal ? 0 : 30} 分钟，
-          {personal ? '关闭' : '开启'}同番号归并，启用本地 NFO，清空默认刮削器，关闭文件名番号，{personal ? '开启缺失资源自动清理' : '关闭无资源成员自动清理'}。
+          {personal ? '关闭' : '开启'}同番号归并，启用本地 NFO，清空默认刮削器，关闭文件名番号，{personal ? '关闭自动分盘识别，开启缺失资源自动清理' : '关闭无资源成员自动清理'}。
         </p>
       ) : (
         <p className={styles.note}>仅当库中没有影片、资源、待处理文件或运行任务时，才能切换类型。</p>
@@ -65,6 +65,22 @@ export default function MediaLibraryProductionField({
         <PersonalLibraryOptions draft={draft} disabled={disabled} remoteMode={remoteMode} onChange={onChange} />
       )}
     </div>
+  )
+}
+
+export function PersonalDiscSwitch({ enabled, disabled, onChange }: {
+  enabled: boolean
+  disabled: boolean
+  onChange: (enabled: boolean) => void
+}) {
+  return (
+    <SettingsSwitchRow
+      title="自动分盘识别"
+      description="将同目录下带 CD1、CD2 或 Part 等盘号的文件归为一部影片。关闭后按文件单独导入。仅影响新文件。"
+      checked={enabled}
+      disabled={disabled}
+      onChange={onChange}
+    />
   )
 }
 

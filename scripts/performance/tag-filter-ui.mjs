@@ -20,7 +20,7 @@ window.React = React;
 window.__requests = []; window.__selected = []; window.__failNext = false;
 const rows = Array.from({length:220},(_,i)=>({id:i+1,video_count:i+1,label:i===1?'L'.repeat(128)+'…':'标签'+String(i+1).padStart(3,'0')}));
 window.api = {
-  tags:{filterOptions:async(query)=>{
+  tags:{labels:async ids=>rows.filter(row=>ids.includes(row.id)),filterOptions:async(query)=>{
     window.__requests.push(query);
     if(window.__failNext){window.__failNext=false;throw new Error('合成读取失败');}
     const filtered=rows.filter(row=>row.label.toLowerCase().includes((query.search||'').toLowerCase()));
@@ -35,7 +35,7 @@ function Host(){
   const [state,setState]=React.useState({status:'all',pendingScrape:'all',year:'all',codePrefix:'',sortBy:'add_time',sortDir:'desc',tagIds:[],resourceKinds:[]});
   return React.createElement('div',{style:{position:'relative',width:'min(600px,90vw)',margin:'20px auto'}},
     React.createElement('button',{ref:anchor,onClick:()=>setOpen(true)},'打开筛选'),
-    React.createElement(Panel,{open,onClose:()=>setOpen(false),years:[],state,onChange:patch=>{setState(old=>({...old,...patch}));if(patch.tagIds)window.__selected=patch.tagIds},onReset:()=>{},anchorRef:anchor}));
+    React.createElement(Panel,{open,libraryId:3,total:220,onClose:()=>setOpen(false),years:[],state,onChange:patch=>{setState(old=>({...old,...patch}));if(patch.tagIds)window.__selected=patch.tagIds},onReset:()=>{},anchorRef:anchor}));
 }
 createRoot(document.getElementById('root')).render(React.createElement(Host));
 `)
@@ -59,31 +59,30 @@ try {
     await page.getByRole('button', { name: '打开筛选', exact: true }).waitFor()
     assert.equal(await page.evaluate(() => window.__requests.length), 0)
     await page.getByRole('button', { name: '打开筛选', exact: true }).click()
-    await page.waitForFunction(() => document.querySelectorAll('button[role=option]').length === 100)
+    await page.waitForFunction(() => document.querySelectorAll('button[role=option]').length >= 100)
     const dialog = page.getByRole('dialog')
-    const scroll = page.locator('.tag-chip-cloud')
+    const scroll = dialog.getByRole('listbox', { name: '标签' })
     const geometry = await scroll.evaluate(element => ({ clientWidth: element.clientWidth, scrollWidth: element.scrollWidth }))
     await page.evaluate(async () => { await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))) })
-    await page.getByRole('navigation', { name: '标签筛选分页' }).scrollIntoViewIfNeeded()
+    await scroll.scrollIntoViewIfNeeded()
     const box = await dialog.boundingBox()
     await page.screenshot({ path: path.join(output, `${viewport.width}x${viewport.height}.png`) })
     assert.ok(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width + 1 && box.y + box.height <= viewport.height + 1)
     assert.ok(geometry.scrollWidth <= geometry.clientWidth + 1, JSON.stringify(geometry))
-    await page.getByRole('navigation', { name: '标签筛选分页' }).getByRole('button', { name: '下一页' }).click()
-    await page.getByText('按名称 · 第 2 页', { exact: true }).waitFor()
+    await scroll.evaluate(el => { el.scrollTop = el.scrollHeight })
     await page.getByRole('option').filter({ hasText: '标签101' }).click()
     await page.waitForFunction(() => window.__selected.includes(101))
-    await page.getByRole('button', { name: '完成', exact: true }).click()
+    await page.getByRole('button', { name: '查看结果', exact: true }).click()
     await dialog.waitFor({ state: 'hidden' })
     await page.evaluate(() => { window.__failNext = true })
     await page.getByRole('button', { name: '打开筛选', exact: true }).click()
     await page.getByRole('button', { name: '重试', exact: true }).click()
-    await page.waitForFunction(() => document.querySelectorAll('button[role=option]').length === 100)
+    await page.waitForFunction(() => document.querySelectorAll('button[role=option]').length >= 100)
     await page.getByLabel('搜索标签', { exact: true }).fill('标签21')
     await page.waitForFunction(() => document.querySelectorAll('button[role=option]').length === 10)
     assert.deepEqual(errors, [])
     const requests = await page.evaluate(() => window.__requests)
-    assert.ok(requests.every(query => query.limit === 100))
+    assert.ok(requests.every(query => query.limit === 100 && query.libraryId === 3))
     results.push({ viewport, geometry, box, requests, selectedTagId: 101, pageErrors: errors })
     await page.close()
   }

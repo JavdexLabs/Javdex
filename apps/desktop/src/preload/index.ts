@@ -911,8 +911,8 @@ const api = {
       onAppEvent(IPC.PLAYBACK_CHANGED, value => cb(value.snapshot, value.revision))
   },
   player: {
-    play: (libraryId: number, videoId: number) =>
-      invokeApp(IPC.PLAYER_PLAY, libraryId, videoId),
+    play: (libraryId: number, videoId: number, source?: 'card') =>
+      source ? invokeApp(IPC.PLAYER_PLAY, libraryId, videoId, source) : invokeApp(IPC.PLAYER_PLAY, libraryId, videoId),
     reveal: (libraryId: number, videoId: number) =>
       invokeApp(IPC.PLAYER_REVEAL, libraryId, videoId),
     openResource: (libraryId: number, resourceId: number, videoId?: number, player?: 'external') =>

@@ -41,6 +41,7 @@ const mediaLibraryConfigSchema = z
     uncensoredPrefixes: uncensoredPrefixesSchema.optional(),
     autoMergeSameCodeResources: z.boolean().optional(),
     removeMissingPersonalResources: z.boolean().optional(),
+    autoDetectPersonalDiscs: z.boolean().optional(),
     removeResourceLessMemberships: z.boolean().optional(),
     defaultVideoScraper: scraperName.nullable().optional(),
     defaultSortBy: z.enum(MEDIA_LIBRARY_DEFAULT_SORTS).optional(),

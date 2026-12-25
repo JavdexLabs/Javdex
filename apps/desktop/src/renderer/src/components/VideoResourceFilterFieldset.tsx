@@ -6,6 +6,7 @@ import { VIDEO_RESOURCE_FILTER_LABELS } from './videoResourcePresentation'
 import styles from './VideoResourceFilterFieldset.module.css'
 
 interface VideoResourceFilterFieldsetProps {
+  expanded?: boolean
   fieldsetRef?: Ref<HTMLFieldSetElement>
   value: VideoResourceFilter[]
   onChange: (value: VideoResourceFilter[]) => void
@@ -13,13 +14,14 @@ interface VideoResourceFilterFieldsetProps {
 
 /** Shared resource-kind OR filter used by library and playlist surfaces. */
 export default function VideoResourceFilterFieldset({
+  expanded,
   fieldsetRef,
   value,
   onChange
 }: VideoResourceFilterFieldsetProps): JSX.Element {
   return (
-    <fieldset className={styles.root} ref={fieldsetRef}>
-      <legend className={styles.label}>资源类型</legend>
+    <fieldset data-expanded={expanded || undefined} className={styles.root} ref={fieldsetRef}>
+      <legend className={styles.label}>资源类型{expanded && <span className={styles.inlineHint}>满足任一所选类型</span>}</legend>
       <div className={styles.grid}>
         {VIDEO_RESOURCE_FILTER_ORDER.map((kind) => {
           const checked = value.includes(kind)
@@ -42,7 +44,7 @@ export default function VideoResourceFilterFieldset({
           )
         })}
       </div>
-      <span className={styles.hint}>多选条件满足任一即可</span>
+      {!expanded && <span className={styles.hint}>多选条件满足任一即可</span>}
     </fieldset>
   )
 }

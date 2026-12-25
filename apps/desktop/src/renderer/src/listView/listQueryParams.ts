@@ -1,3 +1,4 @@
+import { readActressFilters } from './actressFilters'
 import type { ActressAvatarFilter, ActressGenderFilter, ActressListStatusFilter, ActressListSortBy } from '@shared/actressTypes'
 import type { ScrapedStatus, SortDir } from '@shared/commonTypes'
 import {
@@ -322,6 +323,7 @@ export function actressQueryHash(params: URLSearchParams): string {
     gender: parseGender(params.get(LIST_PARAM.gender)),
     status: parseActressStatus(params.get(LIST_PARAM.status)),
     avatar: parseActressAvatar(params.get(LIST_PARAM.avatar)),
+    profile: JSON.stringify(readActressFilters(params, parseGender(params.get(LIST_PARAM.gender)))),
     sort: sortBy,
     dir: sortDir
   })

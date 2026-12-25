@@ -389,6 +389,11 @@ try {
             assert.equal(await titleBar.getByText('媒体库', { exact: true }).count(), 0)
             assert.equal(await page.locator('main').getByText(libraryName, { exact: true }).count(), 0)
             await checkLibraryToolbar({ page, width, height, theme, id })
+            const first = page.locator('[data-video-card]').first()
+            await first.hover()
+            await first.getByRole('button', { name: '播放 FIX-001', exact: true }).click()
+            await page.waitForFunction(() => window.fixtureCalls.some(({ name, args }) =>
+              name === 'player.play' && args[0] === 3 && args[1] === 1 && args[2] === 'card'))
             const more = page.getByRole('button', { name: 'FIX-001 功能菜单', exact: true })
             await more.press('Enter')
             const addToList = page.getByRole('menuitem', { name: '加入清单', exact: true })
@@ -399,19 +404,37 @@ try {
             await picker.waitFor({ state: 'hidden' })
             assert.ok(await more.evaluate(el => el === document.activeElement), `${id}: closing the picker restores the card menu trigger`)
           }
-          if (surface.name === 'actresses' && theme.startsWith('glass-')) {
+          if (surface.name === 'actresses') {
             const header = page.getByRole('group', { name: surface.toolbar, exact: true })
             const filter = header.getByRole('button', { name: '筛选', exact: true })
             await input.press('Tab')
             assert.ok(await filter.evaluate(el => el === document.activeElement), `${id}: search leads into the joined filter`)
             await filter.press('Enter')
-            const dialog = header.getByRole('dialog', { name: '筛选' })
+            const dialog = page.getByRole('dialog', { name: '筛选演员' })
             await dialog.waitFor()
-            const [panel, bounds] = await Promise.all([dialog.boundingBox(), header.boundingBox()])
-            assert.ok(panel.x >= bounds.x && panel.x + panel.width <= bounds.x + bounds.width, `${id}: filter fits the header`)
-            await dialog.getByRole('button', { name: '完成' }).press('Escape')
+            const panel = await dialog.boundingBox()
+            assert.ok(Math.abs(panel.x * 2 + panel.width - width) < 2, `${id}: filter is centered`)
+            await dialog.getByRole('button', { name: '年龄预设范围' }).click()
+            await page.getByRole('option', { name: '25–29岁', exact: true }).click()
+            const waitAge = max => page.waitForFunction(expected => window.fixtureCalls.some(({ name, args }) =>
+              name === 'actresses.listPage' && args[0]?.filters?.age?.max === expected), max)
+            await waitAge(29)
+            assert.equal(await dialog.getByLabel('年龄下限').inputValue(), '25')
+            assert.equal(await dialog.getByLabel('年龄上限').inputValue(), '29')
+            await dialog.getByLabel('年龄上限').fill('31')
+            await waitAge(31)
+            await dialog.getByLabel('作品数下限').fill('0')
+            await dialog.getByRole('group', { name: '血型' }).getByRole('button', { name: 'A', exact: true }).click()
+            await page.waitForFunction(() => window.fixtureCalls.some(({ name, args }) =>
+              name === 'actresses.listPage' && args[0]?.filters?.age?.max === 31 && args[0].filters.works?.min === 0 && args[0].filters.blood?.includes('A')))
+            await page.screenshot({ path: path.join(output, `${id}-filters.png`) })
+            await dialog.getByRole('button', { name: '重置' }).click()
+            await dialog.getByRole('button', { name: '查看结果' }).press('Escape')
             await dialog.waitFor({ state: 'hidden' })
             assert.ok(await filter.evaluate(el => el === document.activeElement), `${id}: dismissal restores focus`)
+          }
+          if (surface.name === 'actresses' && theme.startsWith('glass-')) {
+            const header = page.getByRole('group', { name: surface.toolbar, exact: true })
             const gender = header.getByRole('group', { name: '性别筛选' }).getByRole('button', { pressed: true })
             const sort = header.getByRole('group', { name: '排序字段' }).getByRole('button', { pressed: true })
             assert.equal(await gender.evaluate(el => getComputedStyle(el, '::before').backgroundColor),

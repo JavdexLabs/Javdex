@@ -558,3 +558,41 @@ describe('PlayerService', () => {
     })
   })
 })
+
+for (const mode of ['local', 'remote'] as const) {
+  it(`limits ${mode} card play to video sources and preserves the default player`, async () => {
+    let primary = resource()
+    const played: number[] = []
+    const outside: string[] = []
+    let started = 0
+    const service = createPlayerService({
+      getMediaLibrary: () => ({ status: 'active' }) as never,
+      getVideoById: () => ({ id: 7 }) as never,
+      getPrimaryVideoResource: () => primary,
+      catalog: mode === 'remote' ? { mode, queries: {
+        getVideo: async () => ({ resources: [primary] }), getResource: async () => primary
+      } } as never : undefined,
+      readPlayerPreference: async () => 'builtin',
+      openBuiltin: async target => { played.push(target.resourceId); return { ok: true } },
+      openExternal: async url => { outside.push(url) },
+      externalStarted: async () => { started++ }
+    })
+    for (const record of [resource({ kind: 'magnet' }), resource({ kind: 'ed2k' }), resource({ kind: 'web' }),
+      resource({ part_number: 2 }), resource({ is_missing: 1 })]) {
+      primary = record
+      assert.equal((await service.playVideo(1, 7, 'card')).chooseResource, true)
+    }
+    assert.deepEqual(played, [])
+    assert.deepEqual(outside, [])
+    assert.equal(started, 0)
+    for (const record of [resource(), resource({ id: 4, kind: 'web', strm_source_path: 'a.strm' }), resource({ id: 5, kind: 'local' })]) {
+      primary = record
+      assert.equal((await service.playVideo(1, 7, 'card')).ok, true)
+    }
+    assert.deepEqual(played, [3, 4, 5])
+    primary = resource({ kind: 'web' })
+    await service.playVideo(1, 7)
+    assert.deepEqual(outside, [primary.locator])
+    assert.equal(started, 1)
+  })
+}

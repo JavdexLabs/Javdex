@@ -825,6 +825,9 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
               <FilterTrigger ref={filterBtnRef} open={filterOpen} active={hasAppliedFilters}
                 joined={groupedToolbar} disabled={selectionMode} onClick={() => setFilterOpen((open) => !open)} />
               <LibraryFilterPopover
+                libraryId={libraryId}
+                total={knownTotal}
+                failed={Boolean(catalogWindow.error)}
                 personal={library?.productionType === 'personal'}
                 open={filterOpen && surfaceMode === 'active' && !detailOpen}
                 onClose={() => setFilterOpen(false)}

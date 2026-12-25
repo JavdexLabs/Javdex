@@ -1,3 +1,5 @@
+import { actressFiltersSchema, femaleProfileField, type ActressFilters, type ActressRange } from '@shared/actressFilters'
+import { NATIONALITY_OPTIONS, ZODIAC_OPTIONS } from '@shared/actressProfileOptions'
 import { listActressGalleryPage } from './actressGalleryPageRepo'
 import type { ActressProfile } from '@shared/actressTypes'
 import type { ActressMetadata } from '@shared/actressTypes'
@@ -319,11 +321,57 @@ export function listIncompleteProfileActresses(
   })
 }
 
+// These predicates must run before ordering and pagination, including for avatar snapshots.
+function appendProfileFilters(filters: ActressFilters, conditions: string[], params: unknown[]) {
+  const range = (value: ActressRange | undefined, expression: string) => {
+    if (value?.min != null && value.max != null) {
+      conditions.push(`(${expression}) BETWEEN ? AND ?`)
+      params.push(value.min, value.max)
+    } else if (value?.min != null || value?.max != null) {
+      conditions.push(`(${expression}) ${value.min != null ? '>=' : '<='} ?`)
+      params.push(value.min ?? value.max)
+    }
+  }
+  const multi = (values: string[] | undefined, column: string, labels?: { value: string; label: string }[]) => {
+    if (!values?.length) return
+    const aliases = labels?.filter(option => values.includes(option.value)).map(option => option.label) ?? []
+    conditions.push(`trim(${column}) COLLATE NOCASE IN (SELECT value FROM json_each(?))`)
+    params.push(JSON.stringify([...values, ...aliases]))
+  }
+  range(filters.age, `CASE WHEN date(a.birth_date, '+0 days') = a.birth_date
+    AND a.birth_date BETWEEN '0001-01-01' AND date('now','localtime') THEN
+    CAST(strftime('%Y','now','localtime') AS INTEGER) - CAST(substr(a.birth_date,1,4) AS INTEGER)
+    - (strftime('%m-%d','now','localtime') < substr(a.birth_date,6)) END`)
+  range(filters.debutYear, `CASE WHEN a.debut_date GLOB '[1-9][0-9][0-9][0-9]*'
+    THEN CAST(substr(a.debut_date,1,4) AS INTEGER) END`)
+  range(filters.height, 'a.height_cm')
+  range(filters.bust, 'a.bust_cm')
+  range(filters.waist, 'a.waist_cm')
+  range(filters.hip, 'a.hip_cm')
+  if (filters.bust || filters.waist || filters.hip || filters.cup?.length) conditions.push("a.gender = 'female'")
+  range(filters.gallery, 'SELECT COUNT(*) FROM actress_gallery_assets ag WHERE ag.actress_id=a.id')
+  range(filters.works, `SELECT COUNT(*) FROM video_actress va WHERE va.actress_id=a.id AND EXISTS (
+    SELECT 1 FROM library_video_memberships m JOIN media_libraries l ON l.id=m.library_id
+    WHERE m.video_id=va.video_id AND m.is_hidden=0 AND l.status='active')`)
+  multi(filters.blood, 'a.blood_type')
+  multi(filters.nationality, 'a.nationality', NATIONALITY_OPTIONS)
+  multi(filters.zodiac, 'a.zodiac', ZODIAC_OPTIONS)
+  multi(filters.cup, 'a.cup_size')
+  if (filters.missing?.length) {
+    const missing = filters.missing.map(field => {
+      const clause = actressMissingFieldCondition(field)
+      return femaleProfileField(field) ? `(a.gender='female' AND ${clause})` : clause
+    })
+    conditions.push(`(${missing.join(' OR ')})`)
+  }
+}
+
 function buildActressListWhere(
   search: string | undefined,
   gender: ActressGenderFilter,
   status: ActressListStatusFilter,
-  actressIds?: number[]
+  actressIds?: number[],
+  filters?: ActressFilters
 ): { sql: string; params: unknown[] } {
   const conditions: string[] = []
   const params: unknown[] = []
@@ -337,6 +385,7 @@ function buildActressListWhere(
     params.push(gender)
   }
   pushScrapeStatusCondition(conditions, params, status)
+  if (filters) appendProfileFilters(filters, conditions, params)
   if (actressIds) {
     const ids = [...new Set(actressIds.filter((id) => Number.isInteger(id) && id > 0))]
     conditions.push(ids.length > 0 ? 'a.id IN (SELECT value FROM json_each(?))' : '0 = 1')
@@ -354,10 +403,11 @@ function queryActressListRows(
   status: ActressListStatusFilter = 'all',
   limit?: number,
   offset = 0,
-  actressIds?: number[]
+  actressIds?: number[],
+  filters?: ActressFilters
 ): ActressListItem[] {
   const db = getDb()
-  const { sql: where, params } = buildActressListWhere(search, gender, status, actressIds)
+  const { sql: where, params } = buildActressListWhere(search, gender, status, actressIds, filters)
   const orderBy = buildActressListOrderBy(sortBy, sortDir)
   const pagination = limit == null ? '' : 'LIMIT ? OFFSET ?'
   const queryParams = limit == null ? params : [...params, limit, offset]
@@ -455,10 +505,11 @@ function buildActressListOrderBy(sortBy: ActressListSortBy, sortDir: SortDir): s
 function countActressListStatuses(
   search: string | undefined,
   gender: ActressGenderFilter,
-  actressIds?: number[]
+  actressIds?: number[],
+  filters?: ActressFilters
 ): ActressListStatusCounts {
   const db = getDb()
-  const { sql: where, params } = buildActressListWhere(search, gender, 'all', actressIds)
+  const { sql: where, params } = buildActressListWhere(search, gender, 'all', actressIds, filters)
   const rows = db
     .prepare(
       `SELECT a.scraped_status AS status, COUNT(*) AS n
@@ -474,20 +525,6 @@ function countActressListStatuses(
     counts.all += row.n
   }
   return counts
-}
-
-function countActressListRows(
-  search: string | undefined,
-  gender: ActressGenderFilter,
-  status: ActressListStatusFilter,
-  actressIds?: number[]
-): number {
-  const db = getDb()
-  const { sql: where, params } = buildActressListWhere(search, gender, status, actressIds)
-  const row = db
-    .prepare(`SELECT COUNT(*) AS n FROM actresses a ${where}`)
-    .get(...params) as { n: number }
-  return row.n
 }
 
 /** Actress list read contract: filtered rows plus the status counts the toolbar shows. */
@@ -512,6 +549,7 @@ function readActressPage(query: ActressListQuery): ActressListPage {
     ? undefined
     : Math.max(1, Math.min(1000, Math.trunc(query.limit)))
 
+  const filters = query.filters && actressFiltersSchema.parse(query.filters)
   const actresses = queryActressListRows(
     query.search,
     gender,
@@ -520,14 +558,11 @@ function readActressPage(query: ActressListQuery): ActressListPage {
     status,
     limit,
     offset,
-    actressIds
+    actressIds,
+    filters
   )
-  const total = countActressListRows(query.search, gender, status, actressIds)
-  return {
-    items: actresses,
-    total,
-    statusCounts: countActressListStatuses(query.search, gender, actressIds)
-  }
+  const statusCounts = countActressListStatuses(query.search, gender, actressIds, filters)
+  return { items: actresses, total: statusCounts[status], statusCounts }
 }
 
 /** Fill missing width/height for gallery assets by probing stored local files. */

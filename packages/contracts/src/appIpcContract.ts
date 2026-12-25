@@ -445,7 +445,7 @@ export interface AppIpcContract {
   }
 
   [IPC.PLAYER_PLAY]: {
-    args: [libraryId: number, videoId: number]
+    args: [libraryId: number, videoId: number, source?: 'card']
     result: PlayResult
   }
   [IPC.PLAYBACK_AVAILABILITY]: { args: []; result: import('./desktop/playback').PlaybackAvailability }

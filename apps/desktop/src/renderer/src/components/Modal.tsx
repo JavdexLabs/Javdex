@@ -31,6 +31,7 @@ interface Props {
   closeDisabled?: boolean
   hideCancel?: boolean
   hideActions?: boolean
+  showClose?: boolean
   onConfirm?: () => void | Promise<unknown>
   onCancel: () => void
   actions?: ReactNode
@@ -60,6 +61,7 @@ export default function Modal({
   closeDisabled = false,
   hideCancel,
   hideActions,
+  showClose,
   onConfirm,
   onCancel,
   actions,
@@ -125,7 +127,7 @@ export default function Modal({
     .join(' ')
 
   const showDefaultActions = !hideActions && !actions && onConfirm
-  const showCloseButton = hideActions && dismissible
+  const showCloseButton = (showClose || hideActions) && dismissible
 
   const content = (
     <InteractionLayerOwner.Provider value={layer.owner}>

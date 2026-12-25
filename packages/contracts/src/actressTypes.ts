@@ -112,6 +112,7 @@ export const ACTRESS_STATUS_FILTER_LABELS: Record<ActressListStatusFilter, strin
 }
 
 export interface ActressListQuery {
+  filters?: import('./actressFilters').ActressFilters
   search?: string
   gender?: ActressGenderFilter
   status?: ActressListStatusFilter

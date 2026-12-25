@@ -156,7 +156,26 @@ export async function checkLibraryToolbar({ page, width, height, theme, id }) {
   await page.evaluate(() => window.fixtureRefreshLibrary('ready'))
   await count.getByText('刷新失败').waitFor({ state: 'hidden' })
   await filter.press('Enter')
-  const dialog = page.getByRole('dialog', { name: '筛选', exact: true })
+  const dialog = page.getByRole('dialog', { name: '筛选影片', exact: true })
+  const cloud = dialog.getByRole('listbox', { name: '标签', exact: true })
+  await cloud.getByRole('option').first().waitFor()
+  await cloud.locator('[data-tag-id="1"]').click()
+  await page.waitForFunction(() => window.fixtureCalls.some(({ name, args }) =>
+    name === 'tags.filterOptions' && args[0].libraryId === 3))
+  if (width === 1440) {
+    for (const id of [200, 300, 400, 420]) {
+      await cloud.evaluate(el => { el.scrollTop = el.scrollHeight })
+      await cloud.locator('[data-tag-id="' + id + '"]').waitFor()
+    }
+    assert.ok(await cloud.getByRole('option').count() <= 300)
+    await cloud.evaluate(el => { el.scrollTop = 0 })
+    await cloud.locator('[data-tag-id="101"]').waitFor()
+  }
+  await dialog.getByLabel('搜索标签').fill('标签 42')
+  await cloud.getByRole('option').first().waitFor()
+  await page.waitForFunction(() => window.fixtureCalls.some(({ name, args }) =>
+    name === 'tags.filterOptions' && args[0].search === '标签 42'))
+  await dialog.getByRole('button', { name: '标签 1 ×', exact: true }).click()
   const choose = async (name, options, choice) => {
     await dialog.getByRole('button', { name, exact: true }).click()
     const menu = page.locator('[data-select-control-menu]')
@@ -168,7 +187,7 @@ export async function checkLibraryToolbar({ page, width, height, theme, id }) {
   await choose('版本', ['原版', '流出', '破解无码'], '破解无码')
   await page.waitForFunction(() => window.fixtureCalls.some(({ name, args }) =>
     name === 'videos.list' && args[1]?.censorship === 'censored' && args[1]?.edition === 'decensored'))
-  await dialog.getByRole('button', { name: '完成' }).click()
+  await dialog.getByRole('button', { name: '查看结果' }).click()
   await button('类型 有码').click()
   await button('类型 有码').waitFor({ state: 'hidden' })
   await button('版本 破解无码').waitFor()
@@ -181,7 +200,7 @@ export async function checkLibraryToolbar({ page, width, height, theme, id }) {
       /linear-gradient\(45deg.*linear-gradient\(135deg/, `${id}: filter select arrow`)
     await status.click()
     await page.getByRole('option', { name: '未刮削', exact: true }).click()
-    const chip = header.getByRole('status').getByText('未刮削', { exact: true })
+    const chip = page.locator('[aria-label="媒体库工具栏"]').getByText('未刮削', { exact: true })
     await chip.waitFor()
     await dialog.getByRole('button', { name: '重置' }).click()
     await chip.waitFor({ state: 'hidden' })
@@ -193,14 +212,13 @@ export async function checkLibraryToolbar({ page, width, height, theme, id }) {
   }
   await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
   const box = await dialog.boundingBox()
-  const frame = await header.boundingBox()
-  assert.ok(box.x >= frame.x && box.x + box.width <= frame.x + frame.width, 'filter stays within the workspace')
+  assert.ok(Math.abs(box.x * 2 + box.width - width) < 2, 'filter is centered in the window')
   assert.ok(box.y + box.height <= height, 'filter actions stay on screen')
-  const done = dialog.getByRole('button', { name: '完成' })
+  const done = dialog.getByRole('button', { name: '查看结果' })
   await dialog.getByPlaceholder('输入系列前缀').fill('FIX')
-  await header.getByText('系列 FIX', { exact: true }).waitFor()
+  await page.getByText('系列 FIX', { exact: true }).waitFor()
   await dialog.getByRole('button', { name: '重置' }).click()
-  await header.getByText('系列 FIX', { exact: true }).waitFor({ state: 'hidden' })
+  await page.getByText('系列 FIX', { exact: true }).waitFor({ state: 'hidden' })
   await done.focus()
   await page.keyboard.press('Escape')
   assert.ok(await filter.evaluate(el => el === document.activeElement))

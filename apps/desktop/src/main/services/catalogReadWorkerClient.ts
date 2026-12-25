@@ -88,13 +88,14 @@ function abortError(): Error {
   return error
 }
 
-function normalize(query: TagOptionsQuery): Required<TagOptionsQuery> {
-  const { search = '', limit = 100, offset = 0 } = query
+function normalize(query: TagOptionsQuery) {
+  const { search = '', limit = 100, offset = 0, libraryId } = query
   if (typeof search !== 'string' || search.length > 500
     || !Number.isSafeInteger(limit) || limit < 1 || limit > 100
+    || (libraryId !== undefined && (!Number.isSafeInteger(libraryId) || libraryId < 1))
     || !Number.isSafeInteger(offset) || offset < 0) throw new Error('Invalid tag options query')
   // Keep original casing in the payload: lowercasing can expand a valid 500-unit query.
-  return { search: search.trim(), limit, offset }
+  return { search: search.trim(), limit, offset, ...(libraryId == null ? {} : { libraryId }) }
 }
 
 /** One worker, one executing query, at most 32 accepted subscribers (including coalesced reads). */
@@ -172,7 +173,7 @@ export class CatalogReadWorkerClient {
   read(query: TagOptionsQuery, signal?: AbortSignal): Promise<TagFilterOptionsPage> {
     try {
       const normalized = normalize(query)
-      return this.enqueue({ query: normalized }, ['tag-options', normalized.search.toLowerCase(), normalized.limit, normalized.offset], signal) as Promise<TagFilterOptionsPage>
+      return this.enqueue({ query: normalized }, ['tag-options', normalized.libraryId, normalized.search.toLowerCase(), normalized.limit, normalized.offset], signal) as Promise<TagFilterOptionsPage>
     } catch (error) { return Promise.reject(error) }
   }
 

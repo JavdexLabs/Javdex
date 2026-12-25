@@ -10,6 +10,7 @@ import { insertTestVideoWithFile } from '@library/db/testVideoFixtures'
 import { ensureCatalogIdentity } from '@library/catalog/catalogIdentity'
 import { readActressAggregateVersion, readVideoAggregateVersion } from '@library/catalog/catalogAggregateVersion'
 import { targetListRequestDigest } from '@library/catalog/catalogTargetLists'
+import { MANAGE_OPERATION_INPUTS } from '@shared/manage/inputs'
 import { isStructuredError } from '@shared/protocol/errors'
 import type { ExpectedVersions } from '@shared/protocol/versions'
 import { dispatchCatalogManage } from './manageCatalogHandlers'
@@ -49,6 +50,34 @@ describe('C1-C7 catalog manage handlers', () => {
   afterEach(() => {
     closeDatabase()
     for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true })
+  })
+
+  it('preserves library scope, actor filters and personal disc preferences in manage requests', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-c1c7-filters-'))
+    roots.push(root)
+    const db = initDatabaseAtPath(path.join(root, 'catalog.db'))
+    db.exec(`INSERT INTO media_libraries(id,name,position) VALUES(2,'Other',1);
+      INSERT INTO actresses(id,main_name,gender,blood_type) VALUES(1,'One','female','A'),(2,'Two','female','O');
+      INSERT INTO videos(id,code) VALUES(1,'TEST-001');
+      INSERT INTO library_video_memberships(library_id,video_id,added_at,discovery_key) VALUES(1,1,'2026',1);
+      INSERT INTO video_actress(video_id,actress_id) VALUES(1,1);
+      INSERT INTO tags(id,name) VALUES(1,'Travel');
+      INSERT INTO video_tag(video_id,tag_id,origin) VALUES(1,1,'manual')`)
+    const tags = (libraryId: number) => dispatch('tags.filterOptions',
+      MANAGE_OPERATION_INPUTS['tags.filterOptions'].parse({ libraryId, offset: 0, limit: 100 }))
+    assert.deepEqual(tags(1), { items: [{ id: 1, label: 'Travel', video_count: 1 }], hasMore: false })
+    assert.deepEqual(tags(2), { items: [], hasMore: false })
+    const actors = MANAGE_OPERATION_INPUTS['actresses.listPage'].parse({
+      filters: { works: { max: 0 }, blood: ['A', 'O'] }, limit: 10, offset: 0
+    })
+    const page = dispatch('actresses.listPage', actors) as { total: number; items: { id: number }[] }
+    assert.equal(page.total, 1)
+    assert.equal(page.items[0].id, 2)
+    const config = { autoDetectPersonalDiscs: false }
+    assert.deepEqual(MANAGE_OPERATION_INPUTS['libraries.create'].parse({
+      name: 'Personal', productionType: 'personal', config
+    }).config, config)
+    assert.deepEqual(MANAGE_OPERATION_INPUTS['libraries.updateConfig'].parse({ libraryId: 1, patch: config }).patch, config)
   })
 
   it('counts without writes and resolves fillEmpty using authoritative avatar availability', () => {

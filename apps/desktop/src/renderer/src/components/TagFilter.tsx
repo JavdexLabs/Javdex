@@ -16,6 +16,7 @@ interface TagItem {
 }
 
 interface Props {
+  libraryId?: number
   selected: number[]
   onChange: (ids: number[]) => void
   /** When false, selected tags only appear in the parent applied-filters bar. */
@@ -26,6 +27,7 @@ interface Props {
 
 function TagChipCloud({
   items,
+  offset,
   selected,
   disabled,
   loading,
@@ -35,6 +37,7 @@ function TagChipCloud({
   onToggle,
   onNeedRange
 }: {
+  offset: number
   items: TagItem[]
   selected: number[]
   disabled: (id: number) => boolean
@@ -46,22 +49,42 @@ function TagChipCloud({
   onNeedRange: (start: number, end: number) => void
 }): JSX.Element {
   const cloudRef = useRef<HTMLDivElement>(null)
-  const onScroll = (event: { currentTarget: { scrollTop: number; clientHeight: number; scrollHeight: number } }): void => {
-    const { scrollTop, clientHeight, scrollHeight } = event.currentTarget
-    const overflow = scrollHeight > clientHeight + 8
-    if (scrollTop <= 24) onNeedRange(0, 20)
-    if (overflow && scrollTop + clientHeight >= scrollHeight - 32) {
-      onNeedRange(Math.max(items.length, 1) - 1, items.length + 99)
+  const anchor = useRef<{ tag: HTMLElement; top: number } | null>(null)
+  const end = offset + items.length
+  const onScroll = (event: React.UIEvent<HTMLDivElement>): void => {
+    const cloud = event.currentTarget
+    const { scrollTop, clientHeight, scrollHeight } = cloud
+    const previous = offset > 0 && scrollTop <= 24
+    const next = hasMore && scrollHeight > clientHeight + 8 && scrollTop + clientHeight >= scrollHeight - 32
+    if ((!previous && !next) || error) return
+    // Keep one visible chip fixed when the three-page window drops or prepends a page.
+    if (cloudRef.current) {
+      const top = cloud.getBoundingClientRect().top
+      const tag = Array.from(cloud.querySelectorAll<HTMLElement>('[data-tag-id]'))
+        .find(el => el.getBoundingClientRect().bottom > top)
+      anchor.current = tag ? { tag, top: tag.getBoundingClientRect().top - top } : null
     }
+    if (previous) onNeedRange(offset - 100, offset + 199)
+    else onNeedRange(Math.max(0, end - 200), end + 99)
   }
+
+  useLayoutEffect(() => {
+    const cloud = cloudRef.current
+    const saved = anchor.current
+    if (!cloud || !saved) return
+    anchor.current = null
+    if (saved.tag.isConnected) {
+      cloud.scrollTop += saved.tag.getBoundingClientRect().top - cloud.getBoundingClientRect().top - saved.top
+    }
+  }, [offset])
 
   useLayoutEffect(() => {
     const cloud = cloudRef.current
     if (!cloud || loading || error || !hasMore || items.length === 0 || items.length >= 300) return
     if (cloud.scrollHeight <= cloud.clientHeight + 8) {
-      onNeedRange(Math.max(items.length, 1) - 1, items.length + 99)
+      onNeedRange(Math.max(0, end - 200), end + 99)
     }
-  }, [items.length, hasMore, loading, error, onNeedRange])
+  }, [items.length, end, hasMore, loading, error, onNeedRange])
 
   return (
     <>
@@ -99,6 +122,7 @@ function TagChipCloud({
  * Multi-select tag filter. Selecting multiple tags filters videos that contain ALL selected tags.
  */
 export default function TagFilter({
+  libraryId,
   selected,
   onChange,
   showInlineChips = true,
@@ -111,7 +135,7 @@ export default function TagFilter({
   const isCompact = variant === 'popover'
 
   const debouncedSearch = useDebounce(search.trim(), 250)
-  const page = useTagFilterOptions(isCompact || open, debouncedSearch)
+  const page = useTagFilterOptions(isCompact || open, debouncedSearch, libraryId)
   const byId = useTagLabels(selected, showInlineChips)
 
   useEffect(() => {
@@ -168,8 +192,13 @@ export default function TagFilter({
     return (
       <div className={`${styles.filter} ${styles.filterCompact}`}>
         {searchField}
-        {hint}
+        {selected.length >= 100 && hint}
+        {showInlineChips && selected.length > 0 && (
+          <div className={styles.selected} aria-label="已选标签">{chips}</div>
+        )}
         <TagChipCloud
+          key={JSON.stringify([libraryId, debouncedSearch])}
+          offset={page.page?.offset ?? 0}
           items={page.items}
           selected={selected}
           disabled={atLimit}

@@ -1,3 +1,4 @@
+import { clearProfileFilters, maleProfilePatch, profileChips, readActressFilters } from '../listView/actressFilters'
 import FilterTrigger from '../components/FilterTrigger'
 import { SegmentedControl, SegmentedOption } from '../components/SegmentedControl'
 import PageHeader from '../components/PageHeader'
@@ -120,6 +121,7 @@ export default function ActressesPage(): JSX.Element {
   }, [debouncedQ, urlQ, setSearchParams, location.state])
 
   const genderFilter = parseGender(searchParams.get(LIST_PARAM.gender))
+  const profile = useMemo(() => readActressFilters(searchParams, genderFilter), [searchParams, genderFilter])
   const statusFilter = parseActressStatus(searchParams.get(LIST_PARAM.status))
   const avatarFilter = parseActressAvatar(searchParams.get(LIST_PARAM.avatar))
   const faceFilterAvailable = desktopSession.mode !== 'remote'
@@ -163,6 +165,7 @@ export default function ActressesPage(): JSX.Element {
         search: debouncedQ.trim(),
         gender: genderFilter,
         status: statusFilter,
+        ...(Object.keys(profile).length ? { filters: profile } : {}),
         avatar: faceFilterAvailable && avatarFilter === 'without-face' ? 'all' as const : avatarFilter,
         sortBy,
         sortDir,
@@ -176,6 +179,7 @@ export default function ActressesPage(): JSX.Element {
       faceScan.cache,
       faceScan.manifest,
       genderFilter,
+      profile,
       sortBy,
       sortDir,
       statusFilter
@@ -388,10 +392,12 @@ export default function ActressesPage(): JSX.Element {
     genderFilter !== ACTRESS_LIST_DEFAULTS.gender ||
     hasStatusFilter ||
     hasAvatarFilter ||
+    Object.keys(profile).length > 0 ||
     hasNonDefaultSort
   const resetFilters = (): void => {
     forgetPrimaryListLocation(ROUTE_PATH.actresses)
     patchParams({
+      ...clearProfileFilters,
       [LIST_PARAM.gender]: null,
       [LIST_PARAM.status]: null,
       [LIST_PARAM.avatar]: null,
@@ -399,7 +405,7 @@ export default function ActressesPage(): JSX.Element {
       [LIST_PARAM.dir]: null
     })
   }
-  const appliedFilters: AppliedFilterItem[] = []
+  const appliedFilters: AppliedFilterItem[] = profileChips(profile, patchParams)
   if (hasStatusFilter) {
     appliedFilters.push({
       key: 'status',
@@ -492,6 +498,11 @@ export default function ActressesPage(): JSX.Element {
                 <ActressFilterPopover
                   open={filterOpen && !detailOpen && !selectionMode}
                   anchorRef={filterBtnRef}
+                  total={listQuery.knownTotal}
+                  failed={Boolean(listQuery.error)}
+                  gender={genderFilter}
+                  filters={profile}
+                  onFilter={patchParams}
                   showFaceFilter={faceFilterAvailable}
                   state={{ status: statusFilter, avatar: avatarFilter }}
                   onChange={(patch: Partial<ActressFilterState>) => {
@@ -533,7 +544,7 @@ export default function ActressesPage(): JSX.Element {
                 <SegmentedOption
                   type="button"
                   selected={genderFilter === 'male'}
-                  onClick={() => patchParams({ [LIST_PARAM.gender]: 'male' })}
+                  onClick={() => patchParams({ [LIST_PARAM.gender]: 'male', ...maleProfilePatch(profile) })}
                 >
                   男
                 </SegmentedOption>

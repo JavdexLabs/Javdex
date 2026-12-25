@@ -18,6 +18,7 @@ export interface TagLabel {
 }
 
 export interface TagOptionsQuery {
+  libraryId?: number
   search?: string
   offset?: number
   limit?: number

@@ -63,6 +63,8 @@
 
 媒体库用 `censorship` 保存原片类型，`edition` 保存版本，`playback` 保存播放特征。三项各自缺省为全部。旧链接中由 `playback` 指定的原片类型或版本自动转到对应参数，已有的独立参数优先。个人拍摄库忽略原片类型和版本。
 
+演员页通过 `listView/actressFilters.ts` 读写演员资料筛选。范围使用 `min-max`，允许单侧为空，保留零值。多选使用逗号分隔的字段值。规范化后的条件参与查询和滚动位置标识。切换到男性时移除罩杯、三围及对应的缺失项。
+
 首页和全局搜索的影片详情路径不含媒体库 ID，因此用 detail-only `lib` query 保存本次打开时选中的资源作用域。`lib` 不改变列表结果，返回列表前必须移除；`/libraries/:libraryId/...` 由 pathname 持有作用域，不应保留冗余 `lib`。全局搜索的 `libraries` query 则是可共享的结果集筛选。
 
 待确认收件箱把队列筛选和当前选中项也放在 URL：`type` 是领域筛选（`all`/`scan`/`scrape`/`actress`），`item` 是 `domain:id` 形式的选中项。两者由 `pendingRoutes.ts` 统一构造与解析，页面不拼接 key。

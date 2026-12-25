@@ -398,6 +398,7 @@ export interface AssetCryptoProgress {
 
 export interface PlayResult {
   ok: boolean
+  chooseResource?: boolean
   /** True when the file no longer exists on disk. */
   fileMissing?: boolean
   error?: string

@@ -1,12 +1,12 @@
-import { useEffect, useRef, type RefObject } from 'react'
 import type { VideoPendingScrapeFilter, VideoQuery, VideoResourceFilter } from '@shared/videoTypes'
 import type { ScrapedStatus } from '@shared/commonTypes'
-import { InteractionLayerOwner, useInteractionLayer } from '../interaction/useInteractionLayer'
+import CatalogFilterDialog, { type FilterDialogProps } from './CatalogFilterDialog'
+import layout from './CatalogFilterDialog.module.css'
 import { libraryPlaybackFields, playbackFilterLabels } from '../listView/listQueryParams'
 import SelectControl from './SelectControl'
 import TextInput from './TextInput'
 import TagFilter from './TagFilter'
-import FilterPanelContent, { FilterPanelShell, FilterFields, FilterField, FilterFieldLabel } from './FilterPanelContent'
+import { FilterField } from './FilterPanelContent'
 import VideoResourceFilterFieldset from './VideoResourceFilterFieldset'
 import styles from './LibraryFilterPopover.module.css'
 
@@ -24,52 +24,21 @@ export interface LibraryFilterState {
   resourceKinds: VideoResourceFilter[]
 }
 
-interface Props {
+interface Props extends FilterDialogProps {
   personal?: boolean
-  open: boolean
-  onClose: () => void
+  libraryId?: number
   years: number[]
   state: LibraryFilterState
   onChange: (patch: Partial<LibraryFilterState>) => void
-  onReset: () => void
-  anchorRef: RefObject<HTMLElement | null>
 }
 
-/** Popover panel for library filters (Radarr / Jellyfin-style). */
 export default function LibraryFilterPopover({
-  personal,
-  open,
-  onClose,
-  years,
-  state,
-  onChange,
-  onReset,
-  anchorRef
+  personal, libraryId, open, years, state, onChange, ...dialog
 }: Props): JSX.Element | null {
-  const panelRef = useRef<HTMLDivElement>(null)
-  const layer = useInteractionLayer({ enabled: open, rootRef: panelRef, anchorRef, onDismiss: onClose })
-
-  useEffect(() => {
-    if (!open) return
-    const onDoc = (e: MouseEvent): void => {
-      const t = e.target as Node
-      if (!layer.isTop() || layer.contains(t)) return
-      onClose()
-    }
-    const timer = window.setTimeout(() => document.addEventListener('mousedown', onDoc), 0)
-    return () => {
-      window.clearTimeout(timer)
-      document.removeEventListener('mousedown', onDoc)
-    }
-  }, [open, onClose, layer])
-
   if (!open) return null
-
   return (
-    <InteractionLayerOwner.Provider value={layer.owner}>
-    <FilterPanelShell panelRef={panelRef} role="dialog" aria-label="筛选">
-      <FilterPanelContent onReset={onReset} onClose={onClose}>
-      <FilterFields>
+    <CatalogFilterDialog {...dialog} title="筛选影片" unit="部影片">
+      <div className={styles.fields}>
         {libraryPlaybackFields.map(({ key, label, options }) => {
           if (personal && key !== 'playback') return null
           return (
@@ -133,7 +102,7 @@ export default function LibraryFilterPopover({
           </SelectControl>
         </FilterField>
 
-        <FilterField label="番号系列" wide>
+        <FilterField label="番号系列">
           <TextInput
             variant="filter"
             placeholder="输入系列前缀"
@@ -142,29 +111,27 @@ export default function LibraryFilterPopover({
           />
         </FilterField>
         </>}
-      </FilterFields>
+      </div>
 
-      <VideoResourceFilterFieldset
+      <VideoResourceFilterFieldset expanded
         value={state.resourceKinds}
         onChange={(resourceKinds) => onChange({ resourceKinds })}
       />
 
       <div className={styles.tags}>
         <div className={styles.tagsHeader}>
-          <FilterFieldLabel>标签</FilterFieldLabel>
-          <span className={styles.tagsHint} title="所选标签须同时包含">
-            须同时包含
+          <span className={layout.caption}>标签{state.tagIds.length > 0 && ` · 已选 ${state.tagIds.length}`}</span>
+          <span className={styles.tagsHint}>
+            同时包含所选标签
           </span>
         </div>
         <TagFilter
           selected={state.tagIds}
           onChange={(tagIds) => onChange({ tagIds })}
-          showInlineChips={false}
+          libraryId={libraryId}
           variant="popover"
         />
       </div>
-      </FilterPanelContent>
-    </FilterPanelShell>
-    </InteractionLayerOwner.Provider>
+    </CatalogFilterDialog>
   )
 }

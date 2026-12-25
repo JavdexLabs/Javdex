@@ -242,6 +242,52 @@
   white-space: nowrap;
 }
 
+.quickPlay {
+  position: absolute;
+  z-index: 2;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: clamp(32px, 30%, 54px);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid var(--border-media-action);
+  border-radius: 50%;
+  color: var(--text-on-media);
+  background: var(--surface-media-action-hover);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 2px 8px var(--shadow-media-base-color), inset 0 1px 0 var(--shadow-media-inset-color);
+  opacity: var(--card-action-opacity, 0);
+  pointer-events: var(--card-action-events, none);
+  cursor: pointer;
+  transition: opacity var(--motion-fast), background-color var(--motion-fast);
+}
+
+.quickPlay > svg {
+  margin-left: 5%;
+}
+
+.quickPlay:hover,
+.quickPlay:focus-visible {
+  background: var(--accent);
+  color: var(--text-on-accent);
+}
+
+.quickPlay:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: 3px;
+}
+
+.quickPlay:active {
+  background: var(--accent-hover);
+}
+
+.quickPlay[aria-busy='true'] {
+  opacity: 0.7;
+  cursor: progress;
+}
+
 .actions {
   position: absolute;
   z-index: 3;

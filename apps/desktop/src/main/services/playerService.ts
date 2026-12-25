@@ -38,7 +38,7 @@ interface PlayerServiceDependencies {
 }
 
 export interface PlayerService {
-  playVideo(libraryId: number, videoId: number): Promise<PlayResult>
+  playVideo(libraryId: number, videoId: number, source?: 'card'): Promise<PlayResult>
   openResource(libraryId: number, resourceId: number, videoId?: number, player?: 'external'): Promise<PlayResult>
   revealVideo(libraryId: number, videoId: number): PlayResult | Promise<PlayResult>
   revealResource(libraryId: number, resourceId: number): PlayResult | Promise<PlayResult>
@@ -223,8 +223,18 @@ export function createPlayerService(
   }
 
   return {
-    async playVideo(libraryId, videoId): Promise<PlayResult> {
+    async playVideo(libraryId, videoId, source): Promise<PlayResult> {
+      const unavailable = (error: string): PlayResult => ({
+        ok: false, error, ...(source === 'card' ? { chooseResource: true } : {})
+      })
       const current = captureOwner()
+      const playDefault = (resource: VideoResource) => {
+        if (source === 'card') {
+          if (resource.is_missing) return unavailable('默认资源已缺失，请选择其他资源')
+          if (!canPlayBuiltinResource(resource)) return unavailable('默认资源不是视频，请在详情页选择资源')
+        }
+        return openPreferred(resource, libraryId, videoId, current)
+      }
       if (catalog?.mode === 'remote') {
         try {
           const detail = (await catalog.queries.getVideo({
@@ -234,8 +244,8 @@ export function createPlayerService(
           const primary =
             detail?.resources?.find((resource) => resource.is_primary === 1)
           if (!current()) return staleResult()
-          if (!primary) return { ok: false, error: '影片没有可打开的资源' }
-          if ((primary.part_number ?? 1) !== 1 || primary.is_missing) return { ok: false, error: '默认版本缺少首盘，请手动选择资源' }
+          if (!primary) return unavailable('影片没有可打开的资源')
+          if ((primary.part_number ?? 1) !== 1 || primary.is_missing) return unavailable('默认版本缺少首盘，请手动选择资源')
           const resource = await catalog.queries.getResource({
             libraryId,
             videoId,
@@ -243,9 +253,9 @@ export function createPlayerService(
           })
           if (!current()) return staleResult()
           if (!resource || resource.id !== primary.id || !resource.is_primary || (resource.part_number ?? 1) !== 1 || resource.is_missing) {
-            return { ok: false, error: '默认版本已变化或首盘不可用，请刷新后手动选择资源' }
+            return unavailable('默认版本已变化或首盘不可用，请刷新后手动选择资源')
           }
-          return openPreferred(resource, libraryId, videoId, current)
+          return playDefault(resource)
         } catch (error) {
           return playError(error, '无法读取远程影片资源')
         }
@@ -254,9 +264,9 @@ export function createPlayerService(
       if (libraryError) return libraryError
       if (!readVideo(videoId)) return { ok: false, error: '视频记录不存在' }
       const resource = readPrimaryResource(libraryId, videoId)
-      if (!resource) return { ok: false, error: '影片没有可打开的资源' }
-      if ((resource.part_number ?? 1) !== 1) return { ok: false, error: '默认版本缺少首盘，请手动选择资源' }
-      return openPreferred(resource, libraryId, videoId, current)
+      if (!resource) return unavailable('影片没有可打开的资源')
+      if ((resource.part_number ?? 1) !== 1) return unavailable('默认版本缺少首盘，请手动选择资源')
+      return playDefault(resource)
     },
     async openResource(libraryId, resourceId, videoId, player): Promise<PlayResult> {
       const current = captureOwner()

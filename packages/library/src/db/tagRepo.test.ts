@@ -288,3 +288,20 @@ describe('tagRepo filter candidates', () => {
     }
   })
 })
+
+it('scopes tag candidates and counts to visible films in the requested library before paging', () => {
+  setupDb()
+  const db = getDb()
+  db.exec(`INSERT INTO media_libraries(id,name,status) VALUES (2,'Second','active');
+    INSERT INTO library_video_memberships(library_id,video_id,added_at,discovery_key) VALUES(2,1,'2026',1);
+    INSERT INTO tags(id,name) VALUES (3,'A'),(4,'Z');
+    INSERT INTO video_tag(video_id,tag_id,origin) VALUES (1,4,'manual')`)
+  assert.deepEqual(listTagFilterOptions({ libraryId: 2, limit: 1 }),
+    { items: [{ id: 1, label: 'Linked', video_count: 1 }], hasMore: true })
+  assert.equal(listTagFilterOptions({ libraryId: 2, search: 'z' }).items[0].video_count, 1)
+  db.exec('UPDATE library_video_memberships SET is_hidden=1 WHERE library_id=1')
+  assert.deepEqual(listTagFilterOptions({ libraryId: 1 }).items, [])
+  assert.equal(listTagFilterOptions({ libraryId: 2, offset: 1 }).items[0].id, 4)
+  db.exec("UPDATE media_libraries SET status='archived' WHERE id=2")
+  assert.deepEqual(listTagFilterOptions({ libraryId: 2 }).items, [])
+})

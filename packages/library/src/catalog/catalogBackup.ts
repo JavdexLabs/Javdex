@@ -9,7 +9,7 @@ import { BACKUP_FORMAT, BACKUP_FORMAT_VERSION, BACKUP_MAX_BYTES, BACKUP_CHUNK_BY
 import { structuredError, toStructuredError } from '@shared/protocol/errors'
 import { CURRENT_SCHEMA_VERSION, migrateDatabase } from '@library/db/migrations'
 import { registerReadFunctions } from '@library/db/database'
-import { personalCleanupOptOuts, setPersonalCleanup } from '@library/db/personalCleanupSettings'
+import { personalCleanup, personalDiscs } from '@library/db/personalScanSettings'
 import { recognitionOverrides, setRecognitionOverrides } from '@library/db/editionRecognitionSettings'
 import { initializeJavdexRootMarker, markJavdexRootInitialized } from '@library/scan/javdexRootMarker'
 import { resolveMountSelectionPath } from '@library/scan/mountSelection'
@@ -135,10 +135,12 @@ function safeImagePath(rel: string): boolean {
 }
 function stripBackupRuntime(db: Database.Database): void {
   stripExportSecrets(db)
-  const keepMissing = personalCleanupOptOuts(db)
+  const keepMissing = personalCleanup.optOuts(db)
+  const standalone = personalDiscs.optOuts(db)
   const overrides = recognitionOverrides(db)
   db.exec('DELETE FROM catalog_tasks; DELETE FROM catalog_settings; DELETE FROM catalog_identity;')
-  for (const libraryId of keepMissing) setPersonalCleanup(db, libraryId, false)
+  for (const libraryId of keepMissing) personalCleanup.set(db, libraryId, false)
+  for (const libraryId of standalone) personalDiscs.set(db, libraryId, false)
   for (const settings of overrides) setRecognitionOverrides(db, settings.libraryId, settings)
 }
 

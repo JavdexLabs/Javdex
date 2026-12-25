@@ -1,6 +1,6 @@
 import { checkNetworkRoot, freezeNetworkMount, readNetworkBinding } from '@library/scan/networkMount'
 import { personalCoversEnabled, setPersonalCovers } from './personalCoverSettings'
-import { personalCleanupColumn, setPersonalCleanup } from './personalCleanupSettings'
+import { personalCleanup, personalDiscs } from './personalScanSettings'
 import {
   clearRecognitionOverrides, editionRecognitionColumn, originalRecognitionColumns,
   parseEditionRecognition, parseUncensoredPrefixes, setRecognitionOverrides
@@ -79,6 +79,7 @@ interface MediaLibraryConfigRow {
   auto_merge_same_code_resources: 0 | 1
   auto_import_local_nfo: 0 | 1
   remove_missing_personal_resources: number | null
+  auto_detect_personal_discs: number | null
   remove_resource_less_memberships: 0 | 1
   default_video_scraper: string | null
   default_sort_by: MediaLibraryConfig['defaultSortBy']
@@ -124,6 +125,7 @@ interface MediaLibrarySummaryRow {
   auto_merge_same_code_resources: 0 | 1
   auto_import_local_nfo: 0 | 1
   remove_missing_personal_resources: number | null
+  auto_detect_personal_discs: number | null
   remove_resource_less_memberships: 0 | 1
   default_video_scraper: string | null
   default_sort_by: MediaLibraryConfig['defaultSortBy']
@@ -185,7 +187,7 @@ const SUMMARY_SELECT_SQL = `
     ${originalRecognitionColumns},
     config.auto_merge_same_code_resources,
     config.auto_import_local_nfo,
-    ${personalCleanupColumn},
+    ${personalCleanup.column}, ${personalDiscs.column},
     config.remove_resource_less_memberships,
     config.default_video_scraper,
     config.default_sort_by,
@@ -333,6 +335,10 @@ function normalizeConfigPatch(input: MediaLibraryConfigPatch): MediaLibraryConfi
     }
     patch.autoImportLocalNfo = input.autoImportLocalNfo
   }
+  if (input.autoDetectPersonalDiscs !== undefined) {
+    if (typeof input.autoDetectPersonalDiscs !== 'boolean') validationError('自动分盘识别开关必须是布尔值。')
+    patch.autoDetectPersonalDiscs = input.autoDetectPersonalDiscs
+  }
   if (input.removeMissingPersonalResources !== undefined) {
     if (typeof input.removeMissingPersonalResources !== 'boolean') validationError('移除缺失资源开关必须是布尔值。')
     patch.removeMissingPersonalResources = input.removeMissingPersonalResources
@@ -435,6 +441,9 @@ function hydrateConfig(row: MediaLibraryConfigRow): MediaLibraryConfig {
     }),
     autoMergeSameCodeResources: Boolean(row.auto_merge_same_code_resources),
     autoImportLocalNfo: Boolean(row.auto_import_local_nfo),
+    ...(row.auto_detect_personal_discs == null ? {} : {
+      autoDetectPersonalDiscs: Boolean(row.auto_detect_personal_discs)
+    }),
     ...(row.remove_missing_personal_resources == null ? {} : {
       removeMissingPersonalResources: Boolean(row.remove_missing_personal_resources)
     }),
@@ -489,6 +498,7 @@ function hydrateSummary(row: MediaLibrarySummaryRow): MediaLibrarySummary {
       uncensored_prefixes: row.uncensored_prefixes,
       auto_merge_same_code_resources: row.auto_merge_same_code_resources,
       auto_import_local_nfo: row.auto_import_local_nfo,
+      auto_detect_personal_discs: row.auto_detect_personal_discs,
       remove_missing_personal_resources: row.remove_missing_personal_resources,
       remove_resource_less_memberships: row.remove_resource_less_memberships,
       default_video_scraper: row.default_video_scraper,
@@ -546,7 +556,7 @@ function requireActiveLibrary(row: MediaLibraryRow): void {
 
 function getConfigRow(database: Database.Database, libraryId: number): MediaLibraryConfigRow | null {
   return (
-    (database.prepare(`SELECT config.*, ${personalCleanupColumn}, ${editionRecognitionColumn}, ${originalRecognitionColumns}
+    (database.prepare(`SELECT config.*, ${personalCleanup.column}, ${personalDiscs.column}, ${editionRecognitionColumn}, ${originalRecognitionColumns}
       FROM media_library_configs config JOIN media_libraries library ON library.id=config.library_id
       WHERE config.library_id = ?`).get(libraryId) as
       | MediaLibraryConfigRow
@@ -1102,8 +1112,9 @@ export function createMediaLibrary(input: CreateMediaLibraryInput, deviceId?: st
       setPersonalCovers(database, id, true, deviceId)
     }
     insertConfig(database, id, config)
+    if (production === 'personal') personalDiscs.set(database, id, config.autoDetectPersonalDiscs ?? false)
     if (production === 'studio') setRecognitionOverrides(database, id, config)
-    if (production === 'personal' && config.removeMissingPersonalResources === false) setPersonalCleanup(database, id, false)
+    if (production === 'personal' && config.removeMissingPersonalResources === false) personalCleanup.set(database, id, false)
     for (const root of preparedRoots) {
       if (includesValue(MANAGED_ROOT_STATES, root.state)) assertRootAvailable(database, root)
       insertRoot(database, id, root, timestamp)
@@ -1165,7 +1176,8 @@ export function updateMediaLibrary(input: {
       }
       updates.push('production_type = @production')
       parameters.production = type
-      setPersonalCleanup(database, input.libraryId, true)
+      personalCleanup.set(database, input.libraryId, true)
+      personalDiscs.set(database, input.libraryId, type !== 'personal')
       clearRecognitionOverrides(database, input.libraryId)
       database.prepare(`UPDATE media_library_configs SET min_import_duration_minutes=?, use_filename_as_code=0,
         auto_merge_same_code_resources=?,auto_import_local_nfo=1,remove_resource_less_memberships=0,
@@ -1287,8 +1299,11 @@ export function updateMediaLibraryConfig(input: {
       )
     }
     if (library.production_type === 'studio') setRecognitionOverrides(database, input.libraryId, patch)
+    if (library.production_type === 'personal' && patch.autoDetectPersonalDiscs !== undefined) {
+      personalDiscs.set(database, input.libraryId, patch.autoDetectPersonalDiscs)
+    }
     if (library.production_type === 'personal' && patch.removeMissingPersonalResources !== undefined) {
-      setPersonalCleanup(database, input.libraryId, patch.removeMissingPersonalResources)
+      personalCleanup.set(database, input.libraryId, patch.removeMissingPersonalResources)
     }
     return hydrateConfig(requireConfigRow(database, input.libraryId))
   }).immediate()
@@ -2069,7 +2084,8 @@ export function deleteMediaLibrary(input: {
         .prepare('DELETE FROM pending_scan_resources WHERE library_id = ?')
         .run(input.libraryId)
       setPersonalCovers(database, input.libraryId, false)
-      setPersonalCleanup(database, input.libraryId, true)
+      personalCleanup.set(database, input.libraryId, true)
+      personalDiscs.set(database, input.libraryId, true)
       clearRecognitionOverrides(database, input.libraryId)
       database.prepare('DELETE FROM video_resources WHERE library_id = ?').run(input.libraryId)
       database

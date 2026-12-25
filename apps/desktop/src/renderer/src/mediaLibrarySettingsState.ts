@@ -59,6 +59,9 @@ export function buildCreateMediaLibraryInput(
     delete config.originalRecognitionEnabled
     delete config.uncensoredPrefixes
     delete config.editionRecognition
+    config.autoDetectPersonalDiscs ??= false
+  } else {
+    delete config.autoDetectPersonalDiscs
   }
   validateMediaLibraryConfigValues(config)
   return {
@@ -83,6 +86,7 @@ export const MEDIA_LIBRARY_CONFIG_KEYS = [
   'originalRecognitionEnabled',
   'uncensoredPrefixes',
   'removeMissingPersonalResources',
+  'autoDetectPersonalDiscs',
   'removeResourceLessMemberships',
   'defaultVideoScraper',
   'defaultSortBy',

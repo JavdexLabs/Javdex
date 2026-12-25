@@ -16,7 +16,7 @@ const fakeApi = { tags: {
 } }
 Object.defineProperty(globalThis,'React',{ configurable:true,value:React })
 Object.defineProperty(globalThis,'window',{ configurable:true,value:Object.assign(new EventTarget(),{ api:fakeApi,setTimeout,clearTimeout }) })
-Object.defineProperty(globalThis,'document',{ configurable:true,value:new EventTarget() })
+Object.defineProperty(globalThis,'document',{ configurable:true,value:Object.assign(new EventTarget(), { body: { style: {} } }) })
 let Filter: typeof import('./TagFilter')['default']
 let Parent: typeof import('./LibraryFilterPopover')['default']
 before(async () => { Filter=(await import('./TagFilter')).default; Parent=(await import('./LibraryFilterPopover')).default })
@@ -76,6 +76,25 @@ it('loads on open only, pages without full catalog reads and preserves cross-pag
   assert.equal(optionFor(1)?.props['aria-selected'],true)
 })
 
+it('pages past the three-page cloud window and restores selected tags on return', async () => {
+  await mount([1])
+  const ids = (offset: number) => Array.from({ length: 100 }, (_, i) => offset + i + 1)
+  for (let i = 0; i < 5; i++) {
+    if (i) await click('下一页')
+    assert.equal(requests[i].query.offset, i * 100)
+    await resolve(i, ids(i * 100), i < 4)
+    assert.ok(options().length <= 300)
+  }
+  assert.ok(optionFor(500))
+  assert.ok(!optionFor(1))
+  for (const offset of [100, 0]) {
+    await click('上一页')
+    assert.equal(requests.at(-1)!.query.offset, offset)
+    await resolve(requests.length - 1, ids(offset), true)
+  }
+  assert.equal(optionFor(1)?.props['aria-selected'], true)
+})
+
 it('debounces and resets search, rejecting stale page/search responses', async () => {
   await mount();assert.deepEqual(requests[0].query,{ search:'',offset:0,limit:100 })
   await resolve(0,[1],true);await click('下一页')
@@ -104,11 +123,12 @@ it('shows failure with explicit retry and enforces 100 selections while allowing
 })
 
 it('unmounts candidates with the actual parent popover and ignores late responses on reopen', async () => {
-  const props = { onClose:()=>{},years:[],state:{status:'all' as const,pendingScrape:'all' as const,year:'all' as const,codePrefix:'',sortBy:'add_time' as const,sortDir:'desc' as const,tagIds:[],resourceKinds:[]},onChange:()=>{},onReset:()=>{},anchorRef:{current:null} }
+  const props = { libraryId: 7, onClose:()=>{},years:[],state:{status:'all' as const,pendingScrape:'all' as const,year:'all' as const,codePrefix:'',sortBy:'add_time' as const,sortDir:'desc' as const,tagIds:[],resourceKinds:[]},onChange:()=>{},onReset:()=>{},anchorRef:{current:null} }
   await act(async () => { renderer=TestRenderer.create(<Parent {...props} open={false} />, { createNodeMock: viewport.createNodeMock }) })
   assert.equal(requests.length,0)
   await act(async () => renderer!.update(<Parent {...props} open />))
   assert.equal(requests.length,1)
+  assert.equal(requests[0].query.libraryId,7)
   await act(async () => renderer!.update(<Parent {...props} open={false} />))
   await resolve(0,[1]);assert.equal(options().length,0)
   await act(async () => renderer!.update(<Parent {...props} open />))

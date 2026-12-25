@@ -54,7 +54,7 @@ function personalScan(libraryId: number, overrides: Partial<ScanCoordinatorDepen
   return () => coordinator.run({ libraryId })
 }
 
-function fixture(removeMissingPersonalResources?: boolean) {
+function fixture(removeMissingPersonalResources?: boolean, autoDetectPersonalDiscs: boolean | null = true) {
   directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-personal-')))
   process.env.JAVDEX_TEST_USER_DATA = directory
   initDatabaseAtPath(path.join(directory, 'catalog.db'))
@@ -64,7 +64,7 @@ function fixture(removeMissingPersonalResources?: boolean) {
   const library = createMediaLibrary({
     name: '个人',
     productionType: 'personal',
-    config: { removeMissingPersonalResources },
+    config: { removeMissingPersonalResources, autoDetectPersonalDiscs: autoDetectPersonalDiscs ?? undefined },
     roots: [{ path: mount }]
   })
   const libraryId = library.id
@@ -131,7 +131,7 @@ it('keeps existing quality independent of filename conflicts, manual grouping an
 
   // An existing ungrouped resource with a conflicting file hint must also survive upgrade inference.
   db.prepare('UPDATE video_resources SET quality=? WHERE id=?').run(' 自定高清 ', original.id)
-  inferPlaybackVersions(db, libraryId, videoId, true)
+  inferPlaybackVersions(db, libraryId, videoId, { upgrading: true })
   assert.deepEqual(row(), { ...original, quality: ' 自定高清 ' })
   const edit = (quality: string) => {
     const rows = [row()]
@@ -915,4 +915,55 @@ it('preserves a missing default studio CD1 and restores it without promoting an 
   await coordinator.run({ libraryId })
   assert.equal(resources().find((r) => r.is_primary)?.id, first.id)
   assert.equal(resources().find((r) => r.is_primary)?.is_missing, 0)
+})
+
+it('defaults new personal libraries to standalone files and only extends explicitly numbered groups', async () => {
+  const { library, libraryId, mount, scan, videos } = fixture(undefined, null)
+  assert.equal(library.config.autoDetectPersonalDiscs, false)
+  const toggle = (enabled: boolean) => updateMediaLibraryConfig({
+    libraryId, expectedRevision: getMediaLibraryDetail(libraryId)!.config.revision,
+    patch: { autoDetectPersonalDiscs: enabled }
+  })
+  for (const name of ['旅行-CD1.mp4', '旅行-CD2.strm', 'lake-VR-4K-Part2.strm', '旧片-CD1.mp4']) {
+    fs.writeFileSync(path.join(mount, name), 'https://example.test/file.mp4')
+  }
+  await scan()
+  const initial = videos()
+  assert.deepEqual(initial.map(v => v.title).sort(), ['旅行-CD1', '旅行-CD2', '旧片-CD1', 'lake-VR-4K-Part2'].sort())
+  for (const { id, title } of initial) {
+    const [row] = listVideoResources(libraryId, id)
+    assert.equal(row.part_number, null)
+    assert.equal(row.is_primary, 1)
+    if (title.startsWith('lake')) {
+      assert.equal(row.projection, 'vr')
+      assert.equal(row.quality, '4K')
+    }
+  }
+  toggle(true)
+  for (const name of ['旧片-CD2.mp4', '新片-CD2.strm']) fs.writeFileSync(path.join(mount, name), 'https://example.test/file.mp4')
+  await scan()
+  assert.equal(videos().length, 6)
+  assert.deepEqual(videos().slice(0, 4), initial)
+  fs.writeFileSync(path.join(mount, '新片-CD1.mp4'), 'video')
+  await scan()
+  const id = videos().find(v => v.title === '新片')!.id
+  const parts = () => listVideoResources(libraryId, id).map(r => r.part_number)
+  assert.deepEqual(parts(), [1, 2])
+  toggle(false)
+  await scan()
+  assert.deepEqual(parts(), [1, 2])
+  getDb().prepare('DELETE FROM catalog_settings WHERE key=?').run('library.autoDetectPersonalDiscs.' + libraryId)
+  assert.equal(getMediaLibraryDetail(libraryId)!.config.autoDetectPersonalDiscs, true)
+})
+
+it('does not attach a duplicate disc number or extend ambiguous personal identities', async () => {
+  const { libraryId, mount, scan, videos } = fixture()
+  fs.writeFileSync(path.join(mount, 'trip-CD1.mp4'), 'video')
+  await scan()
+  fs.writeFileSync(path.join(mount, 'trip-CD1.strm'), 'https://example.test/video.mp4')
+  await scan()
+  fs.writeFileSync(path.join(mount, 'trip-CD2.mp4'), 'video')
+  await scan()
+  assert.equal(videos().length, 3)
+  for (const { id } of videos()) assert.equal(listVideoResources(libraryId, id).length, 1)
 })

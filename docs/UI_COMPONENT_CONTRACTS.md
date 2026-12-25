@@ -93,7 +93,8 @@
 
 - 跨设置概览、插件连接及删除确认的警告/信息条使用 `NoticeBanner`；`tone` 决定语义配色，`NoticeBannerCopy` 和 `NoticeBannerActions` 承载文案与操作。调用方只保留自身的图标和特殊布局，不重新定义通知外框。
 - 筛选使用 popover，按字段分组，底部放重置/应用或关闭动作。
-- 列表筛选弹层使用 `FilterPanelAnchor` 定位、`FilterPanelShell` 承载外框、`FilterPanelContent` 管理标题/滚动内容/操作栏；两列字段用 `FilterFields` 与 `FilterField`。筛选选择框用 `SelectControl variant="filter"`，文本输入用 `TextInput variant="filter"`，避免页面选择器穿透控件内部样式。
+- 媒体库和演员页使用 `CatalogFilterDialog` 居中筛选。标题、实时计数和操作栏固定，内容按可用高度滚动。条件即时生效，关闭后焦点回到筛选按钮。
+- 其他列表的轻量筛选弹层使用 `FilterPanelAnchor` 定位、`FilterPanelShell` 承载外框、`FilterPanelContent` 管理标题/滚动内容/操作栏；两列字段用 `FilterFields` 与 `FilterField`。筛选选择框用 `SelectControl variant="filter"`，文本输入用 `TextInput variant="filter"`，避免页面选择器穿透控件内部样式。
 - 阻塞式确认、编辑表单、批量任务配置使用 modal。
 - 实体编辑弹窗使用 `EditForm` 和 `EditFormFields` 管理表单栈与双列字段网格；需要较大间距时选 `relaxed`，已有自定义布局用 `custom`。跨两列的保留旧名复选项使用 `EditFormCheckRow`，不要恢复旧全局布局类。
 - `EditFormField` 负责直接子级的输入宽度与 textarea 最小高度、行高；嵌套控件（如 `ClassificationPicker`、带单位输入）由其自身 Module 保证内部输入宽度，不通过父级全局 class 穿透。
@@ -139,7 +140,7 @@
 
 ### 桌面影片卡片标签
 
-首页、媒体库、搜索、清单、最近播放和人物作品等使用同一套 `PosterCard` 规则。经典和液态玻璃共用本机的「设置 → 外观与隐私 → 界面外观 → 影片卡片标签」。开关只影响卡片展示，不改变影片资料、筛选结果和默认播放选择。
+首页、媒体库、搜索、清单、最近播放和人物作品等使用同一套 `PosterCard` 规则。鼠标悬停或键盘聚焦时显示封面中央的播放按钮，底部保留收藏等操作。多选期间隐藏快捷播放。经典和液态玻璃共用本机的「设置 → 外观与隐私 → 界面外观 → 影片卡片标签」。开关只影响卡片展示，不改变影片资料、筛选结果和默认播放选择。
 
 | 开关 | 初始值 | 位置与条件 |
 | --- | --- | --- |

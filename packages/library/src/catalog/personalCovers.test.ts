@@ -31,7 +31,7 @@ afterEach(async () => {
   else process.env.JAVDEX_TEST_USER_DATA = previous
 })
 
-async function fixture(automatic?: boolean, afterImport?: 'cancel' | 'fail') {
+async function fixture(automatic?: boolean, afterImport?: 'cancel' | 'fail', detectDiscs?: boolean) {
   // Match the authorized capture path even when Windows TEMP uses an 8.3 alias.
   directory = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-cover-')))
   process.env.JAVDEX_TEST_USER_DATA = directory
@@ -44,6 +44,7 @@ async function fixture(automatic?: boolean, afterImport?: 'cancel' | 'fail') {
     name: '测试',
     productionType: 'personal',
     autoPersonalCover: automatic,
+    config: detectDiscs == null ? undefined : { autoDetectPersonalDiscs: detectDiscs },
     roots: [{ path: root }]
   })
   const libraryId = library.id
@@ -130,8 +131,16 @@ for (const outcome of ['cancel', 'fail'] as const) {
   })
 }
 
+it('captures each numbered file independently in a new personal library', async () => {
+  const { add, scan, drain, seen } = await fixture()
+  const files = [add('旅行-CD1.mp4'), add('旅行-CD2.mp4')]
+  await scan()
+  assert.equal((await drain()).saved, 2)
+  assert.deepEqual(seen.sort(), files.sort())
+})
+
 it('respects an explicit opt-out and captures only new default first parts after enabling', async () => {
-  const { command, library, libraryId, add, covers, drain, scan, seen, changes } = await fixture(false)
+  const { command, library, libraryId, add, covers, drain, scan, seen, changes } = await fixture(false, undefined, true)
   assert.equal(library.autoPersonalCover, false)
   add('old.mp4')
   await scan()

@@ -93,6 +93,7 @@ function avatarPageSnapshotKey(query: ActressListQuery): string {
     avatar: query.avatar ?? 'all',
     sortBy: query.sortBy ?? 'video_count',
     sortDir: query.sortDir ?? 'desc',
+    filters: query.filters,
     actressIds: query.actressIds ?? null
   })
 }

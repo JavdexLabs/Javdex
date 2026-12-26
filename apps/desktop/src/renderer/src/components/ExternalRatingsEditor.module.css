@@ -10,7 +10,7 @@
   width: 100%;
   min-width: 320px;
   table-layout: fixed;
-  border-collapse: collapse;
+  border-spacing: 0;
   color: var(--text-primary);
   font-size: 13px;
 }
@@ -44,20 +44,51 @@
   gap: var(--focus-ring-space);
 }
 
+.editing > .cell,
 .linkCell {
-  padding: var(--form-label-gap) var(--focus-ring-space);
-  border-bottom: 1px solid var(--border-subtle);
   background: var(--surface-info);
+}
+
+.editing > .cell {
+  border-bottom-color: transparent;
+}
+
+.editing > .cell:first-child {
+  border-top-left-radius: var(--radius-md);
+}
+
+.editing > .cell:last-child {
+  border-top-right-radius: var(--radius-md);
+}
+
+.actions > [aria-expanded='true'] {
+  border-color: currentcolor;
+}
+
+.linkCell {
+  padding: 0 var(--form-label-gap) var(--form-label-gap);
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
 }
 
 .linkField {
   display: grid;
   align-items: center;
-  grid-template-columns: 56px minmax(0, 1fr);
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: var(--form-label-gap);
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-size: 12px;
-  text-align: center;
+}
+
+.linkField > span {
+  display: flex;
+  align-items: center;
+  gap: var(--form-label-gap);
+  font-weight: 600;
+}
+
+.linkField > span > svg {
+  color: var(--text-accent);
 }
 
 .scoreColumn {
@@ -137,6 +168,10 @@
   color: var(--text-muted);
   font-size: 11px;
   line-height: 1.45;
+}
+
+.linkCell > .feedback {
+  margin-top: var(--form-label-gap);
 }
 
 .error {

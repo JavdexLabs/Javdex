@@ -1,4 +1,6 @@
 import type { Ref } from 'react'
+import { Files } from 'lucide-react'
+import { UI_ICON } from './iconDefaults'
 import Checkbox from '../../../../../../packages/ui/src/Checkbox'
 import type { VideoResourceFilter } from '@shared/videoTypes'
 import { VIDEO_RESOURCE_FILTER_ORDER } from '../listView/listQueryParams'
@@ -21,7 +23,10 @@ export default function VideoResourceFilterFieldset({
 }: VideoResourceFilterFieldsetProps): JSX.Element {
   return (
     <fieldset data-expanded={expanded || undefined} className={styles.root} ref={fieldsetRef}>
-      <legend className={styles.label}>资源类型{expanded && <span className={styles.inlineHint}>满足任一所选类型</span>}</legend>
+      <legend className={styles.label}>
+        {expanded && <Files {...UI_ICON} />}资源类型
+        {expanded && <span className={styles.inlineHint}>满足任一所选类型</span>}
+      </legend>
       <div className={styles.grid}>
         {VIDEO_RESOURCE_FILTER_ORDER.map((kind) => {
           const checked = value.includes(kind)

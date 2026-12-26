@@ -106,6 +106,17 @@ div.toggles {
   margin-inline-end: auto;
 }
 
+.discName {
+  padding: 1px 5px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-control);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.8;
+  white-space: nowrap;
+}
+
 @container library-type (max-width: 480px) {
   .options { grid-template-columns: 1fr; }
 }

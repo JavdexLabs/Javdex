@@ -7,7 +7,7 @@
   gap: 16px;
   min-height: var(--target-min);
   margin-inline: -8px;
-  padding: 10px calc(var(--settings-switch-row-pad-x, 12px) + 8px);
+  padding: var(--settings-switch-row-pad-y, 10px) calc(var(--settings-switch-row-pad-x, 12px) + 8px);
   cursor: pointer;
   user-select: none;
 }

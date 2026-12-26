@@ -314,12 +314,14 @@ export function SourcesSettingsTab({
                       {ROOT_STATUS_LABELS[root.state]}{remount && ' · 挂载设备号已变化'}
                     </span>
                     {network && <span className={styles.networkStatus} data-state={network.state}>
-                      {network.storage && [network.storage.protocol, network.storage.version].filter(Boolean).join(' ') + ' · '}
-                      {{ registered: '本地 · 已登记', online: '在线', offline: '离线', conflict: '身份冲突', recovering: '恢复核对中', empty: '清理已冻结' }[network.state]}
+                      <strong>
+                        {network.storage && [network.storage.protocol, network.storage.version].filter(Boolean).join(' ') + ' · '}
+                        {{ registered: '本地 · 已登记', online: '在线', offline: '离线', conflict: '身份冲突', recovering: '恢复核对中', empty: '清理已冻结' }[network.state]}
+                      </strong>
                       {' · '}{network.message}
-                      {network.state === 'online' && network.verifiedAt
+                      <span className={styles.networkTime}>{network.state === 'online' && network.verifiedAt
                         ? ` · 上次复扫 ${new Date(network.verifiedAt).toLocaleString()}`
-                        : ` · ${new Date(network.checkedAt).toLocaleTimeString()} 核验`}
+                        : ` · ${new Date(network.checkedAt).toLocaleTimeString()} 核验`}</span>
                     </span>}
                     {root.realPath == null && root.state !== 'archived'
                       ? ' · 当前不可访问'

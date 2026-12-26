@@ -275,8 +275,12 @@
 
 .storageKind {
   flex-shrink: 0;
-  color: var(--text-secondary);
+  padding: 4px var(--form-label-gap);
+  border-radius: var(--radius-sm);
+  background: var(--surface-selected);
+  color: var(--text-accent);
   font-size: 12px;
+  font-weight: 600;
 }
 
 .fieldGrid {
@@ -365,6 +369,18 @@ div.scanSwitches {
   color: var(--text-muted);
   font-size: 11px;
   line-height: 1.45;
+}
+
+@media (height <= 700px) {
+  .body,
+  .stepPanel,
+  .configSections > section:first-child {
+    gap: var(--form-label-gap);
+  }
+
+  .configSections {
+    --settings-switch-row-pad-y: 6px;
+  }
 }
 
 @media (width <= 720px) {

@@ -1,3 +1,4 @@
+import { ContactRound, Ruler, ListChecks } from 'lucide-react'
 import type { ActressAvatarFilter, ActressGenderFilter, ActressListStatusFilter } from '@shared/actressTypes'
 import { ACTRESS_STATUS_FILTER_LABELS } from '@shared/actressTypes'
 import { femaleProfileField, type ActressFilters } from '@shared/actressFilters'
@@ -5,6 +6,7 @@ import { choices, ranges, rangeOptions, rangeParam, type ChoiceKey, type RangeKe
 import CatalogFilterDialog, { type FilterDialogProps } from './CatalogFilterDialog'
 import SelectControl from './SelectControl'
 import TextInput from './TextInput'
+import { UI_ICON } from './iconDefaults'
 import styles from './CatalogFilterDialog.module.css'
 
 export interface ActressFilterState {
@@ -21,8 +23,9 @@ interface Props extends FilterDialogProps {
   showFaceFilter?: boolean
 }
 
-function ChoiceRow({ label, options, selected, onSelect }: {
+function ChoiceRow({ label, options, selected, onSelect, field }: {
   label: string
+  field?: ChoiceKey
   options: { value: string; label: string }[]
   selected: readonly string[]
   onSelect: (value: string) => void
@@ -30,7 +33,7 @@ function ChoiceRow({ label, options, selected, onSelect }: {
   return (
     <div className={styles.row} role="group" aria-label={label}>
       <span className={styles.caption}>{label}</span>
-      <div className={styles.choices}>
+      <div className={styles.choices} data-field={field}>
         {options.filter(option => option.value).map(({ value, label }) => (
           <button type="button" key={value} className={styles.choice}
             aria-pressed={selected.includes(value)}
@@ -66,7 +69,8 @@ export default function ActressFilterPopover({
       />
     )
     return (
-      <div key={key} className={styles.range} role="group" aria-label={label}>
+      <div key={key} className={styles.range} role="group" aria-label={label}
+        data-active={value.min != null || value.max != null}>
         <SelectControl
           variant="inline"
           buttonClassName={styles.rangePreset}
@@ -87,7 +91,7 @@ export default function ActressFilterPopover({
   const multi = (key: ChoiceKey) => {
     const { label, options } = choices[key]
     const selected: string[] = filters[key] ?? []
-    return <ChoiceRow label={label} options={options.filter(o => !male || !femaleProfileField(o.value))}
+    return <ChoiceRow field={key} label={label} options={options.filter(o => !male || !femaleProfileField(o.value))}
       selected={selected} onSelect={value => {
         const next = selected.includes(value) ? selected.filter(v => v !== value) : [...selected, value]
         onFilter({ [key]: next.join(',') || null })
@@ -96,19 +100,19 @@ export default function ActressFilterPopover({
   return (
     <CatalogFilterDialog {...dialog} title="筛选演员" unit="位演员">
       <section className={styles.group} aria-label="基本资料与作品">
-        <div className={styles.heading}><h3>基本资料与作品</h3><span>同一项多选时满足其一即可，不同条件需同时满足</span></div>
+        <div className={styles.heading}><h3><ContactRound {...UI_ICON} />基本资料与作品</h3><span>同一项多选时满足其一即可，不同条件需同时满足</span></div>
         <div className={styles.fields}>
           {bounds('age')}{bounds('height')}{bounds('debutYear')}{bounds('works')}{bounds('gallery')}
         </div>
         {multi('nationality')}{multi('blood')}{multi('zodiac')}
       </section>
       {!male && <section className={styles.group} aria-label="身材资料">
-        <div className={styles.heading}><h3>身材资料</h3></div>
+        <div className={styles.heading}><h3><Ruler {...UI_ICON} />身材资料</h3></div>
         <div className={styles.fields}>{bounds('bust')}{bounds('waist')}{bounds('hip')}</div>
         {multi('cup')}
       </section>}
       <section className={styles.group} aria-label="资料维护">
-        <div className={styles.heading}><h3>资料维护</h3></div>
+        <div className={styles.heading}><h3><ListChecks {...UI_ICON} />资料维护</h3></div>
         <div className={styles.meta}>
           <ChoiceRow label="刮削状态" selected={[state.status]}
             options={Object.entries(ACTRESS_STATUS_FILTER_LABELS).map(([value, label]) => ({ value, label }))}

@@ -62,7 +62,7 @@
   color: var(--text-primary);
 }
 
-.option span {
+.option > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -77,23 +77,55 @@
 }
 
 .root[data-expanded] {
-  margin: 0;
+  margin: var(--form-label-gap) 0 0;
   padding: 0;
   border: 0;
 }
 
 .root[data-expanded] > .label {
-  font-size: 12px;
-  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: var(--form-label-gap);
+  width: 100%;
+  color: var(--text-primary);
+  font-size: 14px;
+  letter-spacing: normal;
+}
+
+.label > svg {
+  color: var(--text-accent);
 }
 
 .root[data-expanded] > .grid {
-  grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--form-label-gap);
+  margin-top: var(--form-field-gap);
+}
+
+.root[data-expanded] > :where(.grid) > .option {
+  min-height: var(--control-h-md);
+  gap: var(--form-label-gap);
+  padding-inline: 10px;
+  border-radius: var(--radius-control, var(--radius-md));
+}
+
+.root[data-expanded] > :where(.grid) > [data-selected='true'] {
+  color: var(--text-accent);
 }
 
 .inlineHint {
-  margin-left: 10px;
-  font-size: 11px;
+  margin-inline-start: auto;
+  font-size: 12px;
   font-weight: 400;
   color: var(--text-muted);
+}
+
+@media (height <= 760px) {
+  .root[data-expanded] > .grid {
+    margin-top: var(--form-label-gap);
+  }
+
+  .root[data-expanded] > :where(.grid) > .option {
+    min-height: var(--control-h-sm);
+  }
 }

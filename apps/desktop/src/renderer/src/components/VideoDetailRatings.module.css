@@ -8,7 +8,7 @@
   width: fit-content;
   max-width: 100%;
   min-height: var(--control-h-sm);
-  padding: 6px var(--form-label-gap);
+  padding: 5px var(--form-field-gap);
   border: 1px solid color-mix(in srgb, var(--text-primary) 8%, var(--border-subtle));
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--surface-control) 44%, transparent);
@@ -38,8 +38,8 @@
 .label {
   flex-shrink: 0;
   color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
   letter-spacing: 0;
   line-height: 1.35;
 }
@@ -47,7 +47,7 @@
 .externalRating {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--form-label-gap);
   min-width: 0;
   max-width: 100%;
   font-variant-numeric: tabular-nums;
@@ -56,7 +56,7 @@
 .score {
   color: var(--rating-link-color, var(--text-primary));
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 700;
   line-height: var(--target-min);
 }
 
@@ -64,28 +64,30 @@
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  column-gap: 3px;
+  column-gap: 4px;
   min-width: 0;
   color: var(--rating-link-color, var(--text-muted));
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
 .source {
   max-width: 100%;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .link {
-  min-height: var(--target-min);
-  padding-inline: var(--focus-ring-space);
-  margin-inline: calc(-1 * var(--focus-ring-space));
+  min-height: var(--control-h-sm);
+  align-items: center;
+  padding-inline: var(--form-label-gap);
+  margin-inline: 0 calc(-1 * var(--form-label-gap));
   border-radius: var(--radius-sm);
-  color: var(--text-muted);
+  color: var(--text-accent);
+  background: var(--surface-info);
   text-decoration: none;
   transition: background var(--motion-fast), color var(--motion-fast);
 }
@@ -94,6 +96,7 @@
   --rating-link-color: var(--text-accent);
 
   background: var(--surface-selected);
+  box-shadow: inset 0 0 0 1px var(--border-info);
   color: var(--rating-link-color);
 }
 
@@ -114,10 +117,20 @@
     padding: var(--form-label-gap) var(--form-field-gap);
   }
 
-  .paired .group {
+  .paired > .group {
     flex-direction: column;
     align-items: flex-start;
     gap: 4px;
+  }
+
+  .paired > .group > .link {
+    margin-inline: 0;
+    padding-inline: 5px;
+    gap: 4px;
+  }
+
+  .meta {
+    font-size: 11px;
   }
 }
 

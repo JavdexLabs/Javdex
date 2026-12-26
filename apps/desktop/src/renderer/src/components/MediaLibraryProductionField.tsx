@@ -76,7 +76,10 @@ export function PersonalDiscSwitch({ enabled, disabled, onChange }: {
   return (
     <SettingsSwitchRow
       title="自动分盘识别"
-      description="将同目录下带 CD1、CD2 或 Part 等盘号的文件归为一部影片。关闭后按文件单独导入。仅影响新文件。"
+      description={
+        <>同目录下的 <span className={styles.discName}>旅行-CD1</span> 和 <span className={styles.discName}>旅行-CD2</span>
+          {enabled ? ' 将归为一部影片的两盘。' : ' 将分别导入为两部影片。'}Part 盘号同样处理。仅影响新文件。</>
+      }
       checked={enabled}
       disabled={disabled}
       onChange={onChange}

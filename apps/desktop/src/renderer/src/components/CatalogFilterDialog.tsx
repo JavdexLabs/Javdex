@@ -1,9 +1,9 @@
 import type { ReactNode, RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { RotateCcw } from 'lucide-react'
+import { ListFilter, RotateCcw } from 'lucide-react'
 import Button from './Button'
 import Modal from './Modal'
-import { UI_ICON_SM } from './iconDefaults'
+import { UI_ICON, UI_ICON_MD } from './iconDefaults'
 import styles from './CatalogFilterDialog.module.css'
 
 export interface FilterDialogProps {
@@ -27,10 +27,11 @@ export default function CatalogFilterDialog({
       showClose
       onCancel={onClose}
       actionHint={<span className={styles.count} role="status">
+        <ListFilter {...UI_ICON} />
         {failed ? '读取失败' : total == null ? '正在统计…' : <>匹配 <strong>{total.toLocaleString()}</strong> {unit}</>}
       </span>}
       actions={<>
-        <Button variant="ghost" onClick={onReset}><RotateCcw {...UI_ICON_SM} />重置</Button>
+        <Button variant="ghost" className={styles.reset} onClick={onReset}><RotateCcw {...UI_ICON_MD} />重置</Button>
         <Button variant="primary" onClick={onClose}>查看结果</Button>
       </>}
     >

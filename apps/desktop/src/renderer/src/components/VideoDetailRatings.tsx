@@ -63,7 +63,7 @@ export default function VideoDetailRatings({ video, rating = video.rating, onRat
                 }}
               >
                 {content}
-                <ExternalLink size={13} aria-hidden className={styles.icon} />
+                <ExternalLink size={14} aria-hidden className={styles.icon} />
               </a>
             ) : (
               <div className={styles.externalRating} title={countLabel ? `${selectedRating.source} · ${countLabel}` : selectedRating.source}>

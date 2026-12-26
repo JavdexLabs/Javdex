@@ -1,7 +1,7 @@
 import TextInput from '../components/TextInput'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight, Folder, HardDrive, Network } from 'lucide-react'
+import { ChevronRight, CircleAlert, Folder, FolderOpen, HardDrive, Info, Network, Search } from 'lucide-react'
 import type { CreateRootSelection } from '@shared/manage/primitives'
 import type { NetworkRootCommit, NetworkRootPreview } from '@shared/networkRoot'
 import type { BrowseMediaMountInput, BrowseMediaMountResult } from '@shared/mediaLibraryIpcContract'
@@ -10,6 +10,7 @@ import Button from '../components/Button'
 import Modal from '../components/Modal'
 import { AppFormField } from '../components/FormPrimitives'
 import SelectControl from '../components/SelectControl'
+import Spinner from '../components/Spinner'
 import styles from './MediaLibrarySettingsPage.module.css'
 
 const EMPTY_MOUNTS: BrowseMediaMountResult['mounts'] = []
@@ -120,9 +121,10 @@ export default function RemoteRootPicker({
 
   return (
     <Modal key={JSON.stringify([mountSelectionId, relativePath])} title={title} size="md" layout="form" confirmText={confirmText} busy={busy}
-      confirmDisabled={!canSelect} onCancel={onCancel} onConfirm={selectCurrent}>
+      bodyClassName={styles.remoteRootBody} confirmDisabled={!canSelect} onCancel={onCancel} onConfirm={selectCurrent}>
       <div className={styles.remoteRootPicker}>
         <div className={styles.remoteRootFeedback} role={feedback ? 'alert' : 'status'}>
+          {checking ? <Spinner size="sm" aria-hidden /> : feedback ? <CircleAlert size={16} aria-hidden /> : <Info size={16} aria-hidden />}
           {feedback ? (
             <>
               {feedback.length > 30 || feedback.includes('\n') ? (
@@ -157,16 +159,23 @@ export default function RemoteRootPicker({
               {mountSelectionId ? (
                 <>
                   <nav className={styles.remoteRootBreadcrumbs} aria-label="目录位置">
-                    <button type="button" className={styles.remoteRootBreadcrumbButton} onClick={() => navigateTo('')} disabled={busy}>{mountSelectionId}</button>
+                    <FolderOpen size={16} aria-hidden />
+                    <button type="button" className={styles.remoteRootBreadcrumbButton} aria-current={!segments.length ? 'location' : undefined}
+                      onClick={() => navigateTo('')} disabled={busy}>{mountSelectionId}</button>
                     {segments.map((segment, index) => (
                       <span key={`${index}-${segment}`} className={styles.remoteRootBreadcrumbStep}>
                         <ChevronRight size={14} aria-hidden="true" />
-                        <button type="button" className={styles.remoteRootBreadcrumbButton} title={segment} onClick={() => navigateTo(segments.slice(0, index + 1).join('/'))} disabled={busy}>{segment}</button>
+                        <button type="button" className={styles.remoteRootBreadcrumbButton} title={segment}
+                          aria-current={index === segments.length - 1 ? 'location' : undefined}
+                          onClick={() => navigateTo(segments.slice(0, index + 1).join('/'))} disabled={busy}>{segment}</button>
                       </span>
                     ))}
                   </nav>
-                  <TextInput density="workspace" className={styles.remoteRootSearch} type="search" aria-label="筛选当前目录" placeholder="筛选当前目录的子文件夹"
-                    value={search} maxLength={100} disabled={busy} onChange={(event) => setSearch(event.target.value)} />
+                  <div className={styles.remoteRootSearch}>
+                    <Search size={15} aria-hidden />
+                    <TextInput density="workspace" type="search" aria-label="筛选当前目录" placeholder="筛选当前目录的子文件夹"
+                      value={search} maxLength={100} disabled={busy} onChange={(event) => setSearch(event.target.value)} />
+                  </div>
                   <div className={styles.remoteRootDirectoryList} aria-label="子目录" aria-busy={browseQuery.isFetching}>
                     {browseQuery.isLoading ? <p className={styles.remoteRootMessage}>正在读取目录…</p> :
                       browseQuery.isError && !browseQuery.data ? null :

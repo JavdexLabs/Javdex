@@ -1,4 +1,6 @@
 import styles from './TagFilter.module.css'
+import { Search } from 'lucide-react'
+import { UI_ICON } from './iconDefaults'
 import ContinuousGrid from './ContinuousGrid'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTagFilterOptions } from '../hooks/useTagFilterOptions'
@@ -178,6 +180,7 @@ export default function TagFilter({
   const searchField = (
     <TextInput
       className={isCompact ? styles.chipCloudSearch : styles.popoverSearch}
+      type={isCompact ? 'search' : 'text'}
       placeholder="搜索标签…"
       aria-label="搜索标签"
       maxLength={500}
@@ -191,7 +194,10 @@ export default function TagFilter({
   if (isCompact) {
     return (
       <div className={`${styles.filter} ${styles.filterCompact}`}>
-        {searchField}
+        <div className={styles.search}>
+          <Search {...UI_ICON} />
+          {searchField}
+        </div>
         {selected.length >= 100 && hint}
         {showInlineChips && selected.length > 0 && (
           <div className={styles.selected} aria-label="已选标签">{chips}</div>

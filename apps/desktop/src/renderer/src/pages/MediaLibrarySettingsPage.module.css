@@ -667,17 +667,26 @@
   line-height: 1.55;
 }
 
+.remoteRootBody,
 .remoteRootPicker {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+}
+
+.remoteRootPicker {
+  flex: 1 0 auto;
   min-width: 0;
-  gap: 12px;
+  gap: var(--form-field-gap);
 }
 
 .remoteRootFeedback {
   display: flex;
-  min-height: var(--control-h-sm);
+  min-height: var(--control-h-lg);
   align-items: center;
-  gap: 8px;
+  gap: var(--form-label-gap);
+  padding: 4px var(--form-field-gap);
+  background: var(--surface-info);
+  border-radius: var(--radius-md);
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.5;
@@ -686,6 +695,15 @@
 
 .remoteRootFeedback[role='alert'] {
   color: var(--text-warning);
+  background: var(--surface-warning);
+}
+
+.remoteRootFeedback > svg {
+  flex-shrink: 0;
+}
+
+.remoteRootFeedback:where([role='status']) > svg {
+  color: var(--text-accent);
 }
 
 .remoteRootFeedback summary {
@@ -698,23 +716,33 @@
 
 .remoteRootBrowser {
   display: grid;
-  min-height: 220px;
+  flex: 1 0 220px;
+  min-height: 0;
   grid-template-rows: auto auto minmax(0, 1fr);
   overflow: hidden;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-control);
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-sheet, var(--surface-panel));
+  box-shadow: var(--shadow-sheet, none);
 }
 
 .remoteRootBreadcrumbs {
   display: flex;
   min-width: 0;
-  min-height: var(--control-h-sm);
+  min-height: var(--control-h-lg);
   align-items: center;
-  padding: 5px 10px;
+  padding: 4px var(--form-field-gap);
   overflow-x: auto;
   border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--text-primary) 3%, transparent);
   white-space: nowrap;
+}
+
+.remoteRootBreadcrumbs > svg,
+.remoteRootDirectory > svg:where(:first-child) {
+  flex-shrink: 0;
+  color: var(--text-accent);
+  fill: var(--surface-selected);
 }
 
 .remoteRootBreadcrumbStep {
@@ -725,12 +753,19 @@
 }
 
 .remoteRootBreadcrumbButton {
-  padding: 3px 5px;
+  flex-shrink: 0;
+  min-height: var(--target-min);
+  padding: 3px var(--form-label-gap);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
+}
+
+.remoteRootBreadcrumbButton[aria-current] {
+  color: var(--text-primary);
+  font-weight: 600;
 }
 
 .remoteRootBreadcrumbButton:hover {
@@ -739,22 +774,37 @@
 }
 
 .remoteRootDirectoryList {
-  height: clamp(150px, 100vh - var(--modal-viewport-inset) - 440px, 200px);
   min-height: 0;
-  padding: 5px;
+  padding: 0 var(--form-label-gap) var(--form-label-gap);
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
 
 .remoteRootSearch {
-  width: calc(100% - 12px);
-  margin: 6px;
+  --text-input-pad-inline-start: var(--control-h-sm);
+
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: var(--form-label-gap);
+}
+
+.remoteRootSearch > input {
+  width: 100%;
+}
+
+.remoteRootSearch > svg {
+  position: absolute;
+  inset-inline-start: 10px;
+  color: var(--text-muted);
+  pointer-events: none;
 }
 
 .remoteRootDirectory {
   display: flex;
   width: 100%;
-  min-height: var(--control-h-sm);
+  min-height: var(--control-h-md);
   align-items: center;
   padding: 5px 8px;
   border: 0;
@@ -772,9 +822,9 @@
   outline-offset: -2px;
 }
 
-.remoteRootDirectory:hover:not(:disabled) {
-  background: var(--surface-control-hover);
-  color: var(--text-primary);
+.remoteRootDirectory:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--surface-selected);
+  color: var(--text-accent);
 }
 
 .remoteRootDirectoryName {
@@ -802,7 +852,7 @@
   min-width: 0;
   min-height: var(--control-h-sm);
   align-items: center;
-  gap: 10px;
+  gap: var(--form-label-gap);
   color: var(--text-muted);
   font-size: 12px;
 }
@@ -819,7 +869,7 @@
   border-radius: var(--radius-sm);
   background: var(--surface-selected);
   color: var(--text-accent);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .remoteRootSelection strong {
@@ -963,8 +1013,9 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 17em), 1fr));
   padding: var(--form-field-gap);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-control);
+  border-radius: var(--radius-sheet, var(--radius-md));
+  background: var(--surface-sheet, var(--surface-control));
+  font-variant-numeric: tabular-nums;
 }
 
 .networkFacts > div {
@@ -976,25 +1027,53 @@
   grid-column: 1 / -1;
 }
 
+.networkFacts > div:last-child {
+  padding-top: var(--form-label-gap);
+  border-top: 1px solid var(--border-subtle);
+}
+
 .networkFacts dd {
   margin: 0;
   color: var(--text-primary);
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
-.networkSamples span {
+.networkSamples > strong {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.networkSamples > span {
   display: flex;
   align-items: center;
   gap: var(--form-label-gap);
   overflow-wrap: anywhere;
 }
 
-.networkSamples svg {
+.networkSamples > span > svg {
   flex-shrink: 0;
 }
 
+.networkSamples > span:not(.networkWarning) > svg {
+  color: var(--text-success);
+}
+
 .networkStatus {
+  margin-block: 3px;
+  font-size: 12px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
+}
+
+.networkStatus > strong {
+  font-weight: 600;
+}
+
+.networkTime {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .networkStatus[data-state="online"] {

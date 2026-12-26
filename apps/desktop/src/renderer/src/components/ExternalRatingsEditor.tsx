@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
-import { Circle, CircleDot, Link2, Plus, Trash2, Undo2, X } from 'lucide-react'
+import { Circle, CircleDot, CornerDownRight, Link2, Plus, Trash2, Undo2, X } from 'lucide-react'
 import Button from './Button'
 import IconButton from './IconButton'
 import TextInput from './TextInput'
@@ -70,7 +70,7 @@ export default function ExternalRatingsEditor({ value, disabled, onChange }: {
                   className: `${styles.input}${row.removed ? ` ${styles.removedInput}` : ''}${fields?.[field] ? ` ${styles.invalid}` : ''}`
                 })
                 return <Fragment key={row.key}>
-                  <tr>
+                  <tr className={expanded ? styles.editing : undefined}>
                     <td className={`${styles.cell} ${styles.choiceCell}`}><label className={`${styles.choice}${disabled || !canSelectExternalRating(row) ? ` ${styles.choiceDisabled}` : ''}`}>
                       <input className={styles.choiceInput} type="radio" name={`${id}-default`} checked={value.defaultKey === row.key}
                         disabled={disabled || !canSelectExternalRating(row)}
@@ -94,7 +94,7 @@ export default function ExternalRatingsEditor({ value, disabled, onChange }: {
                       <IconButton size="control" icon={<Link2 size={14} aria-hidden />}
                         label={`编辑 ${name} 的评分来源链接`}
                         title="编辑来源链接" aria-expanded={expanded} aria-controls={expanded ? linkId : undefined}
-                        tone={fields?.url ? 'danger' : row.url.trim() ? 'accent' : 'default'}
+                        tone={fields?.url ? 'danger' : expanded || row.url.trim() ? 'accent' : 'default'}
                         disabled={disabled || row.removed}
                         onClick={() => setExpandedKey(expanded ? null : row.key)} />
                       <IconButton size="control"
@@ -115,7 +115,7 @@ export default function ExternalRatingsEditor({ value, disabled, onChange }: {
                   {expanded && <tr id={linkId}>
                     <td className={styles.linkCell} colSpan={5}>
                       <label className={styles.linkField}>
-                        来源链接
+                        <span><CornerDownRight size={14} aria-hidden />来源链接</span>
                         <TextInput {...inputProps('url')} aria-label={`来源链接 ${index + 1}`}
                           inputMode="url" autoComplete="off" spellCheck={false}
                           placeholder="可选，输入评分所在页面的 HTTP 或 HTTPS 地址"

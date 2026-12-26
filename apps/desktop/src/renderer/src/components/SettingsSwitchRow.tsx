@@ -1,10 +1,10 @@
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import Switch from './Switch'
 import styles from './SettingsSwitchRow.module.css'
 
 interface Props {
   title: string
-  description?: string
+  description?: ReactNode
   checked: boolean
   disabled?: boolean
   onChange: (checked: boolean) => void

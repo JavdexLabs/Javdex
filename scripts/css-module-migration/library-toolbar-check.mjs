@@ -160,6 +160,11 @@ export async function checkLibraryToolbar({ page, width, height, theme, id }) {
   const cloud = dialog.getByRole('listbox', { name: '标签', exact: true })
   await cloud.getByRole('option').first().waitFor()
   await cloud.locator('[data-tag-id="1"]').click()
+  const criteria = await dialog.getByRole('region', { name: '影片条件' }).boundingBox()
+  const tags = await cloud.boundingBox()
+  assert.ok(tags.x >= criteria.x + criteria.width, 'tag search stays beside the film criteria')
+  const option = await cloud.getByRole('option').first().boundingBox()
+  assert.ok(tags.height >= option.height * 5, 'selected tags leave room for several rows of candidates')
   await page.waitForFunction(() => window.fixtureCalls.some(({ name, args }) =>
     name === 'tags.filterOptions' && args[0].libraryId === 3))
   if (width === 1440) {

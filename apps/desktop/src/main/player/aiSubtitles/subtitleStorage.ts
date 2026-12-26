@@ -43,7 +43,7 @@ export function createSubtitleStorage(backend: CatalogBackend) {
     if (!resource) throw new Error('STRM 资源已不可用')
     const resolved = inspectManagedMediaAnchor(resource)
     await assertUniqueSubtitleStem(resolved.file)
-    return resolved
+    return { file: resolved.file, revision: resolved.revision }
   }
   async function inspect(source: PlaybackSource, signal?: AbortSignal): Promise<SubtitleInspection> {
     if (backend.mode === 'remote') {
@@ -125,8 +125,16 @@ export function createSubtitleStorage(backend: CatalogBackend) {
       throw error
     }
   }
+  async function attachRemote(source: PlaybackSource, anchorRevision: string, name: string, bytes: Buffer) {
+    try {
+      return await backend.assets.attachSubtitleFile({ ...input(source), anchorRevision, name, body: bytes.toString('base64') }, mutation())
+    } catch (error) { throw saveError(error) }
+  }
   return {
     ...playback,
+    localAnchor,
+    listManaged,
+    attachRemote,
     async localSubtitleAnchor(source: PlaybackSource): Promise<string> {
       return (await localAnchor(source)).file
     },
@@ -156,17 +164,13 @@ export function createSubtitleStorage(backend: CatalogBackend) {
       const results: SubtitleAssociationResult[] = []
       for (const filename of files) {
         const name = path.basename(filename)
-        let submitting = false
         try {
           await validate()
           const content = await readSelectedSubtitle(filename)
           await validate()
-          submitting = true
-          const saved = await backend.assets.attachSubtitleFile({ ...input(source), anchorRevision: managed.anchorRevision,
-            name, body: content.toString('base64') }, mutation())
+          const saved = await attachRemote(source, managed.anchorRevision, name, content)
           results.push({ name, status: 'saved', message: name === saved.name ? '已关联' : '已保存为 ' + saved.name })
-        } catch (cause) {
-          const error = submitting ? saveError(cause) : cause
+        } catch (error) {
           const code = isStructuredError(error) ? error.code : null
           const status = code === 'RECOVERY_REQUIRED' ? 'uncertain' : code === 'VERSION_CONFLICT' ? 'conflict' : 'failed'
           const message = isStructuredError(error) ? error.message : '所选文件不可读取或已变化，请重新选择'
@@ -181,7 +185,7 @@ export function createSubtitleStorage(backend: CatalogBackend) {
   }
 }
 
-async function readSelectedSubtitle(filename: string): Promise<Buffer> {
+export async function readSelectedSubtitle(filename: string): Promise<Buffer> {
   const invalid = () => structuredError('INVALID_INPUT', '请选择 4 MiB 以内的非空 SRT / ASS 文件')
   if (!/\.(srt|ass)$/i.test(filename) || !(await fs.lstat(filename)).isFile()) throw invalid()
   const handle = await fs.open(filename, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0))

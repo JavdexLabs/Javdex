@@ -1,6 +1,6 @@
 # 在线字幕搜索与下载
 
-P0 需求已通过两轮共 18 项确认。以下为目标行为和验收标准，尚未实施。需求来自 [Issue 147](https://github.com/JavdexLabs/Javdex/issues/147) 和[讨论 123](https://github.com/JavdexLabs/Javdex/discussions/123#discussioncomment-20618687)。来源能力及实测限制见[调研记录](reviews/online-subtitle-search-feasibility.md)。
+桌面端已实现 P0 的手动搜索、下载和播放选轨。需求来自 [Issue 147](https://github.com/JavdexLabs/Javdex/issues/147) 和[讨论 123](https://github.com/JavdexLabs/Javdex/discussions/123#discussioncomment-20618687)。来源能力及实测限制见[调研记录](reviews/online-subtitle-search-feasibility.md)。
 
 ## P0 范围
 
@@ -86,7 +86,14 @@ JavZimu 接入、批量搜索与下载、自动选取与下载、第三方字幕
 
 ## P0 验收场景
 
-以下场景用于开发后的回归验收。自动化使用可控的来源响应和合成字幕，真实站点另行检查接入条件、搜索和文件读取。
+搜索会话只保存在桌面主进程内。渲染进程以会话和候选标识请求详情或文件，不能指定下载地址、保存路径或覆盖策略。每次搜索结果有效期为 30 分钟。关闭弹窗后中止查询，已开始的下载仍校验原片源身份。服务端沿用已有字幕关联接口和网络目录发布流程。
+
+- `npm test` 覆盖来源解析、下载限制、编码、匹配排序、文件冲突、会话切换与发现选轨。
+- `node scripts/subtitle-tasks-ui-check.mjs` 使用合成响应验证两种入口、不同主题和窗口尺寸、来源失败与重试、语言展开、下载及切换页签。
+- `npm run server:test` 覆盖服务端关联和发布流程，使用同机的两个独立客户端验证视频和 STRM 旁保存的字幕可被另一客户端读回。
+- 第三方站点的接入条件及真实搜索、文件读取需在发布前独立核实。自动化测试不依赖外部站点。
+
+2026-12-26 在 macOS 隔离测试库中实测了迅雷和字幕猫的搜索与文件读取，以及本机视频、STRM 的同目录保存。内置 libmpv 暂停播放时，下载保留了字幕关闭或已选 AI 字幕的状态，点击「立即使用」后切换到新字幕并保持暂停。此次未实测真实 SSHFS、SMB、NFS 挂载和跨设备读回。
 
 | 场景 | 预期结果 |
 | --- | --- |

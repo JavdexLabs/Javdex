@@ -54,7 +54,7 @@ export function registerIpcHandlers(
 
   registerDesktopSessionHandlers(ctx, { backend: options.backend, settings: options.settings })
   registerBackupHandlers(ctx, options.backend)
-  registerSettingsHandlers(ctx, options.backend)
+  registerSettingsHandlers(ctx, options.backend, options.settings)
   const { translation } = options
   appCommandAdapter.register(IPC.METADATA_TRANSLATION_MODEL, translation.modelView)
   appCommandAdapter.register(IPC.METADATA_TRANSLATION_START, translation.start)

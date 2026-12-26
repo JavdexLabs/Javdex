@@ -1,4 +1,4 @@
-export const NETWORK_PROXY_FEATURES = ['scrape', 'llm', 'updates', 'downloads'] as const
+export const NETWORK_PROXY_FEATURES = ['scrape', 'llm', 'updates', 'downloads', 'subtitles'] as const
 
 export type NetworkProxyFeature = (typeof NETWORK_PROXY_FEATURES)[number]
 export type NetworkProxyRoute = { mode: 'system' } | { mode: 'direct' } | { mode: 'manual'; url: string }
@@ -82,5 +82,6 @@ export const NETWORK_PROXY_FEATURE_LABELS = {
   scrape: '刮削与配套图片',
   llm: '在线 AI',
   updates: '应用更新检查',
-  downloads: '模型与运行库下载'
+  downloads: '模型与运行库下载',
+  subtitles: '在线字幕'
 } satisfies Record<NetworkProxyFeature, string>

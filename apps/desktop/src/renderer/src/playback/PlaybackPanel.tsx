@@ -116,7 +116,7 @@ export default function PlaybackPanel(): JSX.Element | null {
     cancelVideoClick()
     control(command)
   }
-  const openSubtitleModels = async (sessionId: string, tab: 'usage' | 'local' = 'usage'): Promise<void> => {
+  const openSubtitleSettings = async (sessionId: string, tab: 'usage' | 'local' | 'player' = 'usage'): Promise<void> => {
     // Docking unmounts the subtitle controls before IPC can acknowledge it.
     // Keep navigation in the stable panel and reject acknowledgements for old sessions.
     cancelVideoClick()
@@ -127,7 +127,10 @@ export default function PlaybackPanel(): JSX.Element | null {
     const result = await new Promise<OverlayTraversalResult>(resolve => { history.afterTraversal(resolve) })
     if (result === 'failed') { toast.show('观看窗口收起失败，请重试跳转', 'error'); return }
     if (result !== 'completed') return
-    if (stateRef.current?.sessionId === sessionId) navigate({ pathname: settingsPath('models', tab), hash: tab === 'usage' ? '#ai-subtitles' : '' })
+    if (stateRef.current?.sessionId !== sessionId) return
+    navigate(tab === 'player'
+      ? { pathname: settingsPath('storage', 'player'), hash: '#online-subtitles' }
+      : { pathname: settingsPath('models', tab), hash: tab === 'usage' ? '#ai-subtitles' : '' })
   }
   const layer = useInteractionLayer({
     enabled: Boolean(state && state.presentation !== 'docked'), rootRef: root, modal: true, restoring: view.activation?.restoring ?? true,
@@ -525,9 +528,11 @@ export default function PlaybackPanel(): JSX.Element | null {
             </PlaybackSettingsSection>
           </div>
           <div className={styles.optionBody} role="tabpanel" id={`${settingsId}-subtitle`} aria-labelledby={`${settingsId}-subtitle-tab`} hidden={optionTab !== 'subtitle'}>
-            <AiSubtitleSettings playback={state} onOpenModels={openSubtitleModels} controller={aiSubtitles} />
+            <AiSubtitleSettings playback={state} onOpenModels={openSubtitleSettings} controller={aiSubtitles} />
             <SubtitleTrackSettings playback={state} selector={trackSelect('sub')} control={control} disabled={disabled}
-              onOpenLocalModels={() => void openSubtitleModels(state.sessionId, 'local')
+              onOpenSources={() => void openSubtitleSettings(state.sessionId, 'player')
+                .catch(() => toast.show('无法打开字幕来源设置，请先收起播放器后打开设置', 'error'))}
+              onOpenLocalModels={() => void openSubtitleSettings(state.sessionId, 'local')
                 .catch(() => toast.show('无法打开模型设置，请先收起播放器后打开设置', 'error'))} />
           </div>
           <div className={styles.optionBody} role="tabpanel" id={`${settingsId}-info`} aria-labelledby={`${settingsId}-info-tab`} hidden={optionTab !== 'info'}>
@@ -597,7 +602,7 @@ export default function PlaybackPanel(): JSX.Element | null {
             <span className={styles.volumeValue}>{volume}%</span>
           </div>
           {!docked && <><span className={styles.spacer}><span className={styles.status} role="status">{status}</span></span>
-            <AiSubtitleToggle key={`${state.sessionId}-${state.presentation}`} playback={state} controller={aiSubtitles} onOpenModels={openSubtitleModels}
+            <AiSubtitleToggle key={`${state.sessionId}-${state.presentation}`} playback={state} controller={aiSubtitles} onOpenModels={openSubtitleSettings}
               focusPlayback={() => video.current?.focus({ preventScroll: true })} /><span className={styles.separator} />
             <div className={styles.quickControls} data-playback-seek-shortcuts>
               {discs && discs.length > 1 &&

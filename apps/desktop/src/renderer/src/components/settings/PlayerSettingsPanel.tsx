@@ -1,6 +1,8 @@
+import { defaultSubtitleSources, subtitleProviderNames, subtitleProviders, type SubtitleSources } from '@shared/desktop/onlineSubtitles'
 import TextInput from '../TextInput'
 import { useEffect, useId, useState } from 'react'
 import { DEFAULT_NETWORK_SEEK_PREVIEW, type ThisComputerSettings } from '@shared/desktop/settings'
+import { useLocation } from 'react-router-dom'
 import { FolderOpen, Info } from 'lucide-react'
 import { api } from '../../api'
 import Button from '../Button'
@@ -224,10 +226,48 @@ export default function PlayerSettingsPanel(): JSX.Element {
           <span>视频直链和 STRM 视频流可用内置播放器或手动指定的网络播放器打开。</span>
         </p>
       </SettingsCard>
+      {savedSettings && <SubtitleSourcesCard value={savedSettings.onlineSubtitleSources ?? defaultSubtitleSources} onSaved={setSavedSettings} />}
       {clearProgress && <Modal title="清除全部本机续播进度" layout="impact" confirmText="清除进度" danger onCancel={() => setClearProgress(false)}
         onConfirm={async () => { await api.playback.clearProgress({ scope: 'all' }); setClearProgress(false) }}>
         <p>清除此电脑所有资料库的续播位置，无法撤销。影片和资料保留。当前播放会话停止保存进度；之后的新播放仍按已保存的设置执行。</p>
       </Modal>}
     </>
   )
+}
+
+function SubtitleSourcesCard({ value, onSaved }: { value: SubtitleSources; onSaved(settings: ThisComputerSettings): void }) {
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash !== '#online-subtitles') return
+    const card = document.getElementById('online-subtitles')
+    const scroller = card?.closest<HTMLElement>('[data-settings-scroll-region]')
+    if (card && scroller) scroller.scrollTop += card.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+  }, [hash])
+  const form = useSettingsDraft(value)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const save = async () => {
+    setSaving(true)
+    setError(null)
+    try {
+      const result = await api.thisComputer.update({ onlineSubtitleSources: form.draft })
+      onSaved(result.settings)
+      form.accept(result.settings.onlineSubtitleSources ?? form.draft, form.draft)
+      return true
+    } catch (cause) {
+      setError((cause as Error).message)
+      return false
+    } finally { setSaving(false) }
+  }
+  const reset = () => { form.reset(); setError(null) }
+  useSettingsFormGuard({ label: '在线字幕来源', dirty: form.dirty, busy: saving, save, discard: reset })
+  return <SettingsCard as="section" id="online-subtitles" aria-label="在线字幕来源" title="在线字幕来源"
+    hint="本机与远程资料库共用。手动搜索时，仅向开启的来源发送搜索框中的关键词。"
+    actions={<SettingsFormActions placement="header" dirty={form.dirty} saving={saving} error={error} conflict={form.conflict}
+      saveLabel="保存来源" onSave={() => void save()} onCancel={reset} />}>
+    {subtitleProviders.map(provider => <div key={provider} className={styles.playerResumeRow}>
+      <SettingsSwitchRow title={subtitleProviderNames[provider]} checked={form.draft[provider]} disabled={saving}
+        onChange={enabled => form.setDraft(current => ({ ...current, [provider]: enabled }))} />
+    </div>)}
+  </SettingsCard>
 }

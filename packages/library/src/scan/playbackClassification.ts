@@ -95,3 +95,7 @@ export function editionForLink(
   }
   return displayEdition
 }
+
+export function discMarker(name: string): RegExpExecArray | null {
+  return /(?:^|[ ._-])(?:cd|part|disc)[ ._-]*0*([1-9]\d{0,2})(?=$|[ ._-])/i.exec(name)
+}

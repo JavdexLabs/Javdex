@@ -33,14 +33,17 @@ describe('this-computer settings store', () => {
     assert.equal(defaults.resumePlayback, true)
     assert.equal(defaults.networkSeekPreview, true)
     assert.equal(defaults.playbackVolume, 50)
+    assert.deepEqual(defaults.onlineSubtitleSources, { xunlei: true, subtitlecat: true })
     assert.equal(fs.existsSync(file), false, 'reading defaults does not create settings')
     const withPlayer = await store.write({ playerPath: ' /usr/bin/mpv ' })
     assert.equal(withPlayer.playerPath, '/usr/bin/mpv')
     assert.equal(withPlayer.playerPreference, 'builtin', 'configuring an external program does not change playback mode')
+    await store.write({ onlineSubtitleSources: { xunlei: true, subtitlecat: false } })
     const remote = await store.write({
       mode: 'remote',
       remoteBaseUrl: ' https://library.example:8443 '
     })
+    assert.deepEqual(remote.onlineSubtitleSources, { xunlei: true, subtitlecat: false })
     assert.equal(remote.mode, 'remote')
     assert.equal(remote.remoteBaseUrl, 'https://library.example:8443')
     const local = await store.write({ mode: 'local' })

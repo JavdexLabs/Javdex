@@ -10,11 +10,12 @@ import SubtitleTasksButton from './SubtitleTasksButton'
 import PlaybackSettingsSection from './PlaybackSettingsSection'
 import styles from './PlaybackSettings.module.css'
 
-export default function SubtitleTrackSettings({ playback, selector, control, disabled, onOpenLocalModels }: {
+export default function SubtitleTrackSettings({ playback, selector, control, disabled, onOpenLocalModels, onOpenSources }: {
   playback: PlaybackSnapshot
   selector: JSX.Element
   control: (command: PlaybackControl) => void
   disabled: boolean
+  onOpenSources?: () => void
   onOpenLocalModels: () => void
 }): JSX.Element {
   const toast = useToast()
@@ -30,7 +31,7 @@ export default function SubtitleTrackSettings({ playback, selector, control, dis
   const showError = (error: Error): void => toast.show(error.message, 'error')
 
   return <PlaybackSettingsSection icon={Captions} title="字幕轨道" trailing={
-    source !== 'direct' && <SubtitleTasksButton target={playback.target} label="字幕管理" onOpenLocalModels={onOpenLocalModels} />
+    source !== 'direct' && <SubtitleTasksButton target={playback.target} label="字幕管理" onOpenSources={onOpenSources} onOpenLocalModels={onOpenLocalModels} />
   }>
     {selector}
     {subtitleNotice && <p className={styles.status} role="status">{subtitleNotice}</p>}

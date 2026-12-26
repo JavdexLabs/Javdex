@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3'
 import { localFileStem } from '@library/localPathIdentity'
 import { playbackPlanSchema, playbackSnapshot, type PlaybackPlan } from '@shared/playbackVersions'
 import { isVrProjection, type VideoResource } from '@shared/videoTypes'
-import { editionForFile, editionForLink, originalForCode } from '@library/scan/playbackClassification'
+import { discMarker, editionForFile, editionForLink, originalForCode } from '@library/scan/playbackClassification'
 import type { OriginalRecognition } from '@shared/editionRecognition'
 import { readEditionRecognition, readOriginalRecognition } from './editionRecognitionSettings'
 
@@ -37,7 +37,7 @@ export function isPersonalVideo(db: Database.Database, videoId: number): boolean
 // cut, projection or quality with the same part number is not a replacement.
 export function fileHints(file: string, detectDiscs = true) {
   const { name, directory } = localFileStem(file)
-  const part = detectDiscs && /(?:^|[ ._-])(?:cd|part|disc)[ ._-]*0*([1-9]\d{0,2})(?=$|[ ._-])/i.exec(name)
+  const part = detectDiscs && discMarker(name)
   const base = part ? (name.slice(0, part.index) + name.slice(part.index + part[0].length)).trim() : name
   const quality = /(?:^|[ ._-])(720p|1080p|2160p|4k|8k)(?=$|[ ._-])/i.exec(name)?.[1]
   const projection = /(?:^|[ ._-])(vr180|vr360|vr)(?=$|[ ._-])/i.exec(name)?.[1].toLowerCase()

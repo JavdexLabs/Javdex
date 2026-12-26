@@ -36,6 +36,12 @@ import { createBatchSubtitles } from './aiSubtitles/batchSubtitles'
 import { createSubtitleStorage } from './aiSubtitles/subtitleStorage'
 import { inspectSubtitleMedia, subtitleProbeKey } from './aiSubtitles/subtitleProbe'
 import { createSubtitleDiscovery } from './subtitleDiscovery'
+import { createOnlineSubtitles } from './onlineSubtitles/service'
+import { createSubtitleProviders } from './onlineSubtitles/providers'
+import { networkProxyRoute, networkProxySettings } from '@shared/networkProxy'
+import { fetchWithNetworkProxy, networkProxySession, proxyCandidates } from '../utils/networkProxyTransport'
+import { getSettings } from '../settings/settingsStore'
+import { publishSubtitleFile } from '@library/sidecarSubtitles'
 import { createSubtitleFileManagement } from './subtitleFileManagement'
 
 let active: ReturnType<typeof createPlaybackSession> | null = null
@@ -252,7 +258,67 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   const preview = createSeekPreview(session, (source, signal) => resolver.validate(source, 'media', signal), createCoverPickerClient)
   const resolution = createResolutionProbe(resolver)
   const inspections = createSubtitleInspections()
+  const matchingPlayback = (source: PlaybackSource) => {
+    const state = session.snapshot()
+    if (!state || state.phase === 'error' || state.phase === 'opening') return null
+    const current = session.currentSource(state.sessionId)
+    return current.identityKey === source.identityKey && current.resumeKey === source.resumeKey
+      && current.target.libraryId === source.target.libraryId && current.target.videoId === source.target.videoId ? state : null
+  }
+  const online = createOnlineSubtitles({
+    backend, settings, storage: subtitleStorage, resolve: resolveSubtitleFileSource, validate: resolver.validate,
+    providers: createSubtitleProviders({
+      route: () => networkProxyRoute(networkProxySettings(getSettings()), 'subtitles'),
+      async systemProxies(url) {
+        const network = await networkProxySession('subtitles', { mode: 'system' })
+        return proxyCandidates(await network.resolveProxy(url.href))
+      },
+      fetch: (url, init, route) => fetchWithNetworkProxy('subtitles', route, url, init)
+    }),
+    async exportFile(name, bytes, validate) {
+      const window = getWindow()
+      if (!window || window.isDestroyed()) return false
+      const ext = path.extname(name).slice(1)
+      const selected = await dialog.showSaveDialog(window, { title: '另存字幕到本机', defaultPath: name,
+        filters: [{ name: ext.toUpperCase() + ' 字幕', extensions: [ext] }] })
+      if (selected.canceled || !selected.filePath) return false
+      if (path.extname(selected.filePath).toLowerCase() !== '.' + ext) throw new Error('请保留原字幕扩展名')
+      await validate()
+      try { await publishSubtitleFile(selected.filePath, bytes, false, validate) }
+      catch (error) {
+        if (!(error as NodeJS.ErrnoException).code) throw error
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new Error('同名文件已存在，请选择其他名称')
+        throw new Error('无法另存字幕，请检查目录权限和剩余空间')
+      }
+      return true
+    },
+    async refresh(source) {
+      const current = matchingPlayback(source)
+      if (current) await subtitleDiscovery.refreshOnline(current.sessionId)
+    },
+    playback(source, media) {
+      const current = matchingPlayback(source)
+      if (!current) return null
+      const ai = aiSubtitles.snapshot().enabled
+      return { sessionId: current.sessionId, ai, selected: ai ? null : subtitleDiscovery.selectedSidecar(media) }
+    },
+    async use({ source, name, session: id, media, validate }) {
+      if (matchingPlayback(source)?.sessionId !== id) throw new Error('播放会话已变化')
+      await subtitleDiscovery.selectOnlineSidecar(id, name, media, validate)
+      aiSubtitles.selectionChanged()
+      // Older servers can fall back to live inference instead of a durable job.
+      if (aiSubtitles.snapshot().enabled) await aiSubtitles.command(id, { action: 'stop' })
+    }
+  })
+  appCommandAdapter.register(IPC.SUBTITLE_ONLINE_OPEN, target => { bind(); return online.open(target) })
+  appCommandAdapter.register(IPC.SUBTITLE_ONLINE_SEARCH, online.search)
+  appCommandAdapter.register(IPC.SUBTITLE_ONLINE_LANGUAGES, online.languages)
+  appCommandAdapter.register(IPC.SUBTITLE_ONLINE_SAVE, online.save)
+  appCommandAdapter.register(IPC.SUBTITLE_ONLINE_PLAYBACK, online.playback)
+  appCommandAdapter.register(IPC.SUBTITLE_ONLINE_USE, online.use)
+  appCommandAdapter.register(IPC.SUBTITLE_ONLINE_CLOSE, online.close)
   function disposeReaders(): void {
+    online.dispose()
     preview.dispose()
     inspections.clear()
     resolution.dispose()

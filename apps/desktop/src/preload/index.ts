@@ -898,6 +898,13 @@ const api = {
     prepareSubtitles: (target: import('@shared/desktop/playback').PlaybackTarget, requestId: string = crypto.randomUUID()) =>
       invokeApp(IPC.SUBTITLE_TASKS_PREPARE, target, requestId),
     subtitleTaskCommand: (command: import('@shared/desktop/subtitleTasks').SubtitleTaskCommand) => invokeApp(IPC.SUBTITLE_TASKS_COMMAND, command),
+    openOnlineSubtitles: (target: import('@shared/desktop/playback').PlaybackTarget) => invokeApp(IPC.SUBTITLE_ONLINE_OPEN, target),
+    searchOnlineSubtitles: (scope: string, provider: import('@shared/desktop/onlineSubtitles').SubtitleProvider, keyword: string) => invokeApp(IPC.SUBTITLE_ONLINE_SEARCH, scope, provider, keyword),
+    onlineSubtitleLanguages: (scope: string, id: string) => invokeApp(IPC.SUBTITLE_ONLINE_LANGUAGES, scope, id),
+    saveOnlineSubtitle: (scope: string, id: string, action: import('@shared/desktop/onlineSubtitles').OnlineSaveAction) => invokeApp(IPC.SUBTITLE_ONLINE_SAVE, scope, id, action),
+    onlineSubtitlePlayback: (scope: string) => invokeApp(IPC.SUBTITLE_ONLINE_PLAYBACK, scope),
+    useOnlineSubtitle: (scope: string, id: string, session: string) => invokeApp(IPC.SUBTITLE_ONLINE_USE, scope, id, session),
+    closeOnlineSubtitles: (scope: string) => invokeApp(IPC.SUBTITLE_ONLINE_CLOSE, scope),
     subtitleFiles: (target: import('@shared/desktop/playback').PlaybackTarget) => invokeApp(IPC.SUBTITLE_FILES_LIST, target),
     associateSubtitleFiles: (target: import('@shared/desktop/playback').PlaybackTarget) => invokeApp(IPC.SUBTITLE_FILES_ADD, target),
     deleteSubtitleFile: (target: import('@shared/desktop/playback').PlaybackTarget, revision: string) =>

@@ -26,7 +26,45 @@ let files = [
   { path: 'D:/Subtitles/手动收集/ABC-123.ja.ass', name: 'ABC-123.ja.ass', source: 'linked', deleteRevision: 'b'.repeat(64), available: true, error: null },
   { path: 'D:/Subtitles/旧目录/ABC-123.en.srt', name: 'ABC-123.en.srt', source: 'linked', available: false, error: '文件不存在或无法读取' }
 ]
+window.searches = []
+window.details = []
+window.saves = []
 window.api = { playback: {
+  openOnlineSubtitles: async () => ({ id: 'scope', providers: window.disabledSources ? [] : ['xunlei', 'subtitlecat'],
+    version: '导演剪辑版', disc: 2, duration: 3600, code: remote ? '' : 'ABC-123', name: 'ABC-123-CD2.' + '长文件名'.repeat(30) + (remote ? '.strm' : '.mp4') }),
+  closeOnlineSubtitles: async () => { window.closedOnline = true },
+  searchOnlineSubtitles: async (_, provider, keyword) => {
+    window.searches.push({ provider, keyword })
+    if (keyword === 'empty') return []
+    if (provider === 'subtitlecat') {
+      if (window.failCat) throw new Error('连接超时，请检查网络或代理')
+      return [{ provider, name: 'ABC-123-CD2 影院版', id: 'cat', variants: null, codeMatch: true, disc: 2 }]
+    }
+    return Array.from({ length: 16 }, (_, i) => ({
+      id: 'row' + i, provider, codeMatch: i !== 15, duration: 3600 + i, disc: i === 14 ? 1 : i > 8 ? null : 2,
+      name: i === 0 ? 'ABC-123-CD2.' + '长字幕文件名'.repeat(20) + '.srt' : 'ABC-123 版本 ' + i + '.srt',
+      variants: [{ id: 'file' + i, languages: [i === 0 ? 'zh-CN' : 'en'], label: i === 0 ? '简体中文' : '英语', format: 'srt' }]
+    }))
+  },
+  onlineSubtitleLanguages: async (_, id) => {
+    window.details.push(id)
+    return [{ id: 'cn', languages: ['zh-CN'], label: '简体中文', format: 'srt' }, { id: 'jp', languages: ['ja'], label: '日语', format: 'srt' }]
+  },
+  onlineSubtitlePlayback: async () => ({ sessionId: 'playing', selected: window.selectedFile, ai: !window.selectedFile }),
+  useOnlineSubtitle: async () => { window.selectedFile = 'ABC-123-CD2.zh-CN.srt' },
+  saveOnlineSubtitle: async (_, id, action) => {
+    window.saves.push([id, action])
+    const name = 'ABC-123-CD2.zh-CN.srt'
+    if (window.pendingDownloads && action === 'download') {
+      await new Promise(resolve => { window.pendingDownloads[id] = resolve })
+      return id === 'file2'
+        ? { status: 'unavailable', message: '当前服务端不支持关联字幕，请更新服务端或另存到本机' }
+        : { status: 'conflict', name }
+    }
+    if (id === 'file0' && action === 'download') return { status: 'conflict', name }
+    files.push({ name, path: name, source: 'directory', deleteRevision: 'd'.repeat(64), available: true })
+    return { status: 'saved', name, existing: false }
+  },
   batchSubtitleContext: async () => 'a'.repeat(64),
   batchSubtitlePreview: async (_token, _libraryId, videoId) => ({
     videoId, code: 'DEMO-' + videoId, resourceId: videoId, signature: 'b'.repeat(64),
@@ -113,6 +151,7 @@ createRoot(document.getElementById('root')).render(
       <Route path="/" element={remote ? <DesktopSessionContext.Provider value={{ session: { mode: 'remote', state: 'available' }, capabilities: {}, catalogReadsEnabled: true }}>
         {content}
       </DesktopSessionContext.Provider> : content} />
+      <Route path="/settings/storage/player" element={<main><h1>播放器设置</h1></main>} />
       <Route path="/settings/models/local" element={<main><h1>本地模型</h1></main>} />
     </Routes>
   </MemoryRouter>

@@ -15,6 +15,7 @@ import { SegmentedControl, SegmentedOption } from '../components/SegmentedContro
 import { playbackTime } from './playbackTime'
 import SubtitleTaskRow from './SubtitleTaskRow'
 import SubtitleTaskBulkActions from './SubtitleTaskBulkActions'
+import OnlineSubtitlePanel from './OnlineSubtitlePanel'
 import SubtitleFilesPanel from './SubtitleFilesPanel'
 import styles from './SubtitleTasks.module.css'
 import { matchesSubtitleFilter, type SubtitleTaskFilter } from '../tasks/taskCenterState'
@@ -26,17 +27,20 @@ const filters: Array<{ value: SubtitleTaskFilter; label: string; accessible: str
 ]
 
 type Props =
-  | { target?: PlaybackTarget; onClose(): void; onOpenLocalModels?: () => void; filter?: never; onFilterChange?: never }
-  | { target?: never; onClose?: never; onOpenLocalModels?: never; filter: SubtitleTaskFilter; onFilterChange(filter: SubtitleTaskFilter): void }
+  | { target?: PlaybackTarget; onClose(): void; onOpenLocalModels?: () => void; onOpenSources?: () => void; filter?: never; onFilterChange?: never }
+  | { target?: never; onClose?: never; onOpenLocalModels?: never; onOpenSources?: never; filter: SubtitleTaskFilter; onFilterChange(filter: SubtitleTaskFilter): void }
 
-export default function SubtitleTasksDialog({ target, onClose, onOpenLocalModels, filter, onFilterChange }: Props): JSX.Element {
+export default function SubtitleTasksDialog({ target, onClose, onOpenLocalModels, onOpenSources, filter, onFilterChange }: Props): JSX.Element {
   const inspection = useSubtitleInspection()
   const countId = useId()
   const [snapshot, setSnapshot] = useState<SubtitleTasksSnapshot>({ tasks: [], error: null })
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [prepared, setPrepared] = useState<SubtitlePreparation | null>(null)
-  const [view, setView] = useState<'files' | 'generate'>('files')
+  const [visitedOnline, setVisitedOnline] = useState(false)
+  const [removedFile, setRemovedFile] = useState<{ name: string }>()
+  const [filesRevision, setFilesRevision] = useState(0)
+  const [view, setView] = useState<'files' | 'online' | 'generate'>('files')
   const [audioIndex, setAudio] = useState(0)
   const [output, setOutput] = useState<'bilingual' | 'japanese'>('bilingual')
   const [replaceRevision, setReplaceRevision] = useState<string>()
@@ -131,14 +135,19 @@ export default function SubtitleTasksDialog({ target, onClose, onOpenLocalModels
   const existing = prepared?.existingFiles[output]
   const replacing = !!existing?.revision && existing.revision === replaceRevision
   const content =
-    <div className={styles.root}>
+    <div className={view === 'online' ? styles.root + ' ' + styles.online : styles.root}>
       {target && <div className={styles.managementTabs}>
         <SegmentedControl variant="subtle" aria-label="字幕管理分类">
           <SegmentedOption selected={view === 'files'} onClick={() => setView('files')}>字幕文件</SegmentedOption>
+          <SegmentedOption selected={view === 'online'} onClick={() => { setVisitedOnline(true); setView('online') }}>在线搜索</SegmentedOption>
           <SegmentedOption selected={view === 'generate'} onClick={() => setView('generate')}>AI 生成</SegmentedOption>
         </SegmentedControl>
       </div>}
-      {target && view === 'files' ? <SubtitleFilesPanel key={`${target.libraryId}:${target.videoId}:${target.resourceId}`} target={target} /> : <>
+      {target && visitedOnline && <OnlineSubtitlePanel target={target} active={view === 'online'}
+        removedFile={removedFile} onSaved={() => setFilesRevision(n => n + 1)} onGenerate={() => setView('generate')}
+        onSettings={onOpenSources} onClose={onClose} />}
+      {view === 'online' ? null : target && view === 'files' ? <SubtitleFilesPanel key={`${target.libraryId}:${target.videoId}:${target.resourceId}`} target={target}
+        revision={filesRevision} onRemoved={name => setRemovedFile({ name })} /> : <>
       {target && <section className={styles.preparation} aria-label="生成字幕">
         <div className={styles.preparationHead}>
           <p role="status">{preparing ? '正在检查影片' : prepared?.duration != null ? `时长 ${playbackTime(prepared.duration)}` : '暂无法生成字幕'}</p>

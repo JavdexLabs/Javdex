@@ -217,7 +217,7 @@ export function createSubtitleDiscovery(deps: Dependencies) {
       throw new Error(storageError)
     }
   }
-  async function refresh(): Promise<void> {
+  async function refresh(preserveSelection: boolean): Promise<void> {
     const playback = deps.playback()
     if (!playback || closed || playback.source === 'direct') return
     resetSession(playback.sessionId)
@@ -301,7 +301,7 @@ export function createSubtitleDiscovery(deps: Dependencies) {
     if (!valid()) return
     savedAiFile = findSavedAiFile(candidates, media)
     notice = missing.length ? `部分字幕不可用：${missing.join('、')}` : snapshot?.error ?? null
-    if (epoch !== intent || explicitSession === id || replacement) return
+    if (preserveSelection || epoch !== intent || explicitSession === id || replacement) return
     // Only restore once. Explicit commands invalidate the pending selection.
     if (entry?.choice) pending = { choice: entry.choice, intent: epoch, deadline: Date.now() + 5000 }
     else if (!playback.tracks.some(track => track.type === 'sub' && track.selected)) {
@@ -309,16 +309,16 @@ export function createSubtitleDiscovery(deps: Dependencies) {
       if (preferred) pending = { choice: { kind: 'file', file: preferred }, intent: epoch, deadline: Date.now() + 5000 }
     }
   }
-  function requestRefresh(): Promise<void> {
+  function requestRefresh(preserveSelection = false): Promise<void> {
     const id = deps.playback()?.sessionId ?? null
     if (refreshPromise) {
       if (refreshSession === id) return refreshPromise
       return refreshPromise.then(() => {
-        if (deps.playback()?.sessionId === id) return requestRefresh()
+        if (deps.playback()?.sessionId === id) return requestRefresh(preserveSelection)
       })
     }
     refreshSession = id
-    refreshPromise = refresh().catch(cause => {
+    refreshPromise = refresh(preserveSelection).catch(cause => {
       if (!closed && deps.playback()?.sessionId === id) notice = cause instanceof Error ? cause.message : '字幕发现失败'
     })
       .finally(() => { refreshPromise = null; refreshSession = null })
@@ -391,6 +391,42 @@ export function createSubtitleDiscovery(deps: Dependencies) {
   }
   return {
     refresh: requestRefresh,
+    async refreshOnline(id: string): Promise<void> {
+      // Wait for a scan that may have read the directory before publication.
+      await refreshPromise
+      if (!closed && deps.playback()?.sessionId === id) await requestRefresh(true)
+    },
+    selectedSidecar(media?: string): string | null {
+      const file = tracks().find(track => track.type === 'sub' && track.selected)?.['external-filename']
+      if (!file) return null
+      if (media) return normalize(path.dirname(file)) === normalize(path.dirname(media)) ? path.basename(file) : null
+      for (const [name, entry] of downloaded) if (normalize(entry.file) === normalize(file)) return name
+      return null
+    },
+    async selectOnlineSidecar(id: string, name: string, media: string | undefined, validate: () => Promise<void>): Promise<void> {
+      if (closed || deps.playback()?.sessionId !== id) throw new Error('播放会话已变化')
+      resetSession(id)
+      // A later manual, AI or online selection wins, even while the server is validating the source.
+      const epoch = ++intent
+      pending = null
+      await validate()
+      const deadline = Date.now() + 5000
+      while (Date.now() < deadline) {
+        const state = deps.playback()
+        if (closed || epoch !== intent || state?.sessionId !== id || state.phase === 'error') throw new Error('播放会话或字幕选择已变化')
+        const file = media ? path.join(path.dirname(media), name) : downloaded.get(name)?.file
+        const track = file && tracks().find(item => item.type === 'sub' && item['external-filename']
+          && normalize(item['external-filename']) === normalize(file))
+        if (file && track && state.tracks.some(item => item.type === 'sub' && item.id === track.id)) {
+          if (deleting.has(normalize(file))) throw new Error('字幕文件正在删除')
+          deps.select(id, track.id)
+          remember({ kind: 'file', file })
+          return
+        }
+        await delay(50)
+      }
+      throw new Error('暂未找到该字幕轨道，请刷新同目录字幕后重试')
+    },
     async refreshSaved(id: string, filename?: string): Promise<void> {
       await refreshPromise
       if (closed || deps.playback()?.sessionId !== id) return

@@ -1,3 +1,4 @@
+import type { SubtitleSources } from '@shared/desktop/onlineSubtitles'
 import { NETWORK_PROXY_ROUTE_LABELS, type NetworkProxyFeature, type NetworkProxyRoute } from '@shared/networkProxy'
 import { setTimeout as wait } from 'node:timers/promises'
 import { modelManagement } from '../agent-platform/modelManagement'
@@ -8,7 +9,12 @@ import { RELEASES_API_URL } from './appReleaseService'
 import { llmRequestEndpoints } from './llmClient'
 import { getLocalModels } from './localModels/desktopLocalModels'
 
-async function probeTarget(feature: NetworkProxyFeature): Promise<string> {
+async function probeTarget(feature: NetworkProxyFeature, sources?: SubtitleSources): Promise<string> {
+  if (feature === 'subtitles') {
+    if (sources?.subtitlecat !== false) return 'https://www.subtitlecat.com/'
+    if (sources.xunlei) return 'https://api-shoulei-ssl.xunlei.com/'
+    throw new Error('请先在播放器设置中开启在线字幕来源')
+  }
   if (feature === 'updates') return RELEASES_API_URL
   if (feature === 'downloads') return getLocalModels().downloadUrl('hy-mt3-7b')
   if (feature === 'scrape') {
@@ -36,8 +42,8 @@ async function describeProxy(route: NetworkProxyRoute, url: URL, scope: string):
   return route.mode === 'system' ? '系统代理' : NETWORK_PROXY_ROUTE_LABELS[route.mode]
 }
 
-export async function testProxyConnection(feature: NetworkProxyFeature, route: NetworkProxyRoute): Promise<string> {
-  const url = new URL(await probeTarget(feature))
+export async function testProxyConnection(feature: NetworkProxyFeature, route: NetworkProxyRoute, sources?: SubtitleSources): Promise<string> {
+  const url = new URL(await probeTarget(feature, sources))
   url.username = ''
   url.password = ''
   const started = Date.now()

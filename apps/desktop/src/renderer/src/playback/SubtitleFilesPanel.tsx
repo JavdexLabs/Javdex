@@ -11,7 +11,11 @@ import styles from './SubtitleFilesPanel.module.css'
 
 const resultLabel = { saved: '成功', conflict: '冲突', failed: '失败', uncertain: '待核对' }
 
-export default function SubtitleFilesPanel({ target }: { target: PlaybackTarget }): JSX.Element {
+export default function SubtitleFilesPanel({ target, revision, onRemoved }: {
+  target: PlaybackTarget
+  revision?: number
+  onRemoved?(name: string): void
+}): JSX.Element {
   const [snapshot, setSnapshot] = useState<SubtitleFilesSnapshot | null>(null)
   const [loading, setLoading] = useState(true), [adding, setAdding] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<SubtitleFileView | null>(null)
@@ -36,7 +40,7 @@ export default function SubtitleFilesPanel({ target }: { target: PlaybackTarget 
     mounted.current = true
     void load()
     return () => { mounted.current = false }
-  }, [load])
+  }, [load, revision])
   useEffect(() => {
     if (confirmDelete || !focusRefresh.current) return
     focusRefresh.current = false
@@ -48,6 +52,7 @@ export default function SubtitleFilesPanel({ target }: { target: PlaybackTarget 
     locked.current = true; sequence.current++; setDeleting(true); setDeleteError(null); setError(null); setMessage(null)
     try {
       const value = await api.playback.deleteSubtitleFile(target, revision)
+      if (confirmDelete.source === 'directory') onRemoved?.(confirmDelete.name)
       if (mounted.current) {
         setSnapshot(value); setMessage('字幕文件已删除。')
         focusRefresh.current = true

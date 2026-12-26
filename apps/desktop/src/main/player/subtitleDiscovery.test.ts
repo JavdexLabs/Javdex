@@ -463,3 +463,40 @@ test('a replacement after confirmation cannot be deleted while waiting for outpu
     assert.deepEqual(f.removed, [])
   } finally { await f.cleanup() }
 })
+
+test('online downloads add tracks without selecting them and only resolve a matching session and sidecar', async () => {
+  for (const mode of ['local', 'strm'] as const) {
+    const f = await fixture(mode)
+    try {
+      const media = path.join(f.root, mode === 'strm' ? 'ABC.strm' : 'ABC.mp4')
+      await fs.writeFile(f.file, Buffer.from('d6d0cec4b2e2cad4', 'hex'))
+      await f.discovery.refreshOnline('one')
+      f.tick()
+      assert.equal(f.added[0].selected, false)
+      assert.deepEqual(f.selections, [])
+      assert.equal(f.discovery.selectedSidecar(media), null)
+      f.selectTrack(f.added[0].file)
+      const select = () => f.discovery.selectOnlineSidecar('one', 'ABC.zh.srt', media, async () => {})
+      await select()
+      assert.deepEqual(f.selections, [1])
+      assert.equal(f.discovery.selectedSidecar(media), 'ABC.zh.srt')
+      f.replace()
+      await assert.rejects(select(), /会话/)
+    } finally { await f.cleanup() }
+  }
+})
+
+test('a newer subtitle choice takes precedence while online playback validates its target', async () => {
+  const f = await fixture()
+  try {
+    await f.discovery.refreshOnline('one')
+    f.selectTrack(f.added[0].file)
+    const select = (validate: () => Promise<void>) =>
+      f.discovery.selectOnlineSidecar('one', 'ABC.zh.srt', f.source.locator, validate)
+    await assert.rejects(select(async () => f.discovery.selected(null)), /选择已变化/)
+    await assert.rejects(select(async () => f.discovery.suppressSelection()), /选择已变化/)
+    assert.deepEqual(f.selections, [])
+    await assert.rejects(select(() => select(async () => {})), /选择已变化/)
+    assert.deepEqual(f.selections, [1])
+  } finally { await f.cleanup() }
+})

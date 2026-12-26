@@ -472,6 +472,13 @@ export interface AppIpcContract {
   [IPC.SUBTITLE_INSPECTION_CANCEL]: { args: [requestId: string]; result: void }
   [IPC.SUBTITLE_TASKS_PREPARE]: { args: [target: import('./desktop/playback').PlaybackTarget, requestId: string]; result: import('./desktop/subtitleTasks').SubtitlePreparation }
   [IPC.SUBTITLE_TASKS_COMMAND]: { args: [command: import('./desktop/subtitleTasks').SubtitleTaskCommand]; result: import('./desktop/subtitleTasks').SubtitleTasksSnapshot }
+  [IPC.SUBTITLE_ONLINE_OPEN]: { args: [target: import('./desktop/playback').PlaybackTarget]; result: import('./desktop/onlineSubtitles').OnlineSubtitleContext }
+  [IPC.SUBTITLE_ONLINE_SEARCH]: { args: [scope: string, provider: import('./desktop/onlineSubtitles').SubtitleProvider, keyword: string]; result: import('./desktop/onlineSubtitles').OnlineCandidate[] }
+  [IPC.SUBTITLE_ONLINE_LANGUAGES]: { args: [scope: string, id: string]; result: import('./desktop/onlineSubtitles').SubtitleVariant[] }
+  [IPC.SUBTITLE_ONLINE_SAVE]: { args: [scope: string, id: string, action: import('./desktop/onlineSubtitles').OnlineSaveAction]; result: import('./desktop/onlineSubtitles').OnlineSaveResult }
+  [IPC.SUBTITLE_ONLINE_PLAYBACK]: { args: [scope: string]; result: import('./desktop/onlineSubtitles').OnlineSubtitlePlayback | null }
+  [IPC.SUBTITLE_ONLINE_USE]: { args: [scope: string, id: string, session: string]; result: void }
+  [IPC.SUBTITLE_ONLINE_CLOSE]: { args: [scope: string]; result: void }
   [IPC.SUBTITLE_FILES_LIST]: { args: [target: import('./desktop/playback').PlaybackTarget]; result: import('./desktop/subtitleTasks').SubtitleFilesSnapshot }
   [IPC.SUBTITLE_FILES_ADD]: { args: [target: import('./desktop/playback').PlaybackTarget]; result: import('./desktop/subtitleTasks').SubtitleFilesSnapshot | null }
   [IPC.SUBTITLE_FILES_DELETE]: { args: [target: import('./desktop/playback').PlaybackTarget, revision: string]; result: import('./desktop/subtitleTasks').SubtitleFilesSnapshot }

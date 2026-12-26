@@ -47,7 +47,10 @@ it('saves proxy address and mode only on explicit commit; testing stays independ
     assert.equal(selectedMode && visibleText(selectedMode), '跟随系统')
     const features = renderer.root.findByType('section')
     assert.equal(features.findAllByType('details').length, 0)
-    assert.equal(features.findAllByType(SelectControl).length, 4)
+    const route = (name: string) => features.findAllByType(SelectControl).find(item => item.props['aria-label'] === name + '连接方式')!
+    const subtitles = route('在线字幕')
+    assert.equal(subtitles.props.value, 'inherit')
+    act(() => subtitles.props.onChange({ target: { value: 'system' } }))
     assert.equal(renderer.root.findAllByType('input').length, 0)
     const manualMode = renderer.root.findAllByType('button').find((button) => visibleText(button) === '手动代理')!
     act(() => manualMode.props.onClick())
@@ -56,7 +59,7 @@ it('saves proxy address and mode only on explicit commit; testing stays independ
         .findByType('input')
         .props.onChange({ target: { value: 'http://127.0.0.1:7890' } })
     )
-    const downloadsSelect = renderer.root.findAllByType(SelectControl).at(-1)!
+    const downloadsSelect = route('模型与运行库下载')
     assert.equal(downloadsSelect.props.value, 'inherit')
     act(() => downloadsSelect.props.onChange({ target: { value: 'manual' } }))
     const downloadAddress = features.findByType('input')
@@ -83,7 +86,7 @@ it('saves proxy address and mode only on explicit commit; testing stays independ
     })
     assert.deepEqual(updates, [{ networkProxy: {
       default: { mode: 'manual', url: 'http://127.0.0.1:7890' },
-      overrides: { downloads: { mode: 'direct' } }
+      overrides: { downloads: { mode: 'direct' }, subtitles: { mode: 'system' } }
     } }])
   } finally {
     act(() => renderer?.unmount())

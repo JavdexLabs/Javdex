@@ -35,6 +35,7 @@ import { appCommandAdapter, appEventAdapter } from './appContractAdapter'
 import { getLlmSecretStorageState } from '../settings/llmSecretStore'
 import { isScraperPluginRunnable } from '../scrapers/scraperPluginService'
 import { ModelManagementError, modelManagement } from '../agent-platform/modelManagement'
+import type { DesktopSettingsStore } from '../application/desktopPorts'
 import type { CatalogBackend } from '../application/catalogBackend'
 import { ipcMutation } from '../application/mutationContext'
 import { structuredError } from '@shared/protocol/errors'
@@ -90,7 +91,7 @@ function toSettingsSnapshot(settings: AppSettings): SettingsSnapshot {
   }
 }
 
-export function registerSettingsHandlers(ctx: IpcContext, backend: CatalogBackend): void {
+export function registerSettingsHandlers(ctx: IpcContext, backend: CatalogBackend, settings: DesktopSettingsStore): void {
   const requireLocalCatalog = (label: string): void => {
     if (backend.mode === 'remote') {
       throw structuredError('UNSUPPORTED_CAPABILITY', `远程模式不能${label}`)
@@ -298,7 +299,8 @@ export function registerSettingsHandlers(ctx: IpcContext, backend: CatalogBacken
 
   appCommandAdapter.register(
     IPC.SETTINGS_PROXY_TEST,
-    testProxyConnection
+    async (feature, route) => testProxyConnection(feature, route,
+      feature === 'subtitles' ? (await settings.read()).onlineSubtitleSources : undefined)
   )
 
   appCommandAdapter.register(IPC.LLM_TRANSLATE_TO_CHINESE, async (text): Promise<string> => {

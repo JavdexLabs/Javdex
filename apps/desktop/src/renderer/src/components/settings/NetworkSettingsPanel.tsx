@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { Bot, CircleAlert, CircleCheck, Download, Link2, RefreshCw, ScanSearch } from 'lucide-react'
+import { Bot, Captions, CircleAlert, CircleCheck, Download, Link2, RefreshCw, ScanSearch } from 'lucide-react'
 import {
   isManualProxyUrl,
   NETWORK_PROXY_FEATURES,
@@ -30,7 +30,7 @@ const DEFAULT_ROUTE_HINTS = {
   manual: '支持 HTTP、HTTPS 和无认证的 SOCKS4 / SOCKS5 代理',
   direct: '请求直接连接目标服务'
 }
-const FEATURE_ICONS = { scrape: ScanSearch, llm: Bot, updates: RefreshCw, downloads: Download }
+const FEATURE_ICONS = { scrape: ScanSearch, llm: Bot, updates: RefreshCw, downloads: Download, subtitles: Captions }
 
 function ProxyConnectionRow({ feature, route, defaultRoute, onChange, disabled, validateAddress }: {
   feature?: NetworkProxyFeature

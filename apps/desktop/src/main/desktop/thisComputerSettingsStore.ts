@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { defaultSubtitleSources } from '@shared/desktop/onlineSubtitles'
 import { DEFAULT_NETWORK_SEEK_PREVIEW, type ThisComputerSettings } from '@shared/desktop/settings'
 import type { DesktopSettingsStore } from '../application/desktopPorts'
 
@@ -14,6 +15,7 @@ export const DEFAULT_THIS_COMPUTER_SETTINGS: ThisComputerSettings = {
   playbackVolume: 50,
   resumePlayback: true,
   networkSeekPreview: DEFAULT_NETWORK_SEEK_PREVIEW,
+  onlineSubtitleSources: defaultSubtitleSources,
   proxyUrl: '',
   proxyUrlEnabled: false,
   llmProxyUrl: '',
@@ -41,6 +43,10 @@ function normalized(value: Partial<ThisComputerSettings>): ThisComputerSettings 
       ? Math.max(0, Math.min(100, value.playbackVolume)) : 50,
     resumePlayback: typeof value.resumePlayback === 'boolean' ? value.resumePlayback : true,
     networkSeekPreview: typeof value.networkSeekPreview === 'boolean' ? value.networkSeekPreview : DEFAULT_NETWORK_SEEK_PREVIEW,
+    onlineSubtitleSources: {
+      xunlei: typeof value.onlineSubtitleSources?.xunlei === 'boolean' ? value.onlineSubtitleSources.xunlei : defaultSubtitleSources.xunlei,
+      subtitlecat: typeof value.onlineSubtitleSources?.subtitlecat === 'boolean' ? value.onlineSubtitleSources.subtitlecat : defaultSubtitleSources.subtitlecat
+    },
     proxyUrl: typeof value.proxyUrl === 'string' ? value.proxyUrl : '',
     proxyUrlEnabled: value.proxyUrlEnabled === true,
     llmProxyUrl: typeof value.llmProxyUrl === 'string' ? value.llmProxyUrl : '',

@@ -525,7 +525,7 @@ it('shows built-in playback as the default and saves an external selection only 
     for (const path of ['', '   ']) {
       act(() => pathInput().props.onChange({ target: { value: path } }))
       assert.equal(saveButton().props.disabled, true)
-      const playerActions = tree!.root.findByType(SettingsFormActions)
+      const playerActions = playerCard.findByType(SettingsFormActions)
       assert.equal(playerActions.findAllByType('button').find(node => node.props['aria-label'] === '取消更改')!.props.disabled, false)
       // The leave guard uses the same save handler even when the header is disabled.
       await act(async () => { playerActions.props.onSave() })
@@ -542,6 +542,13 @@ it('shows built-in playback as the default and saves an external selection only 
     act(() => preference().props.onClick())
     assert.equal(recordingSwitch().props.disabled, false)
     assert.equal(recordingSwitch().props.checked, false, 'switching playback mode retains the resume preference')
+    const sources = tree!.root.findAllByType('section').find(node => node.props['aria-label'] === '在线字幕来源')!
+    const switches = sources.findAllByType(SettingsSwitchRow)
+    assert.deepEqual(switches.map(row => [row.props.title, row.props.checked]), [['迅雷', true], ['字幕猫', true]])
+    act(() => switches[0].props.onChange(false))
+    await act(async () => { sources.findByType(SettingsFormActions).props.onSave() })
+    assert.deepEqual(patches[1], { onlineSubtitleSources: { xunlei: false, subtitlecat: true } })
+    assert.equal(settings.playerPreference, 'external', 'independent source settings do not commit player edits')
   } finally {
     act(() => tree?.unmount())
     router?.dispose()

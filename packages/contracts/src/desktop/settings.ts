@@ -17,6 +17,7 @@ export interface ThisComputerSettings {
   playbackVolume: number
   resumePlayback: boolean
   networkSeekPreview?: boolean
+  onlineSubtitleSources?: import('./onlineSubtitles').SubtitleSources
   proxyUrl: string
   proxyUrlEnabled: boolean
   llmProxyUrl: string
@@ -32,6 +33,7 @@ export interface ThisComputerSettingsPatch {
   playbackRenderMode?: PlaybackRenderMode
   resumePlayback?: boolean
   networkSeekPreview?: boolean
+  onlineSubtitleSources?: import('./onlineSubtitles').SubtitleSources
 }
 
 export interface ThisComputerSettingsUpdateResult {

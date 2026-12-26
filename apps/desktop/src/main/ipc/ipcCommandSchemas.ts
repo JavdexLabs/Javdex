@@ -21,6 +21,7 @@ import { batchSubtitlePreviewArgs, batchSubtitleSubmitArgs } from '../player/pla
 import { digestSchema, expectedVersionsSchema } from '@shared/manage/primitives'
 import { localModelVariant } from '../services/localModels/modelCatalog'
 import { LOCAL_MODEL_GROUPS, LOCAL_MODEL_IDS, LOCAL_RECOGNITION_MODEL_IDS, LOCAL_TRANSLATION_MODEL_IDS } from '@shared/desktop/localModels'
+import { subtitleProviders } from '@shared/desktop/onlineSubtitles'
 import { isManualProxyUrl, NETWORK_PROXY_FEATURES } from '@shared/networkProxy'
 
 const scanAuditSnapshot = z.object({libraryId:positiveSafeInteger,runId:z.string().min(1).max(256),finishedAt:z.string().min(1).max(100)}).strict()
@@ -762,7 +763,8 @@ export const appIpcSchemas = {
         playerPreference: z.enum(['external', 'builtin']).optional(),
         playbackRenderMode: z.enum(['auto', 'gpu', 'cpu']).optional(),
         resumePlayback: z.boolean().optional(),
-        networkSeekPreview: z.boolean().optional()
+        networkSeekPreview: z.boolean().optional(),
+        onlineSubtitleSources: z.object({ xunlei: z.boolean(), subtitlecat: z.boolean() }).strict().optional()
       })
       .strict()
   ]),
@@ -1077,6 +1079,13 @@ export const appIpcSchemas = {
   [IPC.SUBTITLE_INSPECTION_CANCEL]: z.tuple([z.string().uuid()]),
   [IPC.SUBTITLE_TASKS_PREPARE]: z.tuple([playbackTargetSchema, z.string().uuid()]),
   [IPC.SUBTITLE_TASKS_COMMAND]: z.tuple([subtitleTaskCommandSchema]),
+  [IPC.SUBTITLE_ONLINE_OPEN]: z.tuple([playbackTargetSchema]),
+  [IPC.SUBTITLE_ONLINE_SEARCH]: z.tuple([z.uuid(), z.enum(subtitleProviders), z.string().trim().min(1).max(160)]),
+  [IPC.SUBTITLE_ONLINE_LANGUAGES]: z.tuple([z.uuid(), z.uuid()]),
+  [IPC.SUBTITLE_ONLINE_SAVE]: z.tuple([z.uuid(), z.uuid(), z.enum(['download', 'keep-both', 'save-as', 'verify'])]),
+  [IPC.SUBTITLE_ONLINE_PLAYBACK]: z.tuple([z.uuid()]),
+  [IPC.SUBTITLE_ONLINE_USE]: z.tuple([z.uuid(), z.uuid(), playbackSessionIdSchema]),
+  [IPC.SUBTITLE_ONLINE_CLOSE]: z.tuple([z.uuid()]),
   [IPC.SUBTITLE_FILES_LIST]: z.tuple([playbackTargetSchema]),
   [IPC.SUBTITLE_FILES_ADD]: z.tuple([playbackTargetSchema]),
   [IPC.SUBTITLE_FILES_DELETE]: z.tuple([playbackTargetSchema, digestSchema]),

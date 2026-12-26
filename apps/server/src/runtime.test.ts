@@ -24,6 +24,10 @@ import { startJavdexServer, type JavdexServerHandle } from './runtime'
 import type { ServerConfig } from './config'
 import { SERVER_APP_VERSION } from './appVersion'
 import { createHash, randomUUID } from 'node:crypto'
+import { createOnlineSubtitles } from '../../desktop/src/main/player/onlineSubtitles/service'
+import { createSubtitleStorage } from '../../desktop/src/main/player/aiSubtitles/subtitleStorage'
+import { createPlaybackSourceResolver } from '../../desktop/src/main/player/playbackSource'
+import { createThisComputerSettingsStore } from '../../desktop/src/main/desktop/thisComputerSettingsStore'
 import { createRemoteCatalogBackend } from '../../desktop/src/main/backends/remote/remoteCatalogBackend'
 import { createLocalCatalogBackend } from '../../desktop/src/main/backends/local/localCatalogBackend'
 import { ipcPlaylistMutation } from '../../desktop/src/main/application/mutationContext'
@@ -4247,6 +4251,67 @@ describe('server runtime lifecycle', () => {
       await local.dispose()
       await throughProxy.dispose()
       await new Promise<void>((resolve, reject) => proxy.close(error => error ? reject(error) : resolve()))
+    }
+  })
+
+  it('saves online subtitles through a remote catalog and reads them on a second client for video and STRM', async () => {
+    const { base, config } = await boot(path.join(root, 'online-subtitles'))
+    const writer = await claimInitialWriter(base, config)
+    const client = () => createRemoteCatalogBackend({ baseUrl: base, appVersion: SERVER_APP_VERSION,
+      credentials: memoryCredentials(new Map([[writer.catalogId, writer.secret]])) })
+    const backend = client(), reader = client()
+    const resolver = createPlaybackSourceResolver(backend)
+    const bytes = Buffer.from('1\r\n00:00:01,000 --> 00:00:03,500\r\n测试字幕\r\n')
+    const service = createOnlineSubtitles({
+      backend, storage: createSubtitleStorage(backend), settings: createThisComputerSettingsStore(path.join(root, 'prefs.json')),
+      resolve: target => resolver.resolve(target, 'metadata'), validate: resolver.validate,
+      providers: {
+        search: async () => [{ name: 'untrusted.srt', duration: null, file: { format: 'srt', languages: ['zh-CN'],
+          suffix: 'zh-CN', label: '简体中文', url: 'https://example.invalid/file.srt' } }],
+        languages: async () => [], download: async () => bytes
+      },
+      refresh: async () => {}, playback: () => null, use: async () => {}, exportFile: async () => false
+    })
+    try {
+      await Promise.all([backend.reconnect(), reader.reconnect()])
+      for (const extension of ['mp4', 'strm']) {
+        const stem = 'ONLINE-' + extension
+        const clip = path.join(mediaRoot, stem + '.' + extension)
+        const locator = 'https://example.invalid/stream?private'
+        fs.writeFileSync(clip, extension === 'mp4' ? 'video' : locator)
+        const { fileId, videoId } = await insertBoundVideo(stem, clip)
+        if (extension === 'strm') {
+          getDb().prepare("UPDATE video_resources SET kind='web', locator=?, strm_source_path=? WHERE id=?").run(locator, clip, fileId)
+        }
+        const target = { libraryId: 1, videoId, resourceId: fileId }
+        const context = await service.open(target)
+        assert.equal(context.name, path.basename(clip))
+        const [row] = await service.search(context.id, 'xunlei', 'test')
+        const key = row.variants![0].id
+        const name = stem + '.zh-CN.srt'
+        assert.deepEqual(await service.save(context.id, key, 'download'), { status: 'saved', existing: false, name })
+        assert.deepEqual(await service.save(context.id, key, 'download'), { status: 'saved', existing: true, name })
+        service.close(context.id)
+        const other = await createPlaybackSourceResolver(reader).resolve(target, 'metadata')
+        const files = await createSubtitleStorage(reader).readSaved(other, new AbortController().signal)
+        assert.deepEqual(files.map(file => file.name), [name])
+        assert.deepEqual(files[0].content, bytes)
+        const original = path.join(mediaRoot, name)
+        const oversized = Buffer.alloc(4 * 1024 * 1024 + 1)
+        fs.writeFileSync(original, oversized)
+        const reopened = await service.open(target)
+        const [hit] = await service.search(reopened.id, 'xunlei', 'test')
+        const file = hit.variants![0].id
+        assert.deepEqual(await service.save(reopened.id, file, 'download'), { status: 'conflict', name })
+        const copy = await service.save(reopened.id, file, 'keep-both')
+        assert.ok(copy.status === 'saved' && copy.name !== name)
+        assert.deepEqual(fs.readFileSync(original), oversized)
+        assert.deepEqual(fs.readFileSync(path.join(mediaRoot, copy.name)), bytes)
+        service.close(reopened.id)
+      }
+    } finally {
+      service.dispose()
+      await Promise.all([backend.dispose(), reader.dispose()])
     }
   })
 

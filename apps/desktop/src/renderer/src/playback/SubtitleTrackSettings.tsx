@@ -29,22 +29,22 @@ export default function SubtitleTrackSettings({ playback, selector, control, dis
   const delayDisabled = disabled || !subtitle || subtitleDelay == null
   const setDelay = (seconds: number): void => control({ kind: 'subtitle-delay', seconds: Math.max(-60, Math.min(60, seconds)) })
   const showError = (error: Error): void => toast.show(error.message, 'error')
+  const management = source !== 'direct' ? { target: playback.target, onOpenSources, onOpenLocalModels } : null
 
   return <PlaybackSettingsSection icon={Captions} title="字幕轨道" trailing={
-    source !== 'direct' && <SubtitleTasksButton target={playback.target} label="字幕管理" onOpenSources={onOpenSources} onOpenLocalModels={onOpenLocalModels} />
+    management && <SubtitleTasksButton {...management} label="字幕管理" />
   }>
     {selector}
     {subtitleNotice && <p className={styles.status} role="status">{subtitleNotice}</p>}
     <div className={styles.actions}>
+      {management && <SubtitleTasksButton {...management} onlineShortcut />}
       <Button size="sm" aria-label="选择本机外挂字幕" title="选择本机外挂字幕"
         onClick={() => void api.playback.subtitle(sessionId).catch(showError)}>
         <FolderOpen {...UI_ICON_MD} />加载外挂
       </Button>
-      {source !== 'direct' && <Button size="sm" aria-label="刷新同目录字幕" title="刷新同目录字幕"
+      {management && <IconButton size="control" className={styles.refresh} label="刷新同目录字幕" icon={<RefreshCw {...UI_ICON_MD} />}
         onClick={() => void api.playback.refreshSubtitles(sessionId)
-          .then(notice => { if (notice) toast.show(notice, 'error') }).catch(showError)}>
-        <RefreshCw {...UI_ICON_MD} />刷新字幕
-      </Button>}
+          .then(notice => { if (notice) toast.show(notice, 'error') }).catch(showError)} />}
     </div>
     <label className={styles.row} title="仅纯文本字幕支持调整字号，ASS 和图像字幕保持原样">
       字幕字号

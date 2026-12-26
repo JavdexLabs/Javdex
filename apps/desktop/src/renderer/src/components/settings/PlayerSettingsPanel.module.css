@@ -66,6 +66,24 @@
   padding-block: calc(var(--settings-gap-sm, 8px) / 2);
 }
 
+.subtitleSources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: var(--form-field-gap);
+}
+
+.subtitleSource {
+  display: grid;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-control);
+}
+
+.subtitleSource > label {
+  margin: 0;
+  padding: var(--form-field-gap);
+}
+
 .playerMaintenanceRow {
   display: flex;
   min-width: 0;

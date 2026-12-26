@@ -531,7 +531,7 @@ test('direct video links are selectable without a subtitle directory and web pag
   await act(async () => changed({ ...snapshot(), target: { ...target, resourceId: 8 }, source: 'direct' }))
   assert.match(renderedText(renderer!.root), /视频直链/)
   assert.equal(renderer!.root.findAllByProps({ 'aria-label': '刷新同目录字幕' }).length, 0)
-  assert.doesNotMatch(renderedText(renderer!.root), /字幕管理/)
+  assert.doesNotMatch(renderedText(renderer!.root), /字幕管理|在线字幕/)
   assert.ok(button('选择本机外挂字幕'))
 })
 
@@ -563,6 +563,7 @@ test('offers STRM alongside local files and supports session AI subtitles on see
   await act(async () => button('导出已生成字幕').props.onClick())
   assert.deepEqual(commands, [{ id: 'first', action: 'start' }, { id: 'first', action: 'export' }])
   assert.ok(button('字幕管理'))
+  assert.ok(button('在线字幕'))
   assert.ok(button('刷新同目录字幕'))
   await act(async () => source().props.onChange({ target: { value: '8' } }))
   assert.deepEqual(opened, [{ ...target, resourceId: 8 }])

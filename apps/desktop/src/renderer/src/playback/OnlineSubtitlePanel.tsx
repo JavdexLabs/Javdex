@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Captions, Check, ChevronDown, ChevronRight, Download, FileVideo, Search } from 'lucide-react'
+import { Captions, Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Clock3, Download,
+  FileVideo, Info, Languages, Search } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { subtitleLanguages, subtitleProviderNames, type OnlineCandidate, type OnlineSaveAction, type OnlineSaveResult,
   type OnlineSubtitleContext, type OnlineSubtitlePlayback, type SubtitleProvider, type SubtitleVariant } from '@shared/desktop/onlineSubtitles'
@@ -9,6 +10,8 @@ import Button from '../components/Button'
 import EmptyState from '../components/EmptyState'
 import Modal from '../components/Modal'
 import SelectControl from '../components/SelectControl'
+import Spinner from '../components/Spinner'
+import { UI_ICON, UI_ICON_MD, UI_ICON_SM } from '../components/iconDefaults'
 import SettingsActionLabel from '../components/settings/SettingsActionLabel'
 import TextInput from '../components/TextInput'
 import { settingsPath } from '../settings/settingsRoutes'
@@ -167,7 +170,8 @@ function SearchPanel({ context, active, onGenerate, onSaved, removedFile }: Prop
         {selected ? '使用中' : result.existing ? '已存在' : '已下载'}</span>}
       {result?.status === 'exported' ? <span className={styles.muted}>已另存到本机，未关联</span>
         : (!saved || playback && !selected) &&
-        <Button size="sm" busy={busy} onClick={() => result?.status === 'conflict' ? setConflictId(id) : void run(id, action)}>
+        <Button size="sm" busy={busy} className={styles.fileButton}
+          onClick={() => result?.status === 'conflict' ? setConflictId(id) : void run(id, action)}>
           <SettingsActionLabel reserve="另存到本机">
             {action === 'verify' ? '核对并重试' : action === 'save-as' ? '另存到本机' : action === 'use' ? '立即使用'
               : result?.status === 'conflict' ? '处理冲突' : error ? '重试' : <span className={styles.download}><Download size={14} />下载</span>}
@@ -185,14 +189,14 @@ function SearchPanel({ context, active, onGenerate, onSaved, removedFile }: Prop
   const visible = showOthers ? rows : rows.filter(item => !item.otherDisc)
   return <>
     <div className={styles.target}>
-      <FileVideo size={16} aria-hidden /><strong title={context.version}>{context.version}</strong>
+      <FileVideo {...UI_ICON} /><strong title={context.version}>{context.version}</strong>
       {context.disc && <span>CD{context.disc}</span>}<bdi title={context.name}>{context.name}</bdi>
     </div>
     <form className={styles.query} onSubmit={event => { event.preventDefault(); search() }}>
-      <TextInput type="search" aria-label="字幕关键词" placeholder="输入番号或片名" maxLength={160} autoComplete="off"
+      <TextInput type="search" aria-label="字幕关键词" placeholder="输入番号或片名" maxLength={160} autoComplete="off" autoFocus={active}
         spellCheck={false} value={keyword} onChange={event => setKeyword(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && event.nativeEvent.isComposing) event.preventDefault() }} />
-      <Button variant="primary" type="submit" disabled={!keyword.trim()}><Search size={15} />搜索</Button>
+      <Button variant="primary" type="submit" disabled={!keyword.trim()}><Search {...UI_ICON} />搜索</Button>
     </form>
     <div className={styles.filters}>
       <SelectControl aria-label="字幕来源" value={filters.provider} onChange={e => setFilters({ ...filters, provider: e.target.value })}>
@@ -206,65 +210,82 @@ function SearchPanel({ context, active, onGenerate, onSaved, removedFile }: Prop
       <SelectControl aria-label="字幕格式" value={filters.format} onChange={e => setFilters({ ...filters, format: e.target.value })}>
         <option value="">全部格式</option><option value="srt">SRT</option><option value="ass">ASS</option>
       </SelectControl>
-      <span className={styles.count} role="status">{submitted ? visible.length + ' 条结果' : ''}</span>
     </div>
-    {submitted && <div className={styles.progress} aria-live="polite">
-      {context.providers.map(provider => {
-        const result = results[provider]
-        return <span key={provider} className={result?.error ? styles.error : undefined}>{subtitleProviderNames[provider]} · {
-          result?.error ? <>{result.error}<Button size="sm" variant="ghost" aria-label={'重试' + subtitleProviderNames[provider]}
-            disabled={keyword.trim() !== submitted} onClick={() => void query(provider, submitted)}>重试</Button></> : result?.rows ? result.rows.length + ' 条' : '搜索中…'}</span>
-      })}
-      {hidden > 0 && <Button size="sm" variant="ghost" onClick={() => setShowOthers(!showOthers)} aria-expanded={showOthers}>
-        {showOthers ? '隐藏' : '显示'}其他分盘（{hidden}）</Button>}
-    </div>}
-    <div ref={scroll} className={styles.list} role="region" aria-label="字幕搜索结果" tabIndex={0}>
-      {!submitted ? <EmptyState variant="fill" icon={<Search />} title="按番号或片名搜索字幕"
-        description={'搜索时仅向' + context.providers.map(key => subtitleProviderNames[key]).join('、') + '发送关键词，不上传影片或路径。'} />
-        : empty ? <EmptyState variant="fill" icon={<Captions />} title="没有找到字幕" description="试试其他关键词，或为当前片源生成 AI 字幕。">
-          <Button size="sm" onClick={onGenerate}>前往 AI 生成</Button></EmptyState>
-          : !visible.length && <EmptyState variant="fill" loading={!!pending}
-            title={pending ? '正在搜索字幕…' : !all.length ? '部分来源未能完成搜索' : rows.length ? '仅找到其他分盘的字幕' : '没有符合筛选条件的字幕'}>
-            {all.length > 0 && !rows.length && <Button size="sm" onClick={() => setFilters(emptyFilters)}>清除筛选</Button>}
-          </EmptyState>}
-      {visible.map(({ row, files, otherDisc }) => {
-        const detail = details[row.id]
-        const grouped = row.provider === 'subtitlecat'
-        const file = !grouped && files?.[0]
-        return <article className={styles.row} key={row.id} aria-label={row.name}>
-          <div className={styles.line}>
-            <div className={styles.meta}>
-              <strong title={row.name}><bdi>{row.name}</bdi></strong>
-              <div className={styles.tags}><span className={styles.provider}>{subtitleProviderNames[row.provider]}</span>
-                {file && <><span title={file.label}>{file.label}</span><span>{file.format.toUpperCase()}</span></>}
-                {row.duration != null && <time>{playbackTime(row.duration)}</time>}
-                {row.disc && <span data-warn={otherDisc}>CD{row.disc}</span>}
-                {context.disc && !row.disc && <small>未标明分盘</small>}
-                {row.codeMatch === false && <small>可能不匹配</small>}
-              </div>
-            </div>
-            {grouped && <Button size="sm" variant="ghost" aria-expanded={!!detail?.open} busy={detail?.busy} onClick={() => void expand(row)}>
-              {detail?.open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-              {detail?.error ? '重试' : !files ? '展开查看语言' : files.length + ' 种字幕'}
-            </Button>}
-            {file && fileAction(file)}
+    <div className={styles.results}>
+      <div className={styles.progress} aria-live="polite">
+        <strong className={styles.count}>{submitted ? `显示 ${visible.length} 条` : '搜索来源'}</strong>
+        {context.providers.map(provider => {
+          const result = results[provider]
+          const name = subtitleProviderNames[provider]
+          if (result?.error) return <div key={provider} className={styles.failure}>
+            <details>
+              <summary><CircleAlert {...UI_ICON_MD} />{name}失败<ChevronDown {...UI_ICON_SM} className={styles.chevron} /></summary>
+              <div className={styles.error}>{result.error}</div>
+            </details>
+            <Button size="sm" variant="ghost" aria-label={'重试' + name}
+              disabled={keyword.trim() !== submitted} onClick={() => void query(provider, submitted)}>重试</Button>
           </div>
-          {file && fileDetails(file)}
-          {detail?.error && <div className={styles.error} role="alert">{detail.error}</div>}
-          {grouped && detail?.open && files && <div className={styles.variants}>
-            {!files.length && <span className={styles.muted}>暂无可下载的字幕</span>}
-            {files.map(variant => <div key={variant.id}>
-              <div className={styles.line}>
-                <div className={styles.tags}><span>{variant.label}</span><span>{variant.format.toUpperCase()}</span></div>
-                {fileAction(variant)}
+          return <div key={provider} className={styles.source}>
+            {!submitted || result?.rows ? <CircleCheck {...UI_ICON_MD} /> : <Spinner size="sm" aria-hidden />}
+            {name}{result?.rows ? ` ${result.rows.length} 条` : submitted ? ' 搜索中…' : ''}
+          </div>
+        })}
+        {hidden > 0 && <Button size="sm" variant="ghost" onClick={() => setShowOthers(!showOthers)} aria-expanded={showOthers}>
+          {showOthers ? '隐藏' : '显示'}其他分盘（{hidden}）{showOthers ? <ChevronDown {...UI_ICON_MD} /> : <ChevronRight {...UI_ICON_MD} />}
+        </Button>}
+      </div>
+      <div ref={scroll} className={styles.list} role="region" aria-label="字幕搜索结果" tabIndex={0}>
+        {!submitted ? <EmptyState variant="fill" icon={<Search />} title="按番号或片名搜索字幕"
+          description="仅向已启用的来源发送关键词，不上传影片或路径。" />
+          : empty ? <EmptyState variant="fill" icon={<Captions />} title="没有找到字幕" description="试试其他关键词，或为当前片源生成 AI 字幕。">
+            <Button size="sm" onClick={onGenerate}>前往 AI 生成</Button></EmptyState>
+            : !visible.length && <EmptyState variant="fill" loading={!!pending}
+              title={pending ? '正在搜索字幕…' : !all.length ? '部分来源未能完成搜索' : rows.length ? '仅找到其他分盘的字幕' : '没有符合筛选条件的字幕'}>
+              {all.length > 0 && !rows.length && <Button size="sm" onClick={() => setFilters(emptyFilters)}>清除筛选</Button>}
+            </EmptyState>}
+        {visible.map(({ row, files, otherDisc }) => {
+          const detail = details[row.id]
+          const grouped = row.provider === 'subtitlecat'
+          const file = !grouped && files?.[0]
+          return <article className={styles.row} key={row.id} aria-label={row.name}>
+            <div className={styles.line}>
+              <span className={styles.format}>{file ? file.format.toUpperCase() : <Languages {...UI_ICON} />}</span>
+              <div className={styles.meta}>
+                <strong title={row.name}><bdi>{row.name}</bdi></strong>
+                <div className={styles.tags}>
+                  {file && <span className={styles.language} title={file.label}>{file.label}</span>}
+                  <span>{subtitleProviderNames[row.provider]}</span>
+                  {row.duration != null && <time><Clock3 {...UI_ICON_SM} />{playbackTime(row.duration)}</time>}
+                  {row.disc && <span data-warn={otherDisc}>CD{row.disc}</span>}
+                  {context.disc && !row.disc && <small>未标明分盘</small>}
+                  {row.codeMatch === false && <small>可能不匹配</small>}
+                </div>
               </div>
-              {fileDetails(variant)}
-            </div>)}
-          </div>}
-        </article>
-      })}
+              {grouped && <Button size="sm" variant="ghost" aria-expanded={!!detail?.open} busy={detail?.busy} onClick={() => void expand(row)}>
+                {detail?.open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                {detail?.error ? '重试' : !files ? '展开查看语言' : files.length + ' 种字幕'}
+              </Button>}
+              {file && fileAction(file)}
+            </div>
+            {file && fileDetails(file)}
+            {detail?.error && <div className={styles.error} role="alert">{detail.error}</div>}
+            {grouped && detail?.open && files && <div className={styles.variants}>
+              {!files.length && <span className={styles.muted}>暂无可下载的字幕</span>}
+              {files.map(variant => <div key={variant.id}>
+                <div className={styles.line}>
+                  <div className={styles.tags}><span className={styles.language}>{variant.label}</span><span>{variant.format.toUpperCase()}</span></div>
+                  {fileAction(variant)}
+                </div>
+                {fileDetails(variant)}
+              </div>)}
+            </div>}
+          </article>
+        })}
+      </div>
     </div>
-    <div className={styles.muted}>{playback?.ai ? '立即使用会关闭 AI 字幕显示，后台生成继续。' : '下载到片源同目录，保留已有字幕。支持 4 MiB 以内的 SRT 和 ASS 文件。'}</div>
+    <div className={styles.note}><Info {...UI_ICON_MD} />
+      {playback?.ai ? '立即使用会关闭 AI 字幕显示，后台生成继续。' : '下载到片源同目录，保留已有字幕。支持 4 MiB 以内的 SRT 和 ASS 文件。'}
+    </div>
     {active && candidate && conflictId && conflict && conflict.status === 'conflict' && <Modal title="已存在同名字幕" layout="impact" confirmText="保留两份"
       onCancel={() => setConflictId(undefined)} onConfirm={() => { setConflictId(undefined); void run(conflictId, 'keep-both') }}>
       <p className={styles.filename}>{subtitleProviderNames[candidate.provider]} · <bdi>{candidate.name}</bdi></p>

@@ -11,6 +11,25 @@ import { dockPlayback, stopPlayback, openPlaybackSettings, closePlaybackSettings
 // software packages are read/downloaded by this development regression.
 const repo = process.cwd()
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-playback-settings-'))
+async function checkOnlineShortcut(page, trigger) {
+  await page.evaluate(() => { window.subtitleRequests = [] })
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: '字幕管理', exact: true })
+  const keyword = dialog.getByRole('searchbox', { name: '字幕关键词' })
+  await keyword.waitFor()
+  assert.equal(await keyword.inputValue(), 'ABC-123')
+  assert.ok(await keyword.evaluate(el => document.activeElement === el))
+  assert.deepEqual(await page.evaluate(() => window.subtitleRequests), [{ libraryId: 1, videoId: 2, resourceId: 3 }],
+    'opening online search only reads the current resource, without fetching files or sending a query')
+  await keyword.press('Enter')
+  await dialog.getByText('没有找到字幕', { exact: true }).waitFor()
+  assert.deepEqual(await page.evaluate(() => window.subtitleRequests.at(-1)), { provider: 'xunlei', keyword: 'ABC-123' })
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  await page.waitForFunction(() => window.subtitleRequests.at(-1) === 'close')
+  assert.ok(await trigger.evaluate(el => document.activeElement === el), 'focus returns to the online subtitle shortcut')
+}
+
 let server, browser
 try {
   server = await createServer({ configFile: false, root: path.join(repo, 'scripts/ui-regression'),
@@ -36,6 +55,7 @@ try {
     }
     await page.getByRole('button', { name: '播放设置', exact: true }).waitFor()
     assert.deepEqual(errors, [], 'the actual production player must have initialized')
+    assert.equal(await page.getByRole('button', { name: '在线字幕', exact: true }).count(), 0, 'no toolbar shortcut')
     if (!fullscreen) {
       const header = page.locator('[data-playback-session] > header')
       const back = header.getByRole('button', { name: '返回', exact: true })
@@ -115,7 +135,15 @@ try {
     await closePlaybackSettings(page)
     await revealControls()
     await openPlaybackSettings(page, '信息')
-    await openPlaybackSettings(page, '字幕')
+    const subtitlePanel = await openPlaybackSettings(page, '字幕')
+    await checkOnlineShortcut(page, subtitlePanel.getByRole('button', { name: '在线字幕', exact: true }))
+    await subtitlePanel.getByRole('button', { name: '字幕管理', exact: true }).click()
+    await page.getByText('暂无字幕文件', { exact: true }).waitFor()
+    assert.equal(await page.evaluate(() => window.subtitleRequests.at(-1)), 'files', 'management still defaults to files')
+    await page.keyboard.press('Escape')
+    await page.getByRole('dialog', { name: '字幕管理' }).waitFor({ state: 'hidden' })
+    await subtitlePanel.getByRole('button', { name: '刷新同目录字幕', exact: true }).click()
+    assert.deepEqual(await page.evaluate(() => window.subtitleRequests.at(-1)), { refresh: 'settings-fixture' })
     await closePlaybackSettings(page)
     await revealControls()
     assert.equal(await page.getByRole('button', { name: '播放设置', exact: true }).getAttribute('aria-expanded'), 'false')
@@ -196,6 +224,25 @@ try {
       const settings = await openPlaybackSettings(narrow, tab)
       const body = settings.getByRole('tabpanel', { name: tab, exact: true })
       assert.deepEqual(await body.getByRole('heading').allTextContents(), headings)
+      if (tab === '字幕') {
+        const search = body.getByRole('button', { name: '在线字幕', exact: true })
+        const refresh = body.getByRole('button', { name: '刷新同目录字幕' })
+        assert.equal(await narrow.getByRole('button', { name: '在线字幕', exact: true }).count(), 1)
+        assert.equal(await search.getAttribute('title'), '在线搜索字幕')
+        await refresh.waitFor()
+        for (const action of [search, body.getByRole('button', { name: '选择本机外挂字幕' })]) {
+          assert.ok(await action.evaluate(button => {
+            const text = document.createTreeWalker(button, NodeFilter.SHOW_TEXT).nextNode()
+            if (!text?.textContent.trim()) return false
+            const label = document.createRange()
+            label.selectNodeContents(text)
+            const bounds = button.getBoundingClientRect()
+            const [line, extra] = label.getClientRects()
+            return line && !extra && line.left >= bounds.left && line.right <= bounds.right &&
+              line.top >= bounds.top && line.bottom <= bounds.bottom
+          }), 'subtitle action labels fit on one line inside their buttons')
+        }
+      }
       if (tab === '播放') {
         const projection = body.getByRole('button', { name: '投影方式', exact: true })
         assert.ok(await projection.isEnabled())
@@ -207,6 +254,17 @@ try {
         assert.equal(await body.evaluate(el => el.scrollHeight <= el.clientHeight), true, `${theme} shows all shortcut rows`)
       }
     }
+  }
+  await closePlaybackSettings(narrow)
+  await narrow.getByRole('switch', { name: 'AI 字幕', exact: true }).click()
+  await narrow.getByRole('group', { name: 'AI 字幕处理位置' }).waitFor()
+  for (const width of [730, 800, 1000]) {
+    await narrow.setViewportSize({ width, height: 720 })
+    const transport = narrow.getByLabel('播放控制', { exact: true })
+    assert.ok(await transport.evaluate(el => el.scrollWidth <= el.clientWidth), `controls fit at ${width}px`)
+    const start = await transport.getByRole('button', { name: '播放', exact: true }).boundingBox()
+    const end = await transport.getByRole('button', { name: '全屏', exact: true }).boundingBox()
+    assert.ok(Math.abs(start.y - end.y) < 1, 'AI progress and fullscreen button stay on the same row')
   }
   await narrow.close()
   console.log('Narrow playback, subtitle and information tabs in classic and glass themes: PASS')
@@ -388,6 +446,7 @@ try {
   await dockedPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/playback-settings.html`)
   await dockedPage.getByRole('button', { name: '返回', exact: true }).press('Enter')
   await dockedPage.getByRole('region', { name: '内置播放器', exact: true }).waitFor()
+  assert.equal(await dockedPage.getByRole('button', { name: '在线字幕', exact: true }).count(), 0)
   await dockedPage.evaluate(() => { document.documentElement.dataset.theme = 'glass-day' })
   assert.equal(await dockedPage.locator('[data-playback-session]').getAttribute('data-control-surface'), null)
   assert.equal(await dockedPage.locator('[data-playback-session]').evaluate(el => getComputedStyle(el).colorScheme), 'light')

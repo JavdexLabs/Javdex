@@ -538,11 +538,26 @@
   }
 }
 
-@media (width <= 760px) {
+@media (width <= 920px) {
+  .controls {
+    padding-inline: var(--form-label-gap);
+  }
+
   .transport {
+    gap: 2px;
     flex-wrap: wrap;
   }
 
+  .transport > .skip {
+    padding-inline: var(--focus-ring-space);
+  }
+
+  .separator {
+    margin-inline: 0;
+  }
+}
+
+@media (width <= 760px) {
   .options {
     --settings-inset: var(--form-label-gap);
 

@@ -183,6 +183,11 @@
   padding-inline: var(--form-label-gap);
 }
 
+.actions > .refresh {
+  flex: 0 0 var(--control-h-sm);
+  padding: 0;
+}
+
 .tools,
 .disclosure,
 .delay {
@@ -309,6 +314,8 @@
   }
 
   .actions > button {
-    padding-inline: var(--focus-ring-space);
+    padding-inline: 2px;
+    gap: 2px;
+    white-space: nowrap;
   }
 }

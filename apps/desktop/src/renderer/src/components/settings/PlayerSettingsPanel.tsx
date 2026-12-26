@@ -265,9 +265,17 @@ function SubtitleSourcesCard({ value, onSaved }: { value: SubtitleSources; onSav
     hint="本机与远程资料库共用。手动搜索时，仅向开启的来源发送搜索框中的关键词。"
     actions={<SettingsFormActions placement="header" dirty={form.dirty} saving={saving} error={error} conflict={form.conflict}
       saveLabel="保存来源" onSave={() => void save()} onCancel={reset} />}>
-    {subtitleProviders.map(provider => <div key={provider} className={styles.playerResumeRow}>
-      <SettingsSwitchRow title={subtitleProviderNames[provider]} checked={form.draft[provider]} disabled={saving}
-        onChange={enabled => form.setDraft(current => ({ ...current, [provider]: enabled }))} />
-    </div>)}
+    <div className={styles.subtitleSources}>
+      {subtitleProviders.map(provider => (
+        <div key={provider} className={styles.subtitleSource}>
+          <SettingsSwitchRow
+            title={subtitleProviderNames[provider]}
+            description={provider === 'xunlei' ? '按字幕文件显示搜索结果' : '展开搜索结果后选择语言'}
+            checked={form.draft[provider]} disabled={saving}
+            onChange={enabled => form.setDraft(current => ({ ...current, [provider]: enabled }))}
+          />
+        </div>
+      ))}
+    </div>
   </SettingsCard>
 }

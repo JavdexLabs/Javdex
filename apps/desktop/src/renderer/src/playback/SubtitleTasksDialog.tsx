@@ -27,20 +27,20 @@ const filters: Array<{ value: SubtitleTaskFilter; label: string; accessible: str
 ]
 
 type Props =
-  | { target?: PlaybackTarget; onClose(): void; onOpenLocalModels?: () => void; onOpenSources?: () => void; filter?: never; onFilterChange?: never }
-  | { target?: never; onClose?: never; onOpenLocalModels?: never; onOpenSources?: never; filter: SubtitleTaskFilter; onFilterChange(filter: SubtitleTaskFilter): void }
+  | { target?: PlaybackTarget; startOnline?: boolean; onClose(): void; onOpenLocalModels?: () => void; onOpenSources?: () => void; filter?: never; onFilterChange?: never }
+  | { target?: never; startOnline?: never; onClose?: never; onOpenLocalModels?: never; onOpenSources?: never; filter: SubtitleTaskFilter; onFilterChange(filter: SubtitleTaskFilter): void }
 
-export default function SubtitleTasksDialog({ target, onClose, onOpenLocalModels, onOpenSources, filter, onFilterChange }: Props): JSX.Element {
+export default function SubtitleTasksDialog({ target, startOnline, onClose, onOpenLocalModels, onOpenSources, filter, onFilterChange }: Props): JSX.Element {
   const inspection = useSubtitleInspection()
   const countId = useId()
   const [snapshot, setSnapshot] = useState<SubtitleTasksSnapshot>({ tasks: [], error: null })
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [prepared, setPrepared] = useState<SubtitlePreparation | null>(null)
-  const [visitedOnline, setVisitedOnline] = useState(false)
+  const [visitedOnline, setVisitedOnline] = useState(Boolean(target && startOnline))
   const [removedFile, setRemovedFile] = useState<{ name: string }>()
   const [filesRevision, setFilesRevision] = useState(0)
-  const [view, setView] = useState<'files' | 'online' | 'generate'>('files')
+  const [view, setView] = useState<'files' | 'online' | 'generate'>(visitedOnline ? 'online' : 'files')
   const [audioIndex, setAudio] = useState(0)
   const [output, setOutput] = useState<'bilingual' | 'japanese'>('bilingual')
   const [replaceRevision, setReplaceRevision] = useState<string>()

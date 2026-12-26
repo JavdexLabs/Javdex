@@ -6,6 +6,7 @@ import '../../apps/desktop/src/renderer/src/styles/global.css'
 window.React = React
 window.fixtureCommands = []
 window.fixtureViewports = []
+window.subtitleRequests = []
 const query = new URLSearchParams(location.search)
 const fullscreen = query.has('fullscreen')
 const paused = !query.has('playing')
@@ -44,6 +45,21 @@ window.api = {
     snapshot: async () => snapshot,
     observation: async () => ({ snapshot, revision }),
     onChanged: callback => { listeners.add(callback); return () => listeners.delete(callback) },
+    subtitleTasks: async () => ({ tasks: [], error: null }),
+    refreshSubtitles: async id => { window.subtitleRequests.push({ refresh: id }) },
+    subtitleFiles: async () => {
+      window.subtitleRequests.push('files')
+      return { files: [], error: null }
+    },
+    openOnlineSubtitles: async target => {
+      window.subtitleRequests.push(target)
+      return { id: 'online', name: 'ABC-123-CD2.mp4', code: 'ABC-123', version: '版本 1', disc: 2, providers: ['xunlei'] }
+    },
+    closeOnlineSubtitles: async () => { window.subtitleRequests.push('close') },
+    searchOnlineSubtitles: async (_, provider, keyword) => {
+      window.subtitleRequests.push({ provider, keyword })
+      return []
+    },
     aiSubtitleSnapshot: async () => aiSubtitle, onAiSubtitleChanged: () => () => {},
     aiSubtitleCommand: async (id, command) => {
       if (!aiSubtitle || id !== snapshot.sessionId || !['start', 'stop'].includes(command.action)) {

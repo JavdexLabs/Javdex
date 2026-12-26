@@ -252,6 +252,13 @@ try {
     assert.deepEqual(await page.evaluate(() => window.details), [])
     const list = dialog.getByRole('region', { name: '字幕搜索结果' })
     assert.ok(await list.evaluate(el => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth))
+    if (theme === 'light') {
+      await page.setViewportSize({ width: 480, height: 640 })
+      const first = list.getByRole('article').first()
+      await first.getByText('SRT', { exact: true }).waitFor()
+      assert.ok(await list.evaluate(el => el.scrollWidth <= el.clientWidth), 'compact results keep the file format without horizontal overflow')
+      await page.setViewportSize(viewport)
+    }
     await button('显示其他分盘（1）').click()
     assert.equal(await button('下载').count(), 16)
     await button('字幕语言').click()

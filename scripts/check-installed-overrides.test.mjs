@@ -24,13 +24,14 @@ test('installed security gate catches shrinkwrap reinstatement and actual depend
       '@earendil-works/pi-coding-agent': {
         undici: '8.12.2', minimatch: { 'brace-expansion': '5.0.12' }, '@google/genai': { protobufjs: '7.6.6' }
       },
-      '@electron/rebuild': { 'node-gyp': '13.2.0' }, 'css-what': '8.1.0'
+      '@electron/rebuild': { 'node-gyp': '13.2.0' }, 'css-what': '8.1.0', domutils: '4.1.2', parse5: '8.1.1'
     }
   })
   for (const name of ['@earendil-works/pi-ai', '@google/genai', '@electron/rebuild', 'app-builder-lib', 'cheerio', 'cheerio-select', 'css-select']) {
     write(`node_modules/${name}/package.json`, { name })
   }
-  const versions = { tar: '8.1.10', semver: '7.8.6', protobufjs: '7.6.6', 'node-gyp': '13.2.0', 'css-what': '8.1.0' }
+  const versions = { tar: '8.1.10', semver: '7.8.6', protobufjs: '7.6.6', 'node-gyp': '13.2.0', 'css-what': '8.1.0',
+    domutils: '4.1.2', parse5: '8.1.1' }
   for (const [name, version] of Object.entries(versions)) write(`node_modules/${name}/package.json`, { name, version })
   write(`${agent}/package.json`, { name: '@earendil-works/pi-coding-agent', exports: { './sdk': './dist/index.js' } })
   write(`${agent}/dist/index.js`, {})
@@ -42,7 +43,8 @@ test('installed security gate catches shrinkwrap reinstatement and actual depend
   write('package-lock.json', lock)
   const run = () => spawnSync(process.execPath, [script, root], { encoding: 'utf8' })
   assert.equal(run().status, 0)
-  for (const [owner, name] of [['@google/genai', 'protobufjs'], ['node-gyp', 'tar'], ['app-builder-lib', 'tar'], ['css-select', 'css-what']]) {
+  for (const [owner, name] of [['@google/genai', 'protobufjs'], ['node-gyp', 'tar'], ['app-builder-lib', 'tar'],
+    ['css-select', 'css-what'], ['cheerio-select', 'domutils'], ['cheerio', 'parse5']]) {
     const file = `node_modules/${owner}/node_modules/${name}/package.json`
     write(file, { name, version: '0.0.0' })
     assert.match(run().stderr, /differs from the security override/)
@@ -76,4 +78,14 @@ test('electron-builder can create and unpack file archives with its installed ta
   await tar.create({ cwd, file, gzip: true }, ['package'])
   await tar.extract({ file, cwd, strip: 1 })
   assert.equal(fs.readFileSync(path.join(cwd, 'example'), 'utf8'), 'example')
+})
+
+test('Cheerio can parse, select and read markup with the installed DOM dependencies', async () => {
+  const require = createRequire(import.meta.url)
+  for (const { load } of [require('cheerio'), await import('cheerio')]) {
+    const html = load('<main><a>one</a><a href="/movie"><span>two &amp; three</span></a></main>')
+    assert.equal(html('main').find('a[href] > span').text(), 'two & three')
+    assert.equal(html('a').filter(':last').attr('href'), '/movie')
+    assert.equal(html('a:contains("one") + a').length, 1)
+  }
 })

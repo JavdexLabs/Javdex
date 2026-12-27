@@ -4,11 +4,11 @@
 
 本文面向从源码运行、修改或打包 Javdex 的开发者。安装和日常操作见使用指南。
 
-0.10.2-beta.2 使用资料库 schema 25，模型管理文档使用格式 4，支持[媒体库类型、播放版本和分盘](MEDIA_LIBRARY_FIRST_RELEASE.md)。各版本的实际发布、同版本替换及验证范围见 [发布记录](reviews/README.md)。
+0.10.2 使用资料库 schema 26，模型管理文档使用格式 4，支持[媒体库类型、播放版本和分盘](MEDIA_LIBRARY_FIRST_RELEASE.md)。各版本的实际发布、同版本替换及验证范围见 [发布记录](reviews/README.md)。
 
 ## 环境与本地启动
 
-使用 Node.js 22（桌面原生模块构建需要 22.22.2 或更高补丁版本）、npm，以及 Windows、macOS 或 Linux。CI 使用 Node.js 22，依赖版本以仓库锁文件为准。
+使用 Node.js 22.23.4 或更高的 22.x 版本、npm，以及 Windows、macOS 或 Linux。CI 使用 Node.js 22，依赖版本以仓库锁文件为准。
 
 ```bash
 git clone https://github.com/JavdexLabs/Javdex.git
@@ -18,7 +18,7 @@ npm run setup:desktop
 npm run dev
 ```
 
-`npm ci` 安装锁定的 workspace 依赖，并通过 `scripts/patch-sharp-electron.mjs` 为固定版本 Sharp 选择 Linux Electron 专用 WASM 后端；安装不自动触发 Electron rebuild。桌面开发/测试随后显式运行 `npm run setup:desktop`；如原生模块构建失败，按日志补齐开发环境后重试。服务端产物使用独立的生产依赖安装，不运行该桌面准备命令。
+`npm ci` 安装锁定的 workspace 依赖，并通过 `scripts/patch-sharp-electron.mjs` 为固定版本 Sharp 选择 Linux Electron 专用 WASM 后端；随后 `scripts/patch-domutils.mjs` 为 Cheerio 选择器补回 `isTag` 导出。两项补丁都校验原文件摘要。安装不自动触发 Electron rebuild。桌面开发/测试随后显式运行 `npm run setup:desktop`；如原生模块构建失败，按日志补齐开发环境后重试。服务端产物使用独立的生产依赖安装，不运行该桌面准备命令。
 
 Linux Electron 图片元数据读取和缩略图使用 Sharp 官方 WASM 后端，避免 Electron 系统 GLib 与原生 libvips 的符号冲突；普通 Node（含独立服务器）和其他桌面平台继续使用原生后端。补丁绑定 Sharp 0.35.5 的 loader 摘要，升级不匹配时中止，禁止静默退回冲突后端。跳过安装脚本后需运行 `npm run prepare:sharp`；测试和打包入口会检查补丁。`node scripts/check-sharp-runtime.cjs` 验证 Node，`ELECTRON_RUN_AS_NODE=1 <Electron或已解包的Javdex可执行文件> scripts/check-sharp-runtime.cjs [resources/app.asar]` 验证实际桌面运行库及 PNG/JPEG/WebP/GIF/AVIF 像素处理。WASM 不支持原生文字渲染和瓦片输出，现有服务图片/缩略图路径不使用这些功能。
 
@@ -34,9 +34,9 @@ Linux Electron 图片元数据读取和缩略图使用 Sharp 官方 WASM 后端�
 
 历史版本中，v0.6.2 使用 schema 15，v0.7.x 使用 schema 16，v0.8.0 使用 schema 19：17 引入 catalog 身份、写入凭据和操作回执；18 引入图片上传及关联实体版本保护；19 引入持久任务表。0.7.x 升级至 0.8.0 时执行 16 → 19，已有相同结构不重复升级。0.9.0 至 0.9.3 使用 **schema 21**。0.9.4 新增的 **schema 22** 在 `media_library_configs` 中增加默认关闭的 `use_filename_as_code`，保留已有设置和配置修订号。0.9.5-beta.2 仍使用 schema 22。0.10.0 一次升级到 **schema 23**，为旧库设置厂商制作类型，按文件名和目录证据整理连续分盘，并移除文件名与 NFO 番号冲突的待确认表。迁移不访问媒体文件，下次扫描会按现有规则重新识别。具体迁移以 [migrations.ts](../packages/library/src/db/migrations.ts) 为准。
 
-开发版的 **Schema 26** 在 `video_external_stats` 增加可空的 `source_url`。从 Schema 25 升级时只按同一影片和来源名称匹配一次，完整备份保留修改和清空结果。详见[评分来源链接](EXTERNAL_RATING_LINKS.md)。
+0.10.2 的 **Schema 26** 在 `video_external_stats` 增加可空的 `source_url`。从 Schema 25 升级时只按同一影片和来源名称匹配一次，完整备份保留修改和清空结果。详见[评分来源链接](EXTERNAL_RATING_LINKS.md)。
 
-**Schema 25** 从 0.10.1 的 Schema 24 升级，增加网络目录绑定及核验历史。旧目录保留原有身份校验方式。详见[网络存储合同](SERVER_MODE_CONTRACT_INVENTORY.md)。
+0.10.2-beta.1 和 beta.2 的 **Schema 25** 从 0.10.1 的 Schema 24 升级，增加网络目录绑定及核验历史。旧目录保留原有身份校验方式。详见[网络存储合同](SERVER_MODE_CONTRACT_INVENTORY.md)。
 
 **Schema 24** 从 0.10.0 与 0.10.1-beta.1 的 Schema 23 一次升级。重建一次 `video_resources`，同时支持「流出」和 `vr180`、`vr360`。原有 `vr` 保留为角度未知。保留资源 ID、自增序号、所有字段值以及应用索引和触发器。
 

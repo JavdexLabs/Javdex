@@ -5,20 +5,20 @@ description: 详解 Javdex 独立服务端容器部署、三卷模型（/data、
 
 将 Javdex 部署在 NAS（群晖、威联通、Unraid、TrueNAS、极空间、绿联）或常开的家用 Linux 服务器上，可以让服务器 24 小时在后台持续监控文件夹并提供局域网访问，电脑无需整天开机。
 
-Javdex 采用 **容器内托管管理器架构**，只需单个 Docker 容器即可提供完整服务、网页与 Jellyfin 只读接入以及应用内托管升级。`0.10.1` 镜像沿用 0.9.4 的托管运行环境 **版本 2**。
+Javdex 采用 **容器内托管管理器架构**，只需单个 Docker 容器即可提供完整服务、网页与 Jellyfin 只读接入以及应用内托管升级。`0.10.2` 镜像沿用 0.9.4 的托管运行环境 **版本 2**。
 
 ---
 
 ## 容器架构与三卷模型
 
-Javdex 官方镜像（`ghcr.io/javdexlabs/javdex-server:0.10.1`）内部采用双层进程设计，并严格依赖三个独立的数据卷挂载：
+Javdex 官方镜像（`ghcr.io/javdexlabs/javdex-server:0.10.2`）内部采用双层进程设计，并严格依赖三个独立的数据卷挂载：
 
 ```mermaid
 flowchart TB
-  subgraph DockerContainer["Docker 容器 (ghcr.io/javdexlabs/javdex-server:0.10.1 · 运行环境 v2)"]
+  subgraph DockerContainer["Docker 容器 (ghcr.io/javdexlabs/javdex-server:0.10.2 · 运行环境 v2)"]
     direction TB
     Manager["/opt/javdex-manager (UID 0: root 守护网关)<br/>监听外部 8096 单端口 · TLS/HTTP 双协议分流"]
-    Business["/program/releases/0.10.1/ (UID 1000: 业务子进程)<br/>监听回环 127.0.0.1:8098 · SQLite 业务读写"]
+    Business["/program/releases/0.10.2/ (UID 1000: 业务子进程)<br/>监听回环 127.0.0.1:8098 · SQLite 业务读写"]
     Manager -->|setpriv 降权启动与进程守护| Business
   end
 
@@ -56,7 +56,7 @@ Javdex 在服务端底层使用 SQLite WAL 高性能并发模式。网络文件�
 ### 网络存储的影片目录
 
 :::note[适用范围]
-请同步更新桌面客户端和 Linux 服务端。0.10.1 不支持网络存储。数据库和程序卷仍须放在独占的本地磁盘。
+请同步更新桌面客户端和 Linux 服务端。网络存储仅用于影片目录。数据库和程序卷仍须放在独占的本地磁盘。
 :::
 
 先在 Linux 宿主机挂载共享，再将影片目录映射给服务端。账号、密码及挂载参数由宿主机管理。Javdex 会读取服务端实际可见的挂载信息，自动识别下列来源。
@@ -75,8 +75,6 @@ Javdex 在服务端底层使用 SQLite WAL 高性能并发模式。网络文件�
 
 - 点击「选择此目录」或「添加此目录」即可。系统会自动核验网络共享的来源、权限和目录标识。核验通过后直接加入，失败时保留当前目录并提示原因。修复问题后可在原处重试。
 - 新建媒体库时可混选本地和网络目录。点击「创建媒体库」时才会再次核验并按需写入目录标识。取消向导不会改动目录。
-
-使用 0.10.2-beta.1 或 beta.2 时，先创建媒体库，再到「添加目录」中手动选择「网络存储」。
 
 每个网络目录都使用独立的 `.javdex-root`。首次添加时，服务端可以初始化可写目录的标识。只读目录须由管理员在存储端预置这个文件，内容为一行 JSON，例如 `{"version":1,"rootUuid":"<小写 UUID v4>"}`，请将占位符替换为新生成的随机值。已登记目录应保留原文件，不要复制其他目录的标识或重新生成。
 
@@ -105,7 +103,7 @@ Javdex 在服务端底层使用 SQLite WAL 高性能并发模式。网络文件�
 ```yaml
 services:
   javdex:
-    image: ghcr.io/javdexlabs/javdex-server:0.10.1
+    image: ghcr.io/javdexlabs/javdex-server:0.10.2
     container_name: javdex-server
     restart: unless-stopped
     stop_grace_period: 150s # 预留充裕时间让容器优雅停服保存数据库
@@ -178,7 +176,7 @@ docker logs -f javdex-server
 正常情况下，你会看到守护管理器顺利接管、TLS 自签名证书自动生成并输出类似日志：
 ```text
 [manager] Listening on 0.0.0.0:8096 (Dual TLS/HTTP Gateway)
-[business] Database initialized at /data/library.db (Schema 23)
+[business] Database initialized at /data/library.db (Schema 26)
 [business] Server ready.
 ```
 

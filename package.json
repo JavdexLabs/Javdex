@@ -1,6 +1,6 @@
 {
   "name": "Javdex",
-  "version": "0.10.2-beta.2",
+  "version": "0.10.2",
   "description": "Javdex — local JAV library manager",
   "main": "./out/main/index.js",
   "author": "Javdex",
@@ -23,7 +23,7 @@
       }
     },
     "postcss-nested": {
-      "postcss-selector-parser": "7.1.6"
+      "postcss-selector-parser": "7.2.1"
     },
     "@electron/rebuild": {
       "node-gyp": "13.2.0"
@@ -32,7 +32,10 @@
       "tar": "$tar",
       "semver": "$semver"
     },
-    "css-what": "8.1.0"
+    "css-what": "8.1.0",
+    "domutils": "4.1.2",
+    "parse5": "8.1.1",
+    "minimatch@>=7 <11": "11.0.10"
   },
   "scripts": {
     "audit:dependencies": "npm audit --package-lock-only --omit=dev --audit-level=high && npm audit --package-lock-only --audit-level=high",
@@ -112,14 +115,14 @@
     "server:smoke:backup": "node --import tsx scripts/backup-docker-smoke.mjs",
     "smoke:same-version-install": "node scripts/same-version-install-smoke.mjs",
     "typecheck:browser": "tsc --noEmit -p tsconfig.browser.json",
-    "postinstall": "node scripts/patch-sharp-electron.mjs",
+    "postinstall": "node scripts/patch-sharp-electron.mjs && node scripts/patch-domutils.mjs",
     "prepare:sharp": "node scripts/patch-sharp-electron.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "0.84.2",
     "@img/sharp-wasm32": "0.35.5",
     "acorn": "8.18.0",
-    "axios": "^1.20.0",
+    "axios": "^1.23.0",
     "better-sqlite3": "13.0.3",
     "cheerio": "^1.0.0",
     "fast-xml-parser": "5.12.1",

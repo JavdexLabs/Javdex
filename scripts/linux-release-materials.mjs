@@ -23,7 +23,7 @@ export function linuxPackagingFiles(root) {
     'scripts/linux-appimage-runtime.mjs', 'scripts/build-linux-angle.py', 'scripts/build-playback-runtime.mjs',
     'scripts/check-linux-release-playback.mjs', 'scripts/check-packaged-playback-runtime.mjs',
     'scripts/check-playback-installers.mjs', 'scripts/aggregate-playback-sources.mjs', '.github/workflows/release.yml',
-    'scripts/playback-source-build.mjs', 'scripts/playback-native-build.mjs', 'scripts/patch-sharp-electron.mjs',
+    'scripts/playback-source-build.mjs', 'scripts/playback-native-build.mjs', 'scripts/patch-sharp-electron.mjs', 'scripts/patch-domutils.mjs',
     'scripts/local-playback-package.mjs', 'build/linux-AppRun.sh', 'build/linux-appimage-runtime.json',
     'build/playback-sources.json', 'build/angle-runtime.json', 'build/angle-args.gn',
     'build/patches/angle-x11-vulkan-visual.patch',

@@ -4,7 +4,7 @@ Astro Starlight 站点，独立工作区 `@javdex/website`。站点根路径是�
 
 ## 安装、构建与预览
 
-从仓库根目录运行，使用 Node 22.12+。只改网站时无需安装或重建 Electron：
+从仓库根目录运行，使用 Node 22.23.4 或更高的 22.x 版本。只改网站时无需安装或重建 Electron：
 
 ```sh
 npm ci --workspace @javdex/website --include-workspace-root=false

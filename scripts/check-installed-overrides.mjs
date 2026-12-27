@@ -27,7 +27,8 @@ const agentRequire = from(require, name)
 const genaiRequire = from(from(agentRequire, '@earendil-works/pi-ai'), '@google/genai')
 const builderRequire = from(require, 'app-builder-lib')
 const rebuildRequire = from(require, '@electron/rebuild')
-const selectorRequire = from(from(require, 'cheerio'), 'cheerio-select')
+const cheerioRequire = from(require, 'cheerio')
+const selectorRequire = from(cheerioRequire, 'cheerio-select')
 for (const [loader, dependency, expected] of [
   [agentRequire, 'undici', pinned.undici],
   [agentRequire, 'semver', product.dependencies.semver],
@@ -37,6 +38,8 @@ for (const [loader, dependency, expected] of [
   [builderRequire, 'tar', product.dependencies.tar],
   [rebuildRequire, 'node-gyp', product.overrides['@electron/rebuild']['node-gyp']],
   [from(rebuildRequire, 'node-gyp'), 'tar', product.dependencies.tar],
+  [cheerioRequire, 'parse5', product.overrides.parse5],
+  [selectorRequire, 'domutils', product.overrides.domutils],
   [selectorRequire, 'css-what', product.overrides['css-what']],
   [from(selectorRequire, 'css-select'), 'css-what', product.overrides['css-what']]
 ]) {

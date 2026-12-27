@@ -1,9 +1,9 @@
 ---
 title: 路径、配置与环境变量速查
-description: Javdex 各平台真实存储路径、userData 与 /program 文件字典、server.json 配置规范、环境变量全表及 SQLite Schema v24 全景参考。
+description: Javdex 各平台真实存储路径、userData 与 /program 文件字典、server.json 配置规范、环境变量全表及 SQLite Schema v26 全景参考。
 ---
 
-本手册基于 Javdex `0.10.1` 源码整理，汇总了各操作系统的真实数据路径、目录文件拓扑、`/config/server.json` 字段合同、全部 `process.env` 环境变量以及 SQLite Schema v24 数据表结构。
+本手册基于 Javdex `0.10.2` 源码整理，汇总了各操作系统的真实数据路径、目录文件拓扑、`/config/server.json` 字段合同、全部 `process.env` 环境变量以及 SQLite Schema v26 数据表结构。
 
 ---
 
@@ -26,7 +26,7 @@ description: Javdex 各平台真实存储路径、userData 与 /program 文件�
 
 | 文件 / 子目录 | 用途与技术说明 | 加密与安全保护 | 是否纳入 `.javdex-backup` |
 | :--- | :--- | :--- | :---: |
-| `library.db` (`-wal`, `-shm`) | 主资料库 SQLite 数据库（Schema v24，WAL 并发模式）。 | 明文 SQLite | ✅ 是（净化后） |
+| `library.db` (`-wal`, `-shm`) | 主资料库 SQLite 数据库（Schema v26，WAL 并发模式）。 | 明文 SQLite | ✅ 是（净化后） |
 | `desktop-work.db` (`-wal`, `-shm`) | 桌面端专属工作数据库：包含 Agent 运行会话与采集草稿（10 张 `agent_*` 表），以及批量元数据翻译任务、待审译稿与刮削自动翻译确认记录（6 张翻译任务表）。 | 明文 SQLite | ❌ 否 |
 | `media_assets/` | 受管图片根目录：含 `covers/`、`samples/`、`avatars/`、`avatar_sources/`、`actress_gallery/`、`playlists/`、`classifications/` 以及多尺寸缩略图缓存 `.javdex-derived-images/v1/`（上限 `512 MiB`）。 | 可选 AES-256-GCM（开启后文件后缀为 `.javdexenc`） | ✅ 仅正式引用图片（导出时还原为明文） |
 | `.media_assets_key` | 开启图片磁盘加密时生成的 32 字节 AES-256-GCM 主密钥文件。 | 本机文件权限（`0o600`） | ❌ 否 |
@@ -51,7 +51,7 @@ description: Javdex 各平台真实存储路径、userData 与 /program 文件�
 /program/
 ├── .javdex-program                 # 托管程序卷身份标记文件
 ├── releases/
-│   └── 0.10.1/                      # 当前或已准备的业务版本生产闭包 (index.js, web/, node_modules/, release.json 含只读路由清单)
+│   └── 0.10.2/                      # 当前或已准备的业务版本生产闭包 (index.js, web/, node_modules/, release.json 含只读路由清单)
 └── state/
     ├── active.json                 # 当前激活的业务版本指针
     ├── current.json                # 当前或最近一次更新任务状态账本
@@ -157,7 +157,7 @@ description: Javdex 各平台真实存储路径、userData 与 /program 文件�
 | 业务领域 | 表数量 | 精确表名清单 |
 | :--- | :---: | :--- |
 | **1. 分类实体域** | 12 张 | `organizations`（片商/发行商，支持父子层级）、`organization_names`、`organization_name_ownership`、`organization_roles`（`maker`/`publisher`）、`organization_links`；`directors`、`director_names`、`director_links`；`series`（支持归属组织与父子系列）、`series_names`、`series_name_ownership`、`series_links`。 |
-| **2. 媒体库与影片目录域** | 13 张 | `media_libraries`（Schema 23 新增 `production_type` 区分 `studio`/`personal`）、`media_library_configs`（含 `use_filename_as_code`）、`media_library_roots`、`videos`（含 `(publisher_organization_id, upper(trim(code)), release_date)` 唯一业务身份索引与 Schema 23 `original_censorship`）、`library_video_memberships`、`video_lifecycle_operations`、`video_resources`（含单主资源唯一索引及 Schema 23 播放版本/分盘列 `version_key`/`version_label`/`edition`/`projection`/`part_number`/`quality`/`grouping_locked`/`is_missing`）、`pending_local_file_deletions`（`.javdex-trash` 两阶段删除账本）、`video_sources`、`video_external_stats`、`video_assets`、`tags`、`video_tag`。 |
+| **2. 媒体库与影片目录域** | 15 张 | `media_libraries`（Schema 23 新增 `production_type` 区分 `studio`/`personal`）、`media_library_configs`（含 `use_filename_as_code`）、`media_library_roots`、`catalog_network_roots` 与 `catalog_network_root_history`（Schema 25 的网络目录绑定与核验历史）、`videos`（含 `(publisher_organization_id, upper(trim(code)), release_date)` 唯一业务身份索引与 Schema 23 `original_censorship`）、`library_video_memberships`、`video_lifecycle_operations`、`video_resources`（含单主资源唯一索引及 Schema 23 播放版本/分盘列 `version_key`/`version_label`/`edition`/`projection`/`part_number`/`quality`/`grouping_locked`/`is_missing`）、`pending_local_file_deletions`（`.javdex-trash` 两阶段删除账本）、`video_sources`、`video_external_stats`（Schema 26 增加评分来源链接 `source_url`）、`video_assets`、`tags`、`video_tag`。 |
 | **3. 演员与名称所有权域** | 11 张 | `actresses`、`video_actress`、`actress_names`、`actress_name_ownership`（`normalized_name` 全局唯一主键）、`pending_actress_name_claims`、`pending_actress_scrapes`、`pending_actress_scrape_conflicts`、`pending_actress_scrape_resources`、`actress_tags`、`actress_tag`、`actress_gallery_assets`。 |
 | **4. 播放列表与外链域** | 5 张 | `playlists`（含内置 `'我喜欢'`/`favorites` 与 `'稍后观看'`/`watch_later`）、`playlist_video`、`video_links`、`actress_links`、`playlist_links`。 |
 | **5. 任务中心待确认与扫描审计域** | 12 张 | `pending_scan_groups`、`pending_scan_resources`、`pending_video_scrapes`、`pending_video_scrape_sources`、`pending_video_scrape_candidates`、`pending_video_scrape_resources`、`library_scan_runs`、`media_library_scan_state`、`library_unrecognized_files`、`library_root_cleanup_jobs`、`library_scan_audit_manifests`、`library_scan_audit_entries`（触发器保护单调状态机）。 |

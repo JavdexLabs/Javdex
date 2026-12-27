@@ -2,7 +2,7 @@ export const site = {
   origin: 'https://javdexlabs.github.io',
   base: '/Javdex/',
   repository: 'JavdexLabs/Javdex',
-  contentVersion: '0.10.1',
+  contentVersion: '0.10.2',
 };
 
 export function sitePath(value = '') {

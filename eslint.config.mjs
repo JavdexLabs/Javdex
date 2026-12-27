@@ -25,7 +25,8 @@ export default tseslint.config(
         ...globals.node
       },
       parserOptions: {
-        projectService: true,
+        // Reuse the three typecheck programs across the workspace during a full lint run.
+        project: ['./tsconfig.node.json', './tsconfig.web.json', './tsconfig.browser.json'],
         tsconfigRootDir: import.meta.dirname
       }
     },

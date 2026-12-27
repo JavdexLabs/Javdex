@@ -64,6 +64,31 @@ it('seeds rating links once from exact video and source matches without changing
   } finally { db.close() }
 })
 
+it('rolls back the entire V25 upgrade on a late batch failure and can retry', () => {
+  const db = new Database(':memory:')
+  try {
+    migrateDatabase(db)
+    db.exec(`ALTER TABLE video_external_stats DROP COLUMN source_url;
+      PRAGMA user_version = 25;
+      INSERT INTO videos(id, code) VALUES (1, 'ABC-123');
+      WITH RECURSIVE ids(id) AS (SELECT 1 UNION ALL SELECT id+1 FROM ids WHERE id<501)
+        INSERT INTO video_external_stats(id,video_id,source,rating_average) SELECT id,1,'s'||id,4 FROM ids;
+      INSERT INTO video_sources(video_id,source,url)
+        SELECT video_id,source,'https://example.org/'||id FROM video_external_stats;
+      CREATE TRIGGER fail_seed BEFORE UPDATE ON video_external_stats WHEN NEW.id=501
+        BEGIN SELECT RAISE(ABORT, 'failed last batch'); END;`)
+    assert.throws(() => migrateDatabase(db), /failed last batch/)
+    assert.equal(db.pragma('user_version', { simple: true }), 25)
+    assert.equal(db.prepare("SELECT count(*) FROM pragma_table_info('video_external_stats') WHERE name='source_url'").pluck().get(), 0)
+    db.exec('DROP TRIGGER fail_seed')
+    migrateDatabase(db)
+    assert.equal(db.pragma('user_version', { simple: true }), 26)
+    assert.equal(db.prepare('SELECT count(source_url) FROM video_external_stats').pluck().get(), 501)
+    db.exec('ALTER TABLE video_external_stats DROP COLUMN source_url')
+    assert.throws(() => migrateDatabase(db), /incomplete schema 26/)
+  } finally { db.close() }
+})
+
 function releasedV23Database() {
   const db = releasedV22Database()
   db.exec('DROP TABLE pending_resource_identities')
@@ -196,6 +221,7 @@ it('migrates a schema 20 manager to a named device without rotating its credenti
   const serverId = randomUUID(), catalogId = randomUUID(), claimId = randomUUID()
   try {
     db.exec(SCHEMA_SQL)
+    db.exec('ALTER TABLE video_external_stats DROP COLUMN source_url')
     db.pragma('user_version = 20')
     db.prepare('INSERT INTO catalog_identity (id,catalog_id,server_id,writer_epoch,frozen,created_at,updated_at) VALUES (1,?,?,1,0,?,?)').run(catalogId, serverId, '2026-01-01', '2026-01-01')
     db.prepare('INSERT INTO catalog_writer_credentials VALUES (1,?,?,?,NULL)').run(digestToken('old-secret'), claimId, '2026-01-01')
@@ -211,6 +237,7 @@ it('upgrades schema 21 with filename-based import off and preserves library revi
   const db = new Database(':memory:')
   try {
     db.exec(SCHEMA_SQL)
+    db.exec('ALTER TABLE video_external_stats DROP COLUMN source_url')
     db.exec(CATALOG_MULTI_DEVICE_MIGRATION_SQL)
     db.pragma('user_version = 21')
     db.prepare('UPDATE media_library_configs SET revision = 7, auto_scan_enabled = 1').run()

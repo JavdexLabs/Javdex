@@ -200,8 +200,6 @@ CREATE INDEX IF NOT EXISTS idx_pending_local_file_deletions_state
     ON pending_local_file_deletions(state);
 `
 
-export const EXTERNAL_RATING_LINK_MIGRATION_SQL = 'ALTER TABLE video_external_stats ADD COLUMN source_url TEXT'
-
 export const VIDEO_SOURCES_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS video_sources (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1553,6 +1551,7 @@ CREATE TABLE IF NOT EXISTS video_external_stats (
     rating_average REAL,
     rating_count INTEGER,
     fetched_at TEXT,
+    source_url TEXT,
     FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE,
     UNIQUE (video_id, source)
 );

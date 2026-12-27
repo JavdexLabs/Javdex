@@ -20,7 +20,6 @@ import {
   CATALOG_TASK_SCHEMA_SQL,
   MEDIA_LIBRARY_CORE_SCHEMA_SQL,
   LIBRARY_PLAYBACK_MIGRATION_SQL,
-  EXTERNAL_RATING_LINK_MIGRATION_SQL,
   NETWORK_ROOT_SCHEMA_SQL,
   REBUILD_PLAYBACK_RESOURCES_SQL,
   MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL,
@@ -1594,7 +1593,7 @@ const MIGRATIONS: Migration[] = [
   {
     version: 26,
     migrate(database) {
-      database.exec(EXTERNAL_RATING_LINK_MIGRATION_SQL)
+      database.exec('ALTER TABLE video_external_stats ADD COLUMN source_url TEXT')
       // Only seed once. A later manual clear must not fall back to video_sources.
       const matches = database.prepare<[number], { id: number; url: string }>(
         `SELECT r.id, s.url FROM video_external_stats r
@@ -1638,6 +1637,10 @@ export function migrateDatabase(database: Database.Database): void {
       `Database schema version ${current} is no longer supported. Use a matching application version or restore a pre-upgrade backup; do not lower user_version manually.`
     )
   }
+  if (current >= 25 && (!tableExists(database, 'catalog_network_roots') || !tableExists(database, 'catalog_network_root_history')
+    || columnNames(database, 'video_external_stats').has('source_url') !== (current >= 26))) {
+    throw new Error(`Database uses an incomplete schema ${current} snapshot. Restore a released pre-upgrade backup; do not change user_version manually.`)
+  }
   if (current >= 20 && (!columnNames(database, 'video_external_stats').has('is_default')
     || !columnNames(database, 'playlists').has('system_kind') || !columnNames(database, 'playlists').has('remove_after_play'))) {
     throw new Error('Database uses an unreleased or incomplete schema 20 snapshot. Restore a released pre-upgrade backup; do not change user_version manually.')
@@ -1675,7 +1678,6 @@ export function migrateDatabase(database: Database.Database): void {
       database.exec(MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL)
       database.exec(LIBRARY_PLAYBACK_MIGRATION_SQL)
       database.exec(NETWORK_ROOT_SCHEMA_SQL)
-      database.exec(EXTERNAL_RATING_LINK_MIGRATION_SQL)
       database.pragma(`user_version = ${CURRENT_SCHEMA_VERSION}`)
     })()
     return

@@ -24,7 +24,7 @@ const document: NfoExportVideoDocument = {
   series: 'Series',
   director: 'Director',
   durationSeconds: 5401,
-  tags: ['Drama', 'Drama', 'Action'],
+  tags: ['Drama', 'Drama', 'Action'].map(name => ({ name, origin: 'scraped' })),
   actors: [{ name: 'Alice', gender: 'female', thumbReference: '.actors/Alice.jpg' }],
   ratings: [
     { source: 'javdb', average: 4.5, count: 10 },
@@ -37,6 +37,22 @@ const document: NfoExportVideoDocument = {
 }
 
 describe('NFO export profiles', () => {
+  it('exports manual labels as standard tags across profiles and prefers them over matching genres', () => {
+    for (const profileId of NFO_EXPORT_PROFILE_IDS) {
+      const bytes = renderNfoExportDocument(profileId, {
+        ...document,
+        tags: [...document.tags, { name: ' drama ', origin: 'manual' },
+          { name: '收藏 & <重看>', origin: 'manual' }, { name: 'DRAMA', origin: 'scraped' }]
+      })
+      const xml = bytes.toString('utf8')
+      assert.match(xml, /<tag>收藏 &amp; &lt;重看&gt;<\/tag>/u)
+      assert.match(xml, /<tag>drama<\/tag>/u)
+      assert.equal(xml.match(/>drama</giu)?.length, 1)
+      assert.ok(xml.includes(profileId === 'portable-v1' ? '<tag>Action</tag>' : '<genre>Action</genre>'))
+      assert.deepEqual(new Set(parseNfoArtifact(bytes).model.tags), new Set(['收藏 & <重看>', 'drama', 'Action']))
+    }
+  })
+
   it('uses the selected external rating as the exported default', () => {
     const xml = renderNfoExportDocument('portable-v1', {
       ...document,

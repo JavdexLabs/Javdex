@@ -225,7 +225,7 @@ export default function NfoExportPanel({
       <SettingsCard
         className={styles.root}
         title="导出影片资料（NFO）"
-        hint="将已有影片资料和图片保存到视频旁，供支持本地资料的播放器读取。"
+        hint="将影片资料、自定义标签和所选图片保存到视频旁。更新已有 NFO 时请选择「覆盖同名文件」并重新预览。"
         actions={<SettingsStatusPill status={preview ? 'info' : 'muted'}>{preview ? '已预览' : previewChanged ? '待重新预览' : '待预览'}</SettingsStatusPill>}
       >
         {!options || !draft ? (

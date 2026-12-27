@@ -5,7 +5,8 @@ import { getMediaLibraryRoot } from '@library/db/mediaLibraryRepo'
 import type {
   NfoExportActor,
   NfoExportIdentity,
-  NfoExportRating
+  NfoExportRating,
+  NfoExportTag
 } from './nfoExportProfiles'
 
 interface ExportResourceRow {
@@ -58,7 +59,7 @@ export interface NfoExportResourceSnapshot {
   publisher?: string
   series?: string
   director?: string
-  tags: string[]
+  tags: NfoExportTag[]
   actors: Array<NfoExportActor & { avatarPath?: string; actressRevision: number }>
   ratings: NfoExportRating[]
   identities: NfoExportIdentity[]
@@ -150,9 +151,9 @@ export class SqliteNfoExportRepository implements NfoExportRepository {
   private hydrate(row: ExportResourceRow): NfoExportResourceSnapshot {
     const database = this.database()
     const tags = database
-      .prepare(`SELECT tag.name FROM video_tag item JOIN tags tag ON tag.id = item.tag_id
+      .prepare(`SELECT tag.name, item.origin FROM video_tag item JOIN tags tag ON tag.id = item.tag_id
         WHERE item.video_id = ? ORDER BY tag.name COLLATE NOCASE, tag.id`)
-      .all(row.video_id) as Array<{ name: string }>
+      .all(row.video_id) as NfoExportTag[]
     const actors = database
       .prepare(`SELECT actress.main_name AS name, actress.gender, actress.avatar_path,
           actress.revision
@@ -207,7 +208,7 @@ export class SqliteNfoExportRepository implements NfoExportRepository {
       publisher: optional(row.publisher),
       series: optional(row.series),
       director: optional(row.director),
-      tags: tags.map((tag) => tag.name),
+      tags,
       actors: actors.map((actor) => ({
         name: actor.name,
         ...(actor.gender ? { gender: actor.gender } : {}),

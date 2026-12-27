@@ -74,7 +74,7 @@ function snapshot(anchor: string, root: MediaLibraryRoot): NfoExportResourceSnap
     summary: 'Summary',
     coverPath: 'covers/example.jpg',
     posterPath: undefined,
-    tags: ['Drama'],
+    tags: [{ name: 'Drama', origin: 'scraped' }],
     actors: [],
     ratings: [],
     identities: [],
@@ -248,6 +248,25 @@ describe('NfoExportModule', async () => {
     const nfo = report.items.find((item) => item.kind === 'nfo')
     assert.equal(nfo?.disposition, 'stale-plan')
     assert.equal(fs.readFileSync(path.join(tempRoot!, 'ABP-123.nfo'), 'utf8'), 'changed after plan')
+  })
+
+  it('requires a fresh preview to update custom tags on an existing NFO', async () => {
+    const { anchor, root } = setup()
+    const current = { value: snapshot(anchor, root) }
+    const module = moduleWith(current)
+    const options = { ...request, includeCover: false, profileId: 'jellyfin-current' as const, collisionPolicy: 'replace' as const }
+    const target = path.join(tempRoot!, 'ABP-123.nfo')
+    fs.writeFileSync(target, 'existing')
+    const stale = await module.plan(options)
+    current.value.tags = [{ name: 'Drama', origin: 'manual' }]
+    const apply = (plan: typeof stale) => module.apply(plan, 'tags', { isTerminated: () => false }, () => undefined)
+    assert.equal((await apply(stale)).items[0].disposition, 'stale-plan')
+    assert.equal(fs.readFileSync(target, 'utf8'), 'existing')
+    assert.equal((await apply(await module.plan(options))).writtenCount, 1)
+    assert.match(fs.readFileSync(target, 'utf8'), /<tag>Drama<\/tag>/u)
+    current.value.tags = []
+    assert.equal((await apply(await module.plan(options))).writtenCount, 1)
+    assert.doesNotMatch(fs.readFileSync(target, 'utf8'), /Drama/u)
   })
 
   it('marks every planned file stale when source metadata changes', async () => {

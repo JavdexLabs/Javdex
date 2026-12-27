@@ -3228,17 +3228,35 @@ describe('server runtime lifecycle', () => {
     })
     assert.equal(restartedStart.status, 409, JSON.stringify(restartedStart.json))
     assert.equal((restartedStart.json as { code?: string }).code, 'VERSION_CONFLICT')
-    const livePlan = await helpers.write('nfo.plan', {}, nfoInput)
-    assert.equal(livePlan.status, 200, JSON.stringify(livePlan.json))
-    const live = livePlan.json as { planId: string; planDigest: string }
-    const started = await helpers.write('nfo.start', {}, {
-      planId: live.planId,
-      planDigest: live.planDigest
-    })
-    assert.equal(started.status, 200, JSON.stringify(started.json))
-    const nfoTask = await helpers.pollTask((started.json as { taskId: string }).taskId)
-    assert.equal(['succeeded', 'needsInspection'].includes(nfoTask.state), true, JSON.stringify(nfoTask))
-    assert.equal(fs.existsSync(path.join(mount, 'M09-001.nfo')), true)
+    const profile = { ...nfoInput, profileId: 'jellyfin-current' }
+    const target = path.join(mount, 'M09-001.nfo')
+    const planExport = async () => {
+      const result = await helpers.write('nfo.plan', {}, profile)
+      assert.equal(result.status, 200, JSON.stringify(result.json))
+      const { planId, planDigest } = result.json as { planId: string; planDigest: string }
+      return { planId, planDigest }
+    }
+    const runExport = async (plan: { planId: string; planDigest: string }) => {
+      const result = await helpers.write('nfo.start', {}, plan)
+      assert.equal(result.status, 200, JSON.stringify(result.json))
+      return (await helpers.pollTask((result.json as { taskId: string }).taskId)).state
+    }
+    const stale = await planExport()
+    const video = getDb().prepare('SELECT id, generation, revision FROM videos LIMIT 1').get() as {
+      id: number; generation: number; revision: number
+    }
+    const tagged = await helpers.write('videos.addManualTag', {
+      V: { generation: video.generation, revision: video.revision }
+    }, { videoId: video.id, name: '自选 & 收藏' })
+    assert.equal(tagged.status, 200, JSON.stringify(tagged.json))
+    assert.equal(await runExport(stale), 'needsInspection')
+    assert.equal(fs.existsSync(target), false)
+    const changed = await planExport()
+    fs.writeFileSync(target, 'other editor')
+    assert.equal(await runExport(changed), 'needsInspection')
+    assert.equal(fs.readFileSync(target, 'utf8'), 'other editor')
+    assert.equal(await runExport(await planExport()), 'succeeded')
+    assert.match(fs.readFileSync(target, 'utf8'), /<tag>自选 &amp; 收藏<\/tag>/u)
     const disabled = await helpers.write('browser.setEnabled', {}, { enabled: false })
     assert.equal(disabled.status, 200, JSON.stringify(disabled.json))
     const helloOff = await postManage(second.base, 'handshake.get', { input: {} }, { appVersion: '' })

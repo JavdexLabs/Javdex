@@ -2,7 +2,7 @@ import { probeNetworkPath, withMediaDirectory } from '@library/scan/networkMount
 import type { MediaLibraryRoot } from '@shared/mediaLibraryTypes'
 import fs from 'node:fs'
 import path from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type {
   NfoExportOptions,
   NfoExportPlanPreview,
@@ -46,6 +46,8 @@ interface StoredNfoPlanFile {
   action: 'create' | 'replace' | 'skip-existing' | 'conflict' | 'unavailable'
   bytes: number
   targetPath: string
+  contentHash?: string
+  targetRevision?: string | null
   networkBinding?: MediaLibraryRoot['networkBinding']
   resourceId: number
   warning?: string
@@ -94,13 +96,21 @@ function assertWritableDirectory(directory: string): void {
   fs.accessSync(directory, fs.constants.W_OK)
 }
 
-function atomicWrite(targetPath: string, bytes: Buffer): void {
+function targetRevision(targetPath: string): string | null {
+  const stat = fs.lstatSync(targetPath, { bigint: true, throwIfNoEntry: false })
+  if (!stat) return null
+  if (!stat.isFile()) throw new Error('目标不是普通文件')
+  return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':')
+}
+
+function atomicWrite(targetPath: string, bytes: Buffer, expected: string | null): void {
   const directory = path.dirname(targetPath)
   assertWritableDirectory(directory)
   const temporary = `${targetPath}.javdex-tmp-${randomUUID()}`
   const fd = fs.openSync(temporary, 'wx', 0o644)
   try {
     try { fs.writeFileSync(fd, bytes) } finally { fs.closeSync(fd) }
+    if (targetRevision(targetPath) !== expected) throw new Error('目标文件已变化，请重新预览')
     fs.renameSync(temporary, targetPath)
   } catch (error) {
     fs.rmSync(temporary, { force: true })
@@ -164,24 +174,10 @@ export function planCatalogNfoExport(request: NfoExportPlanRequest): NfoExportPl
           directory,
           `${path.basename(anchorReal, path.extname(anchorReal))}.nfo`
         )
-        const bytes = renderNfoExportDocument(request.profileId, {
-          code: snapshot.code,
-          title: snapshot.title,
-          originalTitle: snapshot.originalTitle,
-          summary: snapshot.summary,
-          releaseDate: snapshot.releaseDate,
-          maker: snapshot.maker,
-          publisher: snapshot.publisher,
-          series: snapshot.series,
-          director: snapshot.director,
-          durationSeconds: snapshot.durationSeconds,
-          tags: snapshot.tags,
-          actors: snapshot.actors.map((actor) => ({ name: actor.name, gender: actor.gender })),
-          ratings: snapshot.ratings,
-          identities: snapshot.identities
-        })
+        const bytes = renderNfoExportDocument(request.profileId, snapshot)
         let action: StoredNfoPlanFile['action'] = 'create'
-        if (fs.existsSync(targetPath)) {
+        const revision = targetRevision(targetPath)
+        if (revision !== null) {
           action = request.collisionPolicy === 'replace' ? 'replace' : 'skip-existing'
         }
         files.push({
@@ -191,6 +187,8 @@ export function planCatalogNfoExport(request: NfoExportPlanRequest): NfoExportPl
           videoCode: snapshot.code,
           action,
           bytes: bytes.length,
+          contentHash: createHash('sha256').update(bytes).digest('hex'),
+          targetRevision: revision,
           targetPath,
           networkBinding: snapshot.root.networkBinding,
           resourceId: snapshot.resourceId
@@ -221,7 +219,8 @@ export function planCatalogNfoExport(request: NfoExportPlanRequest): NfoExportPl
           .filter((file) => file.action === 'create' || file.action === 'replace')
           .reduce((total, file) => total + file.bytes, 0)
       },
-      files: files.map(({ targetPath: _targetPath, networkBinding: _binding, resourceId: _resourceId, ...file }) => file),
+      files: files.map(({ id, kind, displayName, videoCode, action, bytes, warning }) =>
+        ({ id, kind, displayName, videoCode, action, bytes, ...(warning ? { warning } : {}) })),
       warnings
     }
     const stored: StoredNfoPlan = { preview, files }
@@ -391,13 +390,14 @@ async function applyNfoPlan(
         continue
       }
       try {
-        const snapshot = nfoExportRepository.getResourceSnapshot(file.resourceId)
-        if (!snapshot?.anchorPath || snapshot.rootId == null || !snapshot.root) {
-          throw new Error('来源资源已变化')
-        }
-        if (snapshot.root.networkBinding && !probed.has(snapshot.rootId)) {
+        let snapshot = nfoExportRepository.getResourceSnapshot(file.resourceId)
+        if (snapshot?.root?.networkBinding && snapshot.rootId != null && !probed.has(snapshot.rootId)) {
           await probeNetworkPath(snapshot.root.path)
           probed.add(snapshot.rootId)
+          snapshot = nfoExportRepository.getResourceSnapshot(file.resourceId)
+        }
+        if (!snapshot?.anchorPath || snapshot.rootId == null || !snapshot.root) {
+          throw new Error('来源资源已变化')
         }
         authorizeMediaLibraryRootFile(
           snapshot.libraryId,
@@ -405,30 +405,19 @@ async function applyNfoPlan(
           snapshot.anchorPath,
           snapshot.root
         )
-        const bytes = renderNfoExportDocument(stored.preview.request.profileId, {
-          code: snapshot.code,
-          title: snapshot.title,
-          originalTitle: snapshot.originalTitle,
-          summary: snapshot.summary,
-          releaseDate: snapshot.releaseDate,
-          maker: snapshot.maker,
-          publisher: snapshot.publisher,
-          series: snapshot.series,
-          director: snapshot.director,
-          durationSeconds: snapshot.durationSeconds,
-          tags: snapshot.tags,
-          actors: snapshot.actors.map((actor) => ({ name: actor.name, gender: actor.gender })),
-          ratings: snapshot.ratings,
-          identities: snapshot.identities
-        })
+        const bytes = renderNfoExportDocument(stored.preview.request.profileId, snapshot)
         const anchor = fs.realpathSync.native(snapshot.anchorPath)
         const target = path.join(path.dirname(anchor), path.parse(anchor).name + '.nfo')
         if (target !== file.targetPath || snapshot.root.networkBinding?.id !== file.networkBinding?.id ||
             snapshot.root.networkBinding?.instance !== file.networkBinding?.instance) {
           throw new Error('资源位置或挂载已变化，请重新预览')
         }
+        const expected = file.targetRevision
+        if (expected === undefined || createHash('sha256').update(bytes).digest('hex') !== file.contentHash) {
+          throw new Error('影片资料已变化，请重新预览')
+        }
         withMediaDirectory(snapshot.root, path.dirname(target), directory => {
-          atomicWrite(path.join(directory, path.basename(target)), bytes)
+          atomicWrite(path.join(directory, path.basename(target)), bytes, expected)
         })
         report.writtenCount += 1
         report.items.push({

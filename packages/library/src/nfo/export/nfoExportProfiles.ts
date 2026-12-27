@@ -1,4 +1,5 @@
 import type { ActressGender } from '@shared/actressTypes'
+import type { VideoTag } from '@shared/videoTypes'
 import type { NfoExportProfileId, NfoExportProfileOption } from '@shared/nfoExportTypes'
 import {
   MAX_NFO_BYTES,
@@ -26,6 +27,8 @@ export interface NfoExportIdentity {
   code: string
 }
 
+export type NfoExportTag = Pick<VideoTag, 'name' | 'origin'>
+
 export interface NfoExportVideoDocument {
   code: string
   title?: string
@@ -37,7 +40,7 @@ export interface NfoExportVideoDocument {
   series?: string
   director?: string
   durationSeconds?: number
-  tags: string[]
+  tags: NfoExportTag[]
   actors: NfoExportActor[]
   ratings: NfoExportRating[]
   identities: NfoExportIdentity[]
@@ -196,9 +199,16 @@ function representedRatings(
     Number(Boolean(b.isDefault)) - Number(Boolean(a.isDefault)) || a.source.localeCompare(b.source, 'en'))
 }
 
-function uniqueSorted(values: readonly string[]): string[] {
-  return Array.from(new Set(values.map(normalizeNfoField).filter(Boolean))).sort((a, b) =>
-    a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' })
+function uniqueSortedTags(tags: readonly NfoExportTag[]): NfoExportTag[] {
+  const byName = new Map<string, NfoExportTag>()
+  for (const { name, origin } of tags) {
+    const normalized = normalizeNfoField(name)
+    if (!normalized) continue
+    const key = normalized.toLocaleLowerCase('en-US')
+    if (!byName.has(key) || origin === 'manual') byName.set(key, { name: normalized, origin })
+  }
+  return Array.from(byName.values()).sort((a, b) =>
+    a.name.localeCompare(b.name, 'en', { numeric: true, sensitivity: 'base' })
   )
 }
 
@@ -252,8 +262,8 @@ export function renderNfoExportDocument(
       lines.push('  </ratings>')
     }
   }
-  for (const tag of uniqueSorted(document.tags)) {
-    lines.push(renderNfoElement(profile.tagsAsGenre ? 'genre' : 'tag', tag))
+  for (const { name, origin } of uniqueSortedTags(document.tags)) {
+    lines.push(renderNfoElement(profile.tagsAsGenre && origin === 'scraped' ? 'genre' : 'tag', name))
   }
   for (const actor of [...document.actors].sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
     lines.push('  <actor>', renderNfoElement('name', actor.name, '    '))

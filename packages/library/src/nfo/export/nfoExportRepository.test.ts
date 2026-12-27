@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { MediaLibraryRoot } from '@shared/mediaLibraryTypes'
 import { closeDatabase, getDb, initDatabaseAtPath } from '@library/db/database'
+import { addManualVideoTag, replaceVideoTagsByOrigin } from '@library/db/videoRepo'
 import { SqliteNfoExportRepository } from './nfoExportRepository'
 
 let tempRoot: string | null = null
@@ -33,8 +34,9 @@ describe('SqliteNfoExportRepository', () => {
     db.prepare(`INSERT INTO video_resources
       (id, library_id, video_id, root_id, kind, locator, resource_key, source_identity, size_bytes, file_mtime_ms)
       VALUES (1, 1, 1, 1, 'local', ?, 'key', 'source', 5, 10)`).run(anchor)
-    db.prepare(`INSERT INTO tags (id, name) VALUES (1, 'Drama')`).run()
-    db.prepare(`INSERT INTO video_tag (video_id, tag_id, origin) VALUES (1, 1, 'manual')`).run()
+    replaceVideoTagsByOrigin(1, ['Drama', 'Action'], 'scraped', 'source')
+    addManualVideoTag(1, 'Drama')
+    addManualVideoTag(1, '待整理')
     db.prepare(`INSERT INTO actresses (id, main_name, avatar_path, gender, revision)
       VALUES (1, 'Alice', 'avatars/a.jpg', 'female', 3)`).run()
     db.prepare(`INSERT INTO video_actress (video_id, actress_id) VALUES (1, 1)`).run()
@@ -54,7 +56,12 @@ describe('SqliteNfoExportRepository', () => {
     const [snapshot] = repository.listResourceSnapshots([1])
     assert.equal(snapshot.anchorPath, anchor)
     assert.equal(snapshot.title, 'Title')
-    assert.deepEqual(snapshot.tags, ['Drama'])
+    assert.deepEqual(snapshot.tags, [
+      { name: 'Action', origin: 'scraped' },
+      { name: 'Drama', origin: 'manual' },
+      { name: '待整理', origin: 'manual' }
+    ])
+    assert.deepEqual(repository.getResourceSnapshot(1)?.tags, snapshot.tags)
     assert.deepEqual(snapshot.actors, [{
       name: 'Alice', gender: 'female', avatarPath: 'avatars/a.jpg', actressRevision: 3
     }])

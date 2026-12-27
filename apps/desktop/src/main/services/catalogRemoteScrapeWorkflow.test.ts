@@ -6,7 +6,7 @@ import path from 'node:path'
 import sharp from 'sharp'
 import type { CatalogBackend, MutationContext } from '../application/catalogBackend'
 import { structuredError } from '@shared/protocol/errors'
-import { installScraperPluginPackage } from '../scrapers/scraperPluginService'
+import { createCompositeScraper, installScraperPluginPackage } from '../scrapers/scraperPluginService'
 import { scrapeBrowser } from '../scrapers/scrapeBrowser'
 import { resetSettingsCacheForTests } from '../settings/settingsStore'
 import { createScrapeCatalogBinding } from './scrapeCatalogBinding'
@@ -96,6 +96,35 @@ describe('remote persistence adapters through the shared scrape binding', () => 
     assert.deepEqual(outcome.writtenText, { title: 'New title' })
     assert.deepEqual(calls, ['fields', 'pending', 'apply', 'receipt', 'apply'])
     assert.equal(fs.existsSync(path.join(tempRoot, 'library.db')), false)
+  })
+
+  it('retains the rating and film URLs under their own sources after a composite identity conflict', async () => {
+    for (const name of ['Score', 'Page']) await installScraperPluginPackage({
+      schemaVersion: 1, kind: 'video', name, version: '1.0.0', supportedFields: ['source', 'rating'],
+      code: `module.exports = { async parseVideo(ctx) { return {
+        code: ctx.code, sourceUrl: 'https://example.test/${name}', ratingAverage: 4
+      } } }`
+    })
+    createCompositeScraper('video', { name: 'Separate', fieldPluginMap: { rating: 'Score', source: 'Page' } })
+    const backend = {
+      mode: 'remote', queries: { getVideo: async () => ({ id: 7, code: 'ABC-123', generation: 2, revision: 5 }) },
+      videos: { applyScrapeCandidate: async () => { throw structuredError('IDENTITY_CONFLICT', '影片身份冲突') } },
+      pendingVideoScrapes: {
+        page: async () => ({ items: [] }),
+        replace: async (input: Parameters<CatalogBackend['pendingVideoScrapes']['replace']>[0]) => {
+          assert.deepEqual(Object.fromEntries(input.sources.map(source =>
+            [source.sourceName, [source.selectedFields, source.candidates[0].sourceUrl]])), {
+            Score: [['rating'], 'https://example.test/Score'],
+            Page: [['source'], 'https://example.test/Page']
+          })
+          return { pendingScrapeId: 23 }
+        }
+      }
+    } as unknown as CatalogBackend
+    const outcome = await createScrapeCatalogBinding(backend).scrapeVideo(7, 'Separate', {
+      fields: ['rating', 'source'], closeBrowser: false
+    })
+    assert.equal(outcome.pendingScrapeId, 23, outcome.error)
   })
 
   for (const ambiguous of [true, false]) {

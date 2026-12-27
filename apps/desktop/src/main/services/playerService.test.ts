@@ -4,6 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { VideoResource } from '@shared/videoTypes'
+import { structuredError } from '@shared/protocol/errors'
+import { playbackFailure, playbackOpenError } from '../player/playbackFailure'
 import { closeDatabase, initDatabaseAtPath } from '@library/db/database'
 import { createThisComputerSettingsStore, thisComputerSettingsPath } from '../desktop/thisComputerSettingsStore'
 import { createPlayerService } from './playerService'
@@ -30,6 +32,37 @@ function resource(overrides: Partial<VideoResource> = {}): VideoResource {
 }
 
 describe('PlayerService', () => {
+  it('offers manual selection for inaccessible card resources, unless the library changed', async () => {
+    const file = resource({ kind: 'local', locator: '/server/clip.mp4' })
+    for (const preference of ['builtin', 'external'] as const) {
+      for (const code of ['ROOT_OFFLINE', 'FILE_ACCESS_DENIED', 'FILE_MISSING', 'AUTH_REQUIRED'] as const) {
+        let generation = 1
+        let switchLibrary = false
+        const fail = () => {
+          if (switchLibrary) generation++
+          return structuredError(code, 'unavailable')
+        }
+        const service = createPlayerService({
+          catalog: {
+            mode: 'remote', get generation() { return generation },
+            queries: { getVideo: async () => ({ resources: [file] }), getResource: async () => file },
+            assets: { grantPlayback: async () => { throw fail() } }
+          } as never,
+          readPlayerPreference: async () => preference,
+          readExternalPlayer: async () => ({ playerPath: '/usr/bin/mpv' }),
+          openBuiltin: async () => playbackOpenError(playbackFailure(fail())),
+          spawnPlayer: async () => assert.fail('Unavailable resource must not launch a player')
+        })
+        const result = await service.playVideo(1, 7, 'card')
+        assert.equal(!!result.chooseResource, code !== 'AUTH_REQUIRED')
+        switchLibrary = true
+        const stale = await service.playVideo(1, 7, 'card')
+        assert.equal(stale.chooseResource, undefined)
+        assert.equal(stale.fileMissing, undefined)
+      }
+    }
+  })
+
   it('does not play a stale remote default after a concurrent edit', async () => {
     const primary = resource({ part_number: 1 })
     for (const latest of [null, resource({ is_primary: 0 }), resource({ part_number: 2 }), resource({ is_missing: 1 })]) {

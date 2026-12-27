@@ -1,4 +1,5 @@
 import { isStructuredError } from '@shared/protocol/errors'
+import type { PlayResult } from '@shared/libraryTypes'
 
 // Only these controlled messages can cross IPC. Native/HTTP/OS errors may contain locators.
 const messages = {
@@ -38,6 +39,14 @@ export class PlaybackFailure extends Error {
     super(messages[code])
     this.name = 'PlaybackFailure'
   }
+}
+
+/** Card playback can offer a different source when the requested file cannot be opened. */
+export function playbackOpenError(failure: PlaybackFailure): PlayResult {
+  const choose = ['resource', 'root', 'missing', 'file', 'permission', 'unsupported',
+    'directUrl', 'directLoad', 'strmUrl', 'strmLoad', 'format', 'streams'].includes(failure.code)
+  return { ok: false, error: failure.message, ...(choose ? { chooseResource: true } : {}),
+    ...(failure.code === 'missing' ? { fileMissing: true } : {}) }
 }
 
 /** Discard third-party messages, even when they are structured catalog errors. */

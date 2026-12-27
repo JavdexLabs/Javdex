@@ -348,6 +348,40 @@ test('unrooted resources require explicit omission and disable automatic cleanup
   assert.equal((target.db.prepare('SELECT remove_resource_less_memberships AS n FROM media_library_configs').get() as { n: number }).n, 0)
 })
 
+test('server restore checks for network mounts at preview and again before writing a local marker', {
+  skip: process.platform === 'win32'
+}, async t => {
+  const source = fixture()
+  const target = fixture('remote')
+  const root = fs.realpathSync(source.dir)
+  source.db.prepare('INSERT INTO media_library_roots (id, library_id, path, normalized_path) VALUES (1,1,?,?)').run(root, root)
+  const { file } = await exported(source)
+  const id = await received(target, file)
+  const dest = path.join(fs.realpathSync(target.dir), 'movies')
+  fs.mkdirSync(dest)
+  configureLibraryHost({ userDataPath: () => target.dir, mediaMounts: () => ({ movies: dest }) })
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  Object.defineProperty(process, 'platform', { value: 'linux' })
+  t.after(() => { Object.defineProperty(process, 'platform', platform) })
+  let remote = true
+  const read = fs.readFileSync
+  t.mock.method(fs, 'readFileSync', (file: string, ...args: unknown[]) => {
+    if (file !== '/proc/self/mountinfo') return Reflect.apply(read, fs, [file, ...args])
+    return '1 0 8:1 / / rw - ext4 /dev/disk rw\n' + (remote ? `2 1 0:3 / ${dest} rw - fuse.sshfs qa@nas:/movies rw\n` : '')
+  })
+  const mappings = [{ sourceRootId: 1, target: { kind: 'mount' as const, mountSelectionId: 'movies', relativePath: '' } }]
+  const previous = readCatalogIdentity(target.db)
+  assert.throws(() => target.request({ action: 'preview', id, mappings }), { code: 'INVALID_INPUT', message: /网络存储/ })
+  remote = false
+  const preview = target.request({ action: 'preview', id, mappings }).preview!
+  remote = true
+  target.request({ action: 'restore', id, digest: preview.digest })
+  await wait(target, id, 'failed')
+  assert.equal(readCatalogIdentity(target.db)?.catalogId, previous?.catalogId)
+  assert.equal(readCatalogIdentity(target.db)?.frozen, false)
+  assert.deepEqual(fs.readdirSync(dest), [])
+})
+
 test('personal restore rechecks the mapped file after preview before replacing the catalog', async () => {
   const source = fixture()
   const target = fixture()

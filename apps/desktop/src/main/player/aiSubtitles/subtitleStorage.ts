@@ -83,9 +83,7 @@ export function createSubtitleStorage(backend: CatalogBackend) {
             tracks.push({ ...file, output, error: '字幕文件超出加载大小限制' })
           } else {
             try {
-              const { body } = await backend.assets.readSubtitleFile({ ...input(source), name: file.name, revision: file.revision }, { signal })
-              const content = Buffer.from(body, 'base64')
-              if (content.length > MANAGE_SUBTITLE_MAX_BYTES) throw new Error('字幕文件超出大小限制')
+              const content = await readManaged(source, file.name, file.revision, signal)
               total += content.length
               tracks.push({ ...file, output, content })
             } catch {
@@ -108,6 +106,12 @@ export function createSubtitleStorage(backend: CatalogBackend) {
       }
       return tracks
     }
+  }
+  async function readManaged(source: PlaybackSource, name: string, revision: string, signal?: AbortSignal) {
+    const { body } = await backend.assets.readSubtitleFile({ ...input(source), name, revision }, { signal })
+    const content = Buffer.from(body, 'base64')
+    if (content.length > MANAGE_SUBTITLE_MAX_BYTES) throw new Error('字幕文件超出大小限制')
+    return content
   }
   async function listManaged(source: PlaybackSource, signal?: AbortSignal) {
     if (!hasRemoteFiles(source)) return null
@@ -134,6 +138,7 @@ export function createSubtitleStorage(backend: CatalogBackend) {
     ...playback,
     localAnchor,
     listManaged,
+    readManaged,
     attachRemote,
     async localSubtitleAnchor(source: PlaybackSource): Promise<string> {
       return (await localAnchor(source)).file

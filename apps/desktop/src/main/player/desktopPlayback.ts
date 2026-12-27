@@ -19,7 +19,7 @@ import type { PlayResult } from '@shared/libraryTypes'
 import type { DesktopSettingsStore } from '../application/desktopPorts'
 import { createPlaybackVolume } from './playbackVolume'
 import { createPlaybackResumeStore } from './playbackResumeStore'
-import { playbackFailure } from './playbackFailure'
+import { playbackFailure, playbackOpenError } from './playbackFailure'
 import fs from 'node:fs/promises'
 import { localAiDirectories } from '../services/localModels/modelStorage'
 import { createAiSubtitleController } from './aiSubtitles/aiSubtitleController'
@@ -491,7 +491,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     catch (error) {
       const failure = playbackFailure(error)
       console.warn('[playback] open failed', failure.code)
-      return { ok: false, error: failure.message, ...(failure.code === 'missing' ? { fileMissing: true } : {}) }
+      return playbackOpenError(failure)
     }
   }
   appCommandAdapter.register(IPC.PLAYBACK_OPEN, open)

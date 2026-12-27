@@ -176,6 +176,31 @@ test('after a lost server reply retry submits identical bytes and anchor without
   assert.deepEqual(Buffer.from(f.saved[0].body, 'base64'), content)
 })
 
+test('read-only mounts reuse only identical files with an unchanged revision and media anchor', async t => {
+  for (const scenario of ['identical', 'different', 'revision', 'anchor']) {
+    const f = await fixture(t, 'remote')
+    let revision = 'r1'
+    f.deps.storage.listManaged = async () => ({
+      anchorRevision: f.state.anchor, files: [{ name: filename, available: true, revision }]
+    })
+    f.deps.storage.attachRemote = async () => { throw structuredError('READ_ONLY_MOUNT', '只读') }
+    f.deps.storage.readManaged = async (_source, name, version) => {
+      assert.equal(name, filename)
+      assert.equal(version, 'r1')
+      if (scenario === 'revision') revision = 'r2'
+      if (scenario === 'anchor') f.state.anchor = 'v2'
+      return scenario === 'different' ? Buffer.from('different') : content
+    }
+    const { id, key } = await f.select()
+    const result = f.service.save(id, key, 'download')
+    if (scenario === 'identical') assert.deepEqual(await result, { status: 'saved', name: filename, existing: true })
+    else if (scenario === 'different') assert.equal((await result).status, 'conflict')
+    else await assert.rejects(result, /变化/)
+    assert.equal(f.state.refreshed, scenario === 'identical' ? 1 : 0)
+    assert.deepEqual(f.saved, [])
+  }
+})
+
 test('unsupported and read-only servers only export explicitly and never mark a file as associated', async t => {
   for (const legacy of [true, false]) {
     const f = await fixture(t, 'remote')

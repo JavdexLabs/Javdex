@@ -88,7 +88,10 @@ function inspectStorage(dir: string): MountStorage {
 }
 
 /** A local marker cannot establish the identity of a share after a remount. */
-export function resolveLocalMountSelectionPath({ mountSelectionId, relativePath, selectionRevision }: MountSelection): string {
+export function resolveLocalMountSelectionPath(
+  { mountSelectionId, relativePath, selectionRevision }: MountSelection,
+  networkMessage = '此目录属于网络存储，请重新选择目录以自动核验来源'
+): string {
   const dir = resolveMountSelectionPath(mountSelectionId, relativePath)
   const storage = inspectStorage(dir)
   if (storage.kind === 'unavailable') throw structuredError('ROOT_OFFLINE', storage.message)
@@ -96,7 +99,7 @@ export function resolveLocalMountSelectionPath({ mountSelectionId, relativePath,
     throw structuredError('VERSION_CONFLICT', '目录或挂载已变化，请重新选择目录')
   }
   if (storage.kind === 'network') {
-    throw structuredError('INVALID_INPUT', '此目录属于网络存储，请重新选择目录以自动核验来源')
+    throw structuredError('INVALID_INPUT', networkMessage)
   }
   return dir
 }

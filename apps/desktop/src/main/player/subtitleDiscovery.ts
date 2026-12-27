@@ -286,16 +286,28 @@ export function createSubtitleDiscovery(deps: Dependencies) {
     const downloadedPaths = new Set(Array.from(downloaded.values(), track => track.file))
     for (const file of candidates) {
       if (!valid()) return
-      if (loaded.has(normalize(file)) || deleting.has(normalize(file))) continue
+      const key = normalize(file)
+      if (deleting.has(key)) continue
       try {
+        // A sidecar removed outside the player can be saved again at the same path.
+        if (loaded.has(key)) {
+          if (!preserveSelection || downloadedPaths.has(file) || !await playbackFiles.changed(file)) continue
+          if (!valid() || deleting.has(key)) continue
+          const detachedAi = await deps.sidecarRemoved?.(file)
+          if (!valid() || deleting.has(key)) continue
+          if (!detachedAi && tracks().some(track => track.type === 'sub' && track.selected &&
+              track['external-filename'] && normalize(track['external-filename']) === key)) replacement = file
+          await unload(file)
+          if (!valid()) return
+        }
         await deps.validate(source)
         if (!valid()) return
-        if (deleting.has(normalize(file))) continue
+        if (deleting.has(key)) continue
         const playbackFile = downloadedPaths.has(file) ? file : await playbackFiles.prepare(file)
         if (!valid()) return
-        if (loaded.has(normalize(file)) || deleting.has(normalize(file))) continue
+        if (loaded.has(key) || deleting.has(key)) continue
         deps.add(id, playbackFile, replacement === file && epoch === intent && epoch !== manualIntent)
-        loaded.add(normalize(file))
+        loaded.add(key)
       } catch { missing.push(path.basename(file)) }
     }
     if (!valid()) return

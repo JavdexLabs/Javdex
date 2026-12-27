@@ -18,7 +18,7 @@ import type { CatalogBackend } from '../application/catalogBackend'
 import { canPlayBuiltinResource, type PlaybackTarget } from '@shared/desktop/playback'
 import type { ThisComputerSettings } from '@shared/desktop/settings'
 import { playbackStreamUrl } from '../player/strmPlayback'
-import { playbackFailure } from '../player/playbackFailure'
+import { playbackFailure, playbackOpenError } from '../player/playbackFailure'
 
 interface PlayerServiceDependencies {
   getMediaLibrary: typeof getMediaLibrary
@@ -70,7 +70,10 @@ function spawnPlayerProgram(program: string, args: string[]): Promise<PlayResult
 }
 
 function playError(error: unknown, fallback: string): PlayResult {
-  if (isStructuredError(error)) return { ok: false, error: error.message }
+  if (isStructuredError(error)) {
+    const result = playbackOpenError(playbackFailure(error))
+    return result.chooseResource ? result : { ok: false, error: error.message }
+  }
   return { ok: false, error: error instanceof Error ? error.message : fallback }
 }
 
@@ -160,7 +163,7 @@ export function createPlayerService(
     if (streamPlayer) {
       let url: string
       try { url = playbackStreamUrl(resource.locator, strm ? 'strm' : 'direct') }
-      catch (error) { return { ok: false, error: playbackFailure(error, strm ? 'strmUrl' : 'directUrl').message } }
+      catch (error) { return playbackOpenError(playbackFailure(error, strm ? 'strmUrl' : 'directUrl')) }
       result = await spawnPlayer(streamPlayer, [url])
     } else if (catalog?.mode === 'remote') result = await openRemoteResource(libraryId, videoId, resource, current)
     else result = await openLocalOrExternal(resource, current)
@@ -228,12 +231,13 @@ export function createPlayerService(
         ok: false, error, ...(source === 'card' ? { chooseResource: true } : {})
       })
       const current = captureOwner()
-      const playDefault = (resource: VideoResource) => {
+      const playDefault = async (resource: VideoResource) => {
         if (source === 'card') {
           if (resource.is_missing) return unavailable('默认资源已缺失，请选择其他资源')
           if (!canPlayBuiltinResource(resource)) return unavailable('默认资源不是视频，请在详情页选择资源')
         }
-        return openPreferred(resource, libraryId, videoId, current)
+        const result = await openPreferred(resource, libraryId, videoId, current)
+        return current() ? result : staleResult()
       }
       if (catalog?.mode === 'remote') {
         try {
@@ -255,9 +259,9 @@ export function createPlayerService(
           if (!resource || resource.id !== primary.id || !resource.is_primary || (resource.part_number ?? 1) !== 1 || resource.is_missing) {
             return unavailable('默认版本已变化或首盘不可用，请刷新后手动选择资源')
           }
-          return playDefault(resource)
+          return await playDefault(resource)
         } catch (error) {
-          return playError(error, '无法读取远程影片资源')
+          return current() ? playError(error, '无法读取远程影片资源') : staleResult()
         }
       }
       const libraryError = requireActiveMediaLibrary(libraryId)

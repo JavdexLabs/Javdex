@@ -486,6 +486,30 @@ test('online downloads add tracks without selecting them and only resolve a matc
   }
 })
 
+test('saving a new sidecar at a loaded path drops the stale track and its converted copy', async () => {
+  for (const selected of [true, false]) {
+    const f = await fixture()
+    try {
+      await fs.writeFile(f.file, Buffer.from('d6d0cec4b2e2cad4', 'hex'))
+      await f.discovery.refreshOnline('one')
+      const previous = f.added[0].file
+      assert.notEqual(previous, f.file)
+      if (selected) f.selectTrack(previous)
+      await fs.unlink(f.file)
+      await fs.writeFile(f.file, 'new downloaded content')
+      await f.discovery.refreshOnline('one')
+      assert.deepEqual(f.removed, [previous])
+      await assert.rejects(fs.stat(previous), { code: 'ENOENT' })
+      assert.deepEqual(f.added[1], { file: f.file, selected })
+      await f.discovery.refreshOnline('one')
+      assert.equal(f.added.length, 2)
+      f.selectTrack(f.file)
+      await f.discovery.selectOnlineSidecar('one', 'ABC.zh.srt', f.source.locator, async () => {})
+      assert.deepEqual(f.selections, [1])
+    } finally { await f.cleanup() }
+  }
+})
+
 test('a newer subtitle choice takes precedence while online playback validates its target', async () => {
   const f = await fixture()
   try {

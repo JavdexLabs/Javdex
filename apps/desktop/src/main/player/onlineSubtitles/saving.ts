@@ -53,6 +53,14 @@ export async function saveBesideMedia(storage: Storage, source: PlaybackSource, 
       if (isStructuredError(error)) {
         if (error.code === 'RECOVERY_REQUIRED') return { status: 'uncertain', message: '保存结果待核对，请恢复连接后重试' }
         if (error.code === 'VERSION_CONFLICT' && await inspect()) return conflict
+        if (error.code === 'READ_ONLY_MOUNT' && existing) {
+          // A read-only share rejects the write before the server can compare the existing bytes.
+          const previous = await storage.readManaged(source, name, existing.revision)
+          const current = await inspect()
+          await validate()
+          if (!current?.available || current.revision !== existing.revision) throw changed()
+          return previous.equals(bytes) ? { status: 'saved', name, existing: true } : conflict
+        }
         if (['READ_ONLY_MOUNT', 'FILE_ACCESS_DENIED', 'UNSUPPORTED_CAPABILITY'].includes(error.code)) {
           return { status: 'unavailable', message: error.message }
         }

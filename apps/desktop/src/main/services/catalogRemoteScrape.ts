@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { runVideoCandidateWorkflow, runActressCandidateWorkflow } from './scrapeCandidateWorkflow'
+import { runVideoCandidateWorkflow, runActressCandidateWorkflow, type VideoCandidatePlan } from './scrapeCandidateWorkflow'
 import type { CatalogBackend, MutationContext } from '../application/catalogBackend'
 import { ipcMutation } from '../application/mutationContext'
 import type { ActressDetail } from '@shared/actressTypes'
@@ -223,6 +223,54 @@ export async function scrapeVideoThroughCatalog(
     return { ok: true, result: { code: video.code }, skipped: true, warnings: [] }
   }
 
+  async function savePending(
+    { run: collectedRun, fieldsToApply, sources }: VideoCandidatePlan,
+    versions: MutationContext['expectedVersions'],
+    warnings: string[]
+  ): Promise<ScrapeOutcome> {
+    const { resolvedScraperName } = collectedRun
+    const mappedSources = []
+    for (const item of sources) {
+      const candidates = []
+      for (const next of item.candidates) {
+        candidates.push(await uploadPendingVideoCandidate(backend, next))
+      }
+      mappedSources.push({
+        pluginName: item.pluginName,
+        pluginSource: item.pluginSource,
+        pluginVersion: item.pluginVersion,
+        pluginConfig: { supportedFields: item.supportedFields },
+        sourceName: item.sourceName,
+        selectedFields: item.selectedFields,
+        candidates
+      })
+    }
+    const replaced = (await backend.pendingVideoScrapes.replace(
+      {
+        videoId,
+        selectedFields: requested,
+        applicableFields: fieldsToApply,
+        updateMode: mode,
+        request: {
+          scraperName: resolvedScraperName,
+          fields: requested,
+          mode
+        },
+        warnings,
+        sources: mappedSources
+      },
+      mutationFor(backend, versions)
+    )) as { pendingScrapeId?: number }
+    return {
+      ok: true,
+      pending: true,
+      pendingScrapeId: replaced.pendingScrapeId,
+      skipped: true,
+      warnings,
+      classifications: []
+    }
+  }
+
   try {
     return await runVideoCandidateWorkflow({
       videoId,
@@ -249,51 +297,9 @@ export async function scrapeVideoThroughCatalog(
         return versions
       },
       reviewWarnings: () => null,
-      pending: async ({ run: collectedRun, fieldsToApply, sources }, versions, warnings) => {
-        const { resolvedScraperName } = collectedRun
-        const mappedSources = []
-        for (const item of sources) {
-          const candidates = []
-          for (const next of item.candidates) {
-            candidates.push(await uploadPendingVideoCandidate(backend, next))
-          }
-          mappedSources.push({
-            pluginName: item.pluginName,
-            pluginSource: item.pluginSource,
-            pluginVersion: item.pluginVersion,
-            pluginConfig: { supportedFields: item.selectedFields },
-            sourceName: item.sourceName,
-            selectedFields: item.selectedFields,
-            candidates
-          })
-        }
-        const replaced = (await backend.pendingVideoScrapes.replace(
-          {
-            videoId,
-            selectedFields: requested,
-            applicableFields: fieldsToApply,
-            updateMode: mode,
-            request: {
-              scraperName: resolvedScraperName,
-              fields: requested,
-              mode
-            },
-            warnings,
-            sources: mappedSources
-          },
-          mutationFor(backend, versions)
-        )) as { pendingScrapeId?: number }
-        return {
-          ok: true,
-          pending: true,
-          pendingScrapeId: replaced.pendingScrapeId,
-          skipped: true,
-          warnings,
-          classifications: []
-        }
-      },
-      apply: async ({ run: collectedRun, candidate, fieldsToApply }, versions) => {
-        const { collected, descriptor, resolvedScraperName } = collectedRun
+      pending: savePending,
+      apply: async (plan, versions) => {
+        const { run: { collected }, candidate, fieldsToApply } = plan
         const result = candidate.result
         const images = await candidateImages(candidate, new Set(effective))
         const applyCtx = mutationFor(backend, versions)
@@ -360,39 +366,7 @@ export async function scrapeVideoThroughCatalog(
             }
           }
           if (!isConflictApplyError(error)) throw error
-          const pendingCandidate = await uploadPendingVideoCandidate(backend, candidate)
-          const replaced = (await backend.pendingVideoScrapes.replace(
-            {
-              videoId,
-              selectedFields: requested,
-              applicableFields: fieldsToApply,
-              updateMode: mode,
-              request: { scraperName: resolvedScraperName, fields: requested, mode },
-              warnings: [
-                ...collected.warnings,
-                toStructuredError(error).message
-              ],
-              sources: [
-                {
-                  pluginName: resolvedScraperName,
-                  pluginSource: descriptor?.source ?? 'builtin',
-                  pluginVersion: descriptor?.version ?? null,
-                  sourceName: collectedRun.sourceName,
-                  selectedFields: effective,
-                  candidates: [pendingCandidate]
-                }
-              ]
-            },
-            mutationFor(backend, versions)
-          )) as { pendingScrapeId?: number }
-          return {
-            ok: true,
-            pending: true,
-            pendingScrapeId: replaced.pendingScrapeId,
-            skipped: true,
-            warnings: collected.warnings,
-            classifications: []
-          }
+          return savePending(plan, versions, [...collected.warnings, toStructuredError(error).message])
         }
       }
     })

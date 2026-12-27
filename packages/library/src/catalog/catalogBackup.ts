@@ -12,7 +12,7 @@ import { registerReadFunctions } from '@library/db/database'
 import { personalCleanup, personalDiscs } from '@library/db/personalScanSettings'
 import { recognitionOverrides, setRecognitionOverrides } from '@library/db/editionRecognitionSettings'
 import { initializeJavdexRootMarker, markJavdexRootInitialized } from '@library/scan/javdexRootMarker'
-import { resolveMountSelectionPath } from '@library/scan/mountSelection'
+import { resolveLocalMountSelectionPath } from '@library/scan/mountSelection'
 import { resolveLibraryUserDataPath } from '@library/runtime/host'
 import { resolveMediaAssetsRoot, ASSET_MEDIA_SUBDIRS } from '@library/assetStoragePaths'
 import { mediaAssetStore } from '@library/mediaAssetStore'
@@ -329,6 +329,15 @@ function validatePersonalFiles(copy: Database.Database): void {
   }
 }
 
+function restoreDirectory(host: BackupHost, target: Exclude<BackupMapping['target'], { kind: 'omit' }>): string {
+  if (target.kind === 'local') {
+    if (host.mode !== 'local' || !path.isAbsolute(target.path) || !fs.statSync(target.path).isDirectory()) invalid('请选择有效的本机目录')
+    return resolveCanonicalMediaPath(target.path).realPath
+  }
+  // Portable backups do not carry a verified network binding.
+  return resolveLocalMountSelectionPath(target, '恢复时请选择服务端本地目录，网络存储需在恢复后单独核验来源')
+}
+
 function prepareRestore(host: BackupHost, job: StoredJob, db: Database.Database, mappings: BackupMapping[], omitUnrooted = false): void {
   if (!job.summary || job.phase !== 'ready') invalid('请先检查备份')
   if (job.summary.unrootedResources && !omitUnrooted) invalid('请明确确认仅保留无来源目录资源的资料')
@@ -339,10 +348,7 @@ function prepareRestore(host: BackupHost, job: StoredJob, db: Database.Database,
   for (const mapping of mappings) {
     if (mapping.target.kind === 'omit') continue
     const key = String(mapping.sourceRootId)
-    if (mapping.target.kind === 'local') {
-      if (host.mode !== 'local' || !path.isAbsolute(mapping.target.path) || !fs.statSync(mapping.target.path).isDirectory()) invalid('请选择有效的本机目录')
-      mounts[key] = resolveCanonicalMediaPath(mapping.target.path).realPath
-    } else mounts[key] = resolveMountSelectionPath(mapping.target.mountSelectionId, mapping.target.relativePath)
+    mounts[key] = restoreDirectory(host, mapping.target)
     mapped.push({ sourceRootId: mapping.sourceRootId, targetMountSelectionId: key })
   }
   const readyDb = path.join(jobDir(host, job.id), 'ready.db')
@@ -400,7 +406,7 @@ async function restore(host: BackupHost, job: StoredJob, db: Database.Database):
   try {
     for (const mapping of job.mappings ?? []) {
       if (mapping.target.kind === 'omit') continue
-      const current = mapping.target.kind === 'local' ? resolveCanonicalMediaPath(mapping.target.path).realPath : resolveMountSelectionPath(mapping.target.mountSelectionId, mapping.target.relativePath)
+      const current = restoreDirectory(host, mapping.target)
       const rootRow = copy.prepare('SELECT library_id, path FROM media_library_roots WHERE id=?').get(mapping.sourceRootId) as { library_id: number; path: string }
       if (current !== rootRow.path) throw structuredError('VERSION_CONFLICT', '目标资源目录已变化，请重新核对')
       if (host.mode === 'remote') {

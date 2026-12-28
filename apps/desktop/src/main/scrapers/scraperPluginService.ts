@@ -937,7 +937,7 @@ function updatePluginPreLogin(
   }
 ): void {
   if (enabled && !scraperPluginPreLoginAvailable(eligibility)) {
-    throw new Error('该插件没有可用的网站主页，无法开启预登入')
+    throw new Error('该插件没有可用的网站主页，无法开启预登录')
   }
   const settings = getSettings()
   updateSettings({

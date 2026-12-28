@@ -50,10 +50,11 @@ const DEFAULT_CONTENT_SELECTOR = 'main, article, .movie-list .item, .movie-panel
 const DOM_SETTLE_MIN_ELAPSED_MS = 1500
 const DOM_SETTLE_STABLE_MS = 1000
 const VERIFICATION_TIMEOUT_MS = 180_000
+const PRE_LOGIN_CHECK_INTERVAL_MS = 1_000
 const HELPER_TOOLBAR_HEIGHT = 46
 const HELPER_TOOLBAR_ACTION_PROTOCOL = 'javdex-helper-action:'
 
-type HelperBannerKind = 'none' | 'preLogin' | 'challenge'
+type HelperBannerKind = 'none' | 'preLogin' | 'preLoginChallenge' | 'challenge'
 
 function pageHostname(url: string): string {
   const parsed = URL.parse(url)
@@ -113,21 +114,32 @@ export function buildHelperToolbarHtml(
 ): string {
   const scheme = palette === 'glass-day' ? 'light' : palette === 'glass-night' ? 'dark' : null
   const dark = palette && palette !== 'light' && palette !== 'glass-day'
-  const pluginLabel = pluginName.trim() ? `插件【${pluginName.trim()}】` : '插件'
-  const status = kind === 'none' ? '元数据刮削 · 浏览器' : kind === 'preLogin'
-    ? `${pluginLabel}开启了预登入，请在页面中完成登入后点击右侧的登入完成按钮`
-    : '检测到 Cloudflare 人机验证，请在页面中完成验证后点击右侧的验证通过按钮'
-  const message = kind === 'none' ? status : kind === 'preLogin'
-    ? `刮削已暂停 · 请先登入${pluginName.trim() ? ` · ${pluginName.trim()}` : ''}`
-    : '刮削已暂停 · 请完成人机验证'
-  const actions = kind === 'none' ? '' : kind === 'preLogin'
-    ? `
-        <a class="toolbar-action" href="${HELPER_TOOLBAR_ACTION_PROTOCOL}//refresh">刷新页面</a>
-        <a class="toolbar-action toolbar-action--primary" href="${HELPER_TOOLBAR_ACTION_PROTOCOL}//pre-login-done">登入完成</a>`
-    : `
-        <a class="toolbar-action" href="${HELPER_TOOLBAR_ACTION_PROTOCOL}//refresh">刷新页面</a>
-        <a class="toolbar-action" href="${HELPER_TOOLBAR_ACTION_PROTOCOL}//save">保存页面</a>
-        <a class="toolbar-action toolbar-action--primary" href="${HELPER_TOOLBAR_ACTION_PROTOCOL}//challenge-passed">验证通过</a>`
+  const site = pluginName.trim() ? ` ${pluginName.trim()} ` : ''
+  const message = {
+    none: '元数据刮削 · 浏览器',
+    preLogin: `刮削前预登录 · 请确认${site}登录状态`,
+    preLoginChallenge: '请先完成人机验证，再确认登录状态',
+    challenge: '刮削已暂停 · 请完成 Cloudflare 人机验证'
+  }[kind]
+  const status = {
+    none: message,
+    preLogin: `请在当前页登录或确认${site}已登录，然后点击「登录完成」。`,
+    preLoginChallenge: `请先完成 Cloudflare 人机验证，确认${site}已登录后点击「登录完成」。`,
+    challenge: '请在当前页完成 Cloudflare 人机验证，然后点击「验证通过」继续刮削。'
+  }[kind]
+  const warning = kind === 'challenge' || kind === 'preLoginChallenge'
+  const icon = kind === 'none' ? '' : `
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          ${warning
+            ? '<path d="M12 2 3.5 5.5V12c0 4.5 4 8 8.5 10 4.5-2 8.5-5.5 8.5-10V5.5Z"/><path d="M12 8v4m0 4h.01"/>'
+            : '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v1"/>'}
+        </svg>`
+  const action = (name: string, label: string, primary = false): string =>
+    `<a class="toolbar-action${primary ? ' toolbar-action--primary' : ''}" draggable="false" href="${HELPER_TOOLBAR_ACTION_PROTOCOL}//${name}">${label}</a>`
+  const actions = kind === 'none' ? '' : action('refresh', '刷新页面') + (kind === 'challenge'
+    ? action('save', '保存页面') + action('challenge-passed', '验证通过', true)
+    : action('pre-login-done', '登录完成', true))
 
   return `<!doctype html>
 <html lang="zh-CN"${scheme ? ` data-glass="${scheme}"` : ''}>
@@ -143,6 +155,8 @@ export function buildHelperToolbarHtml(
         --surface-selected: #2878d7;
         --text-primary: light-dark(#29292d, #f0f2f5);
         --text-secondary: light-dark(#48484e, #d1d6dd);
+        --text-accent: light-dark(#2f5fa3, #7fb0dc);
+        --text-warning: color-mix(in srgb, light-dark(#b2762d, #c7924e) 78%, var(--text-primary));
         --text-on-accent: #ffffff;
         --border-subtle: color-mix(in srgb, var(--text-primary) 14%, transparent);
         --focus-ring: #2878d7;
@@ -154,6 +168,8 @@ export function buildHelperToolbarHtml(
         --surface-selected: light-dark(oklch(46% 0.134 246), oklch(80% 0.115 230));
         --text-primary: light-dark(oklch(24% 0.034 249), oklch(97.5% 0.005 240));
         --text-secondary: light-dark(oklch(37% 0.039 246), oklch(87% 0.018 233));
+        --text-accent: light-dark(oklch(40% 0.125 246), oklch(87% 0.091 222));
+        --text-warning: light-dark(oklch(45% 0.109 63), oklch(83% 0.12 77));
         --text-on-accent: light-dark(white, oklch(20% 0.041 249));
         --border-subtle: color-mix(in srgb, var(--text-primary) 19%, transparent);
         --focus-ring: var(--surface-selected);
@@ -182,6 +198,7 @@ export function buildHelperToolbarHtml(
       .toolbar-status {
         display: flex;
         align-items: center;
+        color: var(--text-secondary);
         min-width: 0;
         flex: 1;
         height: 100%;
@@ -190,10 +207,12 @@ export function buildHelperToolbarHtml(
         white-space: nowrap;
         text-overflow: ellipsis;
       }
+      .toolbar-status svg { flex: none; }
+      .toolbar-status--info { color: var(--text-accent); }
+      .toolbar-status--warning { color: var(--text-warning); }
       .toolbar-message {
         min-width: 0;
         overflow: hidden;
-        color: var(--text-secondary);
         font-weight: 600;
         text-overflow: ellipsis;
       }
@@ -232,7 +251,8 @@ export function buildHelperToolbarHtml(
   </head>
   <body>
     <header class="toolbar">
-      <div class="toolbar-status">
+      <div class="toolbar-status${kind === 'none' ? '' : warning ? ' toolbar-status--warning' : ' toolbar-status--info'}" role="status">
+        ${icon}
         <span class="toolbar-message" title="${escapeHtml(status)}">${escapeHtml(message)}</span>
       </div>
       ${actions && `<nav class="toolbar-actions" aria-label="刮削操作">${actions}</nav>`}
@@ -309,9 +329,8 @@ export class ScrapeBrowserHelperRuntime {
   private readonly relaxedChallengeHosts = new Set<string>()
   private confirmedChallengeHost = ''
   private challengeBannerHost = ''
-  private preLoginMode = false
-  private preLoginDone = false
-  private preLoginPluginName = ''
+  private preLogin: { pluginName: string; done: boolean; nextCheckAt: number } | null = null
+  private bannerCheckRevision = 0
   private helperBannerKind: HelperBannerKind = 'none'
   private stealthApplied = false
   private headerStealthInstalled = false
@@ -360,7 +379,7 @@ export class ScrapeBrowserHelperRuntime {
     if (palette === this.toolbarPalette) return
     this.toolbarPalette = palette
     syncWindowChrome(this.win, palette)
-    this.renderHelperToolbar(this.helperBannerKind, this.preLoginPluginName)
+    this.renderHelperToolbar(this.helperBannerKind, this.preLogin?.pluginName)
   }
 
   setWindowPresentationAllowed(allowed: boolean): void {
@@ -536,9 +555,7 @@ export class ScrapeBrowserHelperRuntime {
       this.clearNetworkImageCache()
       this.win = null
       this.stealthApplied = false
-      this.preLoginMode = false
-      this.preLoginDone = false
-      this.preLoginPluginName = ''
+      this.preLogin = null
       this.helperBannerKind = 'none'
       this.relaxedChallengeHosts.clear()
       this.confirmedChallengeHost = ''
@@ -951,20 +968,15 @@ export class ScrapeBrowserHelperRuntime {
     })
   }
 
-  private applyHelperBanner(win: ScraperHelperWindow, kind: 'preLogin' | 'challenge'): void {
+  private applyHelperBanner(win: ScraperHelperWindow, kind: Exclude<HelperBannerKind, 'none'>): void {
     if (win.isDestroyed()) return
     this.helperBannerKind = kind
-    this.renderHelperToolbar(kind, this.preLoginPluginName)
-  }
-
-  private installPreLoginBanner(win: ScraperHelperWindow, pluginName: string): void {
-    this.preLoginPluginName = pluginName
-    this.applyHelperBanner(win, 'preLogin')
+    this.renderHelperToolbar(kind, this.preLogin?.pluginName)
   }
 
   private completePreLogin(win: ScraperHelperWindow): void {
-    this.preLoginDone = true
-    this.preLoginMode = false
+    if (this.win !== win || win.isDestroyed() || !this.preLogin) return
+    this.preLogin.done = true
     this.removeHelperBanner(win)
   }
 
@@ -983,25 +995,30 @@ export class ScrapeBrowserHelperRuntime {
   }
 
   private async syncHelperBanner(win: ScraperHelperWindow): Promise<void> {
-    if (win.isDestroyed()) return
-    if (this.preLoginMode && !this.preLoginDone) {
-      if (this.helperBannerKind !== 'preLogin') {
-        this.installPreLoginBanner(win, this.preLoginPluginName)
-      }
-      this.presentWindow(win, true, true)
-      return
-    }
+    const preLogin = this.preLogin
+    if (win.isDestroyed() || preLogin?.done) return
+    const check = ++this.bannerCheckRevision
     const url = win.webContents.getURL()
     const hostname = pageHostname(url)
-    if (this.relaxedChallengeHosts.has(hostname)) {
+    if (!preLogin && this.relaxedChallengeHosts.has(hostname)) {
       // On a confirmed host only the active content wait can escalate.
       if (this.challengeBannerHost !== hostname) this.removeHelperBanner(win)
       return
     }
     const navigation = this.navigationRevision
+    if (preLogin) preLogin.nextCheckAt = Infinity
     const challenge = await this.isPageChallenge(win)
+    if (check !== this.bannerCheckRevision) return
+    if (preLogin) preLogin.nextCheckAt = Date.now() + PRE_LOGIN_CHECK_INTERVAL_MS
     if (win.isDestroyed() || navigation !== this.navigationRevision || url !== win.webContents.getURL() ||
-      this.preLoginMode || this.relaxedChallengeHosts.has(hostname)) return
+      this.preLogin !== preLogin || preLogin?.done) return
+    if (preLogin) {
+      // Verification changes only the instructions. Login always needs explicit confirmation.
+      const kind = challenge ? 'preLoginChallenge' : 'preLogin'
+      if (this.helperBannerKind !== kind) this.applyHelperBanner(win, kind)
+      return
+    }
+    if (this.relaxedChallengeHosts.has(hostname)) return
     if (challenge) this.showChallengeBanner(win, hostname)
     else this.removeHelperBanner(win)
   }
@@ -1284,16 +1301,16 @@ export class ScrapeBrowserHelperRuntime {
     try {
       parsed = new URL(rawUrl)
     } catch {
-      throw new Error('预登入地址无效')
+      throw new Error('预登录地址无效')
     }
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      throw new Error('预登入地址必须是 HTTP 或 HTTPS')
+      throw new Error('预登录地址必须是 HTTP 或 HTTPS')
     }
     const pluginName = typeof params.pluginName === 'string' ? params.pluginName.trim() : ''
-    this.preLoginMode = true
-    this.preLoginDone = false
-    this.installPreLoginBanner(win, pluginName)
-    win.setTitle(pluginName ? `刮削登入 · ${pluginName}` : '刮削登入')
+    const preLogin = { pluginName, done: false, nextCheckAt: Date.now() + PRE_LOGIN_CHECK_INTERVAL_MS }
+    this.preLogin = preLogin
+    this.applyHelperBanner(win, 'preLogin')
+    win.setTitle(pluginName ? `刮削前预登录 · ${pluginName}` : '刮削前预登录')
     this.presentWindow(win, true)
     // A site may keep navigating after login. Confirmation must not wait for
     // loadURL or page inspection to settle before the scraper can continue.
@@ -1303,17 +1320,17 @@ export class ScrapeBrowserHelperRuntime {
     try {
       while (true) {
         signal?.throwIfAborted()
-        if (!this.win || this.win.isDestroyed()) {
-          throw new Error('登入窗口已关闭，已取消刮削')
+        if (this.win !== win || win.isDestroyed()) {
+          throw new Error('登录窗口已关闭，已取消刮削')
         }
-        if (this.preLoginDone) break
+        if (preLogin.done) break
+        // A challenge can appear or disappear without a navigation. Never block login on a DOM read.
+        if (Date.now() >= preLogin.nextCheckAt) void this.syncHelperBanner(win)
         await this.sleep(250, signal)
       }
       return { url: win.webContents.getURL(), title: win.webContents.getTitle() }
     } finally {
-      this.preLoginMode = false
-      this.preLoginDone = false
-      this.preLoginPluginName = ''
+      this.preLogin = null
       if (!win.isDestroyed()) {
         this.removeHelperBanner(win)
         win.setTitle('元数据刮削 · 浏览器')

@@ -222,7 +222,7 @@ export function PluginConfigModal({
                 <p className={styles.hint}>
                   {plugin.requiresConfiguration
                     ? '此内置插件连接你指定的服务端；服务凭证仅由主进程安全保存。'
-                    : '内置插件可调整访问间隔；需要登入的网站可开启刮削前预登入。查看或调试代码请使用卡片菜单「AI 调试」。'}
+                    : '内置插件可调整访问间隔，需登录的网站可开启「刮削前预登录」。查看或调试代码请使用卡片菜单「AI 调试」。'}
                 </p>
               )}
             </header>
@@ -479,19 +479,19 @@ export function PluginConfigModal({
 
           {plugin.preLoginAvailable ? (
             <section className={styles.panel}>
-              <h4 className={styles.panelTitle}>预登入</h4>
+              <h4 className={styles.panelTitle}>预登录</h4>
               <div className={styles.toggleList}>
                 <SettingsSwitchRow
-                  title="刮削前预登入"
-                  description="先打开主页，由你完成登入或验证，再继续刮削。"
+                  title="刮削前预登录"
+                  description="刮削前先打开网站主页，等你确认登录状态。"
                   checked={preLogin}
                   disabled={saving}
                   onChange={setPreLogin}
                 />
               </div>
-              <SettingsDisclosure title="预登入流程与限制">
-                <p>请在当前页登入或通过验证，再点窗口顶部操作栏「登入完成」。不支持弹出新窗口的登入。</p>
-                <p>批量刮削同一插件只询问一次；组合来源按字段源依次打开需要登入的主页。</p>
+              <SettingsDisclosure title="预登录流程与限制">
+                <p>如遇人机验证，请先完成验证。确认当前页已登录后，点击顶部的「登录完成」。不支持弹窗登录。</p>
+                <p>批量刮削时，每个插件只需确认一次。组合来源会按字段源依次打开需要登录的主页。</p>
               </SettingsDisclosure>
             </section>
           ) : null}

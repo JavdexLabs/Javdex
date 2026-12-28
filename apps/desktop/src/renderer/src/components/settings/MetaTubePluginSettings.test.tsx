@@ -217,10 +217,10 @@ describe('MetaTube plugin settings', () => {
     act(() => button('保存').props.onClick())
     assert.equal(saved[1]?.keepFirstCandidate, true)
     assert.equal(
-      renderer?.root.findAllByType('input').some((item) => item.props['aria-label'] === '刮削前预登入'),
+      renderer?.root.findAllByType('input').some((item) => item.props['aria-label'] === '刮削前预登录'),
       false
     )
-    assert.doesNotMatch(text(), /预登入/)
+    assert.doesNotMatch(text(), /预登录/)
   })
 
   it('saves the pre-login switch for website plugins', () => {
@@ -252,7 +252,7 @@ describe('MetaTube plugin settings', () => {
     })
     const toggle = renderer?.root
       .findAllByType('input')
-      .find((item) => item.props['aria-label'] === '刮削前预登入')
+      .find((item) => item.props['aria-label'] === '刮削前预登录')
     assert.ok(toggle)
     assert.equal(toggle.props.checked, false)
     act(() => toggle.props.onChange({ target: { checked: true } }))

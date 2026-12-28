@@ -1281,7 +1281,7 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
         await page.keyboard.press('Escape')
         await details.waitFor({ state: 'hidden' })
       } else {
-        const switchControl = dialog.getByRole('switch', { name: '刮削前预登入' })
+        const switchControl = dialog.getByRole('switch', { name: '刮削前预登录' })
         await switchControl.uncheck()
         assert.equal(await switchControl.isChecked(), false)
       }

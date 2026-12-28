@@ -117,15 +117,17 @@ const imageUrl = ctx.service.publicUrl('/v1/images/primary/provider/id', {
 
 helper 启动与建立租约时不显示窗口；实际加载网页或显式展示浏览器时才显示。仅使用服务接口、索引和图片请求的插件（如内置 MetaTube、Gfriends）在后台运行，网页刮削与人工验证仍使用可见窗口。桌面应用关闭到托盘并上锁时，刮削继续运行，浏览器窗口在解锁后恢复显示。
 
-「刮削前预登入」由宿主控制。内置 JavDB 影片插件默认开启，其他插件默认关闭。用户在插件设置中保存的选择优先。
+「刮削前预登录」由宿主控制。内置 JavDB 影片插件默认开启，其他插件默认关闭。用户在插件设置中保存的选择优先。
 
-开启后，宿主在调用 `parseVideo` / `parseActress` 之前打开 `plugin.json` 的 `homepage`，由用户在当前页完成登入或验证，点窗口顶部操作栏「登入完成」后才进入插件解析。预登入与 Cloudflare 人机验证都使用刮削窗口顶部操作栏，不覆盖网页；两套菜单分开，预登入期间只显示登入菜单。插件无需实现该流程，`ctx.browser` 也不包含预登入接口。helper 拒绝 `window.open` 与 popup，仅支持同页表单登入；需要弹出新窗口登入的站点本期无法用此开关覆盖。`homepage` 须为站点 HTTP(S) 地址；GitHub / GitHub Pages、组合插件、以及需要单独配置服务端的插件（如 MetaTube）不会出现此开关。
+开启后，宿主在调用 `parseVideo` / `parseActress` 之前打开 `plugin.json` 的 `homepage`。刮削窗口顶部操作栏提示用户确认登录状态。预登录期间检测到 Cloudflare 人机验证时，提示切换为「请先完成人机验证，再确认登录状态」，验证页面消失后恢复登录提示。同页动态变化也会更新提示。此阶段只显示「刷新页面」和「登录完成」，用户点击「登录完成」后才进入插件解析，不改变刮削阶段的验证策略。
+
+插件无需实现该流程，`ctx.browser` 也不包含预登录接口。helper 拒绝 `window.open` 与 popup，仅支持同页表单登录。`homepage` 须为站点 HTTP(S) 地址。GitHub / GitHub Pages、组合插件、以及需要单独配置服务端的插件（如 MetaTube）不会出现此开关。
 
 图片下载默认使用浏览器当前实际网页的 origin 作为 `Referer`，不预设站点；尚未打开网页时不发送。HTTPS 到 HTTP 的请求、跨来源访问回环或私有 IP 地址时省略来源。手工导入及明确指定 `referer: 'omit'` 的内部调用始终不发送；显式来源也遵循同样规则，不携带路径、查询参数或凭证。
 
 `ctx.fetchPage` 与 `ctx.browser.*` 共用独立 Electron scraper helper 里的唯一页面。一次刮削从解析到图片下载持有同一独占租约，代理在租约建立时冻结；Cookie、Cloudflare clearance、本地存储和图片响应缓存不会被其他任务串扰。跨任务冲突立即返回 `SCRAPE_BROWSER_BUSY`，不会排队或改写当前页面。
 
-租约内部的 `fetchPage` 与宿主预登入共用同一页面队列，按顺序执行，因此 `Promise.all(urls.map(ctx.fetchPage))` 不会让单页 target 并发导航，也不会在登入未完成时抢走当前页；总耗时仍接近各页之和。helper 使用 Electron 内置 Chromium和既有 `Partitions/scraper` profile，不要求系统浏览器或 Playwright 浏览器下载。
+租约内部的 `fetchPage` 与宿主预登录共用同一页面队列，按顺序执行，因此 `Promise.all(urls.map(ctx.fetchPage))` 不会让单页 target 并发导航，也不会在登录未完成时抢走当前页。总耗时仍接近各页之和。helper 使用 Electron 内置 Chromium 和既有 `Partitions/scraper` profile，不要求系统浏览器或 Playwright 浏览器下载。
 
 用户点击工具栏「验证通过」后，当前域名在本次刮削中进入宽松检测。出现疑似验证信号时，`fetchPage` 优先等待插件指定的 `readySelector` 或 `settleWhenText`，`waitForSelector` 优先等待目标元素。验收条件应指向站点正文或真实空结果容器。收到疑似挑战时，通用页面加载完成仅表示文档已载入。等待预期内容超时且仍有验证信号时，显示人工验证横幅，验证后继续等待同一页面。不同主机名以及下一次刮削默认使用普通检测。
 

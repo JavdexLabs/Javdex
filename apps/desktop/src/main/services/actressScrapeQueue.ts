@@ -123,7 +123,7 @@ class ActressScrapeQueue {
         const delayController = helpers.createDelayController()
         const preLogin = createScraperPreLoginSession({
           onWaiting: ({ pluginName }) => {
-            helpers.addLog('-', 'info', `等待登入完成后继续刮削（${pluginName}）`)
+            helpers.addLog('-', 'info', `等待确认登录状态（${pluginName}）`)
           }
         })
         const scopeLabel = request.actressIds

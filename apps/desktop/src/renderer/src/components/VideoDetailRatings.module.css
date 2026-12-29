@@ -3,12 +3,14 @@
 }
 
 .root {
+  --rating-padding: 5px;
+
   display: grid;
   align-items: center;
   width: fit-content;
   max-width: 100%;
   min-height: var(--control-h-sm);
-  padding: 5px var(--form-field-gap);
+  padding: var(--rating-padding) var(--form-field-gap);
   border: 1px solid color-mix(in srgb, var(--text-primary) 8%, var(--border-subtle));
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--surface-control) 44%, transparent);
@@ -107,6 +109,19 @@
 .icon {
   align-self: center;
   flex-shrink: 0;
+}
+
+@container video-ratings (width > 420px) {
+  @scope (:root[data-theme^='glass-']) {
+    .paired:has(.link) {
+      padding-inline-end: var(--rating-padding);
+      border-radius: calc(var(--radius-sm) + var(--rating-padding) + 1px);
+    }
+
+    .link {
+      margin-inline-end: 0;
+    }
+  }
 }
 
 @container video-ratings (max-width: 420px) {

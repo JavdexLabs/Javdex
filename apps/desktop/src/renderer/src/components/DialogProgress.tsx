@@ -21,13 +21,25 @@ export default function DialogProgress({ label, current, total, children }: {
   )
 }
 
-export function ProgressFile({ name }: { name: string }): JSX.Element {
+export function ProgressFile({ name, showTitle = true }: { name: string; showTitle?: boolean }): JSX.Element {
   // Even a short CJK filename can overflow a compact row.
   const suffix = name.length > 24
     ? Array.from(name).slice(-12).join('')
     : name.match(/\.[a-z0-9]{1,8}$/i)?.[0] ?? ''
   return (
-    <span className={styles.file} title={name}>
+    <span
+      className={styles.file}
+      title={showTitle ? name : undefined}
+      onCopy={event => {
+        // Chromium inserts a newline between the flex items when copying the suffix.
+        const selection = window.getSelection()
+        if (!selection?.rangeCount || selection.isCollapsed) return
+        const range = selection.getRangeAt(0)
+        if (!event.currentTarget.contains(range.commonAncestorContainer)) return
+        event.clipboardData.setData('text/plain', range.toString())
+        event.preventDefault()
+      }}
+    >
       <span>{name.slice(0, name.length - suffix.length)}</span>{suffix}
     </span>
   )

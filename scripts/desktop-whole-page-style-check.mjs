@@ -115,6 +115,24 @@ async function checkHomeLoading(page, id, screenshot) {
   assert.equal(await page.locator('[data-poster-skeleton], [data-playlist-skeleton]').count(), 0)
 }
 
+async function checkGlassButtonGroup(panel, selector, id) {
+  const geometry = await panel.evaluate((el, selector) => {
+    const frame = el.getBoundingClientRect()
+    const radius = node => parseFloat(getComputedStyle(node).borderTopLeftRadius)
+    const buttons = [...el.querySelectorAll(selector)].filter(button => button.getClientRects().length)
+    const inset = buttons[0].getBoundingClientRect().left - frame.left
+    return {
+      inset, expected: radius(el) - inset,
+      buttons: buttons.map(button => ({ radius: radius(button), top: button.getBoundingClientRect().top - frame.top }))
+    }
+  }, selector)
+  assert.ok(geometry.inset > 0, `${id}: the glass frame needs a visible inset`)
+  for (const button of geometry.buttons) {
+    assert.equal(button.top, geometry.inset, `${id}: keep the frame inset even`)
+    assert.equal(button.radius, geometry.expected, `${id}: use concentric button corners`)
+  }
+}
+
 async function checkGlassChrome(page, titleBar, scope, surface, id) {
   const expected = await page.evaluate(() => {
     const swatch = document.createElement('div')
@@ -131,11 +149,19 @@ async function checkGlassChrome(page, titleBar, scope, surface, id) {
     titleBar.getByRole('group', { name: '浏览历史', exact: true }),
     titleBar.getByRole('group', { name: '窗口快捷操作', exact: true })
   ]
-  if (surface.detail) panels.push(scope.getByRole('toolbar', { name: /操作$/ }))
+  if (surface.detail) {
+    const actions = scope.getByRole('toolbar', { name: /操作$/ })
+    panels.push(actions)
+    await checkGlassButtonGroup(actions, 'button', id)
+  }
   if (surface.toolbar) panels.push(page.getByRole('group', { name: surface.toolbar, exact: true }))
   if (surface.name === 'pluginDev') panels.push(page.locator('[data-workbench-part="toolbar"]'))
   if (surface.name === 'plugins-installed') panels.push(page.getByRole('search'))
-  if (surface.name === 'appearance') panels.push(page.getByRole('navigation', { name: '设置分类' }))
+  if (surface.name === 'appearance') {
+    const nav = page.getByRole('navigation', { name: '设置分类' })
+    panels.push(nav)
+    await checkGlassButtonGroup(nav, 'a', id)
+  }
   for (const panel of panels) {
     const actual = await panel.evaluate(async el => {
       // The rail fades in on mount, including a short transition with reduced motion.

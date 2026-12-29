@@ -177,7 +177,7 @@
   display: flex;
   flex: none;
   align-items: center;
-  padding-inline-end: 2px;
+  padding-inline-end: 1px;
 }
 
 .queryEnd::before {

@@ -1,4 +1,6 @@
 .root {
+  --nav-padding: 6px;
+
   display: flex;
   flex-shrink: 0;
   align-items: center;
@@ -7,7 +9,7 @@
   width: 100%;
   min-width: 0;
   min-height: calc(var(--control-h-sm) + 12px);
-  padding: 6px;
+  padding: var(--nav-padding);
   border: 1px solid var(--border-chrome, var(--border-subtle));
   border-radius: var(--radius-sheet, var(--radius-md));
   background: var(--surface-chrome, var(--surface-panel));
@@ -46,6 +48,18 @@
     background var(--motion-fast),
     border-color var(--motion-fast),
     color var(--motion-fast);
+}
+
+@scope (:root[data-theme^='glass-']) {
+  .root > [data-ui='icon-button'] {
+    width: var(--control-h-sm);
+    height: var(--control-h-sm);
+  }
+
+  .links > a,
+  .root > [data-ui='icon-button'] {
+    border-radius: calc(var(--radius-sheet) - var(--nav-padding) - 1px);
+  }
 }
 
 .links > a:hover,

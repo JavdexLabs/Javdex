@@ -1,4 +1,6 @@
 .root {
+  --action-bar-padding: 3px;
+
   position: sticky;
   z-index: 30;
   top: 8px;
@@ -9,7 +11,7 @@
   width: fit-content;
   max-width: 100%;
   margin-top: 2px;
-  padding: 3px;
+  padding: var(--action-bar-padding);
   border: 1px solid var(--border-chrome, var(--detail-actions-border-color, color-mix(in srgb, var(--text-primary) 10%, transparent)));
   border-radius: var(--radius-overlay);
   background: var(--surface-chrome, var(--detail-actions-background,
@@ -38,6 +40,11 @@
   box-shadow: var(--shadow-chrome, none);
 }
 
+.primaryAnchor {
+  display: inline-flex;
+  flex: none;
+}
+
 .primary {
   flex-shrink: 0;
   gap: 7px;
@@ -55,7 +62,7 @@
   overflow: visible;
 }
 
-.root > [data-ui='button'],
+.root .primary,
 .root[role='toolbar'] [data-ui='icon-button'] {
   box-sizing: border-box;
   height: var(--control-h-md);
@@ -68,20 +75,66 @@
   min-width: var(--control-h-md);
 }
 
-.root > [data-ui='button'] {
+.root .primary {
   min-height: var(--workspace-button-min-height, var(--control-h-md));
+}
+
+@scope (:root[data-theme^='glass-']) {
+  .root .primary,
+  .root[role='toolbar'] [data-ui='icon-button'] {
+    /* Keep the button and the glass frame concentric, including the 1px border. */
+    border-radius: calc(var(--radius-overlay) - var(--action-bar-padding) - 1px);
+  }
+}
+
+.hint {
+  display: flex;
+  align-items: center;
+  gap: var(--form-label-gap);
+  width: max-content;
+  max-width: min(284px, calc(100vw - 2 * var(--form-label-gap)));
+  padding: 3px var(--form-label-gap);
+  border-radius: var(--radius-sm);
+  background: var(--surface-panel);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  user-select: text;
+}
+
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  .hint {
+    background: color-mix(in srgb, var(--surface-panel) 35%, transparent);
+    backdrop-filter: var(--material-filter, blur(8px));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hint {
+    animation: hint-in var(--motion-fast);
+  }
+}
+
+@keyframes hint-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @container detail-page (max-width: 720px) {
   .root:not([data-variant='inline']) {
+    position: static;
+    margin-top: 16px;
+  }
+
+  :where(:root:not([data-theme^='glass-'])) .root:not([data-variant='inline']) {
     --detail-actions-background: transparent;
 
-    position: static;
     width: 100%;
-    margin-top: 16px;
     padding: 0;
     border: 0;
-    border-radius: var(--radius-sheet, 0);
-    box-shadow: var(--shadow-chrome, none);
+    border-radius: 0;
+    box-shadow: none;
   }
 }

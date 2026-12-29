@@ -1930,7 +1930,7 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       const tag = page.getByRole('option', { name: /示例标签/ })
       await tag.click()
       assert.equal(await tag.getAttribute('aria-selected'), 'true')
-      await page.getByRole('textbox', { name: '搜索标签', exact: true }).fill('无匹配')
+      await page.getByRole('searchbox', { name: '搜索标签', exact: true }).fill('无匹配')
       await page.getByText('无匹配标签', { exact: true }).waitFor()
       const resource = page.getByRole('checkbox').first()
       assert.equal(await resource.isChecked(), false)
@@ -1997,7 +1997,7 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
         const grid = field.parentElement
         return { display: getComputedStyle(grid).display, columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length, span: getComputedStyle(field).gridColumn }
       })
-      assert.deepEqual(fields, { display: 'grid', columns: width <= 810 ? 2 : 4, span: 'auto' })
+      assert.deepEqual(fields, { display: 'grid', columns: 2, span: '1 / -1' })
       await panel.getByText('同时包含所选标签', { exact: true }).waitFor()
       await panel.getByRole('option', { name: /示例标签/ }).click()
       await panel.getByRole('button', { name: '重置', exact: true }).click()

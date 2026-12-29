@@ -36,12 +36,25 @@ export async function checkDetailOperations({ page, name, width, theme, output }
   const buttons = await toolbar.getByRole('button').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().y))
   assert.equal(new Set(buttons).size, 1, 'Keep the More button on the same row as Play')
   assert.equal(await page.locator('[data-resource-row]').count(), last ? 1 : 3)
-  const source = page.getByRole('group', { name: '播放来源', exact: true })
-  const filename = source.getByTitle(strm ? '测试资源 11' : /制作特辑\.mp4$/)
-  const file = await filename.boundingBox()
-  const kind = await source.getByText(strm ? '视频直链' : '本地文件', { exact: true }).boundingBox()
-  assert.ok(file && kind && file.y >= actions.y + actions.height && file.x + file.width <= kind.x,
-    'The playback source shows the name followed by its kind beneath the toolbar')
+  const play = toolbar.getByRole('button', { name: '播放', exact: true })
+  const source = page.getByRole('tooltip')
+  assert.equal(await page.getByRole('group', { name: '播放来源' }).count(), 0)
+  assert.equal(await source.count(), 0)
+  await snapshot('page')
+  await play.scrollIntoViewIfNeeded()
+  const before = await toolbar.boundingBox()
+  await play.hover()
+  const filename = source.getByText(strm ? '测试资源 11' : /制作特辑\.mp4$/)
+  const kind = source.getByText(strm ? '视频直链' : '本地文件', { exact: true })
+  await filename.waitFor()
+  await kind.waitFor()
+  assert.equal(await play.getAttribute('aria-describedby'), await source.getAttribute('id'))
+  assert.deepEqual(await toolbar.boundingBox(), before, 'The source hint must not move the toolbar')
+  const hint = await source.boundingBox()
+  const fileBox = await filename.boundingBox()
+  const kindBox = await kind.boundingBox()
+  assert.ok(hint.height <= 22 && hint.width <= before.width && fileBox.x + fileBox.width <= kindBox.x,
+    'The single-line hint must stay within the original source row height and toolbar width')
   if (!strm) {
     assert.ok(await filename.evaluate(el => {
       const tail = document.createRange()
@@ -49,21 +62,60 @@ export async function checkDetailOperations({ page, name, width, theme, output }
       return tail.toString().endsWith('.mp4') && tail.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1
     }), 'The filename extension stays visible')
   }
-  assert.equal(await source.getByRole('button').count(), 0)
-  await snapshot('page')
+  assert.ok(await source.evaluate(el => {
+    const rect = el.getBoundingClientRect()
+    return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight &&
+      el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight
+  }), 'The source name, extension and kind fit the viewport')
+  assert.doesNotMatch(await source.innerText(), /\/fixture\/|https?:/)
+  await snapshot('source')
+  await source.hover()
+  await page.waitForTimeout(200)
+  assert.ok(await source.isVisible(), 'Hovering the hint keeps it open')
+  await filename.selectText()
+  const copied = await filename.evaluate(el => {
+    const clipboardData = new DataTransfer()
+    const useDefault = el.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData }))
+    return useDefault ? window.getSelection().toString() : clipboardData.getData('text/plain')
+  })
+  assert.equal(copied, await filename.textContent(), 'Copying keeps the full filename and extension on one line')
+  await page.mouse.move(0, 0)
+  await source.waitFor({ state: 'hidden' })
+  await toolbar.getByRole('button', { name: '加入清单' }).focus()
+  await page.keyboard.press('Shift+Tab')
+  await source.waitFor()
+  await page.keyboard.press('Escape')
+  await source.waitFor({ state: 'hidden' })
+  assert.ok(await play.evaluate(el => el === document.activeElement))
+  await page.keyboard.press('Tab')
+  assert.ok(await toolbar.getByRole('button', { name: '加入清单' }).evaluate(el => el === document.activeElement))
+  await page.keyboard.press('Shift+Tab')
+  await source.waitFor()
+  const nameBox = await filename.boundingBox()
+  const y = nameBox.y + nameBox.height / 2
+  await page.mouse.move(nameBox.x + 1, y)
+  await page.mouse.down()
+  await page.mouse.move(nameBox.x + nameBox.width - 1, y, { steps: 5 })
+  await page.mouse.up()
+  assert.ok(await filename.evaluate(el => {
+    const selection = window.getSelection()
+    return !selection.isCollapsed && el.contains(selection.anchorNode)
+  }), 'The filename must remain selectable after keyboard focus moves to Play')
+  await page.mouse.move(0, 0)
+  await source.waitFor({ state: 'hidden' })
   if (last) {
     if (!strm) {
       const playButtons = [
-        toolbar.getByRole('button', { name: '播放', exact: true }),
+        play,
         page.getByRole('button', { name: '播放此文件', exact: true })
       ]
-      for (const play of playButtons) {
-        await play.click()
+      for (const button of playButtons) {
+        await button.click()
         const missing = page.getByRole('dialog', { name: '找不到视频文件，无法播放', exact: true })
         await missing.getByText(/网络共享也可能暂时离线/).waitFor()
         await missing.getByText(/ABC-123-完整影片资源\.mp4$/).waitFor()
         await missing.getByText(/删除该路径下仍存在的视频文件/).waitFor()
-        if (play === playButtons[0]) await snapshot('play-missing')
+        if (button === play) await snapshot('play-missing')
         await missing.getByRole('button', { name: '取消', exact: true }).click()
       }
       await resourceMenu(0, '内置播放')

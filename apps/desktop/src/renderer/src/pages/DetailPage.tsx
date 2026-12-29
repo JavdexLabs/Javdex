@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Outlet, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom'
-import { Bot, FileVideo, Link2, ListPlus, Pencil, Play, SearchCheck, SearchX } from 'lucide-react'
+import { Bot, ListPlus, Pencil, Play, SearchCheck, SearchX } from 'lucide-react'
 import type {
   Video,
   VideoResourceDetail
@@ -44,7 +44,7 @@ import DetailPane, { DetailPaneOverlay } from '../components/DetailPane'
 import DetailSectionTitle from '../components/DetailSectionTitle'
 import { DetailSection, DetailSectionCount, DetailSectionHead } from '../components/DetailSection'
 import EmptyState from '../components/EmptyState'
-import { UI_ICON, UI_ICON_MD } from '../components/iconDefaults'
+import { UI_ICON } from '../components/iconDefaults'
 import { useAppBackground } from '../components/AppBackgroundContext'
 import ActressAvatar from '../components/ActressAvatar'
 import type { VideoEditInput } from '@shared/videoTypes'
@@ -800,10 +800,17 @@ export default function DetailPage(): JSX.Element {
 
               <DetailActionBar
                 ariaLabel="影片操作"
-                className={primaryResource ? styles.actionsWithSource : undefined}
                 primary={{
                   label: hasPrimaryResource ? '播放' : primaryResource ? '默认首盘不可用' : '无可用资源',
                   icon: <Play {...UI_ICON} aria-hidden />,
+                  hint: primaryResource && (
+                    <>
+                      {primaryName && <ProgressFile name={primaryName} showTitle={false} />}
+                      {primaryName !== primaryKindLabel && (
+                        <span className={primaryName ? styles.sourceKind : undefined}>{primaryKindLabel}</span>
+                      )}
+                    </>
+                  ),
                   disabled: !hasPrimaryResource,
                   onClick: () => {
                     void handlePlay()
@@ -887,17 +894,6 @@ export default function DetailPage(): JSX.Element {
                   }
                 ]}
               />
-              {primaryResource && (
-                <div className={styles.playbackSource} role="group" aria-label="播放来源">
-                  <span className={styles.sourceIcon}>
-                    {primaryResource.kind === 'local' ? <FileVideo {...UI_ICON_MD} /> : <Link2 {...UI_ICON_MD} />}
-                  </span>
-                  {primaryName && <ProgressFile name={primaryName} />}
-                  {primaryName !== primaryKindLabel && (
-                    <span className={primaryName ? styles.sourceKind : undefined}>{primaryKindLabel}</span>
-                  )}
-                </div>
-              )}
             </div>
           </div>
         </article>

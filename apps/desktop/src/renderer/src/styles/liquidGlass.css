@@ -111,6 +111,8 @@
   --radius-sm: 8px;
   --radius-lg: 13px;
   --radius-control: 11px;
+  --button-group-padding: 1px;
+  --radius-button-group: calc(var(--radius-control) + var(--button-group-padding) + 1px);
   --radius-search: var(--radius-pill);
   --radius-sheet: 16px;
   --radius-overlay: 19px;

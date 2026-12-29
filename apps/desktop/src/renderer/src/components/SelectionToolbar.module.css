@@ -4,9 +4,9 @@
   gap: 8px;
   height: var(--toolbar-control-h);
   min-height: var(--toolbar-control-h);
-  padding: 1px 4px 1px 12px;
+  padding: 1px var(--button-group-padding, 4px) 1px 12px;
   border: 1px solid var(--border-accent);
-  border-radius: var(--radius-control, var(--radius-md));
+  border-radius: var(--radius-button-group, var(--radius-md));
   box-sizing: border-box;
   background: color-mix(in srgb, var(--surface-selected) 78%, var(--surface-base));
   box-shadow: var(--shadow-inline-action, var(--focus-ring));
@@ -42,6 +42,7 @@
 
 .clear[data-ui='icon-button'] {
   --icon-glyph-size: 15px;
+  --icon-button-radius: var(--radius-control, var(--radius-sm));
 
   flex-shrink: 0;
   width: var(--control-h-sm);

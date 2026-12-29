@@ -54,10 +54,16 @@
 
 @scope (:root[data-theme^='glass-']) {
   .controls:has(button) {
+    min-height: var(--toolbar-control-h);
     padding-inline: 2px;
     border-radius: var(--radius-nav);
     background: var(--surface-chrome);
     box-shadow: var(--shadow-chrome);
+  }
+
+  .controls > [data-ui='button'] {
+    --toolbar-control-h: var(--control-h-sm);
+    --workspace-button-min-height: var(--toolbar-control-h);
   }
 }
 

@@ -32,8 +32,9 @@
   flex-wrap: wrap;
   align-items: center;
   margin-inline-start: auto;
+  padding: var(--button-group-padding, 0);
   border: 1px solid var(--border-chrome, var(--border-subtle));
-  border-radius: var(--radius-control, var(--radius-md));
+  border-radius: var(--radius-button-group, var(--radius-md));
   background: var(--surface-chrome, var(--surface-panel));
   box-shadow: var(--shadow-chrome, none);
 }

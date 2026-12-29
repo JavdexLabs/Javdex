@@ -6,6 +6,21 @@ import { AssetReadQueueFullError, AssetReadTooLargeError, AssetPixelLimitError }
 import { structuredError } from '@shared/protocol/errors'
 
 describe('mediaProtocol', () => {
+  it('serves the exact bytes of a shared-memory thumbnail on the first read', async () => {
+    const bytes = Buffer.from([0x52, 0x49, 0x46, 0x46, 0xff, 0x80, 0, 0xc0])
+    const body = Buffer.from(new SharedArrayBuffer(16), 3, bytes.length)
+    body.set(bytes)
+    for (const method of ['GET', 'HEAD']) {
+      const response = await serveMediaAssetRequest(new Request('media://covers/test.jpg?size=320', { method }), {
+        rootPath: () => path.resolve('tmp-assets'),
+        readForServeAsync: async () => ({ body, mime: 'image/webp' })
+      })
+      assert.equal(response.status, 200)
+      assert.equal(response.headers.get('Content-Length'), String(bytes.length))
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()), method === 'GET' ? bytes : Buffer.alloc(0))
+    }
+  })
+
   it('forwards a finite variant and rejects invalid size without reading', async () => {
     let calls = 0
     const reader = { rootPath: () => path.resolve('tmp-assets'), readForServeAsync: async (_rel: string, _signal?: AbortSignal, size?: number) => {

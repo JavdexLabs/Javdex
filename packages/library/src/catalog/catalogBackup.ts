@@ -331,8 +331,16 @@ function validatePersonalFiles(copy: Database.Database): void {
 
 function restoreDirectory(host: BackupHost, target: Exclude<BackupMapping['target'], { kind: 'omit' }>): string {
   if (target.kind === 'local') {
-    if (host.mode !== 'local' || !path.isAbsolute(target.path) || !fs.statSync(target.path).isDirectory()) invalid('请选择有效的本机目录')
-    return resolveCanonicalMediaPath(target.path).realPath
+    if (host.mode !== 'local' || !path.isAbsolute(target.path)) invalid('请选择有效的本机目录')
+    try {
+      if (!fs.statSync(target.path).isDirectory()) invalid('请选择有效的本机目录')
+      return resolveCanonicalMediaPath(target.path).realPath
+    } catch (error) {
+      if (['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) {
+        invalid('本机目录不存在或无法访问，请重新选择目录')
+      }
+      throw error
+    }
   }
   // Portable backups do not carry a verified network binding.
   return resolveLocalMountSelectionPath(target, '恢复时请选择服务端本地目录，网络存储需在恢复后单独核验来源')

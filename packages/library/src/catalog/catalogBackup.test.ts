@@ -396,6 +396,11 @@ test('personal restore rechecks the mapped file after preview before replacing t
   const id = await received(target, file)
   const mappings = [{ sourceRootId: 1, target: { kind: 'local' as const, path: root } }]
   const previous = readCatalogIdentity(target.db)
+  for (const path of [filePath, filePath + '.missing']) {
+    assert.throws(() => target.request({
+      action: 'preview', id, mappings: [{ sourceRootId: 1, target: { kind: 'local', path } }]
+    }), { code: 'INVALID_INPUT', message: /本机目录/ })
+  }
   const preview = target.request({ action: 'preview', id, mappings }).preview!
   fs.unlinkSync(filePath)
   target.request({ action: 'restore', id, digest: preview.digest })

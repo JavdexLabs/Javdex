@@ -162,11 +162,17 @@ export function createLinuxPlaybackBridge(executable: string,
       failTransport = failed
       try {
         if (shared) frameChannel = createFrameChannel!(failed)
-        const fontConfig = path.join(path.dirname(executable), 'fonts.conf')
-        const environment = { ...globalThis.process.env,
+        const runtime = path.dirname(executable)
+        const fontConfig = path.join(runtime, 'fonts.conf')
+        const environment: NodeJS.ProcessEnv = { ...globalThis.process.env,
           JAVDEX_PLAYBACK_VULKAN_LOADER: backend === 'dmabuf' ? vulkanLoader : undefined,
           ...(shared && renderNode ? { JAVDEX_DRM_RENDER_NODE: renderNode } : {}),
           ...(shared && existsSync(fontConfig) ? { FONTCONFIG_FILE: fontConfig } : {}) }
+        // LD_LIBRARY_PATH takes precedence over RUNPATH. Keep the private mpv
+        // and its dependencies together, then allow host driver search paths.
+        if (environment.LD_LIBRARY_PATH && existsSync(path.join(runtime, 'libmpv.so.2'))) {
+          environment.LD_LIBRARY_PATH = '$ORIGIN:$ORIGIN/lib:' + environment.LD_LIBRARY_PATH
+        }
         process = spawn(executable, ['--stdio-v1'], { stdio: frameChannel
           ? ['pipe', 'pipe', 'pipe', frameChannel.childFd] : ['pipe', 'pipe', 'pipe'], windowsHide: true,
           env: environment }) as ChildProcessWithoutNullStreams

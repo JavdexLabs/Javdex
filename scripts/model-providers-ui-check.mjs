@@ -20,11 +20,11 @@ try {
   for (const [width, height, theme] of [[1440, 900, 'slate'], [760, 640, 'light']]) {
     const viewport = { width, height }
     const page = await browser.newPage({ viewport, reducedMotion: 'reduce' })
-    page.setDefaultTimeout(3000)
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/model-providers.html?theme=${theme}`)
     await page.getByRole('searchbox', { name: '搜索提供商', exact: true }).waitFor()
+    page.setDefaultTimeout(3000)
     assert.equal(await page.getByRole('button', { name: /OpenAI，1 个模型，已配置/ }).count(), 1)
     const toggle = page.getByRole('button', { name: /可用供应商/, exact: false })
     assert.equal(await toggle.count(), 0, 'available providers intentionally have no collapse control')

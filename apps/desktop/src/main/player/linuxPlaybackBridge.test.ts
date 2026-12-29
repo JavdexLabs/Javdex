@@ -40,6 +40,7 @@ const log = ${JSON.stringify(log)}, mode = ${JSON.stringify(mode)};
 const record = fields => fs.appendFileSync(log, JSON.stringify({ pid: process.pid, fields }) + '\\n');
 const emit = value => process.stdout.write(JSON.stringify(value) + '\\n');
 record(['startup', ...process.argv.slice(2)]);
+if (mode === 'library-path') record(['library-path', process.env.LD_LIBRARY_PATH]);
 if (process.argv[2] !== '--stdio-v1') process.exit(2);
 let input = Buffer.alloc(0), hanging = false;
 function dispatch(fields) {
@@ -127,6 +128,24 @@ async function failure(bridge: ReturnType<typeof createLinuxPlaybackBridge>): Pr
   assert.ok(error)
   return error
 }
+
+test('portable playback prioritizes private libraries without changing development or host paths', linuxOnly, async t => {
+  const previous = process.env.LD_LIBRARY_PATH
+  t.after(() => {
+    if (previous === undefined) delete process.env.LD_LIBRARY_PATH
+    else process.env.LD_LIBRARY_PATH = previous
+  })
+  const inherited = '/opt/other-mpv/lib:/opt/driver/lib'
+  process.env.LD_LIBRARY_PATH = inherited
+  for (const portable of [false, true]) {
+    const helper = fixture(t, 'library-path')
+    if (portable) writeFileSync(path.join(path.dirname(helper.executable), 'libmpv.so.2'), '')
+    await helper.start()
+    const entry = helper.entries().find(({ fields }) => fields[0] === 'library-path')
+    assert.equal(entry?.fields[1], portable ? '$ORIGIN:$ORIGIN/lib:' + inherited : inherited)
+    assert.equal(process.env.LD_LIBRARY_PATH, inherited)
+  }
+})
 
 test('Linux protocol uses byte lengths and preserves special UTF-8 locators without shell interpretation', () => {
   const fields = ['command', 'loadfile', '/媒体 folder/字幕🎬;$(touch ignored)\n"quote"\\file.mkv', 'replace', '']

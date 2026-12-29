@@ -34,7 +34,11 @@ export async function serveMediaAssetRequest(request: Request, reader: AssetRead
     try { size = parseImageThumbnailSize(new URL(request.url).searchParams.get('size')) }
     catch { return new Response(request.method === 'HEAD' ? null : 'Invalid image size', { status: 400, headers }) }
     const { body, mime } = await reader.readForServeAsync(toStoredAssetPath(abs, root), request.signal, size)
-    return new Response(request.method === 'HEAD' ? null : body, {
+    // Sharp's WASM encoder can return a view into shared memory. Fetch does
+    // not accept shared views as binary bodies and may coerce them to text.
+    const payload = request.method === 'HEAD' ? null
+      : body.buffer instanceof SharedArrayBuffer ? Buffer.from(body) : body
+    return new Response(payload, {
       headers: { ...headers, 'Content-Type': mime, 'Content-Length': String(body.length) }
     })
   } catch (error) {

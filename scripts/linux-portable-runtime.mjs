@@ -16,6 +16,22 @@ export const portableHostLibraries = new Set([...legacyPortableHostLibraries,
   'libva.so.2', 'libva-drm.so.2', 'libva-x11.so.2', 'libstdc++.so.6', 'libgcc_s.so.1'
 ])
 export const softwareHostLibraries = new Set([...legacyPortableHostLibraries].filter(n => !/^(libEGL|libGL|libgbm|libdrm)/.test(n)))
+// Without a generic alias libass may choose a script-specific or math font
+// for plain subtitles. Keep system fonts available for missing glyphs.
+export const portableFontConfig = `<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <dir prefix="relative">fonts</dir>
+  <dir>/usr/share/fonts</dir>
+  <dir>/usr/local/share/fonts</dir>
+  <dir prefix="xdg">fonts</dir>
+  <cachedir prefix="xdg">fontconfig</cachedir>
+  <alias>
+    <family>sans-serif</family>
+    <prefer><family>DejaVu Sans</family></prefer>
+  </alias>
+</fontconfig>
+`
 const entries = ['playback-dmabuf-helper', 'playback-fd.node', 'libmpv.so.2']
 export function copyPortableRecipe(root, destination) {
   assert.ok(!existsSync(destination), 'Recipe snapshot requires a new directory')
@@ -187,7 +203,7 @@ export async function buildPortablePlaybackRuntime(input) {
   mkdirSync(path.join(staged, 'fonts'))
   cpSync('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', path.join(staged, 'fonts/DejaVuSans.ttf'))
   distributionComponent('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', 'fonts/DejaVuSans.ttf')
-  writeFileSync(path.join(staged, 'fonts.conf'), `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd"><fontconfig><dir prefix="relative">fonts</dir><dir>/usr/share/fonts</dir><dir>/usr/local/share/fonts</dir><dir prefix="xdg">fonts</dir><cachedir prefix="xdg">fontconfig</cachedir></fontconfig>\n`)
+  writeFileSync(path.join(staged, 'fonts.conf'), portableFontConfig)
   const receipt = { profile: manifest.profile, fingerprint, toolchain, sdk: lock.sdk, sources, patches, commands: [...plan, ...nativePlan], sourcePackages: Object.fromEntries(sourcePackages) }
   writeFileSync(path.join(staged, 'build.json'), JSON.stringify(receipt, null, 2) + '\n')
   const delivery = path.join(buildRoot, 'source-delivery'); mkdirSync(delivery, { recursive: true })

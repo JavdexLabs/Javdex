@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import sharp from 'sharp'
 import { FileMatcher, getMainFileMatchers } from 'app-builder-lib/out/fileMatcher.js'
 import { doMergeConfigs } from 'app-builder-lib/out/util/config/config.js'
 import buildConfig from '../electron-builder.config.mjs'
@@ -324,5 +325,30 @@ test('Linux glibc packaging excludes foreign binaries but retains native loaders
       'node_modules/@mariozechner/clipboard-darwin-universal/clipboard.node',
       'node_modules/@earendil-works/pi-tui/native/darwin/prebuilds/darwin-arm64/modifiers.node'
     ]) assert.equal(selected(file), false, `${arch} must exclude ${file}`)
+  }
+})
+
+// Use the same Node Sharp rasterizer as generate-app-icons.mjs. Electron's
+// WASM backend antialiases SVG edges differently.
+test('menu bar icons preserve the app facets and cut out the white play mark at both scales', async () => {
+  const root = process.cwd()
+  const tones = new Map([['95cbebff', 255], ['5ba7d9ff', 192], ['1880beff', 128], ['ffffffff', 0]])
+  const source = readFileSync(path.join(root, 'resources', 'icon.svg'), 'utf8')
+  for (const scale of [1, 2]) {
+    const image = sharp(path.join(root, 'resources', scale === 1 ? 'trayTemplate.png' : 'trayTemplate@2x.png'))
+    const { width, height, density } = await image.metadata()
+    assert.deepEqual([width, height, density], [16 * scale, 18 * scale, 72 * scale])
+    const alpha = await image.extractChannel('alpha').raw().toBuffer()
+    const framed = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="87 8 896 1008">${source}</svg>`
+    const logo = await sharp(Buffer.from(framed)).ensureAlpha().raw().toBuffer()
+    const seen = new Set()
+    for (let i = 0; i < alpha.length; i++) {
+      if (logo[i * 4 + 3] === 0) assert.equal(alpha[i], 0)
+      const color = logo.toString('hex', i * 4, i * 4 + 4)
+      if (!tones.has(color)) continue // Edges blend neighboring facets.
+      assert.equal(alpha[i], tones.get(color), `${scale}x pixel ${i} (${color})`)
+      seen.add(color)
+    }
+    assert.equal(seen.size, tones.size)
   }
 })

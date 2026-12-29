@@ -4,8 +4,18 @@ import { mkdtempSync, mkdirSync, writeFileSync, cpSync, readFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { inspectPortableElf, portableHostLibraries, softwareHostLibraries, validatePortableRuntime } from './linux-portable-runtime.mjs'
+import { inspectPortableElf, portableFontConfig, portableHostLibraries, softwareHostLibraries, validatePortableRuntime } from './linux-portable-runtime.mjs'
 import { playbackFileSha256 } from './playback-runtime.mjs'
+
+test('plain subtitles prefer the bundled sans font without replacing explicit families', () => {
+  const file = path.join(mkdtempSync(path.join(tmpdir(), 'javdex-fonts-')), 'fonts.conf')
+  writeFileSync(file, portableFontConfig)
+  const family = name => execFileSync('fc-pattern', ['-c', '-f', '%{family[0]}', name], {
+    env: { ...process.env, FONTCONFIG_FILE: file }, encoding: 'utf8'
+  })
+  assert.equal(family('sans\\-serif'), 'DejaVu Sans')
+  assert.equal(family('Noto Sans CJK SC'), 'Noto Sans CJK SC')
+})
 
 function fixture(extra = []) {
   const root = mkdtempSync(path.join(tmpdir(), 'javdex-portable-'))

@@ -45,7 +45,6 @@ try {
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/playback-settings.html${fullscreen ? '?fullscreen=1' : ''}`)
-    page.setDefaultTimeout(3000)
     const revealControls = async () => {
       if (fullscreen) await page.mouse.move(viewport.width / 2, viewport.height - 5)
     }
@@ -54,6 +53,7 @@ try {
       await revealControls()
     }
     await page.getByRole('button', { name: '播放设置', exact: true }).waitFor()
+    page.setDefaultTimeout(3000)
     assert.deepEqual(errors, [], 'the actual production player must have initialized')
     assert.equal(await page.getByRole('button', { name: '在线字幕', exact: true }).count(), 0, 'no toolbar shortcut')
     if (!fullscreen) {

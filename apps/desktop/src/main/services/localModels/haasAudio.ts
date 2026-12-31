@@ -3,6 +3,7 @@ const sampleBytes = 2
 const paddingSeconds = 0.3
 const silenceSeconds = 0.5
 const longestRegionSeconds = 15
+export const haasPcmSeconds = (pcm: Buffer): number => pcm.length / sampleBytes / sampleRate
 
 export const haasVadOptions = ['--threshold', '0.5', '--min-silence-duration-ms', '500',
   '--speech-pad-ms', '0', '--max-speech-duration-s', String(longestRegionSeconds - paddingSeconds - paddingSeconds)]
@@ -30,7 +31,7 @@ export function readMonoPcm(wav: Buffer): Buffer {
 
 export function haasSpeechRegions(raw: string, pcm: Buffer): Array<{ offset: number; audio: Buffer }> {
   const value = JSON.parse(raw)
-  const duration = pcm.length / sampleBytes / sampleRate
+  const duration = haasPcmSeconds(pcm)
   const regions: Array<{ start: number; end: number }> = value?.regions
   if (!Array.isArray(regions) || regions.length > 1000 || regions.some((region, index) =>
     !Number.isFinite(region?.start) || !Number.isFinite(region?.end) || region.start < 0 || region.end <= region.start

@@ -12,7 +12,9 @@ const invalidRange = '视频流不可定位，服务器未返回有效的字节�
 const changed = '视频流内容已变化，请重新检查音轨'
 
 export class SubtitleStreamError extends Error {}
-export class SubtitleStreamTimeout extends SubtitleStreamError {}
+/** A failed byte range can be retried without weakening source verification. */
+export class SubtitleRangeError extends SubtitleStreamError {}
+export class SubtitleStreamTimeout extends SubtitleRangeError {}
 
 export function isSubtitleReadTimeout(error: unknown): boolean {
   return error instanceof SubtitleStreamTimeout || (error as NodeJS.ErrnoException)?.code === 'ETIMEDOUT'
@@ -28,6 +30,9 @@ export function streamError(error: unknown, signal: AbortSignal): SubtitleStream
     return new SubtitleStreamTimeout('读取视频流超时，请检查网络连接后重试')
   }
   if (/CERT|TLS|SSL|SELF_SIGNED/.test(code)) return new SubtitleStreamError('视频流 HTTPS 证书或安全连接校验失败')
+  if (['ECONNRESET', 'EPIPE', 'ERR_STREAM_PREMATURE_CLOSE'].includes(code)) {
+    return new SubtitleRangeError('视频流分段读取中断')
+  }
   return new SubtitleStreamError('无法读取视频流音轨，请检查网络连接和视频格式')
 }
 
@@ -98,6 +103,8 @@ export class StrmSubtitleSource {
         if (status === 403) streamAccess.backoff(this.original.origin)
         throw new SubtitleStreamError('视频流访问被拒绝（HTTP ' + status + '），请检查直链授权')
       }
+      if (status === 408) throw new SubtitleStreamTimeout('视频流分段读取超时（HTTP 408）')
+      if (status >= 500 && status < 600) throw new SubtitleRangeError('视频源暂时不可用（HTTP ' + status + '）')
       if (!redirects.has(status)) {
         throw new SubtitleStreamError(status === 200 || status === 416 ? invalidRange : '视频流请求失败（HTTP ' + status + '）')
       }
@@ -145,7 +152,7 @@ export class StrmSubtitleSource {
         offset += chunk.copy(bytes, offset)
       }
       signal.throwIfAborted()
-      if (offset !== bytes.length) throw new SubtitleStreamError('视频流分段读取不完整')
+      if (offset !== bytes.length) throw new SubtitleRangeError('视频流分段读取不完整')
       this.length = size
       this.validator = validator
       this.strongTag = headers.etag && /^"[^"]+"$/.test(headers.etag) ? headers.etag : undefined

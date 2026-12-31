@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import type { ChildProcess, spawn, SpawnOptions } from 'node:child_process'
 import { LOCAL_TRANSLATION_MODEL_IDS, type LocalTranslationModelId } from '@shared/desktop/localModels'
 import { createOfflineSubtitleInference } from './offlineInference'
+import { SubtitleTranslationUnavailable } from './subtitleGaps'
 import { subtitleWav } from './subtitleAudioWindow'
 import { createAiRuntimeInstaller } from '../../services/localModels/runtimeInstaller'
 import { localTranslationSettings } from '../../services/localModels/localTranslation'
@@ -39,7 +40,9 @@ function fixture(model: LocalTranslationModelId, result: unknown = '中文译文
     if (url.endsWith('/v1/models')) return Response.json({ data: [] })
     assert.ok(url.endsWith('/v1/chat/completions'))
     requests.push({ url, body: JSON.parse(String(init?.body)) })
-    return Response.json({ choices: [{ message: { content: result }, finish_reason: finishReason }] })
+    const content = Array.isArray(result) ? result[requests.length - 1] : result
+    if (content instanceof Error) throw content
+    return Response.json({ choices: [{ message: { content }, finish_reason: finishReason }] })
   }
   const paths = { ...createAiRuntimeInstaller('/fixture').paths(), translationModelId: model }
   const inference = createOfflineSubtitleInference(paths, '/work', { spawn: launch, request, port: async () => 32101,
@@ -181,7 +184,7 @@ test('Haas and Kotoba map oversized PCM to media time before chunk filtering wit
       assert.equal(executable, '/extract')
       assert.equal(options?.timeoutMs, 45000)
       assert.equal(args[args.indexOf('-map') + 1], '0:1')
-      assert.equal(args[args.indexOf('-ss') + 1], '0')
+      assert.ok(!args.includes('-ss'), 'a seek to zero can drop the first packets')
       lengths.push(Number(args[args.indexOf('-t') + 1]))
       assert.ok(args.includes('-stats_enc_pre'))
       assert.ok(args.includes('-fs'))
@@ -247,20 +250,38 @@ test('eight damaged AAC packets leave a short gap but later speech keeps its ori
   ])
 })
 
-test('decoder damage never masks transport or demux errors, missing edges, or extensive loss', async t => {
+test('decoder warnings never mask transport, demux, resource or truncated diagnostic errors', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-aac-fail-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   let recognized = 0
-  for (const { diagnostic = badPacket, gap = 1600, first = 0, end = 36 * 16000 } of [
-    { diagnostic: badPacket + 'File ended prematurely' }, { diagnostic: 'Connection reset by peer\n' + badPacket },
-    { diagnostic: badPacket + 'Error during demuxing' }, { diagnostic: badPacket + 'corrupt input packet' },
-    { diagnostic: badPacket.repeat(17) }, { diagnostic: 'Error submitting packet to decoder: Out of memory' },
-    { diagnostic: badPacket + '[http @ 00000004] Unexpected response' },
-    { diagnostic: appendLocalModelDiagnostic('Connection reset by peer\n', '[aac @ 00000001] Reserved bit set.\n'.repeat(2000)) },
-    { gap: 0 }, { gap: -1600 }, { gap: 4001 }, { first: 32000 }, { end: 30 * 16000 }
+  for (const diagnostic of [
+    badPacket + 'File ended prematurely', 'Connection reset by peer\n' + badPacket,
+    badPacket + 'Error during demuxing', badPacket + 'corrupt input packet',
+    'Error submitting packet to decoder: Out of memory', badPacket + '[http @ 00000004] Unexpected response',
+    appendLocalModelDiagnostic('Connection reset by peer\n', '[aac @ 00000001] Reserved bit set.\n'.repeat(2000))
   ]) {
     const inference = createOfflineSubtitleInference({ ...createAiRuntimeInstaller(root).paths(),
       recognitionModel: 'haas-ja-v1.0', recognizeHaas: async () => { recognized++; return [] }
+    }, root, { run: async (_executable, args, options) => {
+      options?.diagnostic?.(diagnostic)
+      return extractFixture(args)
+    } })
+    try {
+      await assert.rejects(inference.recognize('/movie', 1, 4800, 4830, new AbortController().signal), /音频提取不完整/)
+    } finally { await inference.close() }
+  }
+  assert.equal(recognized, 0)
+})
+
+test('measure missing dialogue time, not decoder message counts or missing optional context', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'javdex-measure-audio-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  for (const { diagnostic = badPacket, gap = 1600, first = 0, end = 36 * 16000, partial = false } of [
+    { diagnostic: badPacket.repeat(17) }, { gap: 0 }, { gap: -1600 }, { gap: 1 },
+    { first: 32000 }, { gap: 4001, partial: true }, { end: 30 * 16000, partial: true }
+  ]) {
+    const inference = createOfflineSubtitleInference({ ...createAiRuntimeInstaller(root).paths(),
+      recognitionModel: 'haas-ja-v1.0', recognizeHaas: async () => [{ start: 5, end: 6, text: 'はい' }]
     }, root, { run: async (_executable, args, options) => {
       options?.diagnostic?.(diagnostic)
       const next = first + 160000 + gap
@@ -268,10 +289,13 @@ test('decoder damage never masks transport or demux errors, missing edges, or ex
       return first + ' 1/16000 160000 0\n' + next + ' 1/16000 ' + (end - next) + ' 160000'
     } })
     try {
-      await assert.rejects(inference.recognize('/movie', 1, 4800, 4830, new AbortController().signal), /音频提取不完整/)
+      const reported: string[] = []
+      const cues = await inference.recognize('/movie', 1, 4800, 4830, new AbortController().signal, value => reported.push(value))
+      assert.equal(cues.length, 1)
+      assert.equal(cues[0].start, 4802 + first / 16000)
+      assert.deepEqual(reported, partial ? ['partial'] : [])
     } finally { await inference.close() }
   }
-  assert.equal(recognized, 0)
 })
 
 test('a zero exit after an early EOF fails without publishing a silent chunk or exposing diagnostics', async t => {
@@ -372,6 +396,47 @@ test('an already cancelled HY request never starts a translator', async () => {
   try {
     await assert.rejects(f.inference.translateText('日本語', signal), { name: 'AbortError' })
     assert.equal(f.launches.length, 0)
+  } finally { await f.inference.close() }
+})
+
+test('a rejected line keeps its Japanese and does not prevent later translations or selective repair', async () => {
+  const f = fixture('hy-mt3-7b', ['第一句', '', '字'.repeat(3601), '末句', '第二句', '第三句'])
+  const signal = new AbortController().signal
+  const cues = ['一', '二', '三', '四'].map((japanese, start) => ({ japanese, start, end: start + 1 }))
+  try {
+    const updates: unknown[] = []
+    const partial = await f.inference.translate(cues, signal, async value => { updates.push(value) })
+    assert.equal(updates.length, 2)
+    assert.deepEqual(partial.map(cue => cue.chinese), ['第一句', undefined, undefined, '末句'])
+    assert.deepEqual(partial[1], cues[1])
+    const result = await f.inference.translate(partial, signal, async () => {})
+    assert.equal(f.requests.length, 6)
+    assert.deepEqual(result.map(cue => cue.chinese), ['第一句', '第二句', '第三句', '末句'])
+  } finally { await f.inference.close() }
+})
+
+test('a translation timeout leaves earlier checkpoints and stops waiting for every remaining line', async () => {
+  const f = fixture('qwen3', ['译文', new DOMException('timeout', 'TimeoutError'), '末行'])
+  try {
+    const written: string[] = []
+    const cues = [1, 2, 3].map(start => ({ start, end: start + 1, japanese: 'はい' }))
+    await assert.rejects(f.inference.translate(cues, new AbortController().signal, async result => {
+      written.push(result[0].chinese!)
+    }), SubtitleTranslationUnavailable)
+    assert.deepEqual(written, ['译文'])
+    assert.equal(f.requests.length, 2)
+  } finally { await f.inference.close() }
+})
+
+test('translation never absorbs checkpoint failures or cancellation as a missing line', async () => {
+  const f = fixture('hy-mt3-7b')
+  const controller = new AbortController()
+  const cues = [{ start: 0, end: 1, japanese: '一' }, { start: 1, end: 2, japanese: '二' }]
+  try {
+    await assert.rejects(f.inference.translate(cues, controller.signal, async () => { throw new Error('write failed') }), /write failed/)
+    assert.equal(f.requests.length, 1)
+    await assert.rejects(f.inference.translate(cues, controller.signal, async () => { controller.abort() }), { name: 'AbortError' })
+    assert.equal(f.requests.length, 2)
   } finally { await f.inference.close() }
 })
 

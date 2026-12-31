@@ -1,14 +1,16 @@
-import { SubtitleStreamError } from './strmSubtitleSource'
-import { SubtitleAudioError } from './subtitleAudioTimeline'
+import type { SubtitleTaskView } from '@shared/desktop/subtitleTasks'
+import { SubtitleRangeError, SubtitleStreamError } from './strmSubtitleSource'
+import { SubtitleAudioError, type SubtitleAudioQuality } from './subtitleAudioTimeline'
 import type { SubtitleChunk } from './subtitleCache'
 import { SUBTITLE_CHUNK_SECONDS, type SubtitleCue } from './subtitleDocument'
+import { chunkInterval, emptySubtitleGaps, SubtitleTranslationUnavailable, type SubtitleGaps } from './subtitleGaps'
 
 interface Dependencies {
-  /** Only durable tasks can report gaps, export the rest and retry just the missing chunks. */
-  allowPartialAudio?: boolean
+  /** Durable jobs can publish a usable file and repair individual gaps later. */
+  durable?: boolean
   read(index: number): Promise<SubtitleChunk | null>
   write(chunk: SubtitleChunk): Promise<void>
-  recognize(start: number, end: number, signal: AbortSignal): Promise<SubtitleCue[]>
+  recognize(start: number, end: number, signal: AbortSignal, reportQuality: (quality: SubtitleAudioQuality) => void): Promise<SubtitleCue[]>
   translate(cues: SubtitleCue[], signal: AbortSignal, updated: (cues: SubtitleCue[]) => Promise<void>): Promise<SubtitleCue[]>
   changed(state: SubtitleSchedulerState): void
 }
@@ -21,43 +23,48 @@ export interface SubtitleSchedulerState {
   recognizedUntil: number | null
   translatedUntil: number | null
   error: string | null
-  missingAudio?: number[]
+  gaps?: SubtitleGaps
+  estimatedSegments?: number
+  recovery?: SubtitleTaskView['recovery']
   cues: SubtitleCue[]
 }
 
-function chunkTime(seconds: number): string {
-  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, Math.floor(seconds) % 60]
-    .map(value => String(value).padStart(2, '0')).join(':')
+interface Failure { stage: keyof SubtitleGaps; reason: string }
+const stages = { read: '读取字幕缓存', recognition: '语音识别', translation: '字幕翻译' } as const
+class CheckpointWriteError extends Error {}
+const maxRangeFailures = 3
+
+function reuseTranslations(previous: SubtitleChunk, cues: SubtitleCue[]): SubtitleCue[] {
+  // A complete reread can add missing speech. Keep the translation of an
+  // unchanged line without assigning it to a different occurrence of the text.
+  const key = (cue: SubtitleCue) => JSON.stringify([cue.start, cue.end, cue.japanese])
+  const known = new Map(previous.cues.filter(cue => cue.chinese).map(cue => [key(cue), cue.chinese]))
+  return cues.map(cue => {
+    const chinese = known.get(key(cue))
+    return chinese ? { ...cue, chinese } : cue
+  })
 }
 
-function chunkInterval(index: number, duration: number): string {
-  const start = index * SUBTITLE_CHUNK_SECONDS
-  return `${chunkTime(start)}–${chunkTime(Math.ceil(Math.min(duration, start + SUBTITLE_CHUNK_SECONDS)))}`
-}
-
-export function missingAudioWarning(indices: number[], duration: number): string {
-  const intervals = indices.slice(0, 3).map(index => chunkInterval(index, duration)).join('、')
-  return `有 ${indices.length} 段音频未能提取（${intervals}${indices.length > 3 ? '等' : ''}），其余字幕可用。`
-}
-
-/** Exactly one inference task. A seek changes priority and invalidates publication from the old task. */
+/** Finish the first pass before repairing gaps. Never make playback wait for a failed chunk. */
 export function createSubtitleScheduler(duration: number, deps: Dependencies, translate = true) {
   if (!Number.isFinite(duration) || duration <= 0 || duration > 604800) throw new Error('影片时长暂不可用')
   const count = Math.ceil(duration / SUBTITLE_CHUNK_SECONDS)
   const chunks = new Map<number, SubtitleChunk>()
   const attempted = new Set<number>()
-  const missingAudio = new Set<number>()
+  const failures = new Map<number, Failure>()
   let position = 0, stopped = true, loop: Promise<void> | null = null
   let active: { index: number; controller: AbortController } | null = null
-  let error: string | null = null
-  let streamFailed = false
+  let fatal: string | null = null, finished = false, repairing = false, rangeFailures = 0
+  let translatorFailures = 0
   let phase: SubtitleSchedulerState['phase'] = 'ready'
   const currentIndex = (): number => Math.min(count - 1, Math.max(0, Math.floor(position / SUBTITLE_CHUNK_SECONDS)))
+  const stopsSource = (cause: SubtitleStreamError): boolean => !(cause instanceof SubtitleRangeError)
+    || rangeFailures >= maxRangeFailures && !repairing && attempted.size + 1 < count
   const coverageUntil = (translated: boolean): number | null => {
     let until: number | null = null
     for (let index = currentIndex(); index < count; index++) {
       const chunk = chunks.get(index)
-      if (!chunk) break
+      if (!chunk || chunk.audioQuality === 'partial') break
       if (translated && !chunk.translated) {
         // Partial translation is published in cue order. Do not bridge an untranslated gap.
         for (const cue of chunk.cues) {
@@ -73,27 +80,49 @@ export function createSubtitleScheduler(duration: number, deps: Dependencies, tr
   }
   const publish = (value: SubtitleSchedulerState['phase']): void => {
     if (stopped) return
-    const finished = streamFailed || attempted.size === count
     const seconds = (index: number): number => Math.min(SUBTITLE_CHUNK_SECONDS, duration - index * SUBTITLE_CHUNK_SECONDS)
-    const translated = [...chunks.values()].filter(chunk => chunk.translated)
-    const completed = translate ? translated.length : chunks.size
-    // Never publish an empty file for failed reads, or downgrade stream, model or persistence errors.
-    const partial = finished && !streamFailed && missingAudio.size > 0 && completed + missingAudio.size === count
-      && [...chunks.values()].some(chunk => chunk.cues.length)
-    phase = partial ? 'ready' : finished && error ? 'error' : value
+    const all = [...chunks.values()]
+    const cues = all.flatMap(chunk => chunk.cues)
+    const recognized = all.filter(chunk => chunk.audioQuality !== 'partial')
+    const translated = recognized.filter(chunk => chunk.translated)
+    const completed = translate ? translated.length : recognized.length
+    let error: string | null = null, gaps: SubtitleGaps | undefined
+    if (finished && (fatal || failures.size)) {
+      const indices = [...failures.keys()].sort((a, b) => a - b)
+      if (!fatal && deps.durable && cues.length) {
+        gaps = emptySubtitleGaps()
+        for (const index of indices) {
+          const chunk = chunks.get(index)
+          if (chunk?.audioQuality === 'partial') gaps.incomplete.push(index)
+          if (chunk && translate && !chunk.translated) gaps.translation.push(index)
+          if (!chunk) gaps[failures.get(index)!.stage].push(index)
+        }
+      } else {
+        const summary = failures.size === count ? `全部 ${count} 段未完成` : `${failures.size} 段未完成`
+        const reason = fatal ?? `${summary}，首个区间 ${chunkInterval(indices[0], duration)} ${failures.get(indices[0])!.reason}`
+        error = `${reason}。已完成 ${completed}/${count} 段${cues.length ? '，已生成字幕保留' : ''}`
+      }
+    }
+    const estimatedSegments = all.filter(chunk => chunk.audioQuality === 'estimated' && chunk.cues.length).length
+    const recovery = !finished && failures.size ? {
+      checked: repairing ? count : attempted.size, total: count,
+      pending: repairing ? count - attempted.size : failures.size, repairing
+    } : undefined
+    phase = error ? 'error' : value
     deps.changed({ finished, phase, activeStart: active ? active.index * SUBTITLE_CHUNK_SECONDS : null,
-      ...(partial && { missingAudio: [...missingAudio].sort((a, b) => a - b) }),
-      error: partial ? null : error && finished ? `${error}。已完成 ${completed}/${count} 段，已生成字幕保留，播放不受影响` : error,
-      recognizedSeconds: [...chunks.keys()].reduce((sum, index) => sum + seconds(index), 0),
+      ...(gaps && { gaps }), ...(estimatedSegments && { estimatedSegments }), ...(recovery && { recovery }), error,
+      recognizedSeconds: recognized.reduce((sum, chunk) => sum + seconds(chunk.index), 0),
       translatedSeconds: translated.reduce((sum, chunk) => sum + seconds(chunk.index), 0),
-      recognizedUntil: coverageUntil(false), translatedUntil: coverageUntil(true),
-      cues: [...chunks.values()].flatMap(chunk => chunk.cues) })
+      recognizedUntil: coverageUntil(false), translatedUntil: coverageUntil(true), cues })
   }
   const next = (): number | null => {
-    if (streamFailed) return null
+    if (fatal) return null
     const current = currentIndex()
+    // Use the last request in the outage budget to check a different part
+    // of the movie. A damaged region may cover several adjacent chunks.
+    const probe = deps.durable && !repairing && rangeFailures === maxRangeFailures - 1
     for (let offset = 0; offset < count; offset++) {
-      const index = (current + offset) % count
+      const index = (current + (probe ? count - 1 - offset : offset)) % count
       if (!attempted.has(index)) return index
     }
     return null
@@ -101,65 +130,108 @@ export function createSubtitleScheduler(duration: number, deps: Dependencies, tr
   async function run(): Promise<void> {
     while (!stopped) {
       const index = next()
-      if (index === null) { active = null; publish(error ? 'error' : 'ready'); return }
+      if (index === null) {
+        // Retry a transient fault once after the other segments, but do not
+        // repeat a whole movie when every read has already failed.
+        if (!fatal && deps.durable && !repairing && failures.size && (chunks.size || count === 1)) {
+          repairing = true
+          translatorFailures = 0
+          if (rangeFailures < maxRangeFailures) rangeFailures = 0
+          for (const failed of failures.keys()) attempted.delete(failed)
+          continue
+        }
+        finished = true
+        active = null
+        publish('ready')
+        return
+      }
       const task = { index, controller: new AbortController() }
       active = task
       const signal = task.controller.signal
       const start = index * SUBTITLE_CHUNK_SECONDS, end = Math.min(duration, start + SUBTITLE_CHUNK_SECONDS)
-      let stage = '读取字幕缓存'
+      let stage: keyof typeof stages = 'read'
+      const checkpoint = async (value: SubtitleChunk): Promise<void> => {
+        try { await deps.write(value) }
+        catch { throw new CheckpointWriteError() }
+        signal.throwIfAborted()
+        chunks.set(index, value)
+      }
       try {
         let chunk = chunks.get(index) ?? await deps.read(index)
         signal.throwIfAborted()
-        if (!chunk) {
+        if (chunk) chunks.set(index, chunk)
+        if ((!chunk || chunk.audioQuality === 'partial') && rangeFailures < maxRangeFailures) {
           publish('recognizing')
-          stage = '语音识别'
-          chunk = { index, translated: false, cues: await deps.recognize(start, end, signal) }
-          signal.throwIfAborted()
-          stage = '保存字幕分段'
-          await deps.write(chunk)
-        }
-        signal.throwIfAborted(); chunks.set(index, chunk)
-        if (translate && !chunk.translated) {
-          publish('translating')
-          stage = '字幕翻译'
-          const cues = await deps.translate(chunk.cues, signal, async cues => {
+          stage = 'recognition'
+          let audioQuality: SubtitleAudioQuality | undefined
+          let recognized: SubtitleCue[] = []
+          try {
+            recognized = await deps.recognize(start, end, signal, quality => { audioQuality = quality })
             signal.throwIfAborted()
-            const partial = { index, translated: false, cues }
-            stage = '保存字幕分段'
-            await deps.write(partial)
-            stage = '字幕翻译'
-            signal.throwIfAborted(); chunks.set(index, partial); publish('translating')
+            rangeFailures = 0
+          } catch (cause) {
+            signal.throwIfAborted()
+            if (cause instanceof SubtitleRangeError) rangeFailures++
+            // A failed range still counts against the outage budget. It
+            // cannot prevent translation of an already verified excerpt.
+            if (!chunk || cause instanceof SubtitleStreamError && stopsSource(cause)) throw cause
+          }
+          // Never record missing audio as successful silence or discard a
+          // previous usable excerpt in favour of a second damaged read.
+          if (!chunk && audioQuality === 'partial' && !recognized.length) throw new SubtitleAudioError('incomplete')
+          if (!chunk || (audioQuality !== 'partial' && recognized.length)) {
+            const cues = chunk && translate ? reuseTranslations(chunk, recognized) : recognized
+            const translated = translate && cues.every(cue => !!cue.chinese?.trim())
+            chunk = { index, translated, cues, ...(audioQuality && { audioQuality }) }
+            await checkpoint(chunk)
+          }
+        }
+        // During recovery the remaining reads are already known gaps. Stop
+        // requesting ranges on outage, but keep translating available text.
+        if (!chunk) { attempted.add(index); continue }
+        // Bound repeated engine startup/response timeouts. Finish recognition
+        // first, then give the engine another chance in the recovery pass.
+        if (translate && !chunk.translated && (!chunk.cues.length || translatorFailures < 2)) {
+          publish('translating')
+          stage = 'translation'
+          const original = chunk
+          const cues = !chunk.cues.length ? [] : await deps.translate(chunk.cues, signal, async cues => {
+            signal.throwIfAborted()
+            await checkpoint({ ...original, translated: false, cues })
+            publish('translating')
           })
           signal.throwIfAborted()
-          chunk = { index, translated: true, cues }
-          stage = '保存字幕分段'
-          await deps.write(chunk)
-          signal.throwIfAborted(); chunks.set(index, chunk)
+          if (cues.length) translatorFailures = 0
+          if (cues.length !== original.cues.length) throw new Error('字幕翻译不完整')
+          chunk = { ...original, translated: cues.every(cue => !!cue.chinese?.trim()), cues }
+          await checkpoint(chunk)
         }
-        attempted.add(index); publish('ready')
+        if (chunk.audioQuality === 'partial') failures.set(index, { stage: 'incomplete', reason: '音频提取不完整' })
+        else if (translate && !chunk.translated) failures.set(index, { stage: 'translation', reason: '字幕翻译失败' })
+        else failures.delete(index)
+        attempted.add(index)
       } catch (cause) {
         if (!signal.aborted && !stopped) {
-          const interval = chunkInterval(index, duration)
-          if (cause instanceof SubtitleStreamError) {
-            // A stream-wide failure would otherwise repeat on every remaining 30-second chunk.
-            streamFailed = true
-            error = `${interval} ${cause.message}`
-            active = null
-            publish('error')
-            return
+          // Access, revision and persistence failures apply to the entire job.
+          // Never expose private paths or signed URLs from model/OS exceptions.
+          if (cause instanceof SubtitleStreamError && stopsSource(cause)) {
+            fatal = `${chunkInterval(index, duration)} ${cause.message}`
+          } else if (stage === 'read' || cause instanceof CheckpointWriteError) {
+            const operation = stage === 'read' ? stages.read : '保存字幕分段'
+            fatal = `${chunkInterval(index, duration)} ${operation}失败，请检查磁盘空间及权限`
+          } else {
+            if (cause instanceof SubtitleTranslationUnavailable) translatorFailures++
+            const audio = cause instanceof SubtitleAudioError || cause instanceof SubtitleRangeError
+            failures.set(index, { stage: audio ? 'audio' : stage, reason: audio ? cause.message : `${stages[stage]}失败` })
+            attempted.add(index)
           }
-          // Keep the first failed interval. Raw model and filesystem errors can expose private paths.
-          if (deps.allowPartialAudio && cause instanceof SubtitleAudioError) missingAudio.add(index)
-          const reason = cause instanceof SubtitleAudioError ? cause.message : `${stage}失败`
-          error ??= `${interval} ${reason}`
-          attempted.add(index); publish('error')
         }
       } finally { if (active === task) active = null }
     }
   }
   function kick(): void {
-    if (stopped || loop || next() === null) return
-    loop = run().finally(() => { loop = null; if (!stopped && next() !== null) kick() })
+    if (stopped || loop || finished) return
+    loop = run().finally(() => { loop = null; if (!stopped && !finished && next() !== null) kick() })
   }
   return {
     start(): void { stopped = false; kick() },
@@ -175,13 +247,12 @@ export function createSubtitleScheduler(duration: number, deps: Dependencies, tr
       kick()
     },
     retry(): void {
-      streamFailed = false
-      missingAudio.clear()
-      error = null
-      for (const index of attempted) {
-        const chunk = chunks.get(index)
-        if (!chunk || (translate && !chunk.translated)) attempted.delete(index)
-      }
+      if (!finished) return
+      fatal = null
+      finished = repairing = false
+      rangeFailures = translatorFailures = 0
+      for (const index of failures.keys()) attempted.delete(index)
+      failures.clear()
       kick()
     },
     stop(): Promise<void> { stopped = true; active?.controller.abort(); return loop ?? Promise.resolve() }

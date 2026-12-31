@@ -23,8 +23,12 @@ export interface SubtitleTaskView {
   recognizedSeconds: number
   translatedSeconds: number
   error: string | null
-  /** Usable result with unrecognized intervals. Resume retries only missing checkpoints. */
+  /** Usable result with missing audio, recognition or translation. */
   audioWarning?: string
+  /** Approximate cue timing does not prevent a completed result. */
+  estimatedSegments?: number
+  /** Transient work counters. Completed coverage still comes from the durations. */
+  recovery?: { checked: number; total: number; pending: number; repairing: boolean }
   outputName: string | null
   canDeleteOutput?: boolean
   skippedExisting?: boolean

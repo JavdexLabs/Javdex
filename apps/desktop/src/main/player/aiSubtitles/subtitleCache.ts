@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { PlaybackSource } from '../playbackSource'
 import { LOCAL_MODEL_ASSETS } from '../../services/localModels/runtimeManifest'
 import { SUBTITLE_CHUNK_SECONDS, type SubtitleCue } from './subtitleDocument'
+import type { SubtitleAudioQuality } from './subtitleAudioTimeline'
 
 import { atomicWrite } from '../../utils/atomicWrite'
 
@@ -14,8 +15,9 @@ const AI_SUBTITLE_TRANSLATION_VERSION = 'qwen3-1.7b-q4-llama-b11435-prompt-v1'
 const cueSchema = z.object({ start: z.number().finite().nonnegative(), end: z.number().finite().nonnegative(),
   japanese: z.string().min(1).max(1800), chinese: z.string().min(1).max(3600).optional() }).strict()
 const chunkSchema = z.object({ version: z.literal(1), index: z.number().int().nonnegative(),
+  audioQuality: z.enum(['estimated', 'partial']).optional(),
   translated: z.boolean(), translationVersion: z.string().max(128).optional(), cues: z.array(cueSchema).max(1000) }).strict()
-export interface SubtitleChunk { index: number; translated: boolean; cues: SubtitleCue[] }
+export interface SubtitleChunk { index: number; translated: boolean; cues: SubtitleCue[]; audioQuality?: SubtitleAudioQuality }
 export function subtitleCacheKey(source: PlaybackSource, audioIdentity: string, asrVersion = AI_SUBTITLE_ASR_VERSION): string {
   // Grant URLs are intentionally excluded. Local replacement and catalog/server identity invalidate caches.
   // Exact default weights keep the original cache identity across the model-store upgrade.
@@ -49,7 +51,8 @@ export function createSubtitleCache(root: string, key: string, persist = true, t
         // to this chunk. Reject only this checkpoint, leaving its neighbours intact.
         if (parsed.data.cues.some(cue => cue.end <= cue.start || !cue.japanese.trim()
           || Math.floor((cue.start + cue.end) / 2 / SUBTITLE_CHUNK_SECONDS) !== index)) return null
-        const chunk: SubtitleChunk = { index, translated: parsed.data.translated, cues: parsed.data.cues }
+        const chunk: SubtitleChunk = { index, translated: parsed.data.translated, cues: parsed.data.cues,
+          ...(parsed.data.audioQuality && { audioQuality: parsed.data.audioQuality }) }
         if (parsed.data.translationVersion !== translationIdentity) {
           chunk.translated = false; chunk.cues = chunk.cues.map(({ start, end, japanese }) => ({ start, end, japanese }))
         } else if (chunk.translated && chunk.cues.some(cue => !cue.chinese?.trim())) {

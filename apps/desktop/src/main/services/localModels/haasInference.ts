@@ -1,14 +1,15 @@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { haasSpeechRegions, haasVadOptions, readMonoPcm } from './haasAudio'
-import { createHaasWorker, type HaasSegment } from './haasWorker'
+import { haasPcmSeconds, haasSpeechRegions, haasVadOptions, readMonoPcm } from './haasAudio'
+import { createHaasWorker } from './haasWorker'
 import { LocalModelProcessFailure, runLocalModelProcess } from './processRunner'
 import type { AiRuntimePaths } from './runtimeInstaller'
 import { reserveLocalGpu, type LocalRuntimeAcceleration } from './runtimeAcceleration'
 
 interface SpeechDevice { name: string; description: string; kind: string; memory_free: number }
 type Report = LocalRuntimeAcceleration['status']
+interface HaasSegment { start: number; end: number; text: string; speechEnd?: number }
 export type RecognizeHaas = (wav: string, signal: AbortSignal) => Promise<HaasSegment[]>
 
 export function createHaasRecognizer(paths: AiRuntimePaths, run = runLocalModelProcess, startWorker = createHaasWorker) {
@@ -91,8 +92,17 @@ export function createHaasRecognizer(paths: AiRuntimePaths, run = runLocalModelP
     const transcribe = async (owner: ReturnType<typeof createHaasWorker>): Promise<HaasSegment[]> => {
       const segments: HaasSegment[] = []
       for (const { offset, audio } of regions) {
-        for (const segment of await owner.transcribe(audio, signal)) {
-          segments.push({ start: offset + segment.start, end: offset + segment.end, text: segment.text })
+        const duration = haasPcmSeconds(audio)
+        for (const { start, end, text } of await owner.transcribe(audio, signal)) {
+          if (start != null && end != null && end > start && start < duration) {
+            segments.push({ start: offset + start, end: offset + Math.min(end, duration), text })
+          } else {
+            // Retain usable anchors. Distinguish a VAD bound from a true
+            // end timestamp so adjacent untimed lines can share the region.
+            const from = start != null && start <= duration ? start : 0
+            const until = end != null && end > from ? Math.min(end, duration) : duration
+            segments.push({ start: offset + from, end: offset + from, speechEnd: offset + until, text })
+          }
         }
       }
       signal.throwIfAborted()

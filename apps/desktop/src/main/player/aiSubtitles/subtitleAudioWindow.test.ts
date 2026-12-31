@@ -4,6 +4,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
 import { readMonoPcm } from '../../services/localModels/haasAudio'
+import { LocalModelProcessFailure } from '../../services/localModels/processRunner'
 import { SubtitleStreamError, SubtitleStreamTimeout } from './strmSubtitleSource'
 import { createSubtitleAudioWindow, subtitleWav } from './subtitleAudioWindow'
 import { subtitleAudioTimeline } from './subtitleAudioTimeline'
@@ -108,20 +109,29 @@ test('timestamps handle gaps, repeated frames, backwards PTS and exclusive bound
   }
 })
 
-test('decoder recovery bounds the sum of all gaps and rejects proportionally large loss on short tracks', () => {
+test('an ASR segment crossing a large timestamp discontinuity stays on the side with most speech', () => {
+  const map = subtitleAudioTimeline('0 1/16000 32000 0\n352000 1/16000 32000 32000', Buffer.alloc(4 * 32000), 24)
+    .slice(0, 24).map!
+  assert.deepEqual(map(1, 2.25), [1, 2])
+  assert.deepEqual(map(1.75, 3), [22, 23])
+  assert.deepEqual(map(1, 3), [1, 2])
+})
+
+test('missing time is the union of holes within the requested interval, independent of PCM length', () => {
   const twoGaps = (second: number) => subtitleAudioTimeline(
     '0 1/16000 32000 0\n34000 1/16000 32000 32000\n' + second + ' 1/16000 ' + (96000 - second) + ' 64000',
     Buffer.alloc((64000 + 96000 - second) * 2), 6)
   const bounded = twoGaps(68000)
-  assert.equal(bounded.hasSmallGap(0, 6), true)
+  assert.equal(bounded.missingSeconds(0, 6), 0.25)
   assert.deepEqual(bounded.slice(0, 6).map!(5, 5.5), [5.25, 5.75])
-  assert.equal(twoGaps(68001).hasSmallGap(0, 6), false)
+  assert.equal(twoGaps(68001).missingSeconds(0, 6), 4001 / 16000)
   const drift = (gap: number) => subtitleAudioTimeline(
     `3 1/16000 32000 0\n${32003 + gap} 1/16000 ${63994 - gap} 32000`, Buffer.alloc((95994 - gap) * 2), 6)
-  assert.equal(drift(3994).hasSmallGap(0, 6), true)
-  assert.equal(drift(3995).hasSmallGap(0, 6), false)
+  assert.equal(drift(3994).missingSeconds(0, 6), 0.25)
+  assert.equal(drift(3995).missingSeconds(0, 6), 4001 / 16000)
   const short = subtitleAudioTimeline('0 1/16000 8000 0\n9600 1/16000 6400 8000', Buffer.alloc(14400 * 2), 4)
-  assert.equal(short.hasSmallGap(0, 1), false)
+  assert.equal(short.missingSeconds(0, 1), 0.1)
+  assert.equal(short.missingSeconds(0.6, 1), 0)
 })
 
 test('negative resampler PTS crossing zero preserves sample offsets without shifting the next cue', () => {
@@ -170,7 +180,7 @@ test('only the overlap counts towards coverage, even with a gap and a frame cros
   const pcm = Buffer.alloc(32000)
   const timeline = subtitleAudioTimeline('0 1/16000 8000 0\n8200 1/16000 8000 8000', pcm, 1)
   assert.equal(timeline.coverage, 1)
-  assert.equal(timeline.hasSmallGap(0, 1), true)
+  assert.equal(timeline.missingSeconds(0, 1), 200 / 16000)
   const slice = timeline.slice(0, 2)
   assert.equal(slice.pcm.length, 31600)
   assert.deepEqual(slice.map!(0.5, 1), [8200 / 16000, 1])
@@ -181,7 +191,7 @@ test('only the overlap counts towards coverage, even with a gap and a frame cros
   assert.throws(() => subtitleAudioTimeline('3 1/16000 16000 0', pcm.subarray(6), 1), /时间戳/)
 })
 
-test('a short final interval keeps irregular PCM, rejects invalid frames and never retries access errors', async t => {
+test('a short final interval keeps irregular PCM, estimates missing timing and never retries access errors', async t => {
   for (const failure of ['abort', 'limit', 'stats', 'denied', 'silent'] as const) {
     const { audio, wav } = await fixture(t, 65)
     const controller = new AbortController()
@@ -199,8 +209,11 @@ test('a short final interval keeps irregular PCM, rejects invalid frames and nev
       const { from, map } = await pending
       assert.equal(from, 57)
       assert.deepEqual(map!(10, 11), [4, 5])
+    } else if (failure === 'stats') {
+      assert.deepEqual(await pending, { from: 57, quality: 'estimated' })
+      assert.equal(readMonoPcm(await fs.readFile(wav)).length, 11 * 32000)
     } else {
-      const reason = { abort: /abort/i, limit: /仍超限/, stats: /时间戳/, denied: /HTTP 403/ }[failure]
+      const reason = { abort: /abort/i, limit: /仍超限/, denied: /HTTP 403/ }[failure]
       await assert.rejects(pending, reason)
     }
     assert.equal(attempts, 1)
@@ -260,7 +273,7 @@ test('a gap spanning the end of the first window is distinguished from a truncat
     }
     const signal = new AbortController().signal
     const first = audio.prepare('/gap.ts', 1, 0, 30, wav, signal, extract)
-    if (truncated) await assert.rejects(first, /不完整/)
+    if (truncated) assert.deepEqual(await first, { from: 0, quality: 'partial' })
     else {
       await first
       assert.equal(readMonoPcm(await fs.readFile(wav)).length, 28 * 32000)
@@ -269,6 +282,68 @@ test('a gap spanning the end of the first window is distinguished from a truncat
       assert.deepEqual(next.map!(3, 3.3), [10, 10.3])
     }
     assert.deepEqual(calls, [33, 63])
+  }
+})
+
+test('a failed optional read beyond the core cannot delete a usable excerpt', async t => {
+  const { wav } = await fixture(t, 120)
+  const audio = createSubtitleAudioWindow(120, true, { start: 0, end: 120 })
+  const pcm = Buffer.alloc(27 * 32000, 1)
+  const result = await audio.prepare('/sample', 1, 0, 30, wav, new AbortController().signal, async (_, seconds) => {
+    if (seconds > 33) {
+      await fs.writeFile(wav, Buffer.alloc(0))
+      throw new LocalModelProcessFailure('ffmpeg', 1)
+    }
+    await fs.writeFile(wav, subtitleWav(pcm))
+    return '0 1/16000 432000 0'
+  })
+  assert.deepEqual(result, { from: 0, quality: 'partial' })
+  assert.deepEqual(readMonoPcm(await fs.readFile(wav)), pcm)
+})
+
+test('an optional network read can improve a short excerpt but cannot shorten it or bypass authorization', async t => {
+  const { wav } = await fixture(t, 120)
+  const original = Buffer.alloc(27 * 32000, 1)
+  for (const fault of ['shorter', 'sameSize', 'timeout', 'denied', 'cancel', 'empty'] as const) {
+    const audio = createSubtitleAudioWindow(120, true, { start: 0, end: 120 })
+    const controller = new AbortController()
+    const result = audio.prepare('https://media.invalid/stream', 1, 0, 30, wav, controller.signal, async (_, seconds) => {
+      if (seconds === 33) {
+        await fs.writeFile(wav, subtitleWav(original))
+        return '0 1/16000 432000 0'
+      }
+      if (fault === 'sameSize') {
+        await fs.writeFile(wav, subtitleWav(Buffer.alloc(original.length, 2)))
+        return '0 1/16000 384000 0\n480000 1/16000 48000 384000'
+      }
+      await fs.writeFile(wav, subtitleWav(Buffer.alloc(fault === 'empty' ? 0 : 20 * 32000, 2)))
+      if (fault === 'denied') throw new SubtitleStreamError('403')
+      if (fault === 'timeout') throw new SubtitleStreamTimeout('timeout')
+      if (fault === 'cancel') controller.abort()
+      return fault === 'empty' ? '' : '0 1/16000 320000 0'
+    })
+    if (fault === 'denied' || fault === 'cancel') await assert.rejects(result, fault === 'denied' ? /403/ : /abort/i)
+    else {
+      assert.deepEqual(await result, { from: 0, quality: 'partial' })
+      const pcm = readMonoPcm(await fs.readFile(wav))
+      assert.equal(pcm.length, original.length, fault)
+      assert.ok(pcm.equals(original), fault)
+    }
+  }
+})
+
+test('a nonzero decoder exit or invalid WAV in an expanded window retries just the requested audio', async t => {
+  for (const fault of ['decoder', 'wav']) {
+    const { audio, wav } = await fixture(t, 600)
+    const calls: number[] = []
+    const result = await audio.prepare('/sample', 1, 0, 30, wav, new AbortController().signal, async (_, seconds) => {
+      calls.push(seconds)
+      if (seconds > 33 && fault === 'decoder') throw new LocalModelProcessFailure('ffmpeg', 1)
+      await fs.writeFile(wav, seconds > 33 ? Buffer.alloc(44) : subtitleWav(Buffer.alloc(33 * 32000)))
+      return '0 1/16000 528000 0'
+    })
+    assert.deepEqual(result, { from: 0 })
+    assert.deepEqual(calls, [303, 33])
   }
 })
 
@@ -284,7 +359,7 @@ test('bounded read-ahead can fall back once without disabling the per-chunk PCM 
   assert.deepEqual(calls, [303, 33])
 })
 
-test('a malformed read-ahead timeline gets one independently validated chunk, never unchecked PCM', async t => {
+test('bad timing on read-ahead shrinks once and estimates from a verified WAV only for the current seek', async t => {
   for (const broken of [false, true]) {
     const { audio, wav } = await fixture(t, 360)
     const calls: number[] = []
@@ -293,8 +368,115 @@ test('a malformed read-ahead timeline gets one independently validated chunk, ne
       await fs.writeFile(wav, subtitleWav(Buffer.alloc(seconds * 32000)))
       return seconds > 33 || broken ? 'bad data' : '0 1/16000 528000 0'
     })
-    if (broken) await assert.rejects(result, /时间戳/)
+    if (broken) assert.deepEqual(await result, { from: 0, quality: 'estimated' })
     else assert.deepEqual(await result, { from: 0 })
     assert.deepEqual(calls, [303, 33])
   }
+})
+
+test('persistent timing loss re-anchors each segment and resumes read-ahead only after a reliable read', async t => {
+  const { audio, wav } = await fixture(t, 600)
+  const calls: number[] = []
+  const signal = new AbortController().signal
+  for (const start of [0, 30, 60, 90]) {
+    const timing = await audio.prepare('/sample', 1, start, start + 30, wav, signal, async (_, seconds) => {
+      calls.push(seconds)
+      await fs.writeFile(wav, subtitleWav(Buffer.alloc(seconds * 32000)))
+      return start < 60 ? '' : '0 1/16000 ' + seconds * 16000 + ' 0'
+    })
+    assert.equal(timing.quality, start < 60 ? 'estimated' : undefined)
+  }
+  assert.deepEqual(calls, [303, 33, 36, 36, 306])
+})
+
+test('a stalled clock falls back to the sample rate independently at each seek and preserves track delay', async t => {
+  const { wav } = await fixture(t, 120)
+  const audio = createSubtitleAudioWindow(120, true, { start: 2, end: 120 })
+  const signal = new AbortController().signal
+  const extract = async (from: number, seconds: number) => {
+    const length = Math.min(seconds, 120 - from) - (from === 0 ? 2 : 0)
+    await fs.writeFile(wav, subtitleWav(Buffer.alloc(length * 32000)))
+    return Array.from({ length }, (_, i) => `0 1/16000 16000 ${i * 16000}`).join('\n')
+  }
+  const first = await audio.prepare('/sample', 1, 0, 30, wav, signal, extract)
+  assert.equal(first.quality, 'estimated')
+  assert.deepEqual(first.map!(1, 2), [3, 4])
+  assert.deepEqual(await audio.prepare('/sample', 1, 90, 120, wav, signal, extract), { from: 87, quality: 'estimated' })
+})
+
+test('empty or malformed WAV data is not repaired with synthetic silence', async t => {
+  const { audio, wav } = await fixture(t, 30)
+  for (const buffer of [Buffer.alloc(44), subtitleWav(Buffer.alloc(0)), subtitleWav(Buffer.alloc(3))]) {
+    await assert.rejects(audio.prepare('/sample', 1, 0, 30, wav, new AbortController().signal, async () => {
+      await fs.writeFile(wav, buffer)
+      return ''
+    }), /不完整|PCM/)
+  }
+})
+
+test('a confirmed empty interval cannot reuse the surrounding dialogue as new speech', async t => {
+  const { audio, wav } = await fixture(t, 90)
+  const signal = new AbortController().signal
+  const extract = async () => {
+    await fs.writeFile(wav, subtitleWav(Buffer.alloc(60 * 32000)))
+    return '0 1/16000 480000 0\n960000 1/16000 480000 480000'
+  }
+  await audio.prepare('/sample', 1, 0, 30, wav, signal, extract)
+  const gap = await audio.prepare('/sample', 1, 30, 60, wav, signal, extract)
+  assert.deepEqual(gap, { from: 27, empty: true })
+  const after = await audio.prepare('/sample', 1, 60, 90, wav, signal, extract)
+  assert.deepEqual(after.map!(1, 2), [4, 5])
+})
+
+test('an unsuccessful isolated seek cannot erase the audible part of a damaged stream', async t => {
+  const { wav } = await fixture(t, 60)
+  const pcm = Buffer.alloc(25 * 32000, 1)
+  const timeline = subtitleAudioTimeline('0 1/16000 400000 0', pcm, 33)
+  const audio = createSubtitleAudioWindow(60, false, undefined, () => ({
+    read: async () => ({ from: 0, through: 25, damaged: true, timeline }), close: async () => {}
+  }))
+  const timing = await audio.prepare('/sample', 1, 0, 30, wav, new AbortController().signal, async () => {
+    await fs.writeFile(wav, subtitleWav(Buffer.alloc(0)))
+    return ''
+  })
+  assert.deepEqual(timing, { from: 0, quality: 'partial' })
+  assert.deepEqual(readMonoPcm(await fs.readFile(wav)), pcm)
+})
+
+test('more optional context cannot displace a damaged read with more of the actual core', async t => {
+  const { wav } = await fixture(t, 60)
+  const pcm = Buffer.alloc(28 * 32000, 1)
+  const timeline = subtitleAudioTimeline('0 1/16000 448000 0', pcm, 33)
+  const audio = createSubtitleAudioWindow(60, false, undefined, () => ({
+    read: async () => ({ from: 0, through: 28, damaged: true, timeline }), close: async () => {}
+  }))
+  const timing = await audio.prepare('/sample', 1, 0, 30, wav, new AbortController().signal, async (_, _seconds, _limit, diagnostic) => {
+    diagnostic('Error submitting packet to decoder')
+    await fs.writeFile(wav, subtitleWav(Buffer.alloc(29 * 32000, 2)))
+    return '0 1/16000 416000 0\n480000 1/16000 48000 416000'
+  })
+  assert.deepEqual(timing, { from: 0, quality: 'partial' })
+  assert.deepEqual(readMonoPcm(await fs.readFile(wav)), pcm)
+})
+
+test('a failed continuous reader falls back to an isolated chunk, then uses bounded windows', async t => {
+  const { wav } = await fixture(t, 600)
+  const calls: number[][] = []
+  let starts = 0, stops = 0
+  const audio = createSubtitleAudioWindow(600, false, undefined, () => {
+    starts++
+    return { read: async () => { throw new Error('broken pipe') }, close: async () => { stops++ } }
+  })
+  const extract = async (from: number, seconds: number) => {
+    calls.push([from, seconds])
+    await fs.writeFile(wav, subtitleWav(Buffer.alloc(seconds * 32000)))
+    return `0 1/16000 ${seconds * 16000} 0`
+  }
+  const signal = new AbortController().signal
+  for (const start of [0, 30, 60]) await audio.prepare('/sample', 1, start, start + 30, wav, signal, extract)
+  assert.deepEqual(calls, [[0, 33], [27, 306]])
+  assert.equal(starts, 1)
+  assert.equal(stops, 1)
+  await audio.prepare('https://example.test/stream', 1, 0, 30, wav, signal, extract)
+  assert.equal(starts, 1, 'network audio must use its authorized input for each read')
 })

@@ -7,9 +7,12 @@ import type { AiRuntimePaths } from '../../services/localModels/runtimeInstaller
 import { createLocalTextInference, type LocalTextInferenceOptions } from '../../services/localModels/textInference'
 import { localSubtitleTranslationPrompt } from '../../services/localModels/localTranslation'
 import { createHaasRecognizer } from '../../services/localModels/haasInference'
-import { parseWhisperCues, subtitleCue, type SubtitleCue } from './subtitleDocument'
+import { parseWhisperCues, subtitleCues, type SubtitleCue } from './subtitleDocument'
+import { SubtitleTranslationUnavailable } from './subtitleGaps'
 import { createSubtitleAudioWindow } from './subtitleAudioWindow'
-import { SubtitleAudioError } from './subtitleAudioTimeline'
+import { subtitleAudioArgs } from './subtitleAudioDecoder'
+import { openSubtitleAudioStream } from './subtitleAudioStream'
+import { SubtitleAudioError, type SubtitleAudioQuality } from './subtitleAudioTimeline'
 import { StrmSubtitleSource, SubtitleStreamError } from './strmSubtitleSource'
 import { probeSubtitleTracks, readAudio } from './subtitleProbe'
 export { inspectSubtitleMedia } from './subtitleProbe'
@@ -37,7 +40,10 @@ export function createOfflineSubtitleInference(paths: AiRuntimePaths, workRoot: 
     return source
   }
   const model = paths.translationModelId ?? 'qwen3'
-  let audio = createSubtitleAudioWindow(options.duration, options.realtime)
+  const open = options.run || options.strmInput ? undefined : (locator: string, index: number, from: number) =>
+    openSubtitleAudioStream(paths.ffmpeg, locator, index, from)
+  let audio = createSubtitleAudioWindow(options.duration, options.realtime, undefined, open)
+  let mediaEnd = options.duration
   const translator = createLocalTextInference(paths, options)
   const threads = String(Math.max(1, Math.min(6, Math.floor(os.availableParallelism() / 2))))
   let recognitionCpuReason: string | undefined
@@ -50,11 +56,14 @@ export function createOfflineSubtitleInference(paths: AiRuntimePaths, workRoot: 
       const { tracks, duration } = await probeSubtitleTracks(run, paths, locator, signal, media(locator), options.probeKey)
       const stream = tracks.find(track => track.index === expectedIndex)
       if (!stream) throw new Error('无法匹配当前播放音轨，请重新选择音轨')
-      audio = createSubtitleAudioWindow(options.duration ?? duration, options.realtime, stream.range)
+      await audio.clear()
+      mediaEnd = options.duration ?? (Number.isFinite(duration) && duration > 0 ? duration : undefined)
+      audio = createSubtitleAudioWindow(options.duration ?? duration, options.realtime, stream.range, open)
       return { index: expectedIndex, identity: stream.identity,
         ...(source && { streamRevision: source.revision, duration }) }
     },
-    async recognize(locator: string, audioIndex: number, start: number, end: number, signal: AbortSignal): Promise<SubtitleCue[]> {
+    async recognize(locator: string, audioIndex: number, start: number, end: number, signal: AbortSignal,
+      reportQuality?: (quality: SubtitleAudioQuality) => void): Promise<SubtitleCue[]> {
       if (!Number.isInteger(audioIndex) || audioIndex < 0 || !Number.isFinite(start) || !Number.isFinite(end)
         || start < 0 || end <= start || end - start > 30) throw new Error('音频识别区间无效')
       signal.throwIfAborted()
@@ -64,25 +73,22 @@ export function createOfflineSubtitleInference(paths: AiRuntimePaths, workRoot: 
       const wav = path.join(directory, 'audio.wav'), output = path.join(directory, 'recognized')
       try {
         const timing = await audio.prepare(locator, audioIndex, start, end, wav, signal, (from, seconds, maxBytes, diagnostic) =>
-          readAudio(run, paths.ffmpeg, locator, input => ['-nostdin', '-v', 'error', '-ss', String(from), '-i', input,
-            '-t', String(seconds), '-map', `0:${audioIndex}`, '-vn', '-sn', '-dn',
-            '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le',
-            '-stats_enc_pre', 'pipe:1', '-stats_enc_pre_fmt', '{pts} {tb} {samp} {sn}',
+          readAudio(run, paths.ffmpeg, locator, input => [...subtitleAudioArgs(input, audioIndex, from, 'pipe:1', seconds),
             '-fs', String(maxBytes + 1), '-y', wav], signal, 45000, media(locator), diagnostic)
         ).catch(error => {
           signal.throwIfAborted()
           if (error instanceof SubtitleStreamError || error instanceof SubtitleAudioError) throw error
           throw new SubtitleAudioError('extract')
         })
+        if (timing.quality) reportQuality?.(timing.quality)
         if (timing.empty) return []
+        timing.mediaEnd = mediaEnd
+        const estimated = () => { if (!timing.quality) reportQuality?.('estimated') }
         const extractStart = timing.from
         if (haas) {
           const segments = await haas(wav, signal)
           options.log?.('识别原始响应', { start, end, extractStart, response: JSON.stringify(segments) })
-          return segments.flatMap(segment => {
-            const cue = subtitleCue(segment.text, segment.start, segment.end, timing, start, end)
-            return cue ? [cue] : []
-          })
+          return subtitleCues(segments, timing, start, end, estimated)
         }
         const args = ['-m', paths.kotoba, '-f', wav, '-l', 'ja', '-ojf', '-of', output,
           '-t', threads, '-mc', '0', '--vad', '--vad-model', paths.vad]
@@ -107,28 +113,45 @@ export function createOfflineSubtitleInference(paths: AiRuntimePaths, workRoot: 
         if ((await fs.stat(`${output}.json`)).size > 4 * 1024 * 1024) throw new Error('日语识别结果超限')
         const raw = await fs.readFile(`${output}.json`, 'utf8')
         options.log?.('识别原始响应', { start, end, extractStart, response: raw })
-        return parseWhisperCues(JSON.parse(raw), timing, start, end)
+        return parseWhisperCues(JSON.parse(raw), timing, start, end, estimated)
       } catch (error) {
         if (haas && signal.aborted) options.log?.('识别取消', { model: 'Haas-ja-v1.0', start, end })
         throw error
       } finally { await fs.rm(directory, { recursive: true, force: true }) }
     },
     async translate(cues: SubtitleCue[], signal: AbortSignal, updated: (cues: SubtitleCue[]) => Promise<void>): Promise<SubtitleCue[]> {
-      if (!cues.length) return []
-      await translator.ready(signal)
+      signal.throwIfAborted()
       const result = structuredClone(cues)
+      if (result.every(cue => cue.chinese)) return result
+      try { await translator.ready(signal) }
+      catch {
+        signal.throwIfAborted()
+        throw new SubtitleTranslationUnavailable()
+      }
       for (let index = 0; index < result.length; index++) {
         signal.throwIfAborted()
         if (result[index].chinese) continue
         options.log?.('翻译字幕区间', { start: result[index].start, end: result[index].end })
-        result[index].chinese = await translator.translateContent(localSubtitleTranslationPrompt(model, result[index].japanese,
-          result.slice(Math.max(0, index - 2), index).map(cue => cue.japanese)), signal, 768)
+        try {
+          const text = await translator.translateContent(localSubtitleTranslationPrompt(model, result[index].japanese,
+            result.slice(Math.max(0, index - 2), index).map(cue => cue.japanese)), signal, 768)
+          if (text.length > 3600) continue
+          result[index].chinese = text
+        } catch (cause) {
+          signal.throwIfAborted()
+          if (cause instanceof Error && (cause.name === 'TimeoutError' || cause instanceof TypeError && cause.cause)) {
+            throw new SubtitleTranslationUnavailable()
+          }
+          // Leave the source line intact. One bad response cannot suppress
+          // the rest of the dialogue or erase successful translations.
+          continue
+        }
         await updated(structuredClone(result))
       }
       return result
     },
     async close(): Promise<void> {
-      audio.clear()
+      await audio.clear()
       source?.close()
       source = undefined
       current = undefined

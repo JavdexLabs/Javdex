@@ -263,6 +263,8 @@ try {
     const content = page.getByRole('region', { name: '字幕任务内容', exact: true })
     const filterTop = (await filters.boundingBox()).y
     const firstRow = page.getByRole('region', { name: 'DEMO-001 · 山间旅程', exact: true })
+    await firstRow.getByText('已处理 121/240 段 · 待补 2 段', { exact: true }).waitFor()
+    await firstRow.getByText('双语覆盖', { exact: true }).waitFor()
     const rowTop = (await firstRow.boundingBox()).y
     assert.ok(await content.evaluate(node => { node.scrollTop = 300; return node.scrollTop > 100 }))
     assert.equal((await filters.boundingBox()).y, filterTop)
@@ -277,6 +279,7 @@ try {
     await saved.getByText('有缺段', { exact: true }).waitFor()
     await saved.getByText('98%', { exact: true }).waitFor()
     await saved.getByRole('button', { name: '补齐', exact: true }).waitFor()
+    await saved.getByText(/缺少译文，已保留原文/).waitFor()
     const markSuccess = page.getByRole('button', { name: '标为成功', exact: true })
     assert.equal(await markSuccess.count(), 1)
     assert.equal(await saved.evaluate(node => node.scrollWidth > node.clientWidth), false)
@@ -321,6 +324,8 @@ try {
     await saved.getByText('实际覆盖率', { exact: true }).waitFor()
     await saved.getByText('98%', { exact: true }).waitFor()
     await saved.getByText(/00:00:00–00:00:30/).waitFor()
+    await saved.getByText(/2 段使用估算时间/).waitFor()
+    assert.equal(await saved.evaluate(node => node.scrollWidth > node.clientWidth), false)
     await saved.getByRole('button', { name: '收起', exact: true }).click()
     assert.equal(await saved.getByText(/98%|00:00:00–00:00:30/).count(), 0)
     assert.equal(await saved.evaluate(node => node.scrollWidth > node.clientWidth), false)

@@ -1,31 +1,56 @@
 import { createHash } from 'node:crypto'
-import { runLocalModelProcess } from '../../services/localModels/processRunner'
+import { LocalModelProcessFailure, runLocalModelProcess } from '../../services/localModels/processRunner'
 import type { AiRuntimePaths } from '../../services/localModels/runtimeInstaller'
 import type { PlaybackSource } from '../playbackSource'
 import type { AudioTrackRange } from './subtitleAudioWindow'
 import { withStrmSubtitleInput } from './strmSubtitleInput'
-import { StrmSubtitleSource, streamError, SubtitleStreamTimeout } from './strmSubtitleSource'
+import { StrmSubtitleSource, streamError, SubtitleRangeError, SubtitleStreamError } from './strmSubtitleSource'
 
 // Only the loopback proxy may open external URLs. Never follow references in playlists.
 const strmInputOptions = ['-protocol_whitelist', 'http,tcp', '-format_whitelist',
   'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,asf,mpegts,mpeg,flv']
 
+// Catalog grants go directly to FFmpeg. Keep only the response code, never
+// the signed locator or the rest of the diagnostic.
+function grantFailure(text: string): SubtitleStreamError | undefined {
+  const status = /(?:HTTP error|Server returned) ([45]\d{2})\b/i.exec(text)?.[1]
+  if (!status) return
+  if (status === '408' || status === '416' || status.startsWith('5')) return new SubtitleRangeError(`视频流分段读取失败（HTTP ${status}）`)
+  if (status === '401' || status === '403') return new SubtitleStreamError(`视频流访问被拒绝（HTTP ${status}），请检查授权`)
+  return new SubtitleStreamError(`视频流请求失败（HTTP ${status}），请检查片源后重试`)
+}
+
 export async function readAudio(run: typeof runLocalModelProcess, executable: string, locator: string, args: (input: string) => string[],
   signal: AbortSignal, timeoutMs: number, source?: StrmSubtitleSource, diagnostic?: (value: string) => void): Promise<string> {
   if (!source) {
-    try { return await run(executable, args(locator), { signal, timeoutMs, diagnostic }) }
-    catch (error) {
-      // Remote catalog grants also use network windows, without the STRM proxy.
-      if (/^https?:\/\//i.test(locator)) {
-        const failure = streamError(error, signal)
-        if (failure instanceof SubtitleStreamTimeout) throw failure
-      }
+    if (!/^https?:\/\//i.test(locator)) return run(executable, args(locator), { signal, timeoutMs, diagnostic })
+    let responseError: SubtitleStreamError | undefined
+    try {
+      const output = await run(executable, args(locator), { signal, timeoutMs, diagnostic: text => {
+        responseError = grantFailure(text)
+        diagnostic?.(text)
+      } })
+      if (responseError) throw responseError
+      return output
+    } catch (error) {
+      signal.throwIfAborted()
+      if (responseError) throw responseError
+      const failure = streamError(error, signal)
+      if (failure instanceof SubtitleRangeError) throw failure
       throw error
     }
   }
   const active = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
-  const output = await withStrmSubtitleInput(source, active, input =>
-    run(executable, [...strmInputOptions, ...args(input)], { signal: active, timeoutMs, diagnostic }))
+  const output = await withStrmSubtitleInput(source, active, async input => {
+    try { return await run(executable, [...strmInputOptions, ...args(input)], { signal: active, timeoutMs, diagnostic }) }
+    catch (cause) {
+      // Preserve any upstream error reported by the proxy. A decoder exit
+      // alone says nothing about the availability of the remaining ranges.
+      if (cause instanceof LocalModelProcessFailure) return cause
+      throw cause
+    }
+  })
+  if (output instanceof LocalModelProcessFailure) throw output
   // Stop speculative loopback reads before checking weakly identified media again.
   await source.verify(active)
   return output

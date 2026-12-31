@@ -220,10 +220,10 @@ export function createAiSubtitleController(deps: Dependencies) {
           if (chunk) log.write('字幕缓存命中（未重新推理）', { index })
           return chunk
         }, write: chunk => storage.write(chunk),
-        recognize: async (start, end, signal) => {
+        recognize: async (start, end, signal, reportQuality) => {
           const renewed = await deps.resolve(source)
           signal.throwIfAborted()
-          return engine.recognize(renewed.locator, stream.index, start, end, signal)
+          return engine.recognize(renewed.locator, stream.index, start, end, signal, reportQuality)
         },
         translate: (cues, signal, updated) => engine.translate(cues, signal, updated),
         changed: value => {

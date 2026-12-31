@@ -25,6 +25,23 @@ function taskName(job: SubtitleTaskView): string {
   return job.outputName?.replace(/\.(?:zh-ja|ja)\.ai\.(?:ass|srt)$/i, '').replace(/\.(?:ass|srt)$/i, '') || `影片资源 ${job.target.resourceId}`
 }
 
+function progressLabel(job: SubtitleTaskView): string {
+  if (job.status === 'completed') return '生成完成'
+  if (job.status === 'queued') return '等待执行'
+  if (job.audioWarning || job.recovery) return job.output === 'bilingual' ? '双语覆盖' : '字幕覆盖'
+  return '生成进度'
+}
+
+function progressHint(job: SubtitleTaskView): string {
+  if (job.skippedExisting) return '已保留原字幕'
+  if (job.status === 'completed' || job.status === 'partial') return job.outputName ? '字幕文件已保存' : '可另存本次结果'
+  if (job.recovery) {
+    const { checked, total, pending, repairing } = job.recovery
+    return repairing ? `正在补齐 · 剩余 ${pending} 段` : `已处理 ${checked}/${total} 段 · 待补 ${pending} 段`
+  }
+  return job.output === 'bilingual' ? `已译 ${playbackTime(job.translatedSeconds)}` : `已识别 ${playbackTime(job.recognizedSeconds)}`
+}
+
 export default function SubtitleTaskRow({ job, busy, error, execute }: {
   job: SubtitleTaskView; busy: boolean; error?: string
   execute(command: SubtitleTaskCommand): Promise<boolean>
@@ -68,9 +85,9 @@ export default function SubtitleTaskRow({ job, busy, error, execute }: {
         </div>
       </div>
       <div className={styles.progressColumn}>
-        <div className={styles.progressLabel}><span>{job.status === 'completed' ? '生成完成' : job.audioWarning ? '字幕覆盖' : job.status === 'queued' ? '等待执行' : '生成进度'}</span><span>{progress == null ? '—' : `${progress}%`}</span></div>
+        <div className={styles.progressLabel}><span>{progressLabel(job)}</span><span>{progress == null ? '—' : `${progress}%`}</span></div>
         {progress != null && <progress className={styles.progress} max={100} value={progress} aria-label={`${name}生成进度`} />}
-        <p className={styles.progressHint}>{job.skippedExisting ? '已保留原字幕' : replaced ? '可另存本次结果' : saved ? '字幕文件已保存' : job.output === 'bilingual' ? `已译 ${playbackTime(job.translatedSeconds)}` : `已识别 ${playbackTime(job.recognizedSeconds)}`}</p>
+        <p className={styles.progressHint}>{progressHint(job)}</p>
       </div>
       <span className={styles.status} data-tone={statusTone}>
         {attention ? <CircleAlert size={13} /> : job.status === 'completed' ? <Check size={13} /> : <span className={styles.dot} />}{job.skippedExisting ? '已跳过' : conflict ? '待确认' : replaced ? '已替换' : accepted ? '已完成' : labels[job.status]}
@@ -132,6 +149,7 @@ export default function SubtitleTaskRow({ job, busy, error, execute }: {
         {coverage != null && <div><dt>实际覆盖率</dt><dd>{coverage}%</dd></div>}
         {job.status === 'queued' && <div><dt>排队说明</dt><dd>等待前面的任务，或等待其他影片播放结束。</dd></div>}
         {job.audioWarning && <div><dt>缺失片段</dt><dd>{job.audioWarning}</dd></div>}
+        {!!job.estimatedSegments && <div><dt>时间轴</dt><dd>有 {job.estimatedSegments} 段使用估算时间，字幕可能有偏移。</dd></div>}
         {(error || job.error) && <div><dt>问题详情</dt><dd className={styles.error}>{error || job.error}</dd></div>}
       </dl>
     </div>}

@@ -23,7 +23,7 @@ for (const [backend, deviceName, description] of [
   await fs.writeFile(wav, bytes); await fs.writeFile(model, 'fixture')
 
   const events: string[] = []
-  let silence = false, probes = 0
+  let silence = false, probes = 0, badClock = false
   const recognizer = createHaasRecognizer({ ...createAiRuntimeInstaller(root).paths(),
     haas: { executable: '/speech', backend, loaderDirectory: backend === 'vulkan' ? '/vulkan' : undefined, model, vad: '/vad', version: 'test' },
     acceleration: { policy: { mode: 'auto' }, devices: [], runtimes: {} }
@@ -49,6 +49,7 @@ for (const [backend, deviceName, description] of [
       async transcribe(audio) {
         assert.equal(audio.length, 51200)
         if (device !== 'CPU') throw new LocalModelProcessFailure('speech', 1, true)
+        if (badClock) return [{ text: '一' }, { start: 0.2, end: 0.1, text: '二' }, { start: 0.5, end: 0.8, text: '三' }]
         return [{ start: 0.25, end: 0.75, text: '日本語' }]
       }
     }
@@ -62,6 +63,11 @@ for (const [backend, deviceName, description] of [
   const expected = [{ start: 1.25, end: 1.75, text: '日本語' }]
   assert.deepEqual(await recognizer.recognize(wav, signal), expected)
   assert.deepEqual(await recognizer.recognize(wav, signal), expected)
+  badClock = true
+  assert.deepEqual(await recognizer.recognize(wav, signal), [
+    { start: 1, end: 1, speechEnd: 2.6, text: '一' }, { start: 1.2, end: 1.2, speechEnd: 2.6, text: '二' },
+    { start: 1.5, end: 1.8, text: '三' }
+  ])
   assert.deepEqual(events, backend === 'cpu' ? ['start CPU'] : [`start ${deviceName}`, `close ${deviceName}`, 'start CPU'])
   assert.equal(probes, backend === 'cpu' ? 0 : 1)
 })

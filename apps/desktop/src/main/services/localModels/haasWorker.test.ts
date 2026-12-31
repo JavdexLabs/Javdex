@@ -45,6 +45,34 @@ test('Haas worker drains a cancelled request and reuses the child for the next a
   assert.deepEqual(await next, segments)
 })
 
+test('a completed Haas response keeps text despite a bad clock and leaves the worker ready', async t => {
+  const f = fixture()
+  t.after(() => f.worker.close())
+  f.ready()
+  const result = f.worker.transcribe(Buffer.alloc(32000), new AbortController().signal)
+  await turn()
+  f.reply({ type: 'end', id: '1', stop: 'complete', segments: [
+    { text: '一', start: -1, end: '0.2' }, { text: '二', start: 0.4 }, { text: '三', start: 0.6, end: 0.9 }
+  ] })
+  assert.deepEqual(await result, [
+    { text: '一', start: undefined, end: undefined }, { text: '二', start: 0.4, end: undefined },
+    { text: '三', start: 0.6, end: 0.9 }
+  ])
+  assert.ok(f.worker.usable)
+})
+
+test('a truncated or malformed response cannot certify silent audio', async t => {
+  for (const message of [{ stop: 'cancelled', segments: [] }, { stop: 'complete', segments: [{ start: 0 }] }]) {
+    const f = fixture()
+    t.after(() => f.worker.close())
+    f.ready()
+    const result = assert.rejects(f.worker.transcribe(Buffer.alloc(32000), new AbortController().signal), /识别结果无效/)
+    await turn()
+    f.reply({ type: 'end', id: '1', ...message })
+    await result
+  }
+})
+
 test('Haas worker can outlive cancellation while the model is loading', async t => {
   const f = fixture()
   t.after(() => f.worker.close())

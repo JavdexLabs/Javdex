@@ -1,3 +1,5 @@
+import { SUBTITLE_CONTEXT_SECONDS } from './subtitleDocument'
+
 export class SubtitleAudioError extends Error {
   constructor(readonly reason: 'extract' | 'incomplete' | 'limit' | 'timeline') {
     super({
@@ -10,17 +12,31 @@ export class SubtitleAudioError extends Error {
 }
 
 type MapInterval = (start: number, end: number) => [number, number]
+export type SubtitleAudioQuality = 'estimated' | 'partial'
 export interface SubtitleAudioTiming {
   from: number
+  mediaEnd?: number
   map?: MapInterval
   empty?: boolean
+  quality?: SubtitleAudioQuality
 }
 
-const rate = 16000
+export const subtitleSampleRate = 16000
+const rate = subtitleSampleRate
 export const maxSubtitlePcmBytes = 60 * rate * 2
-type Frame = { offset: number; until: number; pts: number }
+export type AudioFrame = { offset: number; until: number; pts: number }
 
-function intervalMap(frames: Frame[], samples: number): MapInterval {
+export function parseAudioFrame(line: string, offset: number): AudioFrame {
+  const match = /^(-?\d+) 1\/16000 (\d+) (\d+)$/.exec(line)
+  if (!match) throw new SubtitleAudioError('timeline')
+  const pts = Number(match[1]), size = Number(match[2])
+  if (!Number.isSafeInteger(pts) || !Number.isSafeInteger(size) || size <= 0 || Number(match[3]) !== offset) {
+    throw new SubtitleAudioError('timeline')
+  }
+  return { offset, until: offset + size, pts }
+}
+
+function intervalMap(frames: AudioFrame[], samples: number): MapInterval {
   return (start, end) => {
     const first = Math.max(0, Math.round(start * rate)), last = Math.min(samples, Math.round(end * rate))
     let low = 0, high = frames.length
@@ -30,37 +46,51 @@ function intervalMap(frames: Frame[], samples: number): MapInterval {
       else high = mid
     }
     // The exclusive end belongs to the last audible sample, not the next frame.
-    let from = Infinity, to = -Infinity
+    let from = Infinity, to = -Infinity, length = 0
+    let best: { from: number; to: number; length: number } | undefined
     for (let i = low; i < frames.length && frames[i].offset < last; i++) {
       const frame = frames[i]
-      from = Math.min(from, frame.pts + Math.max(first - frame.offset, 0))
-      to = Math.max(to, frame.pts + Math.min(last, frame.until) - frame.offset)
+      const left = frame.pts + Math.max(first - frame.offset, 0)
+      const right = frame.pts + Math.min(last, frame.until) - frame.offset
+      // ASR sees adjacent PCM even across discontinuities. Anchor a cue to
+      // the side with more speech instead of displaying it across a long hole.
+      if (length && Math.max(left - to, from - right) > SUBTITLE_CONTEXT_SECONDS * rate) {
+        if (!best || length > best.length) best = { from, to, length }
+        from = Infinity; to = -Infinity; length = 0
+      }
+      from = Math.min(from, left)
+      to = Math.max(to, right)
+      length += right - left
     }
+    if (best && best.length >= length) return [best.from / rate, best.to / rate]
     return from < to ? [from / rate, to / rate] : [0, 0]
   }
 }
 
-// FFmpeg's {sn} counts decoded samples, whereas {pts} is relative to the seek.
-// Coalesce adjacent runs so ordinary linear windows need just one slice and no map.
 export function subtitleAudioTimeline(stats: string, pcm: Buffer, seconds: number) {
-  const limit = Math.round(seconds * rate)
-  const frames: Frame[] = []
+  const frames: AudioFrame[] = []
   let next = 0
   if (stats.length > 512 * 1024 * Math.max(1, seconds / 60)) throw new SubtitleAudioError('limit')
   for (const line of stats.trim().split(/\r?\n/)) {
     if (!line && !pcm.length) continue
-    const match = /^(-?\d+) 1\/16000 (\d+) (\d+)$/.exec(line)
-    if (!match) throw new SubtitleAudioError('timeline')
-    const pts = Number(match[1]), size = Number(match[2]), offset = Number(match[3])
-    if (offset !== next || size <= 0 || next + size > pcm.length / 2) {
-      throw new SubtitleAudioError('timeline')
-    }
-    next += size
-    const previous = frames.at(-1)
-    if (previous && previous.pts + previous.until - previous.offset === pts) previous.until = next
-    else frames.push({ offset, until: next, pts })
+    const frame = parseAudioFrame(line, next)
+    frames.push(frame)
+    next = frame.until
   }
   if (next * 2 !== pcm.length) throw new SubtitleAudioError('timeline')
+  return timelineFromFrames(frames, pcm, seconds)
+}
+
+// {sn} counts samples in decode order. {pts} is presentation time relative to
+// the seek. Compare to the start of the run so rounding cannot accumulate drift.
+export function timelineFromFrames(input: AudioFrame[], pcm: Buffer, seconds: number) {
+  const limit = Math.round(seconds * rate)
+  const frames: AudioFrame[] = []
+  for (const frame of input) {
+    const previous = frames.at(-1)
+    if (previous && Math.abs(previous.pts + previous.until - previous.offset - frame.pts) <= 1) previous.until = frame.until
+    else frames.push({ ...frame })
+  }
 
   // -t limits decoded duration, not necessarily the end PTS. Check each
   // continuous run after merging so splitting a boundary frame cannot change
@@ -75,23 +105,21 @@ export function subtitleAudioTimeline(stats: string, pcm: Buffer, seconds: numbe
   return {
     byteLength: pcm.length,
     coverage: coverage / rate,
-    // Recovery still requires an interior gap with audio on both sides. Count
-    // any clock offset at the edges against the same budget as the lost packets.
-    hasSmallGap(start: number, end: number): boolean {
-      if (frames.length < 2) return false
-      let missing = Math.max(0, frames[0].pts - Math.round(start * rate)) + Math.max(0, Math.round(end * rate) - coverage)
-      for (let i = 1; i < frames.length; i++) {
-        const previous = frames[i - 1]
-        const gap = frames[i].pts - (previous.pts + previous.until - previous.offset)
-        if (gap <= 0) return false
-        missing += gap
+    // Measure only the requested core. Overlaps cannot compensate for a hole,
+    // nor does a broken packet in the optional context invalidate the core.
+    missingSeconds(start: number, end: number): number {
+      let cursor = Math.round(start * rate), missing = 0
+      const last = Math.round(end * rate)
+      for (const frame of [...frames].sort((a, b) => a.pts - b.pts)) {
+        if (cursor >= last || frame.pts >= last) break
+        missing += Math.max(0, frame.pts - cursor)
+        cursor = Math.max(cursor, frame.pts + frame.until - frame.offset)
       }
-      // At most 250 ms in total, and never more than 5% of a short clip.
-      return missing <= rate / 4 && missing <= (end - start) * rate * 0.05
+      return (missing + Math.max(0, last - cursor)) / rate
     },
     slice(start: number, end: number): { pcm: Buffer; map?: MapInterval } {
       const first = Math.round(start * rate), last = Math.min(limit, Math.round(end * rate))
-      const parts: Buffer[] = [], selected: Frame[] = []
+      const parts: Buffer[] = [], selected: AudioFrame[] = []
       let samples = 0, rangeStart = 0, rangeEnd = 0
       for (const frame of frames) {
         // Select by presentation time, preserving decode order even across backwards jumps.

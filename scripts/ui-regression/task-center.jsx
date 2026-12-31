@@ -75,11 +75,12 @@ let tasks = [
 ].map(task => ({ ...task, target: { libraryId: 1, videoId: 2, resourceId: 3 }, audioIndex: 0, output: 'bilingual', outputName: null }))
 const subtitleScene = params.get('scene') === 'subtitles'
 if (subtitleScene) tasks = [
-  { id: 'running', title: 'DEMO-001 · 山间旅程', status: 'running', duration: 7200, recognizedSeconds: 3600, translatedSeconds: 3024 },
+  { id: 'running', title: 'DEMO-001 · 山间旅程', status: 'running', duration: 7200, recognizedSeconds: 3600, translatedSeconds: 3024,
+    recovery: { checked: 121, total: 240, pending: 2, repairing: false } },
   { id: 'failed', title: '影片播放', status: 'failed', duration: 11594, recognizedSeconds: 10124, translatedSeconds: 10124, outputName: 'DEMO-059.zh-ja.ai.ass', error: '所选影片资源不存在或不属于当前媒体库，请刷新资料后重试。原有生成进度已保留，可在恢复资源后继续处理。' },
   { id: 'paused', title: '影片播放', status: 'paused', duration: 6646, recognizedSeconds: 1200, translatedSeconds: 1200, outputName: 'DEMO-004.zh-ja.ai.ass' },
   { id: 'partial', title: '影片播放', status: 'partial', duration: 1832, recognizedSeconds: 1802, translatedSeconds: 1802, outputName: 'DEMO-071.zh-ja.ai.ass',
-    audioWarning: '有 1 段音频未能提取（00:00:00–00:00:30），其余字幕可用。' },
+    estimatedSegments: 2, audioWarning: '1 段缺少译文，已保留原文（00:00:00–00:00:30）。' },
   { id: 'queued', title: 'DEMO-002 · 海岸漫步', status: 'queued', duration: 5400, recognizedSeconds: 0, translatedSeconds: 0 },
   { id: 'save', title: 'DEMO-003 · 森林清晨', status: 'awaiting-save', duration: 6030, recognizedSeconds: 6030, translatedSeconds: 6030,
     outputName: 'DEMO-003.zh-ja.ai.ass', saveConflict: { name: 'DEMO-003.zh-ja.ai.ass', revision: 'a'.repeat(64) }, error: null },

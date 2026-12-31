@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer, type RequestListener } from 'node:http'
 import { test, type TestContext } from 'node:test'
-import { StrmSubtitleSource, streamError } from './strmSubtitleSource'
+import { StrmSubtitleSource, streamError, SubtitleRangeError, SubtitleStreamError } from './strmSubtitleSource'
 import { withStrmSubtitleInput } from './strmSubtitleInput'
+import { readAudio } from './subtitleProbe'
+import { LocalModelProcessFailure } from '../../services/localModels/processRunner'
 
 async function fixture(t: TestContext, handler: RequestListener) {
   const server = createServer(handler)
@@ -139,6 +141,46 @@ test('a failed upstream range rejects even when the decoder accepts a partial fi
     assert.equal(response.status, 502)
     return 'partial'
   }), /403/)
+})
+
+test('catalog grant errors keep HTTP status and retry scope without disclosing the URL', async () => {
+  const locator = 'https://server.invalid/grant?key=secret'
+  for (const status of [401, 403, 408, 416, 429, 503]) {
+    await assert.rejects(readAudio(async (_executable, _args, options) => {
+      options?.diagnostic?.(`[http @ xxx] HTTP error ${status} for ${locator}`)
+      if (status !== 429) throw new LocalModelProcessFailure('ffmpeg', 1)
+      return 'truncated'
+    }, 'ffmpeg', locator, input => [input], new AbortController().signal, 1000), error => {
+      assert.ok(error instanceof SubtitleStreamError)
+      assert.equal(error instanceof SubtitleRangeError, status === 408 || status === 416 || status === 503)
+      assert.match(error.message, new RegExp(String(status)))
+      assert.doesNotMatch(error.message, /server\.invalid|secret/)
+      return true
+    })
+  }
+})
+
+test('separate transient ranges from decoder exits and permanent authorization failures', async t => {
+  let status = 503
+  const source = await fixture(t, (req, res) => {
+    if (req.headers.range === 'bytes=1-1') res.writeHead(206, { etag: '"fixture"', 'content-range': 'bytes 1-1/10' }).end('a')
+    else res.writeHead(status).end()
+  })
+  const decoderFailure = new LocalModelProcessFailure('ffmpeg', 1)
+  const read = (request: boolean) => readAudio(async (_exe, args) => {
+    if (request) {
+      const response = await fetch(args.at(-1)!, { headers: { range: 'bytes=3-5' } })
+      assert.equal(response.status, 502)
+    }
+    throw decoderFailure
+  }, '/ffmpeg', 'unused', input => [input], signal, 45000, source)
+  await assert.rejects(read(true), SubtitleRangeError)
+  status = 408
+  await assert.rejects(read(true), (error: Error) => /408/.test(error.message) && error instanceof SubtitleRangeError)
+  await assert.rejects(read(false), error => error === decoderFailure)
+  assert.ok(streamError({ code: 'ECONNRESET' }, signal) instanceof SubtitleRangeError)
+  status = 403
+  await assert.rejects(read(true), (error: Error) => /403/.test(error.message) && !(error instanceof SubtitleRangeError))
 })
 
 test('the byte budget evicts old data while retaining the stream header and tail', async t => {

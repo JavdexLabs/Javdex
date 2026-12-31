@@ -2,16 +2,18 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { appendLocalModelDiagnostic, gpuDiagnosticFailure, gpuLoaderFailure, LocalModelProcessFailure,
   localModelProcessEnvironment, stopLocalModelProcess } from './processRunner'
 
-export interface HaasSegment { start: number; end: number; text: string }
+interface HaasSegment { start?: number; end?: number; text: string }
 
 function parseSegments(value: { stop?: unknown; segments?: unknown }): HaasSegment[] {
   const segments = value.segments
   if (value.stop !== 'complete' || !Array.isArray(segments) || segments.length > 1000
-    || segments.some(segment => typeof segment?.text !== 'string' || !Number.isFinite(segment.start)
-      || !Number.isFinite(segment.end) || segment.start < 0 || segment.end < segment.start)) {
-    throw new Error('Haas 语音识别结果或时间戳无效')
+    || segments.some(segment => typeof segment?.text !== 'string')) {
+    throw new Error('Haas 语音识别结果无效')
   }
-  return segments
+  // A completed transcript can outlive a bad clock. Leave absent offsets
+  // unset so the owner can bound the text by the actual speech region.
+  const time = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+  return segments.map(({ text, start, end }) => ({ text, start: time(start), end: time(end) }))
 }
 
 const maxLineLength = 4 * 1024 * 1024

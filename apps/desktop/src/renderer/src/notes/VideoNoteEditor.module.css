@@ -1,4 +1,5 @@
 .form {
+  container: note-editor / inline-size;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   width: 100%;
@@ -55,6 +56,7 @@
   color: var(--text-secondary);
 }
 
+.toolbar,
 .row,
 .actions,
 .draft {
@@ -65,11 +67,25 @@
   color: var(--text-secondary);
 }
 
+.toolbar {
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.toolbar > span {
+  margin-right: var(--form-label-gap);
+}
+
+.toolbar > :last-child {
+  margin-left: auto;
+}
+
 .row {
   justify-content: space-between;
 }
 
 .actions {
+  flex-wrap: wrap;
   justify-content: flex-end;
   margin-top: var(--form-field-gap);
   border-top: 1px solid var(--border-subtle);
@@ -79,6 +95,21 @@
 .draft {
   gap: 4px;
   margin-right: auto;
+}
+
+@container note-editor (width < 420px) {
+  .actions {
+    gap: calc(var(--form-label-gap) / 2);
+  }
+
+  .actions > [data-ui='button'] {
+    padding-inline: var(--form-label-gap);
+    font-size: inherit;
+  }
+
+  .draft {
+    gap: 0;
+  }
 }
 
 .error {
@@ -154,7 +185,7 @@
 
 .writing {
   display: flex;
-  flex: 1 0 136px;
+  flex: 1 0 calc(6 * var(--control-h-md));
   flex-direction: column;
   min-height: 0;
   gap: var(--form-label-gap);
@@ -201,4 +232,22 @@
 
 .latest > span:empty {
   display: none;
+}
+
+.related {
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.related > summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.related > strong {
+  display: block;
+  margin-top: var(--form-label-gap);
+  color: var(--text-primary);
 }

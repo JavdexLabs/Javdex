@@ -1,5 +1,6 @@
 {
   "include": [
+    "apps/desktop/src/noteMarkdown.ts",
     "apps/desktop/src/renderer/src/**/*",
     "apps/desktop/src/renderer/src/**/*.tsx",
     "packages/contracts/src/**/*",

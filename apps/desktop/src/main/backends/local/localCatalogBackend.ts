@@ -1,6 +1,8 @@
+import { recoverCatalogImages } from '@library/catalog/catalogImageRecovery'
+import { completeCatalogUploadFromBuffer, createCatalogUpload } from '@library/catalog/catalogUploads'
 import { videoNoteTransfer } from '@library/catalog/videoNoteTransfer'
 import { videoNoteService } from '@library/catalog/videoNoteService'
-import { shiftCatalogNotes, importCatalogNotes, bulkCatalogNotes, createCatalogNote, moveCatalogNote, purgeCatalogNote, updateCatalogNote } from '@library/catalog/catalogVideoNotes'
+import { changeCatalogClipPlaylist, shiftCatalogNotes, importCatalogNotes, bulkCatalogNotes, createCatalogNote, moveCatalogNote, purgeCatalogNote, updateCatalogNote } from '@library/catalog/catalogVideoNotes'
 import { fillMissingResourceQuality, organizeVideo } from '@library/catalog/playbackOrganization'
 import { createLocalBackup } from './localBackup'
 import { applyDesktopManagedDraft, findReadyDesktopManagedDraft, discardDesktopManagedDraft } from '../../services/agentMetadata/desktopDraftStore'
@@ -246,7 +248,8 @@ export function createLocalCatalogBackend(
   if (dependencies.identity.mode !== 'local') {
     throw new Error('LocalCatalogBackend requires a local catalog identity')
   }
-  ensureCatalogIdentity({ catalogId: dependencies.identity.catalogId })
+  const uploadIdentity = ensureCatalogIdentity({ catalogId: dependencies.identity.catalogId })
+  recoverCatalogImages()
   const queries = dependencies.queries ?? createVideoQueryService()
   const videos = dependencies.videos ?? videoMaintenanceService
   const writes = createCatalogVideoCommands(videos)
@@ -1158,6 +1161,11 @@ export function createLocalCatalogBackend(
       exportNotes: async input => videoNoteTransfer.exportNotes(input),
       previewImport: async input => videoNoteTransfer.previewImport(input),
       importNotes: async (input, ctx) => importCatalogNotes(input, { ...ctx, writerEpoch: 0 }).data,
+      playlists: async input => videoNoteService.playlists(input),
+      changePlaylist: async (input, ctx) => changeCatalogClipPlaylist(input, { ...ctx, writerEpoch: 0 }).data,
+      queue: async input => videoNoteService.queue(input),
+      source: async input => videoNoteService.source(input),
+      storage: async () => videoNoteService.storage(),
       bulk: async (input, ctx) => bulkCatalogNotes(input, { ...ctx, writerEpoch: 0 }).data,
       previewRemoval: async input => videoNoteService.previewRemoval(input),
       get: async input => videoNoteService.get(input.id),
@@ -1389,8 +1397,18 @@ export function createLocalCatalogBackend(
       }
     },
     assets: {
-      ...unsupportedSlice(['createUpload', 'inspectUpload', 'putUpload', 'grantPlayback', 'inspectSubtitles', 'readSubtitle', 'publishSubtitle',
+      ...unsupportedSlice(['inspectUpload', 'grantPlayback', 'inspectSubtitles', 'readSubtitle', 'publishSubtitle',
         'listSubtitleFiles', 'readSubtitleFile', 'attachSubtitleFile', 'deleteSubtitleFile']),
+      async createUpload(input) {
+        if (input.purpose !== 'noteScreenshot' || input.contentType !== 'image/jpeg') {
+          throw structuredError('INVALID_INPUT', '请选择播放器截取的 JPEG 画面')
+        }
+        return createCatalogUpload({ ...uploadIdentity, purpose: input.purpose, contentType: input.contentType })
+      },
+      async putUpload({ uploadId, body, contentType }) {
+        if (contentType !== 'image/jpeg') throw structuredError('INVALID_INPUT', '请使用 JPEG 截图')
+        return completeCatalogUploadFromBuffer(uploadId, body, { ...uploadIdentity, contentType })
+      },
       async readImage(input, ctx) {
         return mediaAssetStore.readForServeAsync(input.relPath, ctx?.signal, input.size)
       }

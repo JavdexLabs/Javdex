@@ -155,7 +155,7 @@ export default function PlaybackPanel(): JSX.Element | null {
       const volumeKey = key === 'ArrowUp' || key === 'ArrowDown'
       const letter = key.toLowerCase()
       const resetView = letter === 'r' && vrEnabled && !event.repeat && !event.shiftKey
-      const noteShortcut = ['n', 'i', 'o'].includes(letter) && !event.repeat && !event.shiftKey
+      const noteShortcut = ['n', 'i', 'o', 's'].includes(letter) && !event.repeat && !event.shiftKey
       if (!noteShortcut && !seek && !volumeKey && key !== ' ' && letter !== 'm' && letter !== 'f' && !resetView) return
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.metaKey || event.ctrlKey || event.altKey
         || !document.hasFocus() || event.repeat && (key === ' ' || letter === 'm' || letter === 'f')) return
@@ -382,7 +382,7 @@ export default function PlaybackPanel(): JSX.Element | null {
   const volume = volumeDraft ?? state.volume
   const clip = state.clip
   const displayedRange = notes.selection ?? clip
-  const clampSeek = (value: number) => clip ? Math.max(clip.startMs / 1000, Math.min(value, clip.endMs / 1000)) : value
+  const clampSeek = (value: number) => clip ? Math.max(clip.point ? 0 : clip.startMs / 1000, Math.min(value, clip.endMs / 1000)) : value
   const position = clampSeek(seekDraft ?? state.position ?? 0)
   const playbackTitle = (videoTitle?.sessionId === state.sessionId && videoTitle.label) || state.title
   const rangeFill = (value: number, max: number): CSSProperties => ({ '--playback-fill': `${Math.max(0, Math.min(100, value / Math.max(1, max) * 100))}%` } as CSSProperties)

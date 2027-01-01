@@ -1,3 +1,9 @@
+import { screenshotOrigin } from '@shared/videoNotes'
+import sharp from 'sharp'
+import { recoverCatalogImages } from './catalogImageRecovery'
+import { mediaAssetStore } from '@library/mediaAssetStore'
+import { completeCatalogUploadFromBuffer, createCatalogUpload, sha256Buffer } from './catalogUploads'
+import { createCatalogNote } from './catalogVideoNotes'
 import { closeDatabase, initDatabaseAtPath } from '@library/db/database'
 import { videoNoteService as notes } from './videoNoteService'
 import assert from 'node:assert/strict'
@@ -15,7 +21,7 @@ import {
   readEditionRecognition, readOriginalRecognition, setRecognitionOverrides
 } from '@library/db/editionRecognitionSettings'
 import { sha256File, unpackBackupArchive, packBackupArchive } from './catalogBackupArchive'
-import { BACKUP_CHUNK_BYTES, type BackupJob } from '@shared/protocol/backup'
+import { BACKUP_CHUNK_BYTES, BACKUP_MAX_BYTES, type BackupJob } from '@shared/protocol/backup'
 import { authenticateWriter, issueOneTimeToken, claimWriter } from './catalogWriter'
 import { configureLibraryHost } from '@library/runtime/host'
 import { encryptPlain, isEncryptedBlob, resetAssetKeyCacheForTests } from '@library/assetCrypto'
@@ -69,9 +75,11 @@ function fixture(mode: 'local' | 'remote' = 'local') {
   return { host, db, dir, request }
 }
 async function wait(f: ReturnType<typeof fixture>, id: string, phase: BackupJob['phase']): Promise<BackupJob> {
-  for (let n = 0; n < 500; n++) {
+  const polls = process.env.JAVDEX_NOTE_BULK === '1' ? 30_000 : 500
+  for (let n = 0; n < polls; n++) {
     const job = f.request({ action: 'status', id })
     if (job.phase === phase) return job
+    if (job.phase === 'completed') throw new Error('Expected ' + phase + ' but the job completed')
     if (job.phase === 'failed' || job.phase === 'recoveryRequired') throw new Error(job.error)
     await new Promise(resolve => setTimeout(resolve, 10))
   }
@@ -106,7 +114,16 @@ async function historicalBackup(source: ReturnType<typeof fixture>, version: num
         for (const row of added.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>) db.exec(`DROP TABLE ${row.name}`)
       } finally { added.close() }
     }
-    if (version < 27) db.exec(`DROP TRIGGER video_note_review_position;
+    if (version < 27) db.exec(`DROP TRIGGER video_note_source_added;
+      DROP TRIGGER video_note_source_changed;
+      DROP TABLE video_note_sources;
+      DROP TABLE video_note_detached_sources;
+      DROP TABLE video_note_review_offsets;
+      DROP TABLE video_note_screenshots;
+      DROP TABLE video_note_storage_history;
+      DROP TABLE clip_playlist_notes;
+      DROP TABLE clip_playlists;
+      DROP TRIGGER video_note_review_position;
       DROP TRIGGER video_note_detach_clip;
       DROP TRIGGER video_note_detach_film;
       DROP TABLE video_note_tag;
@@ -259,6 +276,22 @@ test('older format-1 backups upgrade isolated copies through existing migrations
     assert.equal(source.db.pragma('user_version', { simple: true }), CURRENT_SCHEMA_VERSION)
   })
 })
+
+test('a same-version backup with incomplete notes reports a schema mismatch before reading its images', async () => {
+  const source = fixture()
+  const target = fixture('remote')
+  target.host.appVersion = '0.10.2'
+  const file = await historicalBackup(source, CURRENT_SCHEMA_VERSION, db => db.exec('DROP TABLE video_note_screenshots'))
+  const checksum = sha256File(file)
+  const identity = readCatalogIdentity(target.db)
+  target.db.prepare('INSERT INTO playlists(name) VALUES (?)').run('保留清单')
+
+  await assert.rejects(() => received(target, file), /备份数据库结构与当前版本不一致/)
+  assert.equal(sha256File(file), checksum)
+  assert.deepEqual(readCatalogIdentity(target.db), identity)
+  assert.ok(target.db.prepare('SELECT 1 FROM playlists WHERE name=?').get('保留清单'))
+})
+
 
 test('incompatible or inconsistent old backups fail before changing the target', async t => {
   const cases: Array<{ name: string; edit: (db: Database.Database, manifest: Record<string, unknown>) => void; error: RegExp }> = [
@@ -815,4 +848,284 @@ test('film notes, favorite disc ranges and trash round trip through server and d
     assert.deepEqual(restored.list({ section: 'trash' }).items, [removed])
     closeDatabase()
   }
+})
+
+test('smart rules and frozen clip order round trip through server and desktop backups', async () => {
+  const source = fixture()
+  const server = fixture('remote')
+  const desktop = fixture()
+  const { videoId, fileId } = insertTestVideoWithFile(source.db, {
+    code: 'ROUND-002', filePath: 'https://example.test/train.mp4'
+  })
+  source.db.prepare("UPDATE video_resources SET kind='direct', source_identity=NULL WHERE id=?").run(fileId)
+  const service = openNotes(source)
+  const disc = { videoId, resourceId: fileId, startMs: 0, tags: ['转场'] }
+  const first = service.create({ ...disc, endMs: 100 })
+  const last = service.create({ ...disc, endMs: 300 })
+  const smart = service.changePlaylist({ action: 'create', name: '长镜头', rule: { tags: ['转场'], sort: 'duration' } })
+  const manual = service.changePlaylist({ action: 'copy', playlist: smart, name: '定稿', snapshot: true })
+  const middle = service.create({ ...disc, endMs: 200 })
+  closeDatabase()
+
+  for (const [from, to] of [[source, server], [server, desktop]]) {
+    const { file } = await exported(from)
+    const id = await received(to, file)
+    const preview = to.request({ action: 'preview', id, mappings: [] }).preview!
+    to.request({ action: 'restore', id, digest: preview.digest })
+    await wait(to, id, 'completed')
+    const restored = openNotes(to)
+    const order = (playlistId: string) => restored.list({ playlistId }).items.map(item => item.id)
+    assert.deepEqual(order(smart.id), [last.id, middle.id, first.id])
+    assert.deepEqual(order(manual.id), [last.id, first.id])
+    closeDatabase()
+  }
+})
+
+async function savedScreenshot(encrypted: boolean) {
+  const source = fixture()
+  resetAssetKeyCacheForTests()
+  configureLibraryHost({ userDataPath: () => source.dir, assets: {
+    assetEncryption: () => encrypted, mediaAssetsPath: () => source.host.imagesDir!
+  } })
+  const { videoId, fileId } = insertTestVideoWithFile(source.db, { code: 'FRAME-1', filePath: 'https://example.test/cd.mp4' })
+  source.db.prepare("UPDATE video_resources SET kind='direct', source_identity=NULL WHERE id=?").run(fileId)
+  const service = openNotes(source)
+  const { catalogId, writerEpoch } = ensureCatalogIdentity()
+  const upload = { catalogId, writerEpoch, contentType: 'image/jpeg' as const }
+  const { uploadId } = createCatalogUpload({ ...upload, purpose: 'noteScreenshot' })
+  const body = await sharp({ create: { width: 24, height: 18, channels: 3, background: '#975ab3' } }).jpeg().toBuffer()
+  await completeCatalogUploadFromBuffer(uploadId, body, upload)
+  const origin = screenshotOrigin(service.source({ videoId, resourceId: fileId })!, catalogId, 139000)
+  const screenshots = [{ uploadId, id: randomUUID(), origin, caption: '窗外' }]
+  const ref = createCatalogNote({ videoId, screenshots }, { operationId: randomUUID(), writerEpoch, expectedVersions: {} }).data
+  return { source, service, ref, body }
+}
+
+test('an encrypted screenshot survives startup recovery and a round trip in note trash to another host', async () => {
+  const { source, service, ref, body } = await savedScreenshot(true)
+  const target = fixture('remote')
+  const saved = service.trash(ref)
+  const rel = saved.screenshots![0].imagePath!
+  recoverCatalogImages()
+  assert.ok(isEncryptedBlob(fs.readFileSync(mediaAssetStore.resolve(rel))))
+  assert.deepEqual(mediaAssetStore.readForServe(rel).body, body)
+  closeDatabase()
+  const { file, job } = await exported(source)
+  assert.equal(job.summary?.counts.images, 1)
+  const id = await received(target, file)
+  const preview = target.request({ action: 'preview', id, mappings: [] }).preview!
+  target.request({ action: 'restore', id, digest: preview.digest })
+  await wait(target, id, 'completed')
+  const restored = openNotes(target)
+  assert.equal(restored.storage().trend.at(-1)?.bytes, body.length)
+  const [shot] = restored.restore(saved).screenshots!
+  assert.deepEqual([shot.caption, shot.origin.timeMs], ['窗外', 139000])
+  assert.deepEqual(fs.readFileSync(path.join(target.host.imagesDir!, shot.imagePath!)), body)
+})
+
+test('a mapped file keeps its time reference across a full restore even after the root changes', async () => {
+  const source = fixture()
+  const target = fixture()
+  const root = fs.realpathSync(source.dir)
+  const filePath = path.join(root, 'camera.mp4')
+  const dest = path.join(target.dir, 'restored-movies')
+  fs.mkdirSync(dest)
+  fs.writeFileSync(filePath, 'video')
+  fs.copyFileSync(filePath, path.join(dest, 'camera.mp4'))
+  const { videoId, fileId: resourceId } = insertTestVideoWithFile(source.db, { code: 'REF-1', filePath })
+  source.db.prepare('INSERT INTO media_library_roots (id,library_id,path,normalized_path) VALUES (1,1,?,?)').run(root, root)
+  source.db.prepare('UPDATE video_resources SET root_id=1 WHERE id=?').run(resourceId)
+  const link = path.join(root, 'second.strm')
+  const stream = insertTestVideoWithFile(source.db, { code: 'REF-2', filePath: link, rootId: 1 })
+  fs.writeFileSync(link, 'https://example.test/example.mp4')
+  fs.copyFileSync(link, path.join(dest, 'second.strm'))
+  source.db.prepare("UPDATE video_resources SET kind='direct', locator='https://example.test/example.mp4', strm_source_path=? WHERE id=?")
+    .run(link, stream.fileId)
+  const other = { videoId: stream.videoId, resourceId: stream.fileId }
+  const key = openNotes(source).source(other)!.key
+  const known = notes.source({ videoId, resourceId })!
+  closeDatabase()
+  const { file } = await exported(source)
+  const id = await received(target, file)
+  const mappings = [{ sourceRootId: 1, target: { kind: 'local' as const, path: dest } }]
+  const preview = target.request({ action: 'preview', id, mappings }).preview!
+  target.request({ action: 'restore', id, digest: preview.digest })
+  await wait(target, id, 'completed')
+  try {
+    const current = openNotes(target).source({ videoId, resourceId, key: known.key })
+    assert.equal(current?.code, 'REF-1')
+    assert.equal(notes.source({ ...other, key })?.code, 'REF-2')
+    assert.notEqual(current?.revision, known.revision)
+  } finally { closeDatabase() }
+})
+
+test('backup estimates count note screenshots, flag missing originals and warn near 64 GiB without making a job', async t => {
+  const f = fixture()
+  const { videoId } = insertTestVideoWithFile(f.db, { code: 'SIZE', filePath: 'shot.mp4' })
+  const ref = openNotes(f).create({ videoId, title: '截图' })
+  const key = 'note_screenshots/shot.jpg'
+  const original = path.join(f.host.imagesDir!, key)
+  fs.mkdirSync(path.dirname(original))
+  const insert = f.db.prepare(`INSERT INTO video_note_screenshots(note_id, id, position, caption, display, origin, image_path, bytes, sha256)
+    VALUES (?, ?, 0, '', 0, '{}', ?, 8192, ?)`)
+  assert.throws(() => insert.run(ref.id, randomUUID(), key, null), /sha256/)
+  insert.run(ref.id, randomUUID(), key, sha256Buffer(Buffer.alloc(8192)))
+  const estimate = () => backupControl(f.host, f.db, { action: 'estimate' }).estimate!
+  assert.equal(estimate().missing, 1)
+  fs.writeFileSync(original, Buffer.alloc(8192))
+  const summary = estimate()
+  assert.deepEqual([summary.notes, summary.screenshots, summary.images, summary.missing, summary.encrypted], [1, 1, 1, 0, false])
+  assert.ok(summary.requiredBytes >= 2 * summary.bytes)
+  assert.ok(summary.availableBytes > 0 && !summary.nearLimit && !summary.exceedsLimit)
+  // Model the size reported by the filesystem without allocating 64 GiB in CI.
+  const stat = fs.statSync
+  let size = BACKUP_MAX_BYTES - (summary.bytes - 8192)
+  t.mock.method(fs, 'statSync', (file: string, ...args: []) => {
+    const info = stat(file, ...args)
+    if (file === original) info.size = size
+    return info
+  })
+  assert.equal(estimate().bytes, 64 * 1024 ** 3)
+  assert.ok(estimate().nearLimit && !estimate().exceedsLimit)
+  size++
+  assert.ok(estimate().exceedsLimit)
+  assert.deepEqual(backupControl(f.host, f.db, { action: 'list' }).jobs, [])
+})
+
+test('a confirmed missing screenshot keeps its caption and warning on a second backup without counting ghost bytes', async () => {
+  const source = fixture(), target = fixture()
+  const { videoId, fileId: resourceId } = insertTestVideoWithFile(source.db, { code: 'MISS', filePath: 'https://example.test/missing.mp4' })
+  source.db.prepare("UPDATE video_resources SET kind='direct', source_identity=NULL WHERE id=?").run(resourceId)
+  const service = openNotes(source)
+  const { catalogId } = ensureCatalogIdentity()
+  const ref = service.create({ videoId, title: '原图丢失' })
+  const key = 'note_screenshots/missing.jpg'
+  const origin = screenshotOrigin(service.source({ videoId, resourceId })!, catalogId, 1234)
+  source.db.prepare(`INSERT INTO video_note_screenshots(note_id, id, position, caption, display, origin, image_path, bytes, sha256)
+    VALUES (?, ?, 0, '车窗', 1, ?, ?, 8192, ?)`).run(ref.id, randomUUID(), JSON.stringify(origin), key, sha256Buffer(Buffer.alloc(8192)))
+  const id = randomUUID()
+  source.request({ action: 'create', id })
+  const pending = await wait(source, id, 'awaitingImages')
+  assert.deepEqual(pending.missingImages!.paths, [key])
+  source.request({ action: 'confirmMissingImages', id, digest: pending.missingImages!.digest })
+  await wait(source, id, 'completed')
+  assert.equal(service.get(ref.id)?.screenshots?.[0].imagePath, key)
+  const restore = await received(target, backupFile(source.host, id, 'local'))
+  const preview = target.request({ action: 'preview', id: restore, mappings: [] }).preview!
+  target.request({ action: 'restore', id: restore, digest: preview.digest })
+  await wait(target, restore, 'completed')
+  const restored = openNotes(target)
+  const shot = restored.get(ref.id)!.screenshots![0]
+  assert.deepEqual([shot.imagePath, shot.caption, shot.origin.timeMs], [null, '车窗', 1234])
+  assert.equal(backupControl(target.host, target.db, { action: 'estimate' }).estimate?.missing, 1)
+  assert.equal(restored.storage().trend.at(-1)?.bytes, 0)
+  const retry = randomUUID()
+  target.request({ action: 'create', id: retry })
+  assert.deepEqual((await wait(target, retry, 'awaitingImages')).missingImages?.paths, [key])
+})
+
+for (const change of ['missing', 'corrupt']) test(`a ${change} screenshot during restore review aborts before replacing the target`, async () => {
+  const source = fixture(), target = fixture()
+  const { videoId } = insertTestVideoWithFile(source.db, { code: 'FADES', filePath: 'shot.mp4' })
+  const ref = openNotes(source).create({ videoId, title: '车站' })
+  const key = 'note_screenshots/departure.jpg'
+  source.db.prepare(`INSERT INTO video_note_screenshots(note_id, id, position, caption, display, origin, image_path, bytes, sha256)
+    VALUES (?, ?, 0, '出发', 0, '{}', ?, 8, ?)`).run(ref.id, randomUUID(), key, sha256Buffer(Buffer.from('original')))
+  const abs = path.join(source.host.imagesDir!, key)
+  fs.mkdirSync(path.dirname(abs))
+  fs.writeFileSync(abs, 'original')
+  const before = readCatalogIdentity(target.db)!.catalogId
+  const id = await received(target, (await exported(source)).file)
+  const preview = target.request({ action: 'preview', id, mappings: [], omitUnrooted: true }).preview!
+  const [lost] = fs.readdirSync(target.dir, { recursive: true, encoding: 'utf8' }).filter(item => item.endsWith('.jpg'))
+  if (change === 'missing') fs.unlinkSync(path.join(target.dir, lost))
+  else fs.writeFileSync(path.join(target.dir, lost), 'replaced')
+  target.request({ action: 'restore', id, digest: preview.digest })
+  const result = await wait(target, id, 'failed')
+  assert.match(result.error ?? '', /图片.*(丢失|缺失|缺少|变化|损坏)/)
+  assert.equal(readCatalogIdentity(target.db)?.catalogId, before)
+  assert.equal(readCatalogIdentity(target.db)?.frozen, false)
+})
+
+if (process.env.JAVDEX_NOTE_BULK === '1') test('10,000 screenshots plus long time links survive editing and a cross-host backup', async () => {
+  const remote = process.env.JAVDEX_NOTE_REMOTE === '1'
+  const source = fixture(remote ? 'remote' : 'local')
+  const target = fixture(remote ? 'local' : 'remote')
+  const { videoId, fileId: resourceId } = insertTestVideoWithFile(source.db, { code: 'BULK', filePath: 'https://example.test/film.mp4' })
+  source.db.prepare("UPDATE video_resources SET kind='direct', source_identity=NULL WHERE id=?").run(resourceId)
+  const { catalogId } = ensureCatalogIdentity({}, source.db)
+  const service = openNotes(source)
+  const original = service.source({ videoId, resourceId })!
+  const { key } = original
+  const body = Array.from({ length: 100 }, (_, i) =>
+    `[第${i}段](javdex-note:${key}/${videoId}/${resourceId}/00:12.${String(i).padStart(3, '0')})`).join('\n\n')
+  const refs = Array.from({ length: 100 }, (_, i) => service.create({
+    videoId, resourceId, title: '画面 ' + i, startMs: i * 1000, endMs: i * 1000 + 500, body: i === 0 ? body : ''
+  }))
+  const manual = service.changePlaylist({ action: 'create', name: '逆向', ids: refs.map(n => n.id).reverse() })
+  const smart = service.changePlaylist({ action: 'create', name: '精选', rule: { favorite: true, hasScreenshots: true, sort: 'position' } })
+  const samples = await Promise.all(refs.map((_, i) => sharp({ create: {
+    width: 32, height: 18, channels: 3, background: { r: i, g: 64, b: 255 - i }
+  } }).jpeg({ quality: 94 }).toBuffer()))
+  const insert = source.db.prepare(`INSERT INTO video_note_screenshots(note_id,id,position,caption,display,origin,image_path,bytes,sha256)
+    VALUES (?,?,?,?,?,?,?,?,?)`)
+  fs.mkdirSync(path.join(source.host.imagesDir!, 'note_screenshots'))
+  source.db.transaction(() => {
+    for (const ref of refs) for (const [i, jpeg] of samples.entries()) {
+      const id = randomUUID(), rel = 'note_screenshots/' + id + '.jpg'
+      fs.writeFileSync(path.join(source.host.imagesDir!, rel), jpeg)
+      const origin = screenshotOrigin(original, catalogId, ref.startMs! + i)
+      insert.run(ref.id, id, i, '画面 ' + i, Number(i === 0), JSON.stringify(origin), rel, jpeg.length, sha256Buffer(jpeg))
+    }
+  })()
+  assert.equal(service.storage().files, 10000)
+  const first = service.get(refs[0].id)!
+  const screenshots = first.screenshots!.map(({ id }, i) => ({ id, caption: '第 ' + i + ' 帧', fromNoteId: first.id })).reverse()
+  const edited = service.update({ id: first.id, revision: first.revision, patch: { screenshots } })
+  const batch = [edited, ...refs.slice(1)].map(({ id, revision, generation }) => ({ id, revision, generation }))
+  assert.equal(service.bulk({ action: 'favorite', favorite: true, notes: batch }).changed, 100)
+  closeDatabase()
+  const start = performance.now()
+  const { file, job } = await exported(source)
+  const saved = performance.now()
+  assert.equal(job.summary!.counts.images, 10000)
+  const id = await received(target, file)
+  const preview = target.request({ action: 'preview', id, mappings: [] }).preview!
+  target.request({ action: 'restore', id, digest: preview.digest })
+  await wait(target, id, 'completed')
+  const restored = openNotes(target)
+  console.log({ mode: source.host.mode, images: 10000, archiveBytes: fs.statSync(file).size,
+    exportMs: Math.round(saved - start), restoreMs: Math.round(performance.now() - saved) })
+  assert.equal(restored.storage().files, 10000)
+  assert.equal(restored.get(edited.id)?.body, body)
+  assert.equal(restored.source({ videoId, resourceId, key })?.key, key)
+  const order = (playlistId: string) => restored.queue({ playlistId }).map(n => n.id)
+  assert.deepEqual(order(manual.id), refs.map(n => n.id).reverse())
+  assert.deepEqual(order(smart.id), refs.map(n => n.id))
+  for (const [index, ref] of refs.entries()) {
+    const note = restored.get(ref.id)!
+    assert.equal(note.screenshots!.length, 100)
+    for (const [position, shot] of note.screenshots!.entries()) {
+      const i = index ? position : 99 - position
+      assert.equal(shot.caption, index ? '画面 ' + i : '第 ' + i + ' 帧')
+      assert.equal(shot.origin.timeMs, ref.startMs! + i)
+      assert.deepEqual(fs.readFileSync(path.join(target.host.imagesDir!, shot.imagePath!)), samples[i])
+    }
+  }
+})
+
+test('a screenshot changed before backup cannot be certified by a new archive checksum', async () => {
+  const { source, service, ref, body: image } = await savedScreenshot(false)
+  const rel = service.get(ref.id)!.screenshots![0].imagePath!
+  const file = mediaAssetStore.resolve(rel)
+  const damaged = Buffer.from(image)
+  damaged[92] ^= 1
+  fs.writeFileSync(file, damaged)
+  const id = randomUUID()
+  source.request({ action: 'create', id })
+  const result = await wait(source, id, 'failed')
+  assert.match(result.error ?? '', /截图.*损坏/)
+  assert.deepEqual(fs.readFileSync(file), damaged)
+  fs.writeFileSync(file, image)
+  assert.equal((await exported(source)).job.summary?.counts.images, 1)
 })

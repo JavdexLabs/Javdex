@@ -1,7 +1,7 @@
 import SettingsFeedback from './SettingsFeedback'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { AlertCircle, Archive, Check, ChevronDown, ChevronRight, Download, FolderOpen, Trash2, Upload } from 'lucide-react'
-import type { BackupJob, BackupMapping, BackupRemovalPreview, BackupRequest, DesktopBackupFileRequest } from '@shared/protocol/backup'
+import type { BackupEstimate, BackupJob, BackupMapping, BackupRemovalPreview, BackupRequest, DesktopBackupFileRequest } from '@shared/protocol/backup'
 import { api } from '../../api'
 import { useDesktopSession } from '../../desktop/DesktopSessionContext'
 import RemoteRootPicker from '../../pages/RemoteRootPicker'
@@ -53,7 +53,9 @@ function describeMapping(mapping?: BackupMapping): string {
   if (target.kind === 'omit') return '仅保留资料，移除本地资源关联'
   return target.kind === 'local' ? target.path : `${target.mountSelectionId}/${target.relativePath}`
 }
-function size(bytes: number): string { return `${(bytes / 1024 / 1024).toFixed(1)} MiB` }
+function size(bytes: number): string {
+  return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2)} GiB` : `${(bytes / 1024 ** 2).toFixed(1)} MiB`
+}
 
 function Feedback({ message = '', pending = false, hint = '' }: { message?: string; pending?: boolean; hint?: string }): JSX.Element | null {
   if (!message && !pending && !hint) return null
@@ -88,6 +90,7 @@ function JobSummary({ job }: { job: BackupJob }): JSX.Element | null {
 
 export default function BackupSettingsPanel(): JSX.Element {
   const { session, reconnect } = useDesktopSession()
+  const [estimate, setEstimate] = useState<BackupEstimate>()
   const [jobs, setJobs] = useState<BackupJob[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [expandedId, setExpandedId] = useState<string | null>(null)
@@ -166,6 +169,11 @@ export default function BackupSettingsPanel(): JSX.Element {
       setWizardOpen(input.action !== 'create')
     }
   }, scope) }
+  const estimateBackup = () => void perform(async () => {
+    const { estimate } = await api.backup.control({ action: 'estimate' })
+    if (!estimate) throw new Error('无法统计备份内容，请检查资料库服务版本')
+    if (mounted.current) setEstimate(estimate)
+  }, 'create')
   const command = (input: BackupRequest, scope = 'task'): void => { void perform(async () => { await api.backup.control(input) }, scope) }
   const previewRemoval = (item: BackupJob): void => {
     setRemoving(item); setRemovalPlan(null); setDeleteFiles(false)
@@ -203,7 +211,7 @@ export default function BackupSettingsPanel(): JSX.Element {
     <SettingsCard title="资料操作">
       <div className={styles.entry}>
         <div><strong>创建备份</strong><SettingsFeedback error={feedback?.scope === 'create'} detail={feedback?.scope === 'create' ? feedback.message : null} message={busyScope === 'create' ? '正在准备备份，请稍候…' : feedback?.scope === 'create' ? feedback.message : '保存到这台电脑。备份文件不加密，不包含原始视频。'} /></div>
-        <Button variant="primary" disabled={!allowed || busy || active} onClick={() => file({ action: 'create' })}><Archive {...UI_ICON_SM} />创建备份</Button>
+        <Button variant="primary" disabled={!allowed || busy || active} onClick={estimateBackup}><Archive {...UI_ICON_SM} />创建备份</Button>
       </div>
       <div className={styles.entry}>
         <div><strong>恢复资料</strong><SettingsFeedback error={feedback?.scope === 'restore'} detail={feedback?.scope === 'restore' ? feedback.message : null} message={busyScope === 'restore' ? '正在读取导入来源，请稍候…' : feedback?.scope === 'restore' ? feedback.message : '替换当前资料库；执行前自动备份目标，原始视频不受影响。'} /></div>
@@ -266,6 +274,19 @@ export default function BackupSettingsPanel(): JSX.Element {
       </div>})}{history.length === 0 && <p className={styles.empty}>{initialized.current ? job ? '当前任务显示在上方，暂无其他记录。' : '暂无操作记录' : '正在读取操作记录…'}</p>}</div>
       {pages > 1 && <div className={styles.pagination}><span>第 {currentPage + 1} / {pages} 页</span><Button size="sm" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>上一页</Button><Button size="sm" disabled={currentPage === pages - 1} onClick={() => setPage(currentPage + 1)}>下一页</Button></div>}
     </SettingsCard>
+    {estimate && <Modal title="创建资料库备份" onCancel={() => setEstimate(undefined)}
+      confirmText="选择保存位置" confirmDisabled={!allowed || busy || active || estimate.exceedsLimit ||
+        estimate.requiredBytes > estimate.availableBytes}
+      onConfirm={() => { setEstimate(undefined); file({ action: 'create' }) }}>
+      <p>共 {estimate.images} 张图片 · {estimate.notes} 条笔记 · {estimate.screenshots} 张笔记截图</p>
+      <p>预计展开后约 {size(estimate.bytes)}。{session.mode === 'remote' ? '服务端' : '本机'}生成备份需要约 {size(estimate.requiredBytes)}，
+        当前可用 {size(estimate.availableBytes)}。</p>
+      <p>备份文件未加密，包含截图原图和回收站内容，不包含视频或本机草稿。</p>
+      <p>备份包和展开内容分别不得超过 64 GiB，实际大小以生成结果为准。</p>
+      {!!estimate.missing && <p role="alert">缺少 {estimate.missing} 张图片。开始后须核对缺失清单，确认后才会继续。</p>}
+      {estimate.nearLimit && <p role="alert">预计{estimate.exceedsLimit ? '超过' : '接近'}容量上限，可按影片、清单或时间范围分批导出笔记包。</p>}
+      {estimate.requiredBytes > estimate.availableBytes && <p role="alert">生成备份的可用空间不足，请先清理空间。</p>}
+    </Modal>}
     {wizardOpen && job?.phase === 'ready' && <Modal title="恢复资料" hint={`目标：${target}`} size="xl" className={styles.wizard} bodyClassName={styles.wizardBody} bodyOverflow="hidden" busy={busy} onCancel={() => setWizardOpen(false)} actions={<div className={styles.wizardFooter}>
       <Feedback message={(feedback?.scope === 'task' ? feedback.message : '') || (statusError ? `暂时无法更新任务状态：${statusError}。请等待连接恢复。` : '')} pending={busyScope === 'task'} />
       <div className={styles.footerActions}><Button disabled={busy} onClick={() => setWizardOpen(false)}>稍后继续</Button>{step > 0 && <Button disabled={busy} onClick={() => { setStep(step - 1); setAcknowledged(false) }}>上一步</Button>}

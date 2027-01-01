@@ -1,3 +1,4 @@
+import { ExportFilmNotes } from './ExportNotes'
 import { unfinishedClips } from './VideoNoteEditor'
 import NotePager, { notePageSize } from './NotePager'
 import { Plus } from 'lucide-react'
@@ -20,6 +21,7 @@ interface Props {
 }
 
 export default function VideoNotes({ catalogId, videoId, libraryId, resources }: Props) {
+  const [exporting, exportNotes] = useState(false)
   const [writing, setWriting] = useState<true | ReturnType<typeof unfinishedClips>[number] | null>(null)
   const [clips, setClips] = useState(false)
   const [filmOffset, setFilmOffset] = useState(0)
@@ -38,6 +40,8 @@ export default function VideoNotes({ catalogId, videoId, libraryId, resources }:
         </SegmentedControl>
       </div>
       <DetailSectionActions>
+        <Button size="sm" variant="ghost" disabled={!film.data?.total && !markers.data?.total}
+          onClick={() => exportNotes(true)}>导出影片笔记</Button>
         <Button className={styles.write} size="sm" disabled={clips && !resources.length} onClick={() => setWriting(true)}>
           <Plus size={14} aria-hidden />{clips ? '写片段笔记' : '写影片笔记'}
         </Button>
@@ -45,6 +49,7 @@ export default function VideoNotes({ catalogId, videoId, libraryId, resources }:
     </DetailSectionHead>
     {clips && !writing && unfinishedClips(catalogId, videoId, resources).map(clip =>
       <Button size="sm" variant="ghost" key={clip.key} onClick={() => setWriting(clip)}>{clip.label}</Button>)}
+    {exporting && <ExportFilmNotes catalogId={catalogId} videoId={videoId} resources={resources} close={() => exportNotes(false)} />}
     {writing && <NoteEditorModal catalogId={catalogId} videoId={videoId}
       initialRange={writing === true ? undefined : writing.initialRange}
       resourceId={writing !== true ? writing.resourceId : clips ? (resources.find(resource => resource.is_primary) ?? resources[0])?.id : undefined}

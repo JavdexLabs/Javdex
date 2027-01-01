@@ -1900,11 +1900,13 @@ test('playback notes ask which overlapping interval to edit before pausing and s
 test('playback notes require explicit confirmation before moving a marker to shared trash', async () => {
   const removed: unknown[] = []
   setupNotes({ async list() { return { items: [savedMarker({ startMs: 200 })], total: 1 } },
+    async playlists() { return [] },
     async trash(catalog, ref) { removed.push([catalog, ref]); return { ...ref, revision: 2 } } })
   await mount()
   await markerMenu()
   await noteClick('删除笔记')
   assert.equal(removed.length, 0)
+  await waitForPlayer(() => renderedText(renderer!.root).includes('不影响片段清单'))
   await noteClick('移入回收站')
   assert.deepEqual(removed, [['catalog', markerRef]])
 })
@@ -2088,6 +2090,8 @@ test('playback notes wait for the save result before dismissing the selection or
   await noteKey('o')
   await act(async () => { void button('保存笔记').props.onClick({}) })
   await noteKey('Escape')
+  // The editor prepares the operation asynchronously before issuing the write.
+  await waitForPlayer(() => typeof done === 'function')
   assert.ok(button('笔记面板').props.disabled)
   assert.equal(renderer!.root.findAllByType('textarea').length, 1)
   assert.deepEqual(controls.map(call => call.command), [{ kind: 'pause', paused: true }])

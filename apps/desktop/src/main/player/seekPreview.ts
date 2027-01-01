@@ -8,7 +8,7 @@ import { isDecoderStream } from './strmPlayback'
 import { createNetworkSeekPreview } from './networkSeekPreview'
 
 export interface PreviewDecoder {
-  read(command: string, thumbnail: boolean, signal?: AbortSignal): Promise<{ bytes: Buffer }>
+  read(command: string, thumbnail: boolean, signal?: AbortSignal): Promise<{ bytes: Buffer; seconds?: number; duration?: number }>
   close(): void
 }
 interface Reader {

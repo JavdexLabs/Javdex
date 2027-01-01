@@ -28,9 +28,9 @@ export function createLibmpvPlayback(getWindow: () => BrowserWindow | null, back
       command(['loadfile', locator, 'replace', ...networkOptions])
       command(['set', 'pause', options?.paused ? 'yes' : 'no'])
     },
-    async captureCover() {
+    async captureCover(note) {
       if (!alive || !bridge?.captureCover) throw new Error('播放器尚未就绪')
-      return bridge.captureCover()
+      return bridge.captureCover(note)
     },
     command(control: PlaybackControl): void {
       if (control.kind === 'pause') command(['set', 'pause', control.paused ? 'yes' : 'no'])

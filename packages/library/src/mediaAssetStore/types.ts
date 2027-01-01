@@ -22,6 +22,7 @@ export type ImageAssetSubdir =
   | 'avatars'
   | 'actress_gallery'
   | 'samples'
+  | 'note_screenshots'
   | 'playlist_covers'
 
 /** Result of rewriting a stored asset path during encrypt/decrypt migration. */

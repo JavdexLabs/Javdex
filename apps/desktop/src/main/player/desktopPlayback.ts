@@ -1,3 +1,5 @@
+import { performance } from 'node:perf_hooks'
+import { createNoteCapture } from './captureNote'
 import { createNotePreview } from './notePreview'
 import { streamAccess } from './streamAccess'
 import { createSubtitleInspections } from './aiSubtitles/subtitleInspections'
@@ -116,9 +118,17 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     window.webContents.once('render-process-gone', onClosed)
     window.webContents.on('did-start-loading', disposeReaders)
   }
+  let previousDropped = 0
+  let easeUntil = 0
   let observationRevision = 0
   const session = createPlaybackSession({
     native, ...resolver,
+    readNoteSource: async (catalogId, { videoId, resourceId, key }) => {
+      if (catalogId !== backend.identity.catalogId) throw new PlaybackFailure('identity')
+      const source = await backend.notes.source({ videoId, resourceId, key })
+      if (catalogId !== backend.identity.catalogId) throw new PlaybackFailure('identity')
+      return source && { target: { videoId, resourceId, libraryId: source.libraryId }, revision: source.revision }
+    },
     readNote: async (catalogId, id) => {
       if (catalogId !== backend.identity.catalogId) throw new PlaybackFailure('identity')
       const note = await backend.notes.get({ id })
@@ -144,6 +154,11 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     },
     changed: state => {
       preview.update(state)
+      const dropped = state?.info.droppedFrames ?? 0
+      if (dropped - previousDropped >= 2) easeUntil = performance.now() + 2000
+      previousDropped = dropped
+      notePreview.pressure(!!state && (state.seeking || state.phase === 'opening' ||
+        state.phase === 'buffering' || state.switchingDisc || performance.now() < easeUntil))
       streamAccess.playback(playbackBusy(state?.phase))
       observationRevision++
       if (!state) void volume.flush()
@@ -262,10 +277,11 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   const onSuspend = (): void => { runtimePreload.dispose(); session.pause() }
   powerMonitor.on('suspend', onSuspend)
   const covers = createManualCovers(backend, resolver, session, native)
-  const notePreview = createNotePreview(backend, async () => ({
-    networkSeekPreview: (await settings.read()).networkSeekPreview,
-    privacyModeEnabled: getSettings().privacyModeEnabled
-  }), createCoverPickerClient)
+  let previewSettings: Awaited<ReturnType<typeof settings.read>> | undefined
+  const notePreview = createNotePreview(backend, async () => {
+    const { networkSeekPreview, noteMotion, noteNetworkHover } = previewSettings ??= await settings.read()
+    return { networkSeekPreview, noteMotion, noteNetworkHover, privacyModeEnabled: getSettings().privacyModeEnabled }
+  }, createCoverPickerClient)
   const preview = createSeekPreview(session, (source, signal) => resolver.validate(source, 'media', signal), createCoverPickerClient)
   const resolution = createResolutionProbe(resolver)
   const inspections = createSubtitleInspections()
@@ -338,7 +354,8 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   }
   const unsubscribe = backend.onSessionChanged?.(() => { disposeReaders(); session.stop() })
   const unsubscribeSettings = settings.onChanged?.(value => {
-    if (!value.networkSeekPreview) notePreview.dispose()
+    previewSettings = value
+    notePreview.dispose()
     runtimePreload.settingsChanged(value)
     session.setNetworkSeekPreview(value.networkSeekPreview)
     recordingEnabled = value.resumePlayback === true
@@ -505,6 +522,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     if (!available.available) return { ok: false, error: available.reason ?? '内置播放不可用' }
     try {
       bind()
+      if ('notes' in target && target.catalogId !== backend.identity.catalogId) throw new PlaybackFailure('identity')
       const opened = 'notes' in target ? await session.playNotes(target) : await session.open(target)
       if (!opened) return { ok: false, error: '播放请求已更新或取消' }
       return { ok: true }
@@ -524,10 +542,24 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     bind()
     return covers.run(command)
   })
+  appCommandAdapter.register(IPC.PLAYBACK_NOTE_MOTION, notePreview.motion)
   appCommandAdapter.register(IPC.PLAYBACK_NOTE_PREVIEW, notePreview.run)
+  const captureNote = createNoteCapture(backend, resolver, session, native)
+  let pendingCapture: ReturnType<typeof captureNote> | undefined
+  appCommandAdapter.register(IPC.PLAYBACK_NOTE_CAPTURE, async command => {
+    if (pendingCapture) throw new Error('正在保存上一张截图')
+    pendingCapture = captureNote(command)
+    try { return await pendingCapture }
+    finally { pendingCapture = undefined }
+  })
+  appCommandAdapter.register(IPC.PLAYBACK_NOTE_QUEUE, id => session.noteQueue(id))
   appCommandAdapter.register(IPC.PLAYBACK_NOTES, open)
   appCommandAdapter.register(IPC.PLAYBACK_SEEK_PREVIEW, preview.read)
-  appCommandAdapter.register(IPC.PLAYBACK_CONTROL, (id, command) => {
+  appCommandAdapter.register(IPC.PLAYBACK_CONTROL, async (id, command) => {
+    if (pendingCapture && (command.kind === 'stop' || command.kind === 'disc')) {
+      // Do not tear down the decoder while its last requested frame is being persisted.
+      await pendingCapture.catch(() => {})
+    }
     if (command.kind === 'seek' || command.kind === 'restart') preview.cancel(id)
     if (session.snapshot()?.sessionId === id && command.kind === 'track' && command.type === 'sub') {
       subtitleDiscovery.selected(command.id)

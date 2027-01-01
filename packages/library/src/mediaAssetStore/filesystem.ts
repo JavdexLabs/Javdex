@@ -162,6 +162,7 @@ function imageAssetDir(subdir: ImageAssetSubdir): string {
   if (subdir === 'avatars') return avatarsDir()
   if (subdir === 'actress_gallery') return actressGalleryDir()
   if (subdir === 'samples') return samplesDir()
+  if (subdir === 'note_screenshots') return path.join(assetsRoot(), subdir)
   return playlistCoversDir()
 }
 

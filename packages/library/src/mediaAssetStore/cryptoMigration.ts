@@ -21,6 +21,7 @@ const MIGRATION_SUBDIRS: ImageAssetSubdir[] = [
   'avatars',
   'actress_gallery',
   'samples',
+  'note_screenshots',
   'playlist_covers'
 ]
 

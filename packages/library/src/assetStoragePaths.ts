@@ -10,6 +10,7 @@ export const ASSET_MEDIA_SUBDIRS = [
   'avatars',
   'actress_gallery',
   'samples',
+  'note_screenshots',
   'playlist_covers'
 ] as const
 

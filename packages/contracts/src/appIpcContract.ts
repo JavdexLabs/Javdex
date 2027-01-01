@@ -461,7 +461,10 @@ export interface AppIpcContract {
   }
   [IPC.PLAYBACK_COVER_FRAME]: { args: [command: import('./desktop/playback').CoverFrameCommand]; result: import('./desktop/playback').CoverFrame | null }
   [IPC.PLAYBACK_CONTROL]: { args: [sessionId: string, command: import('./desktop/playback').PlaybackControl]; result: void }
+  [IPC.PLAYBACK_NOTE_MOTION]: { args: [command: import('./desktop/playback').NoteMotionCommand]; result: import('./desktop/playback').NoteMotionFrame | null }
   [IPC.PLAYBACK_NOTE_PREVIEW]: { args: [command: import('./desktop/playback').NotePreviewCommand]; result: string | null }
+  [IPC.PLAYBACK_NOTE_CAPTURE]: { args: [command: import('./videoNotes').NoteCapture]; result: import('./videoNotes').NoteDraftShot }
+  [IPC.PLAYBACK_NOTE_QUEUE]: { args: [sessionId: string]; result: import('./desktop/playback').NotePlaybackCommand | null }
   [IPC.PLAYBACK_NOTES]: { args: [command: import('./desktop/playback').NotePlaybackCommand]; result: PlayResult }
   [IPC.PLAYBACK_SEEK_PREVIEW]: { args: [sessionId: string, seconds: number | null, exact: boolean]; result: string | null }
   [IPC.PLAYBACK_VIEWPORT]: { args: [viewport: import('./desktop/playback').PlaybackViewport]; result: void }

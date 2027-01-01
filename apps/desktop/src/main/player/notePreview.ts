@@ -1,3 +1,4 @@
+import { createMovingNotePreview } from './movingNotePreview'
 import type { NotePreviewCommand } from '@shared/desktop/playback'
 import type { CatalogBackend } from '../application/catalogBackend'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -5,16 +6,18 @@ import { createNetworkSeekPreview } from './networkSeekPreview'
 import { validPreviewSource, type PreviewDecoder } from './seekPreview'
 import { createPlaybackSourceResolver } from './playbackSource'
 
-type Preferences = { networkSeekPreview?: boolean; privacyModeEnabled: boolean }
+export type PreviewPreferences = { noteMotion?: boolean; noteNetworkHover?: boolean; networkSeekPreview?: boolean; privacyModeEnabled: boolean }
 
-export function createNotePreview(backend: CatalogBackend, settings: () => Promise<Preferences>,
+export function createNotePreview(backend: CatalogBackend, settings: () => Promise<PreviewPreferences>,
   open: (file: string, mode?: 'streamPicker') => PreviewDecoder) {
   const resolver = createPlaybackSourceResolver(backend)
+  const moving = createMovingNotePreview(backend, settings, open)
   const cache = new Map<string, string>()
   let idle = Promise.resolve()
   let nextNetworkRead = 0
   const requests = new Map<string, AbortController>()
   function dispose() {
+    moving.stop()
     for (const job of requests.values()) job.abort()
     requests.clear()
     cache.clear()
@@ -77,5 +80,5 @@ export function createNotePreview(backend: CatalogBackend, settings: () => Promi
       }
     } finally { resolver.release(source) }
   }
-  return { run, dispose }
+  return { run, dispose, motion: moving.run, pressure: moving.pressure }
 }

@@ -7,18 +7,17 @@ import { streamAccess } from './streamAccess'
 import { isDecoderStream } from './strmPlayback'
 import { encodePersonalCover } from './personalCoverCapture'
 
-const limit = 4 + 1280 * 1280 * 4 + 16
 const linuxModes = { picker: '--pick-cover', streamPicker: '--pick-stream-cover', streamProbe: '--probe-stream' }
 
 /** One decoder per editor. The renderer can never supply a path or an mpv command. */
-export function createCoverPickerClient(file: string, mode: keyof typeof linuxModes = 'picker') {
-  if (mode === 'picker') return openClient(file, mode)
+export function createCoverPickerClient(file: string, mode: keyof typeof linuxModes = 'picker', note = false) {
+  if (mode === 'picker') return openClient(file, mode, note)
   if (!isDecoderStream(file)) throw new Error('无法读取视频来源')
   // Open the native process only after the gateway slot is available.
   let client: ReturnType<typeof openClient> | undefined
   const lifetime = new AbortController()
   const run = <T>(read: (client: ReturnType<typeof openClient>) => Promise<T>) =>
-    streamAccess.run(file, 'interactive', lifetime.signal, () => read(client ??= openClient(file, mode)))
+    streamAccess.run(file, 'interactive', lifetime.signal, () => read(client ??= openClient(file, mode, note)))
   return {
     close() { lifetime.abort(); client?.close() },
     resolution: () => run(reader => reader.resolution()),
@@ -26,7 +25,8 @@ export function createCoverPickerClient(file: string, mode: keyof typeof linuxMo
   }
 }
 
-function openClient(file: string, mode: keyof typeof linuxModes) {
+function openClient(file: string, mode: keyof typeof linuxModes, note: boolean) {
+  const limit = 4 + (note ? 1920 : 1280) ** 2 * 4 + 16
   const streamProbe = mode === 'streamProbe'
   if (mode === 'picker' ? !isPersonalCoverSource(file) : !isDecoderStream(file)) throw new Error('无法读取视频来源')
   let pending: ((data?: Uint8Array) => void) | undefined
@@ -110,7 +110,7 @@ function openClient(file: string, mode: keyof typeof linuxModes) {
       const seconds = data.readDoubleLE(data.length - 16)
       const duration = data.readDoubleLE(data.length - 8)
       if (!Number.isFinite(seconds) || !Number.isFinite(duration) || duration <= 0) throw new Error('无法定位画面')
-      const bytes = await encodePersonalCover(data.subarray(0, -16), thumbnail)
+      const bytes = await encodePersonalCover(data.subarray(0, -16), thumbnail, note)
       if (!bytes) throw new Error('画面为空')
       return { bytes, seconds: Math.max(0, Math.min(seconds, duration)), duration }
     }

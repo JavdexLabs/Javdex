@@ -1,10 +1,12 @@
+import type { ClipPlaylist } from '@shared/clipPlaylists'
 import type { VideoNoteQuery } from '@shared/videoNotes'
 import { LIST_PARAM as P } from '../listView/listQueryParams'
 
 export const noteKinds = { film: '影片笔记', point: '时间点', range: '时间段' }
 export const noteStatuses = { available: '正常', review: '位置待确认', missing: '缺失' }
 export const noteSorts = { created: '创建时间', updated: '修改时间', video: '按影片分组', duration: '片段时长' }
-export const filters = [P.noteKind, P.noteFavorite, P.tags, P.noteLibraries, P.status, P.noteText, P.noteVideo, P.noteFrom, P.noteUntil]
+export const filters = [P.noteKind, P.noteFavorite, P.tags, P.noteLibraries, P.status, P.noteText, P.noteVideo, P.noteFrom, P.noteUntil,
+  P.noteShots, P.noteMin, P.noteMax]
 const preferences = [...filters, P.sort, P.noteView]
 
 export function preferenceParams(params: URLSearchParams) {
@@ -34,6 +36,12 @@ function dateBoundary(date: string | null, after = false) {
   return local.toISOString()
 }
 
+function toMs(value: string | null, min: number) {
+  if (!value) return
+  const ms = Math.round(Number(value) * 1000)
+  return Number.isSafeInteger(ms) && ms >= min ? ms : undefined
+}
+
 export function noteFilters(params: URLSearchParams, set: (key: string, value: string | null) => void,
   libraries?: { id: number; name: string }[]) {
   const detached = params.get(P.noteSection) === 'detached'
@@ -43,11 +51,14 @@ export function noteFilters(params: URLSearchParams, set: (key: string, value: s
   const favorite = params.get(P.noteFavorite)
   const tags = filterValues(params.get(P.tags))
   const libraryIds = detached ? undefined : params.get(P.noteLibraries)?.split(',').map(Number).filter(id => Number.isSafeInteger(id) && id > 0)
+  const shots = params.get(P.noteShots)
   const text = params.get(P.noteText)
   const film = detached ? 0 : Number(params.get(P.noteVideo))
   const query: VideoNoteQuery = {
     videoId: Number.isSafeInteger(film) && film > 0 ? film : undefined,
     createdFrom: dateBoundary(params.get(P.noteFrom)), createdBefore: dateBoundary(params.get(P.noteUntil), true),
+    minDurationMs: toMs(params.get(P.noteMin), 0), maxDurationMs: toMs(params.get(P.noteMax), 1),
+    hasScreenshots: shots === 'yes' ? true : shots === 'no' ? false : undefined,
     hasText: text === 'yes' ? true : text === 'no' ? false : undefined,
     kind, sort, status, tags, libraryIds,
     favorite: favorite === 'yes' ? true : favorite === 'no' ? false : undefined
@@ -58,6 +69,9 @@ export function noteFilters(params: URLSearchParams, set: (key: string, value: s
   if (query.createdFrom) chips.push(chip(P.noteFrom, '从 ' + params.get(P.noteFrom)))
   if (query.createdBefore) chips.push(chip(P.noteUntil, '至 ' + params.get(P.noteUntil)))
   if (query.hasText !== undefined) chips.push(chip(P.noteText, query.hasText ? '有文字' : '仅标记位置'))
+  if (query.hasScreenshots !== undefined) chips.push(chip(P.noteShots, query.hasScreenshots ? '有截图' : '无截图'))
+  if (query.minDurationMs !== undefined) chips.push(chip(P.noteMin, '至少 ' + query.minDurationMs / 1000 + ' 秒'))
+  if (query.maxDurationMs !== undefined) chips.push(chip(P.noteMax, '至多 ' + query.maxDurationMs / 1000 + ' 秒'))
   if (kind) chips.push(chip(P.noteKind, noteKinds[kind]))
   if (query.favorite !== undefined) chips.push(chip(P.noteFavorite, query.favorite ? '已收藏' : '未收藏'))
   if (status) chips.push(chip(P.status, noteStatuses[status]))
@@ -69,4 +83,29 @@ export function noteFilters(params: URLSearchParams, set: (key: string, value: s
       set(P.noteLibraries, libraryIds!.filter(lib => lib !== id).join(',') || null) })
   }
   return { query, chips, grid: params.get(P.noteView) === 'grid' }
+}
+
+function localDate(iso: string, preceding: boolean) {
+  const date = new Date(iso)
+  if (preceding) date.setDate(date.getDate() - 1)
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-')
+}
+
+export function ruleSearch(item: ClipPlaylist) {
+  const rule = item.rule!
+  const params = new URLSearchParams({ [P.editingRule]: item.id, [P.ruleRevision]: String(item.revision), [P.noteKind]: 'range' })
+  if (rule.search) params.set(P.q, rule.search)
+  if (rule.sort) params.set(P.sort, rule.sort)
+  if (rule.status) params.set(P.status, rule.status)
+  if (rule.videoId) params.set(P.noteVideo, String(rule.videoId))
+  if (rule.tags?.length) params.set(P.tags, filterParam(rule.tags)!)
+  if (rule.libraryIds?.length) params.set(P.noteLibraries, rule.libraryIds.join(','))
+  if (rule.createdFrom) params.set(P.noteFrom, localDate(rule.createdFrom, false))
+  if (rule.createdBefore) params.set(P.noteUntil, localDate(rule.createdBefore, true))
+  if (rule.minDurationMs !== undefined) params.set(P.noteMin, String(rule.minDurationMs / 1000))
+  if (rule.maxDurationMs !== undefined) params.set(P.noteMax, String(rule.maxDurationMs / 1000))
+  if (rule.hasText !== undefined) params.set(P.noteText, rule.hasText ? 'yes' : 'no')
+  if (rule.hasScreenshots !== undefined) params.set(P.noteShots, rule.hasScreenshots ? 'yes' : 'no')
+  if (rule.favorite !== undefined) params.set(P.noteFavorite, rule.favorite ? 'yes' : 'no')
+  return params.toString()
 }

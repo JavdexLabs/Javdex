@@ -263,7 +263,10 @@ export class WebCatalog {
     } else throw new WebError(404, '图片不存在')
     const row = this.db.prepare(`SELECT ${column} AS path FROM videos v ${join} WHERE v.id = ? AND ${VISIBLE}`)
       .get(...params) as { path: string | null } | undefined
-    if (!row?.path) throw new WebError(404, '图片不存在或未开放浏览')
+    const relative = row?.path && path.posix.normalize(row.path.replaceAll('\\', '/'))
+    if (!row?.path || !relative || /^(?:note_screenshots|uploads)\//i.test(relative)) {
+      throw new WebError(404, '图片不存在或未开放浏览')
+    }
     return row.path
   }
   async image(id: number, key: string, signal?: AbortSignal, size?: ImageThumbnailSize): Promise<{ body: Buffer; mime: string }> {

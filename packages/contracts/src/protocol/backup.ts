@@ -15,6 +15,7 @@ export const backupMappingSchema = z.object({
 }).strict()
 export type BackupMapping = z.infer<typeof backupMappingSchema>
 export const backupRequestSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('estimate') }).strict(),
   z.object({ action: z.literal('list') }).strict(),
   z.object({ action: z.literal('create'), id: z.uuid() }).strict(),
   z.object({ action: z.literal('confirmMissingImages'), id: z.uuid(), digest: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
@@ -85,7 +86,19 @@ export interface BackupRemovalPreview {
   cleanupStarted?: boolean
   blockedReason?: string
 }
-export interface BackupResponse { jobs: BackupJob[]; removal?: BackupRemovalPreview }
+export interface BackupEstimate {
+  notes: number
+  screenshots: number
+  images: number
+  missing: number
+  bytes: number
+  requiredBytes: number
+  availableBytes: number
+  nearLimit: boolean
+  exceedsLimit: boolean
+  encrypted: false
+}
+export interface BackupResponse { jobs: BackupJob[]; removal?: BackupRemovalPreview; estimate?: BackupEstimate }
 export const desktopBackupFileSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('create') }).strict(),
   z.object({ action: z.literal('open') }).strict(),

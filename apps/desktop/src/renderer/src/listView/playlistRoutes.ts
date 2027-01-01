@@ -33,3 +33,11 @@ export function parsePlaylistVideoPath(pathname: string): {
     actressId: actressId != null && !Number.isNaN(actressId) ? actressId : undefined
   }
 }
+
+export function clipPlaylistPath(clipId: string): string {
+  return generatePath(ROUTE_PATH.clipPlaylistDetail, { clipId })
+}
+
+export function parseClipPlaylistPath(pathname: string): string | undefined {
+  return matchPath(ROUTE_PATH.clipPlaylistDetail, pathname)?.params.clipId
+}

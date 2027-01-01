@@ -14,6 +14,8 @@ export const DEFAULT_THIS_COMPUTER_SETTINGS: ThisComputerSettings = {
   playbackRenderMode: 'auto',
   playbackVolume: 50,
   resumePlayback: true,
+  noteMotion: true,
+  noteNetworkHover: true,
   networkSeekPreview: DEFAULT_NETWORK_SEEK_PREVIEW,
   onlineSubtitleSources: defaultSubtitleSources,
   proxyUrl: '',
@@ -42,6 +44,8 @@ function normalized(value: Partial<ThisComputerSettings>): ThisComputerSettings 
     playbackVolume: typeof value.playbackVolume === 'number' && Number.isFinite(value.playbackVolume)
       ? Math.max(0, Math.min(100, value.playbackVolume)) : 50,
     resumePlayback: typeof value.resumePlayback === 'boolean' ? value.resumePlayback : true,
+    noteMotion: value.noteMotion !== false,
+    noteNetworkHover: value.noteNetworkHover !== false,
     networkSeekPreview: typeof value.networkSeekPreview === 'boolean' ? value.networkSeekPreview : DEFAULT_NETWORK_SEEK_PREVIEW,
     onlineSubtitleSources: {
       xunlei: typeof value.onlineSubtitleSources?.xunlei === 'boolean' ? value.onlineSubtitleSources.xunlei : defaultSubtitleSources.xunlei,

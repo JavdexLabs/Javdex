@@ -1,0 +1,41 @@
+.link {
+  display: inline;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-accent);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.link:disabled {
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+.link:enabled:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.options {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  height: 1.3em;
+  width: 1.3em;
+  border: 0;
+  padding: 0;
+  color: var(--text-accent);
+  background: transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.options:where(:hover, :focus-visible) {
+  background: var(--surface-selected);
+}

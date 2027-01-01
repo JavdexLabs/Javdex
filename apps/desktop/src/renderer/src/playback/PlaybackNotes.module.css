@@ -236,7 +236,30 @@
   font-size: 14px;
 }
 
+.markerMenu {
+  position: absolute;
+  z-index: var(--layer-step);
+  bottom: 100%;
+  max-height: min(36vh, 320px);
+  width: min(100%, 288px);
+  padding: var(--form-label-gap);
+  overflow: auto;
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-elevated);
+}
+
+.choiceRow {
+  display: flex;
+  gap: var(--form-label-gap);
+  align-items: center;
+}
+
 .choice[data-ui='button'] {
+  flex: 1;
+  min-width: 0;
   justify-content: flex-start;
   text-align: start;
   gap: var(--form-field-gap);
@@ -321,3 +344,38 @@
   overflow: auto;
   color: var(--warning);
 }
+
+.queueSummary,
+.entry {
+  font-size: 13px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: 3em 1fr;
+  width: 100%;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-align: left;
+  padding: var(--form-label-gap);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.entry > span > small {
+  display: block;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+
+.entry:hover { background: var(--surface-control); }
+
+.entry[aria-current] {
+  background: var(--surface-selected);
+  color: var(--text-accent);
+}
+
+.captured { width: 72px; }

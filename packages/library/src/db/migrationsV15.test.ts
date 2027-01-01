@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import Database from 'better-sqlite3'
-import { VIDEO_SOURCES_SCHEMA_SQL } from './schema'
+import { MEDIA_LIBRARY_MEMBERSHIP_SCHEMA_SQL, MEDIA_LIBRARY_VIDEO_RESOURCES_SCHEMA_SQL, VIDEO_SOURCES_SCHEMA_SQL } from './schema'
 import { CURRENT_SCHEMA_VERSION, migrateDatabase } from './migrations'
 
 const V14_SCHEMA_VERSION = 14
@@ -87,6 +87,9 @@ CREATE TABLE IF NOT EXISTS library_scan_runs (
       id, library_id, path, normalized_path, real_path, normalized_real_path, device_id, inode
     ) VALUES (2, 1, '/library', '/library', '/library', '/library', '1', '2');
   `)
+  database.exec('CREATE TABLE videos (id INTEGER PRIMARY KEY, code TEXT NOT NULL)')
+  database.exec(MEDIA_LIBRARY_MEMBERSHIP_SCHEMA_SQL)
+  database.exec(MEDIA_LIBRARY_VIDEO_RESOURCES_SCHEMA_SQL)
   database.exec(VIDEO_SOURCES_SCHEMA_SQL)
   database.exec(`CREATE TABLE IF NOT EXISTS video_external_stats (
     id INTEGER PRIMARY KEY, video_id INTEGER NOT NULL, source TEXT NOT NULL,

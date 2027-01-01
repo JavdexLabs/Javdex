@@ -19,6 +19,7 @@ const storage = {
   removeItem: (key: string) => data.delete(key)
 }
 const api = {
+  assets: { getPathForFile: (file: File) => file.name },
   home: { search: async () => ({ items: [], total: 0 }) },
   playback: {} as { playNotes?(input: NotePlaybackCommand): Promise<{ ok: boolean }>; notePreview?(command: NotePreviewCommand): Promise<string | null> },
   notes: {},
@@ -36,7 +37,7 @@ let view: TestRenderer.ReactTestRenderer
 before(async () => { Editor = (await import('./VideoNoteEditor')).default })
 const base = { catalogId: 'a', videoId: 1, onCancel() {}, onSaved() {} }
 const mount = async (props = {}) => {
-  await act(async () => { view = TestRenderer.create(<Editor {...base} {...props} />) })
+  await act(async () => { view = TestRenderer.create(<QueryClientProvider client={client}><Editor {...base} {...props} /></QueryClientProvider>) })
 }
 const button = (name: string) => view.root.findAllByType('button').find(node =>
   renderedText(node) === name || node.props['aria-label'] === name)!
@@ -190,6 +191,7 @@ test('writes from film detail, refreshes the count, expands the result and confi
   let visible = false
   const body = '长段落'.repeat(72)
   api.notes = {
+    async playlists() { return [] },
     async list(query: VideoNoteQuery) {
       const items = query.kind === 'film' && visible ? [{ ...original, body }] : []
       return { items, total: items.length }
@@ -210,6 +212,7 @@ test('writes from film detail, refreshes the count, expands the result and confi
   assert.ok(renderedText(view.root).includes(body))
   await click('删除笔记')
   assert.equal(visible, true)
+  await waitUntil(() => renderedText(view.root).includes('不影响片段清单'))
   await click('移入回收站')
   await waitUntil(() => !visible && renderedText(view.root).includes('暂无影片笔记'))
 })
@@ -342,11 +345,17 @@ test('retains selection across pages and favorites the same note revisions in li
   await waitUntil(() => !renderedText(view.root).includes('已选 2'))
 })
 
-test('batch labeling, JSON export and confirmed deletion operate on checked notes only', async () => {
+async function previewExport(_catalog: string, refs: VideoNote[]) {
+  return { notes: refs.length, images: 0, bytes: 512, token: 'a'.repeat(64), playlists: 0, encrypted: false }
+}
+
+test('batch labeling, ZIP export and confirmed deletion operate on checked notes only', async () => {
   const writes: unknown[] = []
   api.notes = {
+    async playlists() { return [] },
     async list() { return { items: [original], total: 1 } },
     async bulk(_id: string, patch: unknown) { writes.push(patch); return { changed: 1, skipped: 0 } },
+    previewExport,
     async export(_id: string, notes: unknown, format: string) { writes.push({ notes, format }); return 1 }
   }
   await center()
@@ -358,10 +367,12 @@ test('batch labeling, JSON export and confirmed deletion operate on checked note
   assert.deepEqual(writes[0], { notes: [saved], action: 'addTags', tags: ['色彩'] })
   change('选择 原始', '1')
   await click('导出')
-  await click('导出 JSON')
-  assert.deepEqual(writes[1], { notes: [saved], format: 'json' })
+  await waitUntil(() => !button('导出 ZIP').props.disabled)
+  await click('导出 ZIP')
+  assert.deepEqual(writes[1], { notes: [saved], format: 'zip' })
   await click('删除')
   assert.equal(writes.length, 2)
+  await waitUntil(() => renderedText(view.root).includes('不影响片段清单'))
   await click('移入回收站')
   assert.deepEqual(writes[2], { notes: [saved], action: 'trash' })
 })
@@ -369,6 +380,7 @@ test('batch labeling, JSON export and confirmed deletion operate on checked note
 test('shared trash offers restore and requires separate confirmation to delete permanently', async () => {
   const writes: unknown[] = []
   api.notes = {
+    async playlists() { return [] },
     async list(q: VideoNoteQuery) {
       if (q.section !== 'trash') return { total: 0, items: [] }
       return { total: 1, items: [{ ...original, deletedAt: '2026-12-20T00:00:00.000Z' }] }
@@ -384,6 +396,7 @@ test('shared trash offers restore and requires separate confirmation to delete p
   assert.deepEqual(writes, [['restore', saved]])
   await click('永久删除笔记')
   assert.equal(writes.length, 1)
+  await waitUntil(() => renderedText(view.root).includes('不影响片段清单'))
   await click('永久删除')
   assert.deepEqual(writes[1], ['purge', saved])
 })
@@ -476,6 +489,7 @@ test('detail pages past fifty notes and opens the other tab on its first page', 
 test('removing the final result of a page returns the notes center to a nonempty page', async () => {
   let total = 51
   api.notes = {
+    async playlists() { return [] },
     async list({ offset = 0 }: VideoNoteQuery) {
       return { total, items: offset >= total ? [] : [{ ...original, title: offset ? '末页仅有的一条' : '第一页' }] }
     },
@@ -484,6 +498,7 @@ test('removing the final result of a page returns the notes center to a nonempty
   await center('/notes?noteOffset=50')
   await waitUntil(() => renderedText(view.root).includes('末页仅有的一条'))
   await click('删除笔记')
+  await waitUntil(() => renderedText(view.root).includes('不影响片段清单'))
   await click('移入回收站')
   await waitUntil(() => renderedText(view.root).includes('第一页'))
 })
@@ -588,7 +603,10 @@ test('starts a queue in visible list order across pages, with only the selected 
   change('选择 全片', '1')
   change('选择 第一部', '1')
   await click('片段连播')
-  assert.deepEqual(commands, [{ mode: 'queue', catalogId: 'a', notes: [saved, other] }])
+  assert.deepEqual(commands.map(({ mode, catalogId, notes }) => ({ mode, catalogId,
+    notes: notes.map(({ id, revision, generation }) => ({ id, revision, generation })) })),
+  [{ mode: 'queue', catalogId: 'a', notes: [saved, other] }])
+  assert.deepEqual(commands[0].notes.map(entry => 'endMs' in entry && entry.endMs), [5000, 5000])
 })
 
 test('film detail can reopen a different disc’s unsaved playback range without recreating the same gesture', async () => {
@@ -705,6 +723,7 @@ test('a selection beyond the direct batch limit still exports in full and explai
     async list({ offset = 0, limit = 50 }: VideoNoteQuery) {
       return { items: items.slice(offset, offset + limit), total: items.length }
     },
+    previewExport,
     async export(_catalog: string, refs: VideoNote[]) { exported = refs.length; return exported }
   }
   await center()
@@ -718,7 +737,8 @@ test('a selection beyond the direct batch limit still exports in full and explai
   assert.ok(button('删除').props.disabled && button('收藏').props.disabled && button('片段连播').props.disabled)
   assert.match(renderedText(view.root), /200/)
   await click('导出')
-  await click('导出 JSON')
+  await waitUntil(() => !button('导出 ZIP').props.disabled)
+  await click('导出 ZIP')
   assert.equal(exported, 201)
   change('选择 第201段', '')
   assert.ok(!button('删除').props.disabled && !button('片段连播').props.disabled)
@@ -848,6 +868,7 @@ test('a pending save holds the note dialog open and leaves the full draft editab
   await act(async () => { void button('保存笔记').props.onClick({}) })
   assert.ok(button('关闭').props.disabled)
   assert.ok(view.root.findByType('textarea').props.disabled)
+  await waitUntil(() => typeof reject === 'function')
   await act(async () => reject(new Error('连接断开')))
   assert.ok(!button('关闭').props.disabled && !view.root.findByType('textarea').props.disabled)
   assert.equal(view.root.findByType('textarea').props.value, '山路上的雨')
@@ -858,6 +879,7 @@ test('note file operations show only the latest result and clear it when the use
   api.notes = {
     async list() { return { items: [original], total: 1 } },
     async tags() { return { items: [], hasMore: false } },
+    previewExport,
     async export() { return 1 },
     async previewImport() { return { token: 'a'.repeat(64), counts: { added: 2, duplicate: 1, conflict: 0, unmatched: 1 } } },
     async import() { return { changed: 2, skipped: 1 } }
@@ -865,8 +887,9 @@ test('note file operations show only the latest result and clear it when the use
   await center()
   await waitUntil(() => renderedText(view.root).includes('旧记录'))
   change('选择 原始', '1')
-  for (const format of ['Markdown', 'JSON']) {
+  for (const format of ['Markdown', 'ZIP']) {
     await click('导出')
+    await waitUntil(() => !button('导出 ' + format).props.disabled)
     await click('导出 ' + format)
     assert.equal(renderedText(view.root).match(/已导出 1 条笔记/g)?.length, 1)
   }
@@ -878,4 +901,322 @@ test('note file operations show only the latest result and clear it when the use
   await click('筛选')
   assert.ok(button('查看结果'))
   assert.doesNotMatch(renderedText(view.root), /已导入/)
+})
+
+test('a full draft store still lets the user explicitly save text and retry the same request', async () => {
+  const previous = storage.setItem
+  const attempts: string[] = []
+  api.notes = { async create(_id: string, _input: unknown, operationId: string) {
+    attempts.push(operationId)
+    if (attempts.length === 1) throw new Error('连接中断')
+    return saved
+  } }
+  try {
+    storage.setItem = () => { throw new Error('QuotaExceeded') }
+    await mount()
+    change('笔记正文', '不能丢失')
+    assert.match(renderedText(view.root), /草稿保存失败/)
+    await click('保存笔记')
+    await click('保存笔记')
+    assert.equal(attempts.length, 2)
+    assert.ok(attempts[0] && attempts[1] === attempts[0])
+  } finally { storage.setItem = previous }
+})
+
+test('applies the suggested shift once to a restored note without rewriting its Markdown', async () => {
+  const note = { ...original, status: 'review', resourceId: 7, startMs: 135000, endMs: 147000,
+    reviewOffsetMs: 30000, body: '列车进站 02:19' }
+  let written: unknown
+  api.notes = { async update(_catalog: string, _ref: unknown, patch: unknown) { written = patch; return saved } }
+  await mount({ note })
+  assert.equal(view.root.findByProps({ 'aria-label': '起点' }).props.value, '02:15')
+  await click('应用偏移 +30 秒')
+  assert.ok(!button('应用偏移 +30 秒') || button('应用偏移 +30 秒').props.disabled)
+  await click('保存笔记')
+  assert.deepEqual(written, { title: '原始', body: note.body, tags: note.tags, startMs: 165000, endMs: 177000 })
+})
+
+test('previews the selected detached clips together before confirming one new disc', async () => {
+  const other = { ...saved, id: crypto.randomUUID() }
+  const source = { ...original, status: 'detached', videoId: null, detachedSource: 'the-original-disc', code: 'OLD' }
+  const items = [{ ...source, startMs: 900 }, { ...source, ...other, startMs: 15500, endMs: 20500, title: '光线' }]
+  let written: unknown
+  api.notes = {
+    async list() { return { items, total: 2 } },
+    async bulk(_id: string, change: unknown) { written = change; return { changed: 2, skipped: 0 } }
+  }
+  await center('/notes?section=attention')
+  await waitUntil(() => renderedText(view.root).includes('OLD'))
+  change('选择 原始', '1')
+  change('选择 光线', '1')
+  await click('批量重新关联')
+  change('按影片查找', '夜车')
+  await waitUntil(() => !!button('TEST-001 · 夜车'))
+  await click('TEST-001 · 夜车')
+  change('关联分盘', '29')
+  await waitUntil(() => !button('预览关联').props.disabled)
+  await click('预览关联')
+  assert.match(renderedText(view.root), /保留原时间.*00:00.9.*00:15.5–00:20.5/)
+  assert.equal(written, undefined)
+  await click('确认关联 2 条')
+  assert.deepEqual(written, { action: 'relink', notes: [saved, other], videoId: 7, resourceId: 29 })
+})
+
+const capturedDisc = {
+  key: 'a'.repeat(32), libraryId: 1, offsetMs: 0, code: 'TEST-001', partNumber: null, versionLabel: null
+}
+
+test('reuploads preserved draft frames after an expired upload instead of retrying stale handles forever', async () => {
+  const shot = { id: crypto.randomUUID(), draftId: crypto.randomUUID(), caption: '站台', bytes: 1024, imagePath: null,
+    origin: { ...capturedDisc, catalogId: crypto.randomUUID(), videoId: 1, resourceId: 7, videoTitle: '夜车', timeMs: 3200 } }
+  const attempts: string[] = []
+  const removed: string[][] = []
+  api.notes = {
+    async draftImage() { return 'data:image/jpeg;base64,AA==' },
+    async stageDraftShots(_catalog: string, ids: string[], operationId: string) {
+      assert.deepEqual(ids, [shot.id])
+      attempts.push(operationId)
+      return [{ id: shot.id, origin: shot.origin, uploadId: operationId }]
+    },
+    async create(_catalog: string, input: { screenshots: { uploadId: string }[] }) {
+      if (input.screenshots[0].uploadId === attempts[0]) throw structuredError('UPLOAD_EXPIRED', '上传已过期')
+      return saved
+    },
+    async discardDraftShots(_catalog: string, ids: string[]) { removed.push(ids) }
+  }
+  await mount({ initialShots: [shot] })
+  await click('保存笔记')
+  assert.match(renderedText(view.root), /上传已过期/)
+  assert.deepEqual(removed, [])
+  await click('保存笔记')
+  assert.equal(new Set(attempts).size, 2)
+  assert.deepEqual(removed, [[shot.id]])
+})
+
+test('a lost response uses the very same operation after restarting with an unchanged screenshot draft', async () => {
+  const shot = { id: crypto.randomUUID(), draftId: crypto.randomUUID(), caption: '', imagePath: null, bytes: 512,
+    origin: { ...capturedDisc, catalogId: crypto.randomUUID(), videoId: 1, videoTitle: '夜车', resourceId: 7, timeMs: 4000 } }
+  const attempts: string[] = []
+  api.notes = {
+    async draftImage() { return 'data:image/jpeg;base64,AA==' },
+    async stageDraftShots(_catalog: string, ids: string[], operationId: string) {
+      return ids.map(id => ({ id, origin: shot.origin, uploadId: operationId }))
+    },
+    async create(_catalog: string, _input: unknown, op: string) {
+      attempts.push(op)
+      if (attempts.length === 1) throw new Error('连接中断')
+      return saved
+    },
+    async discardDraftShots() {}
+  }
+  await mount({ initialShots: [shot] })
+  change('笔记标题', '夜车')
+  await click('保存笔记')
+  assert.match(renderedText(view.root), /连接中断/)
+  await act(async () => view.unmount())
+  await mount()
+  assert.match(renderedText(view.root), /已恢复本机草稿/)
+  await click('保存笔记')
+  assert.equal(attempts.length, 2)
+  assert.equal(attempts[0], attempts[1])
+})
+
+test('a collapsed excerpt never exposes a cut-off internal time or image destination', async () => {
+  const { default: NoteList } = await import('./NoteList')
+  const items = ['[画外音](javdex-note:' + 'a'.repeat(32) + '/1/2/00:03)',
+    '![车站](attachments/' + crypto.randomUUID() + '.jpg)'].map((link, index) =>
+    ({ ...original, id: crypto.randomUUID(), title: '旅途' + index, body: '文'.repeat(120) + link + '进入下一幕' } as VideoNote))
+  api.notes = { async source() { return null } }
+  await act(async () => {
+    view = TestRenderer.create(<QueryClientProvider client={client}><NoteList catalogId="a" items={items} /></QueryClientProvider>)
+  })
+  assert.doesNotMatch(renderedText(view.root), /javdex-note:|attachments\/|进入下一幕/)
+  await click('展开全部')
+  assert.match(renderedText(view.root), /画外音.*进入下一幕/)
+})
+
+test('an unreadable screenshot is labelled as missing without losing its note or the other attachments', async () => {
+  const { default: NoteList } = await import('./NoteList')
+  const screenshots = ['进站', '离站'].map(caption => ({
+    id: crypto.randomUUID(), imagePath: 'note_screenshots/' + crypto.randomUUID() + '.jpg', caption, bytes: 1024,
+    origin: { ...capturedDisc, catalogId: crypto.randomUUID(), videoId: 1, videoTitle: '夜车', resourceId: 7, timeMs: 3200 }
+  }))
+  await act(async () => {
+    view = TestRenderer.create(<QueryClientProvider client={client}>
+      <NoteList catalogId="a" items={[{ ...original, screenshots } as VideoNote]} />
+    </QueryClientProvider>)
+  })
+  const first = button('查看截图 1').findByType('img')
+  act(() => { first.props.onError?.({ currentTarget: { src: first.props.src } }) })
+  assert.ok(view.root.findAll(n => n.props['aria-label'] === '截图缺失').length)
+  assert.equal(button('查看截图 2').findByType('img').props.alt, '离站')
+  assert.match(renderedText(view.root), /旧记录/)
+})
+
+for (const outcome of ['lost response', 'playlist conflict']) test('preserves new note intent on ' + outcome + ' in a playlist save', async () => {
+  const id = crypto.randomUUID()
+  const requests: unknown[] = []
+  api.notes = {
+    async source() { return null },
+    async playlists() { return [{ id, name: '列车', revision: requests.length + 1, total: requests.length }] },
+    async create(_catalog: string, input: unknown, op: string) {
+      requests.push({ input, op })
+      if (requests.length === 1) {
+        if (outcome === 'playlist conflict') throw structuredError('VERSION_CONFLICT', '片段清单已变化')
+        throw new Error('未收到响应')
+      }
+      return saved
+    }
+  }
+  const open = () => mount({ resourceId: 7, initialRange: { startMs: 1000, endMs: 8000 } })
+  await open()
+  change('笔记标题', '车窗')
+  async function submit() {
+    await click('保存并加入清单')
+    await waitUntil(() => renderedText(view.root).includes('列车'))
+    const checkbox = view.root.findAllByType('input').find(el => el.props['aria-label'] === '列车')!
+    act(() => checkbox.props.onChange({ target: { checked: true } }))
+    await click('保存并加入')
+  }
+  await submit()
+  await waitUntil(() => renderedText(view.root).includes(outcome === 'playlist conflict' ? '片段清单已变化' : '未收到响应'))
+  await act(async () => view.unmount())
+  await open()
+  await submit()
+  await waitUntil(() => requests.length === 2)
+  if (outcome === 'lost response') assert.deepEqual(requests[1], requests[0])
+  else {
+    const second = requests[1] as { op: string; input: { playlists: unknown[] } }
+    assert.deepEqual(second.input.playlists, [{ id, revision: 2 }])
+    assert.notEqual(second.op, (requests[0] as { op: string }).op)
+  }
+})
+
+test('time links do not report the source as unavailable before the library answers', async () => {
+  let reply!: (value: null) => void
+  api.notes = { source: () => new Promise(resolve => { reply = resolve }) }
+  await mount()
+  change('笔记正文', '[风景](javdex-note:' + 'b'.repeat(32) + '/1/2/00:07)')
+  await click('预览')
+  const link = () => button('回看 00:07')
+  assert.ok(link().props.disabled)
+  assert.match(link().props.title, /正在确认/)
+  await act(async () => reply(null))
+  await waitUntil(() => renderedText(link()).includes('不可定位'))
+  assert.ok(link().props.disabled)
+  assert.match(link().props.title, /无法确认原始资源/)
+})
+
+test('discarding an uncertain draft allows a new note with the same content', async () => {
+  const created = new Set<string>()
+  let disconnected = true
+  api.notes = { async create(_catalog: string, _input: unknown, operationId: string) {
+    created.add(operationId)
+    if (disconnected) throw new Error('连接中断')
+    return saved
+  } }
+  await mount()
+  change('笔记正文', '重复记录')
+  await click('保存笔记')
+  assert.match(renderedText(view.root), /连接中断/)
+  await click('丢弃草稿')
+  disconnected = false
+  change('笔记正文', '重复记录')
+  await click('保存笔记')
+  assert.equal(created.size, 2)
+})
+
+for (const scenario of ['lost reply', 'lost reply with cover', 'expired cover']) {
+  test(`manual retry creates only one playlist after a failed request (${scenario})`, async () => {
+    const cover = scenario.includes('cover')
+    const expired = scenario === 'expired cover'
+    const { default: Dialog } = await import('./ClipPlaylistDialog')
+    const writes = new Map<string, typeof saved>()
+    let created: { id: string } | undefined
+    const uploads: string[] = []
+    api.notes = {
+      async stageClipCover() {
+        const uploadId = crypto.randomUUID()
+        uploads.push(uploadId)
+        return { uploadId }
+      },
+      async changePlaylist(_catalog: string, input: { cover?: { uploadId: string } }, operationId = crypto.randomUUID()) {
+        if (expired && input.cover?.uploadId === uploads[0]) throw structuredError('UPLOAD_EXPIRED', '上传已过期')
+        if (writes.has(operationId)) return writes.get(operationId)
+        writes.set(operationId, { ...saved, id: crypto.randomUUID() })
+        if (!expired && writes.size === 1) throw new Error('连接中断')
+        return writes.get(operationId)
+      }
+    }
+    await act(async () => {
+      view = TestRenderer.create(<QueryClientProvider client={client}>
+        <Dialog catalogId="a" close={value => { created = value }} />
+      </QueryClientProvider>)
+    })
+    const name = view.root.findAllByType('input').find(node => node.props.id === 'clip-name')!
+    act(() => name.props.onChange({ target: { value: '途中' } }))
+    if (cover) {
+      const picker = view.root.findAllByType('input').find(node => node.props.type === 'file')!
+      act(() => picker.props.onChange({ target: { files: [new File(['cover'], 'night.jpg', { type: 'image/jpeg' })] } }))
+    }
+    await click('创建')
+    assert.equal(created, undefined)
+    await click('创建')
+    assert.deepEqual(created, writes.values().next().value)
+    assert.equal(writes.size, 1)
+    assert.equal(uploads.length, expired ? 2 : cover ? 1 : 0)
+  })
+}
+
+test('an automatic cover requests a start frame only after a display image fails to load', async () => {
+  const { default: Cover } = await import('./ClipPlaylistCover')
+  const frames: NotePreviewCommand[] = []
+  api.playback = { async notePreview(command) {
+    frames.push(command)
+    return 'data:image/jpeg;base64,anBn'
+  } }
+  const item = { id: crypto.randomUUID(), name: '车站', description: '', revision: 1, updatedAt: '2027-01-01',
+    rule: null, invalidRule: false, pinned: false, coverPath: 'note_screenshots/display.jpg', coverFrame: saved,
+    total: 1, durationMs: 3500, unavailable: 0 }
+  await act(async () => {
+    view = TestRenderer.create(<Cover catalogId="a" item={item} />)
+  })
+  assert.equal(frames.length, 0)
+  const image = () => view.root.findByType('img')
+  assert.match(image().props.src, /display\.jpg/)
+  await act(async () => image().props.onError?.())
+  assert.equal(image().props.src, 'data:image/jpeg;base64,anBn')
+  assert.equal(frames.length, 1)
+})
+
+test('removing the last draft frame still allows explicit discard and cleans that file', async () => {
+  const shot = { id: crypto.randomUUID(), draftId: crypto.randomUUID(), caption: '', bytes: 100, imagePath: null,
+    origin: { ...capturedDisc, catalogId: crypto.randomUUID(), videoId: 1, resourceId: 2, videoTitle: '山路', timeMs: 4500 } }
+  const discarded: string[][] = []
+  api.notes = {
+    async draftImage() { return 'data:image/jpeg;base64,anBn' },
+    async discardDraftShots(_catalog: string, ids: string[]) { discarded.push(ids) }
+  }
+  await mount({ initialShots: [shot] })
+  await click('移除截图 1')
+  await click('确认移除')
+  assert.ok(button('撤销移除'))
+  assert.equal(button('保存笔记').props.disabled, true)
+  assert.deepEqual(discarded, [])
+  await click('丢弃草稿')
+  assert.deepEqual(discarded, [[shot.id]])
+  assert.equal(!!button('撤销移除'), false, 'cannot undo a discarded draft')
+})
+
+test('opening an incomplete draft does not mix its text into the saved note or erase the local copy', async () => {
+  const storageKey = 'unfinished'
+  const incomplete = JSON.stringify({
+    ref: saved, start: '', end: '', title: '未完成', body: '缺少附件记录',
+    tags: { input: '', values: [] }, updatedAt: new Date().toISOString()
+  })
+  storage.setItem(storageKey, incomplete)
+  await mount({ note: original, storageKey })
+  assert.equal(view.root.findByType('textarea').props.value, original.body)
+  assert.doesNotMatch(renderedText(view.root), /已恢复本机草稿/)
+  assert.equal(storage.getItem(storageKey), incomplete)
 })

@@ -368,6 +368,12 @@
   will-change: transform, opacity;
 }
 
+.image[data-fit="true"] {
+  width: min(96vw, calc((100dvh - 226px) * var(--image-ratio, 1)));
+  height: auto;
+  margin-bottom: 72px;
+}
+
 .image[data-visible="true"] {
   opacity: 1;
 }

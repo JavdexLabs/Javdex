@@ -316,7 +316,7 @@ it('shows only the manual path in remote mode and preserves the local source pre
     assert.equal(pathInput().props.value, program, 'cancelling the picker retains the manual draft')
     assert.equal(patches.length, 0)
     await act(async () => { tree!.root.findAllByType('button').find(node => textOf(node) === '保存')!.props.onClick() })
-    assert.deepEqual(patches, [{ playerPath: program, useSystemPlayer: true, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: true, networkSeekPreview: true }])
+    assert.deepEqual(patches, [{ playerPath: program, useSystemPlayer: true, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: true, networkSeekPreview: true, noteMotion: true, noteNetworkHover: true }])
     assert.doesNotMatch(textOf(tree!.root), /待保存/)
   } finally {
     act(() => tree?.unmount())
@@ -366,14 +366,14 @@ it('switches local player sources and retains an existing manual path after save
     assert.match(textOf(tree!.root), /本机视频按文件关联打开，STRM 和视频直链使用内置播放器/)
     await act(async () => { button('保存').props.onClick() })
     assert.deepEqual(patches, [{
-      playerPath: program, useSystemPlayer: true, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: true, networkSeekPreview: true
+      playerPath: program, useSystemPlayer: true, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: true, networkSeekPreview: true, noteMotion: true, noteNetworkHover: true
     }])
     act(() => tree!.unmount())
     await act(async () => { tree = TestRenderer.create(<RouterProvider router={router} />) })
     assert.equal(button('使用系统默认').props['aria-pressed'], true)
     assert.equal(pathInput(), undefined)
     const { default: SettingsSwitchRow } = await import('../SettingsSwitchRow')
-    const preview = tree!.root.findAllByType(SettingsSwitchRow).find(node => node.props.title === '网络视频进度条预览')!
+    const preview = tree!.root.findAllByType(SettingsSwitchRow).find(node => node.props.title === '网络视频预览')!
     assert.equal(preview.props.checked, true)
     assert.equal(preview.props.disabled, false, 'STRM and direct links still play in the built-in player')
     assert.equal(tree!.root.findAllByType(SettingsSwitchRow).find(node => node.props.title === '保存续播进度')!.props.disabled, false)
@@ -495,7 +495,7 @@ it('shows built-in playback as the default and saves an external selection only 
     assert.equal(card.props.actions.type, SettingsFormActions)
     assert.equal(card.props.actions.props.placement, 'header')
     const recordingSwitch = () => tree!.root.findAllByType(SettingsSwitchRow).find(node => node.props.title === '保存续播进度')!
-    const previewSwitch = () => tree!.root.findAllByType(SettingsSwitchRow).find(node => node.props.title === '网络视频进度条预览')!
+    const previewSwitch = () => tree!.root.findAllByType(SettingsSwitchRow).find(node => node.props.title === '网络视频预览')!
     assert.equal(recordingSwitch().props.checked, true)
     assert.equal(previewSwitch().props.checked, true)
     await act(async () => { resolveSettings(settings) })
@@ -534,7 +534,7 @@ it('shows built-in playback as the default and saves an external selection only 
     act(() => pathInput().props.onChange({ target: { value: ' /Applications/Player.app ' } }))
     assert.equal(saveButton().props.disabled, false)
     await act(async () => { tree!.root.findAllByType('button').find(node => textOf(node) === '保存')!.props.onClick() })
-    assert.deepEqual(patches, [{ playerPath: '/Applications/Player.app', useSystemPlayer: false, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: false, networkSeekPreview: true }])
+    assert.deepEqual(patches, [{ playerPath: '/Applications/Player.app', useSystemPlayer: false, playerPreference: 'external', playbackRenderMode: 'auto', resumePlayback: false, networkSeekPreview: true, noteMotion: true, noteNetworkHover: true }])
     assert.equal(preference('外部播放器').props['aria-pressed'], true)
     assert.equal(preference().props['aria-pressed'], false)
     assert.equal(settings.playerPath, '/Applications/Player.app')
@@ -735,7 +735,7 @@ it('clears the local note thumbnails independently of playback history and keeps
     assert.ok(clear)
     await act(async () => { await clear.props.onClick() })
     assert.deepEqual(commands, [{ action: 'clear' }])
-    const preview = tree!.root.findAllByType(SettingsSwitchRow).find(node => node.props.title === '网络视频进度条预览')!
+    const preview = tree!.root.findAllByType(SettingsSwitchRow).find(node => node.props.title === '网络视频预览')!
     assert.equal(preview.props.disabled, false)
     assert.match(preview.props.description, /笔记/)
   } finally {

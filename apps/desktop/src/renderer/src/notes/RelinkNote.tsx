@@ -12,7 +12,10 @@ import { noteVersion, useNoteRefresh } from './noteQueries'
 import { FilmPicker } from './NoteFilterDialog'
 import { TimeInput } from './VideoNoteEditor'
 
-export default function RelinkNote({ catalogId, note, close }: { catalogId: string; note: VideoNote; close(): void }) {
+export default function RelinkNote({ catalogId, note, batch, close }: {
+  catalogId: string; note: VideoNote; batch?: VideoNote[]; close(saved?: boolean): void
+}) {
+  const [preview, setPreview] = useState(false)
   const [target, setTarget] = useState<ScopedVideo>()
   const [library, setLibrary] = useState<number>()
   const [disc, setDisc] = useState<number>()
@@ -29,14 +32,35 @@ export default function RelinkNote({ catalogId, note, close }: { catalogId: stri
   })
   const invalid = !target || (clip && (!disc || !detail.data?.resources.some(r => r.id === disc) ||
     startMs === null || (!!end.trim() && (endMs === null || endMs <= startMs))))
-  return <Modal title="重新关联" size="md" layout="form" confirmText="确认关联" onCancel={close}
+  const resource = detail.data?.resources.find(row => row.id === disc)
+  const limit = resource?.duration_seconds && resource.duration_seconds * 1000
+  const outside = (row: VideoNote) => Boolean(limit && row.startMs != null &&
+    (row.startMs >= limit || row.endMs != null && row.endMs > limit))
+  if (batch && preview && target) return <Modal title="预览重新关联" size="md" layout="picker"
+    confirmText={'确认关联 ' + batch.length + ' 条'} confirmDisabled={batch.some(outside)}
+    cancelText="返回" onCancel={() => setPreview(false)} onConfirm={async () => {
+      await api.notes.bulk(catalogId, { action: 'relink', notes: batch.map(noteVersion), videoId: target.id,
+        ...(clip && { resourceId: disc }) })
+      refresh()
+      close(true)
+    }}>
+    <EditForm>
+      <strong>{[target.code, target.title, resource?.version_label, resource?.part_number && 'CD' + resource.part_number].filter(Boolean).join(' · ')}</strong>
+      {clip && <span>保留原时间。超出片长的条目需单独调整。</span>}
+      {batch.map(row => <div key={row.id}>{row.title || row.body.slice(0, 30)} · {noteTimes(row)}
+        {outside(row) && <strong> · 超出片长</strong>}</div>)}
+    </EditForm>
+  </Modal>
+  return <Modal title={batch ? '批量重新关联' : '重新关联'} size="md" layout="form"
+    confirmText={batch ? '预览关联' : '确认关联'} onCancel={() => close()}
     confirmDisabled={invalid} onConfirm={async () => {
       if (invalid || !target) return
+      if (batch) { setPreview(true); return }
       const relink = { videoId: target.id, ...(clip ? { resourceId: disc, startMs: startMs!,
         ...(endMs === null ? {} : { endMs }) } : {}) }
       await api.notes.update(catalogId, noteVersion(note), { relink })
       refresh()
-      close()
+      close(true)
     }}>
     <EditForm>
       <span>{[note.videoTitle, note.code, note.versionLabel, note.partNumber && 'CD' + note.partNumber,
@@ -59,8 +83,10 @@ export default function RelinkNote({ catalogId, note, close }: { catalogId: stri
           </SelectControl>
         </EditFormField>
         {detail.error && <p role="alert">{detail.error.message}</p>}
-        <TimeInput label="起点" value={start} change={setStart} />
-        <TimeInput label="终点" value={end} change={setEnd} />
+        {!batch && <>
+          <TimeInput label="起点" value={start} change={setStart} />
+          <TimeInput label="终点" value={end} change={setEnd} />
+        </>}
       </>}
     </EditForm>
   </Modal>

@@ -500,7 +500,7 @@ class Output {
 public:
     bool pending() const { return !bytes.empty(); }
     void emit(const std::string &message) {
-        const size_t limit=message.rfind("{\"alive\":true,\"coverId\":",0)==0 ? 14*1024*1024 : 1024*1024;
+        const size_t limit=message.rfind("{\"alive\":true,\"coverId\":",0)==0 ? 30*1024*1024 : 1024*1024;
         if (bytes.size() + message.size() > limit) throw std::runtime_error("Playback state output overflow");
         bytes += message + '\n'; flush();
     }

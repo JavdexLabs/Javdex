@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -24,7 +25,8 @@ import {
   readAssetForServe,
   readAssetForServeAsync,
   resolveAssetPath,
-  writeAtomic
+  writeAtomic,
+  writeImageAsset
 } from './mediaAssetStore/filesystem'
 import {
   avatarSourceFingerprint,
@@ -74,6 +76,7 @@ export type MediaAssetSubdir =
   | 'avatars'
   | 'actress_gallery'
   | 'samples'
+  | 'note_screenshots'
   | 'playlist_covers'
 
 const MEDIA_ASSET_SUBDIRS = new Set<MediaAssetSubdir>([
@@ -81,6 +84,7 @@ const MEDIA_ASSET_SUBDIRS = new Set<MediaAssetSubdir>([
   'avatars',
   'actress_gallery',
   'samples',
+  'note_screenshots',
   'playlist_covers'
 ])
 
@@ -263,6 +267,13 @@ export class MediaAssetStore {
   importCoverFromBuffer(code: string, data: Buffer): string {
     this.assertMutationAllowed()
     return this.registerCreated(importCoverFromBuffer(code, data))
+  }
+
+  importNoteScreenshot(data: Buffer): string {
+    this.assertMutationAllowed()
+    // Preserve the whole random identifier in the readable name. All films share this directory.
+    const id = randomUUID()
+    return this.registerCreated(writeImageAsset('note_screenshots', id, id, '.jpg', data))
   }
 
   importPlaylistCover(name: string, sourcePath: string): string {

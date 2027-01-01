@@ -1,5 +1,8 @@
+import { screenshotOrigin } from '@shared/videoNotes'
+import sharp from 'sharp'
 import { ensureVideoMembership } from '@library/db/libraryMembershipRepo'
-import { noteImportSession } from '../../ipc/videoNoteFiles'
+import { exportNoteSelection, noteImportSession } from '../../ipc/videoNoteFiles'
+import { writeNoteArchive } from '../../ipc/videoNoteArchive'
 import { insertTestVideoWithFile } from '@library/db/testVideoFixtures'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -13,7 +16,7 @@ import { ensureCatalogIdentity } from '@library/catalog/catalogIdentity'
 import { claimWriter, issueOneTimeToken } from '@library/catalog/catalogWriter'
 import { digestToken, generateSecret } from '@library/catalog/catalogSecrets'
 import { readVideoAggregateVersion } from '@library/catalog/catalogVideoVersion'
-import { dispatchManageOperation } from '../../../../../server/src/manageDispatch'
+import { dispatchManageOperation, putManageUpload, getManageAsset } from '../../../../../server/src/manageDispatch'
 import { SERVER_APP_VERSION } from '../../../../../server/src/appVersion'
 import { createRemoteCatalogBackend } from './remoteCatalogBackend'
 
@@ -28,7 +31,8 @@ test('three real HTTP clients edit with conflict detection; revoking one preserv
   const server = new WebServer({ staticRoot: root, username: 'viewer', passwordHash: '',
     catalog: { home: () => ({ discovery: [], recent: [] }), collections: () => ({ libraries: [], playlists: [] }), browse: () => ({ items: [], total: 0, page: 1, pageSize: 36 }),
       detail: () => { throw new Error('unused') }, image: async () => { throw new Error('unused') }, media: () => { throw new Error('unused') } },
-    manage: { appVersion: SERVER_APP_VERSION, dispatch: context => dispatchManageOperation(context) }
+    manage: { appVersion: SERVER_APP_VERSION, dispatch: context => dispatchManageOperation(context),
+      putUpload: context => putManageUpload(context), getAsset: context => getManageAsset(context) }
   })
   try {
     const baseUrl = `http://127.0.0.1:${await server.start(0, '127.0.0.1')}`
@@ -37,7 +41,7 @@ test('three real HTTP clients edit with conflict detection; revoking one preserv
       const issued = issueOneTimeToken(kind)
       const secret = generateSecret()
       claimWriter({ kind, oneTimeToken: issued.oneTimeToken, candidate: { claimId: randomUUID(), secretDigest: digestToken(secret), name: `Device ${index + 1}` } })
-      const backend = createRemoteCatalogBackend({ baseUrl, appVersion: SERVER_APP_VERSION, deviceIdentity: { serverId: identity.serverId!, secret }, credentials: {
+      const backend = createRemoteCatalogBackend({ baseUrl, userDataPath: path.join(root, 'client-' + index), appVersion: SERVER_APP_VERSION, deviceIdentity: { serverId: identity.serverId!, secret }, credentials: {
         isAvailable: async () => true, readWriterSecret: async catalogId => catalogId === identity.catalogId ? secret : null,
         writeWriterSecret: async () => {}, deleteWriterSecret: async () => {}
       } })
@@ -52,6 +56,72 @@ test('three real HTTP clients edit with conflict detection; revoking one preserv
       const note = await clients[1].notes.get({ id: saved.id })
       assert.equal(note?.body, '仅可信设备可见')
       assert.deepEqual((await clients[1].notes.list({ videoId })).items, [note])
+    })
+    await t.test('trusted clients can resolve the same time reference, with no private path in the reply', async () => {
+      const film = insertTestVideoWithFile(getDb(), { code: 'LINK-301', filePath: path.join(root, 'private.mp4') })
+      const request = { videoId: film.videoId, resourceId: film.fileId }
+      const result = await clients[1].notes.source(request)
+      assert.ok(result)
+      assert.equal(JSON.stringify(result).includes('private.mp4'), false)
+      assert.deepEqual(await clients[0].notes.source({ ...request, key: result.key }), result)
+      assert.equal(await clients[2].notes.source({ ...request, key: 'a'.repeat(32) }), null)
+    })
+    await t.test('shares one playlist and one saved clip across devices despite a lost response', async () => {
+      const film = insertTestVideoWithFile(getDb(), { code: 'CLIP-201', filePath: path.join(root, 'train.mp4') })
+      const ctx = () => ({ operationId: randomUUID(), expectedVersions: {} })
+      const create = { action: 'create' as const, name: '我的转场' }
+      const op = ctx()
+      const list = await clients[0].notes.changePlaylist(create, op)
+      assert.deepEqual(await clients[0].notes.changePlaylist(create, op), list)
+      const input = { videoId: film.videoId, resourceId: film.fileId, startMs: 135000, endMs: 147000, playlists: [list] }
+      const save = ctx()
+      const note = await clients[1].notes.create(input, save)
+      assert.deepEqual(await clients[1].notes.create(input, save), note)
+      await assert.rejects(clients[0].notes.create(input, ctx()), { code: 'VERSION_CONFLICT' })
+      const [result] = await clients[2].notes.playlists({})
+      assert.deepEqual([result.name, result.total, result.durationMs], ['我的转场', 1, 12000])
+      const [membership] = await clients[2].notes.playlists({ ids: [note.id] })
+      assert.deepEqual(membership.included, [note.id])
+      assert.equal((await clients[0].notes.list({ playlistId: result.id })).items[0].id, note.id)
+      assert.equal((await clients[2].notes.list({ videoId: film.videoId })).total, 1)
+    })
+    let privateFrame: string
+    await t.test('publishes five screenshots together after an interrupted third upload, with safe replay', async () => {
+      const editor = clients[0]
+      const reader = clients[2]
+      const film = insertTestVideoWithFile(getDb(), { code: 'SHOTS-1', filePath: path.join(root, 'shots.mp4') })
+      const ctx = () => ({ operationId: randomUUID(), expectedVersions: {} })
+      const contentType = 'image/jpeg'
+      const body = await sharp({ create: { width: 32, height: 18, channels: 3, background: '#137c86' } }).jpeg().toBuffer()
+      const source = await editor.notes.source({ videoId: film.videoId, resourceId: film.fileId })
+      assert.ok(source)
+      const screenshots = []
+      for (let i = 0; i < 5; i++) {
+        const { uploadId } = await editor.assets.createUpload({ purpose: 'noteScreenshot', contentType }, ctx())
+        screenshots.push({ id: randomUUID(), uploadId, caption: String(i),
+          origin: screenshotOrigin(source, identity.catalogId, 139000 + i) })
+        if (i < 2) await editor.assets.putUpload({ uploadId, body, contentType })
+      }
+      const save = ctx()
+      const input = { videoId: film.videoId, screenshots }
+      await assert.rejects(editor.notes.create(input, save), { code: 'UPLOAD_NOT_READY' })
+      assert.equal((await reader.notes.list({ videoId: film.videoId })).total, 0)
+      for (const { uploadId } of screenshots.slice(2)) await editor.assets.putUpload({ uploadId, body, contentType })
+      const ref = await editor.notes.create(input, save)
+      assert.deepEqual(await editor.notes.create(input, save), ref)
+      const page = await reader.notes.list({ videoId: film.videoId })
+      assert.equal(page.total, 1)
+      const shots = page.items[0].screenshots!
+      assert.deepEqual(shots.map(item => item.caption), ['0', '1', '2', '3', '4'])
+      privateFrame = shots[2].imagePath!
+      assert.deepEqual((await reader.assets.readImage({ relPath: privateFrame })).body, body)
+    })
+    await t.test('reads a private queue over HTTP in filtered order without sharing the note body', async () => {
+      const [playlist] = await clients[1].notes.playlists({})
+      const rows = await clients[1].notes.queue({ playlistId: playlist.id, minDurationMs: 11000 })
+      assert.equal(rows.length, 1)
+      assert.deepEqual([rows[0].startMs, rows[0].endMs, 'body' in rows[0]], [135000, 147000, false])
+      assert.deepEqual(await clients[2].notes.queue({ playlistId: playlist.id, minDurationMs: 12001 }), [])
     })
     await t.test('resolves note edits against their own revision without changing the film version', async () => {
       const before = readVideoAggregateVersion(videoId)!
@@ -166,15 +236,15 @@ test('three real HTTP clients edit with conflict detection; revoking one preserv
       assert.equal((await clients[0].notes.list({ section: 'trash' })).items.some(n =>
         n.code === 'REMOVE-001' && n.status === 'detached' && n.partNumber === 2), true)
     })
-    await t.test('imports a desktop JSON file larger than one HTTP request and re-previews it as duplicates', async () => {
+    await t.test('imports a ZIP with a manifest larger than one HTTP request and re-previews it as duplicates', async () => {
       const film = insertTestVideoWithFile(getDb(), { code: 'BIG-001', filePath: path.join(root, 'big.mp4') })
       const saved = await clients[0].notes.create({ videoId: film.videoId, title: '模板' },
         { operationId: randomUUID(), expectedVersions: {} })
       const file = await clients[0].notes.exportNotes({ notes: [saved] })
-      const source = path.join(root, 'large.json')
+      const source = path.join(root, 'large.zip')
       const template = file.notes[0]
       file.notes = Array.from({ length: 210 }, () => ({ ...template, body: '同步'.repeat(1200), id: randomUUID() }))
-      fs.writeFileSync(source, JSON.stringify(file))
+      await writeNoteArchive(source, file, clients[0], [])
       const session = noteImportSession(clients[0], { open: async () => source, save: async () => null })
       const plan = (await session.preview(identity.catalogId))!
       assert.equal(plan.counts.added, 210)
@@ -253,6 +323,31 @@ test('three real HTTP clients edit with conflict detection; revoking one preserv
     assert.deepEqual(await clients[1].videos.translationTargets({ libraryId, videoIds: [videoId], includeText: true }), [
       { ...target, title: '译文一', summary: null }
     ])
+    if (process.env.JAVDEX_NOTE_BULK === '1') await t.test('copies all 10,000 conflicting members through the remote ZIP importer', async () => {
+      const db = getDb()
+      const film = insertTestVideoWithFile(db, { code: 'ZIP-BULK', filePath: path.join(root, 'many.mp4') })
+      const insert = db.prepare(`INSERT INTO video_notes (id,video_id,resource_id,start_ms,end_ms,title,body,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,'',?,?)`)
+      const ids = Array.from({ length: 10000 }, () => randomUUID())
+      const now = new Date().toISOString()
+      db.transaction(() => {
+        for (const [i, id] of ids.entries()) insert.run(id, film.videoId, film.fileId, i, i + 3000, '原版 ' + i, now, now)
+      })()
+      const list = await clients[0].notes.changePlaylist({ action: 'create', name: '镜头全集', ids },
+        { operationId: randomUUID(), expectedVersions: {} })
+      const dialogs = { save: async () => path.join(root, 'large.zip'), open: async () => path.join(root, 'large.zip') }
+      assert.equal(await exportNoteSelection(clients[0], dialogs, { playlists: [list] }, 'zip'), 10000)
+      db.prepare("UPDATE video_notes SET title = '修改', revision = revision + 1 WHERE video_id = ?").run(film.videoId)
+      const session = noteImportSession(clients[1], dialogs)
+      const preview = await session.preview(identity.catalogId)
+      assert.equal(preview?.counts.conflict, 10000)
+      const result = await session.commit(identity.catalogId, preview!.token, 'copy')
+      assert.deepEqual(result, { changed: 10000, skipped: 0, playlists: 1 })
+      const copy = (await clients[2].notes.playlists({})).find(item => item.name === '镜头全集' && item.id !== list.id)!
+      const queue = await clients[2].notes.queue({ playlistId: copy.id })
+      assert.deepEqual(queue.map(n => n.title), ids.map((_, i) => '原版 ' + i))
+      assert.deepEqual((await clients[2].notes.queue({ playlistId: list.id })).map(n => n.id), ids)
+    })
     const devices = await clients[0].devices!.list()
     assert.equal(devices.length, 3)
     assert.equal(devices.filter(device => device.current).length, 1)
@@ -260,7 +355,16 @@ test('three real HTTP clients edit with conflict detection; revoking one preserv
     assert.ok(await clients[1].backup.request({ action: 'list' }), 'backup authentication accepts every active device')
     const transferId = randomUUID()
     await clients[2].backup.request({ action: 'receive', id: transferId, bytes: 1, sha256: 'a'.repeat(64) })
+    const previouslyRead = { relPath: privateFrame! }
+    await clients[1].assets.readImage(previouslyRead)
     await clients[0].devices!.revoke(devices.find(device => device.name === 'Device 2')!.id)
+    await t.test('a revoked device cannot reopen cached screenshots, lists or upload new frames', async () => {
+      await assert.rejects(clients[1].assets.readImage(previouslyRead), { code: 'AUTH_REQUIRED' })
+      await assert.rejects(clients[1].notes.playlists({}), { code: 'AUTH_REQUIRED' })
+      await assert.rejects(clients[1].assets.createUpload({ purpose: 'noteScreenshot', contentType: 'image/jpeg' },
+        { operationId: randomUUID(), expectedVersions: {} }), { code: 'AUTH_REQUIRED' })
+      assert.equal((await clients[2].assets.readImage(previouslyRead)).mime, 'image/jpeg')
+    })
     await t.test('the revoked device loses note access while a remaining device can still read', async () => {
       await assert.rejects(clients[1].notes.list({ videoId }), { code: 'AUTH_REQUIRED' })
       assert.equal((await clients[0].notes.list({ videoId })).total, 2)

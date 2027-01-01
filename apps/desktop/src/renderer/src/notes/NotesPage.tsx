@@ -1,3 +1,8 @@
+import ExportNotes from './ExportNotes'
+import NoteDrafts from './NoteDrafts'
+import ClipPlaylistDialog from './ClipPlaylistDialog'
+import { useClipPlaylists } from './noteQueries'
+import { clipPlaylistPath } from '../listView/playlistRoutes'
 import NotePager, { notePageSize as limit } from './NotePager'
 import ImportNotes from './ImportNotes'
 import { SegmentedControl, SegmentedOption } from '../components/SegmentedControl'
@@ -50,11 +55,19 @@ export default function NotesPage({ catalogId }: { catalogId: string }) {
     catch { return '' }
   })
   const params = initial ? new URLSearchParams(initial) : url
+  const editingRule = params.get(LIST_PARAM.editingRule)
+  const revision = Number(params.get(LIST_PARAM.ruleRevision))
+  const lists = useClipPlaylists(undefined, !!editingRule)
+  const playlist = lists.data?.find(item => item.id === editingRule && item.rule)
+  const [exporting, setExporting] = useState(false)
+  const [draftsOpen, showDrafts] = useState(false)
+  const [saveRule, setSaveRule] = useState(false)
   const preferred = preferenceParams(params)
   useEffect(() => {
     if (initial) { setParams(initial, { replace: true }); setInitial('') }
+    if (editingRule) return
     try { localStorage.setItem(key, preferred) } catch { /* Library access is independent of local storage. */ }
-  }, [initial, key, preferred, setParams])
+  }, [initial, key, preferred, setParams, editingRule])
 
   function setFilter(field: string, next: string | null) {
     setParams(prev => patchSearchParams(prev, {
@@ -75,8 +88,11 @@ export default function NotesPage({ catalogId }: { catalogId: string }) {
   const libraries = useQuery({ queryKey: mediaLibraryKeys.activeList(), queryFn: () => api.mediaLibraries.list() })
   const { query: criteria, grid, chips } = noteFilters(params, setFilter, libraries.data)
   const section = params.get(LIST_PARAM.noteSection)
-  criteria.section = section === 'trash' || section === 'detached' ? section : 'active'
-  const selection = useNoteSelection(catalogId, JSON.stringify([catalogId, search, criteria]), offset, criteria.section === 'detached')
+  criteria.section = section === 'trash' || section === 'detached' || section === 'attention' ? section : 'active'
+  const rule = { ...criteria, search }
+  delete rule.section
+  delete rule.kind
+  const selection = useNoteSelection(catalogId, JSON.stringify([catalogId, search, criteria]), offset, criteria.section === 'detached' || criteria.section === 'attention')
   const query = useNotePage(catalogId, { ...criteria, search, offset, limit })
   const total = query.data?.total ?? 0
   const { ref } = useScrollContainerMemory('notes:' + catalogId + ':' + JSON.stringify([search, criteria, grid, offset]))
@@ -111,14 +127,31 @@ export default function NotesPage({ catalogId }: { catalogId: string }) {
         onChange: text => setDraft({ key: location.key, text }) }} resultCount={`${total} 条笔记`} />
       <div className={styles.sections}>
         <SegmentedControl aria-label="笔记分类" variant="subtle">
-          {([['active', '全部笔记'], ['detached', '失去关联'], ['trash', '回收站']] as const).map(([key, label]) =>
+          {([['active', '全部笔记'], ['attention', '需要处理'], ['detached', '失去关联'], ['trash', '回收站']] as const).map(([key, label]) =>
             <SegmentedOption key={key} selected={criteria.section === key}
               onClick={() => setFilter(LIST_PARAM.noteSection, key === 'active' ? null : key)}>{label}</SegmentedOption>)}
         </SegmentedControl>
+        {criteria.section === 'active' && (!criteria.kind || criteria.kind === 'range') && <Button size="sm" variant="ghost"
+          disabled={search !== value.trim() || (!!editingRule && !playlist)}
+          onClick={() => setSaveRule(true)}>{editingRule ? '更新智能清单' : '保存为智能清单'}</Button>}
+        {editingRule && <Button size="sm" variant="ghost" onClick={() => navigate(clipPlaylistPath(editingRule))}>
+          返回清单{playlist ? ' · ' + playlist.name : ''}
+        </Button>}
+        {section !== 'trash' && <Button size="sm" variant="ghost" disabled={!total || search !== value.trim()}
+          onClick={() => setExporting(true)}>导出当前结果</Button>}
+        <Button size="sm" variant="ghost" onClick={() => showDrafts(true)}>未完成草稿</Button>
         {section === 'trash' && <span>保留 30 天，所有可信设备共享</span>}
       </div>
       <AppliedFilterBar items={chips} onClear={reset} />
     </PageHeader>
+    {exporting && <ExportNotes catalogId={catalogId} selection={{ query: { ...criteria, search } }} close={() => setExporting(false)} />}
+    {draftsOpen && <NoteDrafts catalogId={catalogId} close={() => showDrafts(false)} />}
+    {saveRule && <ClipPlaylistDialog catalogId={catalogId} rule={rule}
+      edit={playlist ? { item: { ...playlist, revision }, action: 'edit' } : undefined} close={result => {
+        setSaveRule(false)
+        if (result && playlist) navigate(clipPlaylistPath(playlist.id), { replace: true })
+        else if (result) toast.show('已保存智能清单', 'success')
+      }} />}
     {selection.modal}
     {filterOpen && <NoteFilterDialog params={params} setFilter={setFilter} anchorRef={filterButton}
       close={() => setFilterOpen(false)} reset={reset} total={query.data?.total} libraries={libraries.data ?? []} />}
@@ -127,10 +160,10 @@ export default function NotesPage({ catalogId }: { catalogId: string }) {
       {query.isLoading && <EmptyState variant="fill" loading description="正在读取笔记…" />}
       {query.data && !total && <EmptyState variant="fill" icon={<NotebookPen size={28} aria-hidden />}
         title={search || chips.length ? '没有匹配的笔记' : section === 'trash' ? '回收站为空'
-          : section === 'detached' ? '没有失去关联的笔记' : '还没有笔记'}
+          : section === 'attention' ? '没有需要处理的笔记' : section === 'detached' ? '没有失去关联的笔记' : '还没有笔记'}
         description={search || chips.length ? '试试其他关键词或调整筛选条件。'
           : criteria.section === 'active' ? '可从影片详情或内置播放器添加。' : undefined} />}
-      {query.data && <NoteList catalogId={catalogId} selection={section === 'trash' ? undefined : selection} items={query.data.items} onFilm={openFilm} grid={grid} grouped={criteria.sort === 'video'} />}
+      {query.data && <NoteList catalogId={catalogId} attention={section === 'attention'} selection={section === 'trash' ? undefined : selection} items={query.data.items} onFilm={openFilm} grid={grid} grouped={criteria.sort === 'video'} />}
     </div>
     {query.data && !detail && <NotePager total={total} offset={offset} move={move} />}
   </ListPage>

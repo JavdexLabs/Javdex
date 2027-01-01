@@ -328,6 +328,11 @@ export interface CatalogBackend {
     exportNotes: Query<'notes.exportNotes'>
     previewImport: Query<'notes.previewImport'>
     importNotes: Command<'notes.importNotes'>
+    playlists: Query<'notes.playlists'>
+    changePlaylist: Command<'notes.changePlaylist'>
+    queue: Query<'notes.queue'>
+    source: Query<'notes.source'>
+    storage: Query<'notes.storage'>
     bulk: Command<'notes.bulk'>
     previewRemoval: Query<'notes.previewRemoval'>
     get: Query<'notes.get'>

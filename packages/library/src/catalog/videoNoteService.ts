@@ -1,3 +1,7 @@
+import { source } from './noteSource'
+import { storage, readScreenshots, saveScreenshots } from './videoNoteScreenshots'
+import { sources, noteSelection } from './videoNoteQuery'
+import { playlists, changePlaylist, queue } from './clipPlaylistService'
 import { randomUUID } from 'node:crypto'
 import { groupPlayback, playbackTitle, type PlaybackRow } from '@shared/playbackVersions'
 import { structuredError } from '@shared/protocol/errors'
@@ -17,6 +21,7 @@ type NoteRow = Omit<VideoNote, 'tags' | 'favorite'> & { labels: string; favorite
 
 function toNotes(db: ReturnType<typeof getDb>, rows: NoteRow[]): VideoNote[] {
   // One lookup per distinct unnamed version's film and library on this page.
+  const screenshots = readScreenshots(db, rows.map(row => row.id))
   const titles = new Map<number, string>()
   const editions = db.prepare<[number, number], PlaybackRow>(
     'SELECT id, is_primary, version_key, version_label, part_number FROM video_resources WHERE video_id = ? AND library_id = ?'
@@ -32,12 +37,16 @@ function toNotes(db: ReturnType<typeof getDb>, rows: NoteRow[]): VideoNote[] {
       }
       note.versionLabel = titles.get(note.resourceId) ?? null
     }
+    if (screenshots.has(note.id)) note.screenshots = screenshots.get(note.id)
     return { ...note, favorite: Boolean(note.favorite), tags: JSON.parse(labels) }
   })
 }
 
 const columns = `n.id, n.video_id AS videoId, n.resource_id AS resourceId,
   n.start_ms AS startMs, n.end_ms AS endMs, n.title, n.body,
+  CASE WHEN n.video_id IS NULL THEN (SELECT source_key FROM video_note_detached_sources WHERE note_id = n.id)
+    END AS detachedSource,
+  (SELECT offset_ms FROM video_note_review_offsets WHERE note_id = n.id) AS reviewOffsetMs,
   n.favorite, n.generation, n.revision, n.created_at AS createdAt, n.updated_at AS updatedAt, n.deleted_at AS deletedAt,
   (SELECT json_group_array(t.name ORDER BY t.name) FROM video_note_tag nt
     JOIN tags t ON t.id = nt.tag_id WHERE nt.note_id = n.id) AS labels,
@@ -45,82 +54,12 @@ const columns = `n.id, n.video_id AS videoId, n.resource_id AS resourceId,
     WHEN n.needs_review THEN 'review' ELSE 'available' END AS status,
   COALESCE(v.title, n.original_title) AS videoTitle, COALESCE(v.code, n.original_code, '') AS code, r.library_id AS libraryId, r.version_key AS versionKey,
   COALESCE(r.version_label, n.original_version) AS versionLabel, COALESCE(r.part_number, n.original_part) AS partNumber`
-const sources = `FROM video_notes n LEFT JOIN videos v ON v.id = n.video_id
-  LEFT JOIN video_resources r ON r.id = n.resource_id`
-
 export function readVideoNotes(db: ReturnType<typeof getDb>, value: VideoNoteQuery): VideoNotePage {
   const parsed = videoNoteQuerySchema.safeParse(value)
   if (!parsed.success) throw structuredError('INVALID_INPUT', '无效的笔记查询')
   const query = parsed.data
-  const where = [query.section === 'trash' ? 'n.deleted_at > ?' : 'n.deleted_at IS NULL']
-  const args: (string | number)[] = query.section === 'trash' ? [noteTrashCutoff()] : []
-  if (query.section !== 'trash') where.push(query.section === 'detached' ? 'n.video_id IS NULL' : 'n.video_id IS NOT NULL')
-  if (query.search) {
-    const contains = (column: string) => {
-      args.push(query.search!)
-      return `instr(lower(${column}), lower(?)) > 0`
-    }
-    const fields = [contains('n.title'), contains('n.body')]
-    if (query.global) {
-      fields.push(`EXISTS (SELECT 1 FROM video_note_tag nt JOIN tags t ON t.id = nt.tag_id
-        WHERE nt.note_id = n.id AND ${contains('t.name')})`)
-    } else {
-      fields.push(contains('COALESCE(v.title, n.original_title)'), contains('COALESCE(v.code, n.original_code)'))
-    }
-    where.push('(' + fields.join(' OR ') + ')')
-  }
-  if (query.kind === 'film') where.push('n.start_ms IS NULL')
-  if (query.kind === 'clip') where.push('n.start_ms IS NOT NULL')
-  if (query.kind === 'point') where.push('n.start_ms IS NOT NULL AND n.end_ms IS NULL')
-  if (query.kind === 'range') where.push('n.end_ms IS NOT NULL')
-  if (query.tags?.length) {
-    const tags = [...new Set(query.tags)]
-    where.push(`(SELECT COUNT(*) FROM video_note_tag nt JOIN tags t ON t.id = nt.tag_id
-      WHERE nt.note_id = n.id AND t.name IN (SELECT value FROM json_each(?))) = ?`)
-    args.push(JSON.stringify(tags), tags.length)
-  }
-  if (query.favorite !== undefined) { where.push('n.favorite = ?'); args.push(Number(query.favorite)) }
-  if (query.hasText !== undefined) {
-    if (!query.hasText) where.push('n.start_ms IS NOT NULL')
-    // Match String.trim() in the editor, including the full-width space used by CJK input methods.
-    const spaces = 'char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279)'
-    where.push(`(trim(n.title, ${spaces}) <> '' OR trim(n.body, ${spaces}) <> '') = ?`)
-    args.push(Number(query.hasText))
-  }
-  if (query.status === 'missing') where.push('r.is_missing = 1')
-  if (query.status === 'review') where.push('n.needs_review = 1 AND r.is_missing = 0')
-  if (query.status === 'available') where.push('n.video_id IS NOT NULL AND n.needs_review = 0 AND COALESCE(r.is_missing, 0) = 0')
-  if (query.createdFrom) { where.push('n.created_at >= ?'); args.push(new Date(query.createdFrom).toISOString()) }
-  if (query.createdBefore) { where.push('n.created_at < ?'); args.push(new Date(query.createdBefore).toISOString()) }
-  if (query.videoId !== undefined) { where.push('n.video_id = ?'); args.push(query.videoId) }
-  if (query.resourceId !== undefined) { where.push('n.resource_id = ?'); args.push(query.resourceId) }
-  if (query.global || query.libraryIds?.length) {
-    const selection = query.libraryIds?.length ? 'AND m.library_id IN (SELECT value FROM json_each(?))' : ''
-    where.push(`EXISTS (SELECT 1 FROM library_video_memberships m
-      JOIN media_libraries library ON library.id = m.library_id
-      WHERE m.video_id = n.video_id AND (n.start_ms IS NULL OR m.library_id = r.library_id)
-        AND m.is_hidden = 0 AND library.status = 'active' ${selection})`)
-    if (query.libraryIds?.length) args.push(JSON.stringify(query.libraryIds))
-  }
-  const dir = query.direction === 'asc' ? 'ASC' : 'DESC'
-  const order = {
-    created: `n.created_at ${dir}, n.generation ${dir}`,
-    updated: `n.updated_at ${dir}, n.generation ${dir}`,
-    video: `COALESCE(v.title, n.original_title, v.code, n.original_code) COLLATE NOCASE ${query.direction === 'desc' ? 'DESC' : 'ASC'},
-      n.video_id, n.original_title, n.original_code, n.created_at DESC, n.generation DESC`,
-    duration: `n.end_ms IS NULL, n.end_ms - n.start_ms ${dir}, n.generation DESC`,
-    position: query.resourceId ? 'n.start_ms, n.generation' : `r.library_id, n.video_id,
-      CASE WHEN r.version_key IS NULL THEN r.is_primary ELSE
-        (SELECT max(p.is_primary) FROM video_resources p
-          WHERE p.library_id = r.library_id AND p.video_id = r.video_id AND p.version_key = r.version_key) END DESC,
-      CASE WHEN r.version_key IS NULL THEN r.id ELSE
-        (SELECT p.id FROM video_resources p
-          WHERE p.library_id = r.library_id AND p.video_id = r.video_id AND p.version_key = r.version_key
-          ORDER BY coalesce(p.part_number, 1), p.id LIMIT 1) END,
-      coalesce(r.part_number, 1), n.resource_id, n.start_ms, n.generation`
-  }[query.sort ?? 'created']
-  const filter = `${sources} WHERE ${where.join(' AND ')}`
   return db.transaction(() => {
+    const { filter, args, order } = noteSelection(db, query)
     const total = db.prepare<unknown[], { total: number }>(`SELECT COUNT(*) AS total ${filter}`).get(...args)!.total
     const items = db.prepare<unknown[], NoteRow>(
       `SELECT ${columns} ${filter} ORDER BY ${order} LIMIT ? OFFSET ?`
@@ -151,7 +90,7 @@ function checkTarget(input: VideoNoteInput): void {
   }
 }
 
-function create(value: VideoNoteInput): VideoNote {
+function create(value: VideoNoteInput, operationId: string = randomUUID()): VideoNote {
   const parsed = videoNoteInputSchema.safeParse(value)
   if (!parsed.success) throw structuredError('INVALID_INPUT', '请填写影片笔记内容或指定有效的片段时间')
   const input = parsed.data
@@ -167,11 +106,13 @@ function create(value: VideoNoteInput): VideoNote {
       .run({ ...note, now: new Date().toISOString() })
     const link = db.prepare('INSERT INTO video_note_tag(note_id, tag_id) VALUES (?, ?)')
     for (const tag of new Set(input.tags)) link.run(note.id, ensureTag(tag))
+    if (input.screenshots?.length) saveScreenshots(note.id, input.screenshots, operationId)
+    for (const playlist of input.playlists ?? []) changePlaylist({ action: 'add', playlist, ids: [note.id] })
     return get(note.id)!
   })()
 }
 
-function update(value: VideoNoteUpdate): VideoNote {
+function update(value: VideoNoteUpdate, operationId: string = randomUUID()): VideoNote {
   const parsed = videoNoteUpdateSchema.safeParse(value)
   if (!parsed.success) throw structuredError('INVALID_INPUT', '无效的笔记修改')
   const { id, patch } = parsed.data
@@ -197,7 +138,8 @@ function update(value: VideoNoteUpdate): VideoNote {
     const checked = videoNoteInputSchema.safeParse({
       videoId: next.videoId, resourceId: next.resourceId ?? undefined,
       startMs: next.startMs ?? undefined, endMs: next.endMs ?? undefined,
-      title: next.title, body: next.body, tags: next.tags
+      title: next.title, body: next.body, tags: next.tags,
+      screenshots: patch.screenshots ?? current.screenshots?.map(shot => ({ id: shot.id, caption: shot.caption, fromNoteId: id }))
     })
     if (!checked.success) throw structuredError('INVALID_INPUT', '请保留笔记内容或设置有效的片段时间')
     const confirming = !!patch.relink || patch.confirmPosition || patch.startMs !== undefined || patch.endMs !== undefined
@@ -214,6 +156,7 @@ function update(value: VideoNoteUpdate): VideoNote {
       favorite = ?, needs_review = CASE WHEN ? THEN 0 ELSE needs_review END,
       revision = revision + 1, updated_at = ? WHERE id = ?`)
       .run(next.title, next.body, next.startMs, next.endMs, Number(next.favorite), Number(confirming), new Date().toISOString(), id)
+    if (patch.screenshots) saveScreenshots(id, patch.screenshots, operationId)
     if (patch.tags) {
       const keep = new Set(patch.tags)
       const unlink = db.prepare('DELETE FROM video_note_tag WHERE note_id = ? AND tag_id = (SELECT id FROM tags WHERE name = ?)')
@@ -223,6 +166,7 @@ function update(value: VideoNoteUpdate): VideoNote {
       const link = db.prepare('INSERT INTO video_note_tag(note_id, tag_id) VALUES (?, ?)')
       for (const tag of keep) link.run(id, ensureTag(tag))
     }
+    for (const playlist of patch.playlists ?? []) changePlaylist({ action: 'add', playlist, ids: [id] })
     return get(id)!
   })()
 }
@@ -282,6 +226,14 @@ function shift({ resourceId, offsetMs, token }: NoteShiftCommit) {
       if (row.outOfBounds) continue
       changed += apply.run(row.nextStartMs, row.nextEndMs, now, row.id).changes
     }
+    if (changed && offsetMs) {
+      db.prepare('UPDATE video_note_sources SET offset_ms = offset_ms + ? WHERE resource_id = ?').run(offsetMs, resourceId)
+      db.prepare(`INSERT INTO video_note_review_offsets(note_id, offset_ms)
+        SELECT id, ? FROM video_notes WHERE resource_id = ? AND deleted_at IS NOT NULL
+        ON CONFLICT(note_id) DO UPDATE SET offset_ms = offset_ms + excluded.offset_ms`).run(offsetMs, resourceId)
+      db.prepare(`UPDATE video_notes SET needs_review = 1, revision = revision + 1
+        WHERE resource_id = ? AND deleted_at IS NOT NULL`).run(resourceId)
+    }
     return { changed, skipped: preview.items.length - changed }
   })()
 }
@@ -289,10 +241,22 @@ function shift({ resourceId, offsetMs, token }: NoteShiftCommit) {
 function bulk(value: VideoNoteBulk) {
   const input = videoNoteBulkSchema.parse(value)
   return getDb().transaction(() => {
+    let original: string | undefined
     for (const ref of input.notes) {
       const current = get(ref.id)
       if (!current || current.generation !== ref.generation || current.revision !== ref.revision || current.deletedAt) {
         throw structuredError('VERSION_CONFLICT', '所选笔记已变化，请刷新后重试')
+      }
+      if (input.action === 'relink') {
+        if (current.status !== 'detached' || !current.detachedSource || original && original !== current.detachedSource) {
+          throw structuredError('INVALID_INPUT', '只能批量关联原来属于同一影片或分盘的失联笔记')
+        }
+        original = current.detachedSource
+        update({ id: ref.id, revision: ref.revision, patch: { relink: {
+          videoId: input.videoId, resourceId: input.resourceId,
+          startMs: current.startMs ?? undefined, endMs: current.endMs ?? undefined
+        } } })
+        continue
       }
       if (input.action === 'trash') {
         setTrashed(ref, true)
@@ -311,6 +275,7 @@ function bulk(value: VideoNoteBulk) {
 }
 
 export const videoNoteService = {
+  source, playlists, changePlaylist, queue, storage,
   previewRemoval: (target: NoteRemovalTarget) => previewNoteRemoval(getDb(), target),
   bulk,
   previewShift, shift,

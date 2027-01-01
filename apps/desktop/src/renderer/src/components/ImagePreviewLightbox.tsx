@@ -55,6 +55,7 @@ export interface ImagePreviewLightboxProps {
   onPosterChange?: (posterPath: string | null, assetId?: number) => Promise<void>
   navigationStatus?: ReactNode
   toolbarActions?: ReactNode
+  caption?: ReactNode
 }
 
 export default function ImagePreviewLightbox({
@@ -69,6 +70,7 @@ export default function ImagePreviewLightbox({
   posterPath = null,
   onPosterChange,
   toolbarActions,
+  caption,
   navigationStatus
 }: ImagePreviewLightboxProps): JSX.Element | null {
   const { register } = useImagePreviewOverlay()
@@ -558,7 +560,7 @@ export default function ImagePreviewLightbox({
   const posterCandidate = items[index]?.localPath ?? null
   const isPoster = Boolean(posterCandidate && posterPath === posterCandidate)
   const showPosterAction = Boolean(onPosterChange)
-  const showChrome = Boolean(chromeVisible || savingPoster || chromeHover || loading || navigationStatus)
+  const showChrome = Boolean(caption || chromeVisible || savingPoster || chromeHover || loading || navigationStatus)
   const canResetView = Math.round(scale * 100) !== 100
 
   const togglePoster = async (): Promise<void> => {
@@ -626,6 +628,16 @@ export default function ImagePreviewLightbox({
               {savingPoster ? '保存中…' : isPoster ? '背景 ✓' : '设为背景'}
             </button>
           )}
+          {caption && <>
+            <button type="button" className={styles.posterChip} onClick={() => {
+              const image = stageRef.current?.querySelector<HTMLImageElement>('[data-image-preview-part="image"]')
+              if (image?.clientWidth && image.naturalWidth) {
+                setPan({ x: 0, y: 0 })
+                setScale(image.naturalWidth / image.clientWidth)
+              }
+            }}>原始尺寸</button>
+            <button type="button" className={styles.posterChip} onClick={resetView}>适应窗口</button>
+          </>}
           {navigationStatus}
           {toolbarActions}
           <div className={styles.zoom} aria-label="缩放">
@@ -690,6 +702,11 @@ export default function ImagePreviewLightbox({
               key={items[index]?.id ?? index}
               src={src}
               alt=""
+              data-fit={caption ? true : undefined}
+              onLoad={caption ? event => {
+                const image = event.currentTarget
+                if (image.naturalHeight) image.style.setProperty('--image-ratio', String(image.naturalWidth / image.naturalHeight))
+              } : undefined}
               data-image-preview-part="image"
               className={styles.image}
               data-visible={imageReady}
@@ -742,6 +759,7 @@ export default function ImagePreviewLightbox({
           if (!e.currentTarget.contains(e.relatedTarget as Node)) releaseChrome()
         }}
       >
+        {caption}
         <div
           ref={filmstripRef}
           className={styles.filmstrip}

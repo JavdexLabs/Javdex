@@ -233,3 +233,39 @@
     gap: 6px;
   }
 }
+
+.usage,
+.history {
+  display: grid;
+  gap: var(--form-label-gap);
+  font-variant-numeric: tabular-nums;
+}
+
+.history > div,
+.usage > div:not(.history) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--form-field-gap);
+}
+
+.usage > div > span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.usage > div > span:last-child,
+.history > div > span:last-child {
+  flex: none;
+}
+
+.history {
+  max-height: 10em;
+  overflow: auto;
+}
+
+.history > div > meter {
+  flex: 1;
+  min-width: 0;
+}

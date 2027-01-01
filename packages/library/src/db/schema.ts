@@ -1099,6 +1099,7 @@ CREATE TABLE IF NOT EXISTS catalog_image_uploads (
       'actressGallery',
       'classificationImage',
       'playlistCover',
+      'noteScreenshot',
       'pendingScrapeStaging'
     )),
     content_type TEXT NOT NULL CHECK (content_type IN (
@@ -1844,6 +1845,21 @@ ${VIDEO_RESOURCES_INDEXES_SQL}
 ${PLAYBACK_RESOURCE_RULES_SQL}
 `
 
+// Rank complete versions before any disc is removed, matching groupPlayback and playbackTitle.
+function originalNoteVersions(videoId: string) {
+  return `SELECT id, part_number,
+      COALESCE(NULLIF(trim(label), ''), '版本 ' || dense_rank() OVER (
+        PARTITION BY library_id ORDER BY preferred DESC, first_disc
+      )) AS display_label
+    FROM (
+      SELECT id, library_id, part_number, max(is_primary) OVER edition AS preferred,
+        first_value(id) OVER discs AS first_disc, first_value(version_label) OVER discs AS label
+      FROM video_resources WHERE video_id = ${videoId}
+      WINDOW edition AS (PARTITION BY library_id, coalesce(version_key, id)),
+             discs AS (edition ORDER BY coalesce(part_number, 1), id)
+    )`
+}
+
 export const VIDEO_NOTES_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS video_notes (
     generation INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1882,26 +1898,114 @@ BEGIN
     AND NOT EXISTS (SELECT 1 FROM video_tag WHERE tag_id = OLD.tag_id)
     AND NOT EXISTS (SELECT 1 FROM video_note_tag WHERE tag_id = OLD.tag_id);
 END;
-`
 
-// Rank complete versions before any disc is removed, matching groupPlayback and playbackTitle.
-function originalNoteVersions(videoId: string) {
-  return `SELECT id, part_number,
-      COALESCE(NULLIF(trim(label), ''), '版本 ' || dense_rank() OVER (
-        PARTITION BY library_id ORDER BY preferred DESC, first_disc
-      )) AS display_label
-    FROM (
-      SELECT id, library_id, part_number, max(is_primary) OVER edition AS preferred,
-        first_value(id) OVER discs AS first_disc, first_value(version_label) OVER discs AS label
-      FROM video_resources WHERE video_id = ${videoId}
-      WINDOW edition AS (PARTITION BY library_id, coalesce(version_key, id)),
-             discs AS (edition ORDER BY coalesce(part_number, 1), id)
-    )`
-}
+-- Opaque identity of an edition of a resource, independent of a note, file path
+-- or device. Never keeps a resource alive. Explicit backup remapping preserves it.
+CREATE TABLE IF NOT EXISTS video_note_sources (
+  resource_id INTEGER PRIMARY KEY REFERENCES video_resources(id) ON DELETE CASCADE,
+  offset_ms INTEGER NOT NULL DEFAULT 0,
+  source_key TEXT NOT NULL DEFAULT (lower(hex(randomblob(16))))
+);
 
-// Preserve display context on every deletion path, including FK cascades and recovery transforms.
-// Snapshot media labels only, never source paths or URLs.
-export const VIDEO_NOTE_BINDINGS_SQL = `
+-- A removed source can still be identified within a batch. Keep no paths or media rows alive.
+CREATE TABLE IF NOT EXISTS video_note_detached_sources (
+  note_id TEXT PRIMARY KEY REFERENCES video_notes(id) ON DELETE CASCADE,
+  source_key TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS video_note_remember_source BEFORE UPDATE OF resource_id, video_id ON video_notes
+WHEN OLD.video_id IS NOT NULL AND (NEW.video_id IS NULL OR (OLD.resource_id IS NOT NULL AND NEW.resource_id IS NULL))
+BEGIN
+  INSERT OR IGNORE INTO video_note_detached_sources(note_id, source_key)
+    SELECT OLD.id, source_key FROM video_note_sources WHERE resource_id = OLD.resource_id;
+  INSERT OR IGNORE INTO video_note_detached_sources(note_id, source_key)
+    SELECT OLD.id, 'film:' || id || ':' || generation FROM videos WHERE id = OLD.video_id AND OLD.start_ms IS NULL;
+END;
+CREATE TRIGGER IF NOT EXISTS video_note_forget_source AFTER UPDATE OF video_id ON video_notes
+WHEN NEW.video_id IS NOT NULL AND OLD.video_id IS NULL BEGIN
+  DELETE FROM video_note_detached_sources WHERE note_id = NEW.id;
+END;
+
+CREATE TABLE IF NOT EXISTS video_note_review_offsets (
+  note_id TEXT PRIMARY KEY REFERENCES video_notes(id) ON DELETE CASCADE,
+  offset_ms INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS video_note_clear_offset AFTER UPDATE OF needs_review ON video_notes
+WHEN NEW.needs_review = 0 BEGIN
+  DELETE FROM video_note_review_offsets WHERE note_id = NEW.id;
+END;
+
+CREATE TABLE IF NOT EXISTS video_note_screenshots (
+  note_id TEXT NOT NULL REFERENCES video_notes(id) ON DELETE CASCADE,
+  id TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  caption TEXT NOT NULL,
+  display INTEGER NOT NULL DEFAULT 0,
+  origin TEXT NOT NULL,
+  image_path TEXT,
+  missing_path TEXT,
+  bytes INTEGER NOT NULL,
+  sha256 TEXT NOT NULL CHECK (length(sha256) = 64),
+  PRIMARY KEY (note_id, id),
+  UNIQUE (note_id, position)
+);
+CREATE INDEX IF NOT EXISTS idx_video_note_screenshot_path ON video_note_screenshots(image_path);
+
+CREATE TABLE IF NOT EXISTS video_note_storage_history (
+  day TEXT PRIMARY KEY,
+  delta INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS video_note_usage_added AFTER INSERT ON video_note_screenshots
+WHEN NEW.image_path IS NOT NULL AND (SELECT count(*) FROM video_note_screenshots WHERE image_path = NEW.image_path) = 1
+BEGIN
+  INSERT INTO video_note_storage_history(day, delta) VALUES(date('now'), NEW.bytes)
+    ON CONFLICT(day) DO UPDATE SET delta = delta + excluded.delta;
+END;
+CREATE TRIGGER IF NOT EXISTS video_note_usage_removed AFTER DELETE ON video_note_screenshots
+WHEN OLD.image_path IS NOT NULL AND NOT EXISTS (SELECT 1 FROM video_note_screenshots WHERE image_path = OLD.image_path)
+BEGIN
+  INSERT INTO video_note_storage_history(day, delta) VALUES(date('now'), -OLD.bytes)
+    ON CONFLICT(day) DO UPDATE SET delta = delta + excluded.delta;
+END;
+
+CREATE TRIGGER IF NOT EXISTS video_note_usage_missing AFTER UPDATE OF image_path ON video_note_screenshots
+WHEN OLD.image_path IS NOT NULL AND NEW.image_path IS NULL AND NOT EXISTS (
+  SELECT 1 FROM video_note_screenshots WHERE image_path = OLD.image_path
+)
+BEGIN
+  INSERT INTO video_note_storage_history(day, delta) VALUES(date('now'), -OLD.bytes)
+    ON CONFLICT(day) DO UPDATE SET delta = delta + excluded.delta;
+END;
+
+CREATE TRIGGER IF NOT EXISTS video_note_release_screenshot AFTER DELETE ON video_note_screenshots
+WHEN OLD.image_path IS NOT NULL AND NOT EXISTS (
+  SELECT 1 FROM video_note_screenshots WHERE image_path = OLD.image_path
+) AND NOT EXISTS (SELECT 1 FROM clip_playlists WHERE cover_path = OLD.image_path)
+BEGIN
+  INSERT INTO catalog_image_file_jobs(job_id, kind, rel_path, status, created_at, updated_at)
+    VALUES ('note' || lower(hex(randomblob(16))), 'deleteReplaced', OLD.image_path, 'pending',
+      strftime('%Y-%m-%dT%H:%M:%fZ','now'), strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+END;
+
+CREATE TABLE IF NOT EXISTS clip_playlists (
+  cover_path TEXT,
+  rule TEXT,
+  id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS clip_playlist_notes (
+  playlist_id TEXT NOT NULL REFERENCES clip_playlists(id) ON DELETE CASCADE,
+  note_id TEXT NOT NULL REFERENCES video_notes(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  PRIMARY KEY (playlist_id, note_id),
+  UNIQUE (playlist_id, position)
+);
+CREATE INDEX IF NOT EXISTS idx_clip_playlist_notes_note ON clip_playlist_notes(note_id);
+
+-- Preserve display labels on resource and film deletion without storing paths or URLs.
 CREATE TRIGGER IF NOT EXISTS video_note_review_position
 AFTER UPDATE OF size_bytes, file_mtime_ms, kind, locator, duration_seconds ON video_resources
 BEGIN
@@ -1934,5 +2038,18 @@ BEGIN
     original_code = COALESCE((SELECT code FROM videos WHERE id = OLD.video_id), original_code),
     video_id = NULL, resource_id = NULL, revision = revision + 1
     WHERE resource_id = OLD.id;
+END;
+
+INSERT OR IGNORE INTO video_note_sources(resource_id) SELECT id FROM video_resources;
+CREATE TRIGGER IF NOT EXISTS video_note_source_added AFTER INSERT ON video_resources BEGIN
+  INSERT OR IGNORE INTO video_note_sources(resource_id) VALUES (NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS video_note_source_changed
+AFTER UPDATE OF video_id, library_id, locator, kind, source_identity, root_id, size_bytes, file_mtime_ms ON video_resources
+WHEN OLD.video_id IS NOT NEW.video_id OR OLD.library_id IS NOT NEW.library_id OR OLD.locator IS NOT NEW.locator
+  OR OLD.kind IS NOT NEW.kind OR OLD.source_identity IS NOT NEW.source_identity OR OLD.root_id IS NOT NEW.root_id
+  OR OLD.size_bytes IS NOT NEW.size_bytes OR OLD.file_mtime_ms IS NOT NEW.file_mtime_ms
+BEGIN
+  UPDATE video_note_sources SET source_key = lower(hex(randomblob(16))) WHERE resource_id = NEW.id;
 END;
 `

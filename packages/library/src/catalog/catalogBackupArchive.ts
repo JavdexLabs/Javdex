@@ -115,7 +115,7 @@ export async function packBackupArchive(
   const maxBytes = options.maxBytes ?? BACKUP_MAX_BYTES
   fs.mkdirSync(path.dirname(destFile), { recursive: true })
   const seen = new Set<string>()
-  let written = 0
+  let written = 0, expanded = 0
   const gzip = createGzip()
   const output = fs.createWriteStream(destFile)
   gzip.on('error', () => undefined)
@@ -148,6 +148,10 @@ export async function packBackupArchive(
       if (stat.isDirectory()) {
         gzip.write(writeHeader(`${name.replace(/\/+$/, '')}/`, 0, TYPE_DIR, stat.mtimeMs / 1000))
         continue
+      }
+      expanded += stat.size
+      if (expanded > maxBytes) {
+        throw structuredError('LIMIT_EXCEEDED', '备份展开内容超过大小上限', { limit: maxBytes, actual: expanded })
       }
       gzip.write(writeHeader(name, stat.size, TYPE_FILE, stat.mtimeMs / 1000))
       await pipeWithoutEnd(member.absPath, gzip)

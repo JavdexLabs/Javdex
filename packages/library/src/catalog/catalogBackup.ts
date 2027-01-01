@@ -6,7 +6,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import Database from 'better-sqlite3'
 import { z } from 'zod'
-import { BACKUP_FORMAT, BACKUP_FORMAT_VERSION, BACKUP_MAX_BYTES, BACKUP_CHUNK_BYTES, backupRequestSchema, type BackupJob, type BackupMapping, type BackupRequest, type BackupResponse, type BackupSummary } from '@shared/protocol/backup'
+import { BACKUP_FORMAT, BACKUP_FORMAT_VERSION, BACKUP_MAX_BYTES, BACKUP_CHUNK_BYTES, backupRequestSchema, type BackupJob, type BackupMapping, type BackupRequest, type BackupResponse, type BackupEstimate, type BackupSummary } from '@shared/protocol/backup'
 import { structuredError, toStructuredError } from '@shared/protocol/errors'
 import { CURRENT_SCHEMA_VERSION, migrateDatabase } from '@library/db/migrations'
 import { registerReadFunctions } from '@library/db/database'
@@ -121,13 +121,50 @@ function assertIdle(db: Database.Database, pending: boolean): void {
     throw structuredError('MAINTENANCE_BUSY', '文件维护尚未完成')
   }
 }
+function backupContents(host: BackupHost, db: Database.Database) {
+  const official: string[] = [], missing: string[] = []
+  const source = images(host)
+  // Include pages still in the WAL when sizing the database snapshot.
+  let bytes = Number(db.pragma('page_count', { simple: true })) * Number(db.pragma('page_size', { simple: true }))
+  for (const rel of referencedOfficialImages(db)) {
+    if (!safeImagePath(rel)) invalid('正式图片引用包含非法路径')
+    const file = path.join(source, rel)
+    if (!fs.existsSync(file)) { missing.push(rel); continue }
+    if (!fs.realpathSync(file).startsWith(fs.realpathSync(source) + path.sep)) invalid('正式图片超出图片目录')
+    bytes += fs.statSync(file).size
+    official.push(rel)
+  }
+  const unresolved = db.prepare<[], { path: string }>(
+    'SELECT DISTINCT missing_path AS path FROM video_note_screenshots WHERE image_path IS NULL AND missing_path IS NOT NULL'
+  ).all()
+  for (const row of unresolved) {
+    if (!safeImagePath(row.path)) invalid('缺失截图记录包含非法路径')
+    missing.push(row.path)
+  }
+  return { official, missing: [...new Set(missing)].sort(), bytes }
+}
+
+function estimateBackup(host: BackupHost, db: Database.Database): BackupEstimate {
+  const { bytes, official, missing } = backupContents(host, db)
+  return {
+    bytes, images: official.length, missing: missing.length, encrypted: false,
+    screenshots: official.filter(rel => rel.startsWith('note_screenshots/')).length,
+    notes: Number(db.prepare('SELECT count(*) FROM video_notes').pluck().get()),
+    requiredBytes: bytes * 2 + 64 * 1024 * 1024, availableBytes: availableBytes(root(host)),
+    nearLimit: bytes >= BACKUP_MAX_BYTES * 0.9, exceedsLimit: bytes > BACKUP_MAX_BYTES
+  }
+}
+
 function assertSpace(dir: string, bytes: number): void {
   if (availableBytes(dir) < bytes + 64 * 1024 * 1024) throw structuredError('LIMIT_EXCEEDED', '磁盘空间不足，请清理后重试')
 }
 function checkCancelled(id: string): void { if (cancelled.has(id)) throw new Error('操作已取消') }
 function assertSchema(source: Database.Database, target: Database.Database): void {
   const schema = (db: Database.Database): unknown => (db.prepare("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name").all() as Array<{ type: string; name: string; sql: string | null }>).map(row => ({ ...row, sql: schemaDeclaration(row.sql) }))
-  if (digestRequest(schema(source)) !== digestRequest(schema(target))) invalid('备份数据库结构与当前版本不一致')
+  if (digestRequest(schema(source)) !== digestRequest(schema(target))) invalid('备份数据库结构与当前版本不一致，请使用创建备份时的软件版本或选择升级前的正式版备份')
+  assertIntegrity(source)
+}
+function assertIntegrity(source: Database.Database): void {
   if (source.pragma('quick_check', { simple: true }) !== 'ok' || (source.pragma('foreign_key_check') as unknown[]).length) invalid('备份数据库完整性检查失败')
 }
 function safeImagePath(rel: string): boolean {
@@ -170,17 +207,10 @@ async function makeArchiveContents(host: BackupHost, job: StoredJob, db: Databas
   const work = path.join(jobDir(host, job.id), 'export')
   fs.mkdirSync(work, { recursive: true })
   const sourceImages = images(host)
-  const referenced = referencedOfficialImages(db)
-  for (const rel of referenced) {
-    if (!safeImagePath(rel)) invalid('正式图片引用包含非法路径')
-  }
-  const missing = referenced.filter(rel => !fs.existsSync(path.join(sourceImages, rel)))
+  const { official, missing, bytes } = backupContents(host, db)
   if (missing.length && job.acceptedMissingDigest !== digestRequest(missing)) throw new MissingBackupImagesError(missing)
-  const missingSet = new Set(missing)
-  const official = referenced.filter(rel => !missingSet.has(rel))
-  const needed = fs.statSync(db.name).size + official.reduce((n, rel) => n + fs.statSync(path.join(sourceImages, rel)).size, 0)
-  assertSpace(root(host), needed * 2)
-  if (needed > BACKUP_MAX_BYTES) throw structuredError('LIMIT_EXCEEDED', '备份超过 64 GiB 上限')
+  if (bytes > BACKUP_MAX_BYTES) throw structuredError('LIMIT_EXCEEDED', '备份超过 64 GiB 上限')
+  assertSpace(root(host), bytes * 2)
   const dbFile = path.join(work, 'catalog', 'library.db')
   fs.mkdirSync(path.dirname(dbFile), { recursive: true })
   await progress('database', 0, 0)
@@ -271,9 +301,11 @@ async function inspect(host: BackupHost, job: StoredJob, target: Database.Databa
   if (compareBackupVersions(manifest.appVersion, host.appVersion) > 0) invalid('此备份由更高版本的 Javdex 创建，请升级软件后恢复')
   if (manifest.schemaVersion > CURRENT_SCHEMA_VERSION) invalid('备份数据库版本高于当前软件，请升级软件后恢复')
   if (manifest.schemaVersion < MIN_BACKUP_SCHEMA_VERSION) invalid(`此备份数据库版本过旧；当前支持版本 ${MIN_BACKUP_SCHEMA_VERSION} 至 ${CURRENT_SCHEMA_VERSION}`)
-  if (new Set(manifest.files.map(x => x.name)).size !== manifest.files.length || extracted.files.length !== manifest.files.length + 1) invalid('备份文件清单不匹配')
+  const expected = new Map(manifest.files.map(file => [file.name, file.sha256]))
+  const extractedNames = new Set(extracted.files)
+  if (expected.size !== manifest.files.length || extracted.files.length !== manifest.files.length + 1) invalid('备份文件清单不匹配')
   for (const file of manifest.files) {
-    if (!extracted.files.includes(file.name) || (file.name !== 'catalog/library.db' && !ASSET_MEDIA_SUBDIRS.some(sub => file.name.startsWith(`images/${sub}/`)))) invalid('备份包含不允许的文件')
+    if (!extractedNames.has(file.name) || (file.name !== 'catalog/library.db' && !ASSET_MEDIA_SUBDIRS.some(sub => file.name.startsWith(`images/${sub}/`)))) invalid('备份包含不允许的文件')
     const abs = path.join(dir, file.name)
     if (fs.statSync(abs).size !== file.bytes || sha256File(abs) !== file.sha256) invalid('备份文件校验失败')
   }
@@ -281,26 +313,36 @@ async function inspect(host: BackupHost, job: StoredJob, target: Database.Databa
   const { files: _files, ...summary } = manifest
   try {
     if (Number(copy.pragma('user_version', { simple: true })) !== manifest.schemaVersion) invalid('备份清单与数据库实际版本不一致')
-    if (copy.pragma('quick_check', { simple: true }) !== 'ok' || (copy.pragma('foreign_key_check') as unknown[]).length) invalid('备份数据库完整性检查失败')
+    const upgrading = manifest.schemaVersion < CURRENT_SCHEMA_VERSION
+    // A matching version number alone does not establish that the tables exist.
+    if (upgrading) assertIntegrity(copy)
+    else assertSchema(copy, target)
     if ((copy.prepare("SELECT count(*) AS n FROM video_resources WHERE kind = 'local' AND root_id IS NULL").get() as { n: number }).n !== manifest.unrootedResources ||
       digestRequest(copy.prepare(ROOTS_SQL).all()) !== digestRequest(manifest.roots) ||
       digestRequest({ ...counts(copy), images: manifest.counts.images }) !== digestRequest(manifest.counts)) invalid('备份摘要与数据库不一致')
-    const official = referencedOfficialImages(copy)
-    if (official.some(rel => !safeImagePath(rel) || !manifest.files.some(file => file.name === `images/${rel}`))) invalid('备份缺少正式图片或包含非法图片引用')
+    const missing = (rel: string) => !safeImagePath(rel) || !expected.has(`images/${rel}`)
+    if (referencedOfficialImages(copy, manifest.schemaVersion).some(missing)) invalid('备份缺少正式图片或包含非法图片引用')
     if (manifest.counts.images !== manifest.files.filter(file => file.name.startsWith('images/')).length) invalid('图片数量不匹配')
     checkCancelled(job.id)
-    registerReadFunctions(copy)
-    // Upgrade only the verified extracted copy; never bind it to the active catalog.
-    // Calling for equal versions also rejects withdrawn development snapshots.
-    try { migrateDatabase(copy) }
-    catch (error) { invalid(`备份数据库升级失败：${(error as Error).message}`) }
-    assertSchema(copy, target)
-    const upgradedImages = referencedOfficialImages(copy)
-    if (upgradedImages.some(rel => !safeImagePath(rel) || !manifest.files.some(file => file.name === `images/${rel}`))) invalid('升级后的资料库缺少正式图片')
-    summary.counts = { ...counts(copy), images: manifest.counts.images }
-    summary.roots = copy.prepare(ROOTS_SQL).all() as BackupSummary['roots']
-    summary.unrootedResources = (copy.prepare("SELECT count(*) AS n FROM video_resources WHERE kind = 'local' AND root_id IS NULL").get() as { n: number }).n
-    job.upgrade = manifest.schemaVersion < CURRENT_SCHEMA_VERSION ? { fromSchemaVersion: manifest.schemaVersion, toSchemaVersion: CURRENT_SCHEMA_VERSION } : undefined
+    if (upgrading) {
+      // Upgrade only the verified extracted copy; never bind it to the active catalog.
+      registerReadFunctions(copy)
+      try { migrateDatabase(copy) }
+      catch (error) { invalid(`备份数据库升级失败：${(error as Error).message}`) }
+      assertSchema(copy, target)
+      if (referencedOfficialImages(copy).some(missing)) invalid('升级后的资料库缺少正式图片')
+      summary.counts = { ...counts(copy), images: manifest.counts.images }
+      summary.roots = copy.prepare(ROOTS_SQL).all() as BackupSummary['roots']
+      summary.unrootedResources = (copy.prepare("SELECT count(*) AS n FROM video_resources WHERE kind = 'local' AND root_id IS NULL").get() as { n: number }).n
+    }
+    // A package can have intact checksums even if its source JPEG was damaged before backup.
+    const originals = copy.prepare<[], { note: string; image: string; sha256: string }>(`
+      SELECT note_id AS note, image_path AS image, sha256 FROM video_note_screenshots
+      WHERE image_path IS NOT NULL`)
+    for (const row of originals.iterate()) {
+      if (expected.get(`images/${row.image}`) !== row.sha256) invalid(`笔记截图已损坏，请核对原图。笔记 ID ${row.note}`)
+    }
+    job.upgrade = upgrading ? { fromSchemaVersion: manifest.schemaVersion, toSchemaVersion: CURRENT_SCHEMA_VERSION } : undefined
     checkCancelled(job.id)
   } finally { copy.close() }
   fs.writeFileSync(path.join(jobDir(host, job.id), 'staged-path'), dir)
@@ -453,19 +495,37 @@ async function restore(host: BackupHost, job: StoredJob, db: Database.Database):
       const resource = row as { library_id: number; locator: string }
       if (!fs.existsSync(resource.locator)) copy.prepare('UPDATE media_library_configs SET remove_resource_less_memberships=0 WHERE library_id=?').run(resource.library_id)
     })
-    const sourceImages = path.join(staged(host, job.id), 'images')
+    const staging = staged(host, job.id)
+    const sourceImages = path.join(staging, 'images')
+    const manifestFile = path.join(staging, 'manifest.json')
+    if (fs.statSync(manifestFile).size > 16 * 1024 * 1024) invalid('备份清单无效')
+    const manifest = manifestSchema.parse(JSON.parse(fs.readFileSync(manifestFile, 'utf8')))
+    const hashes = new Map(manifest.files.map(file => [file.name, file.sha256]))
     const rels = walkOfficialImages(sourceImages)
-    assertSpace(images(host), rels.reduce((n, rel) => n + fs.statSync(path.join(sourceImages, rel)).size, 0))
-    for (const rel of rels) {
-      const [sub, ...rest] = rel.split('/')
-      const nextRel = `${sub}/restore-${job.id}/${rest.join('/')}`
-      const dest = path.join(images(host), nextRel)
-      fs.mkdirSync(path.dirname(dest), { recursive: true })
-      fs.copyFileSync(path.join(sourceImages, rel), dest)
-      const fd = fs.openSync(dest, 'r+'); try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
-      syncDirectory(path.dirname(dest)); syncDirectory(path.join(images(host), sub))
-      remapAssetPathOn(copy, rel, nextRel)
+    const available = new Set(rels)
+    if (rels.length !== job.summary?.counts.images || referencedOfficialImages(copy).some(rel => !available.has(rel))) {
+      invalid('备份图片缺失或清单已变化，请重新检查备份')
     }
+    assertSpace(images(host), rels.reduce((n, rel) => n + fs.statSync(path.join(sourceImages, rel)).size, 0))
+    // Stage all path changes together, then flush each directory once before publication.
+    const directories = new Set<string>()
+    copy.transaction(() => {
+      for (const rel of rels) {
+        const [sub, ...rest] = rel.split('/')
+        const nextRel = `${sub}/restore-${job.id}/${rest.join('/')}`
+        const dest = path.join(images(host), nextRel)
+        fs.mkdirSync(path.dirname(dest), { recursive: true })
+        fs.copyFileSync(path.join(sourceImages, rel), dest)
+        if (sha256File(dest) !== hashes.get(`images/${rel}`)) invalid('备份图片已变化或损坏，请重新检查备份')
+        const fd = fs.openSync(dest, 'r+'); try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
+        for (let dir = path.dirname(dest); !directories.has(dir); dir = path.dirname(dir)) {
+          directories.add(dir)
+          if (dir === path.join(images(host), sub)) break
+        }
+        remapAssetPathOn(copy, rel, nextRel)
+      }
+    })()
+    for (const dir of [...directories].sort((a, b) => b.length - a.length)) syncDirectory(dir)
     copy.pragma('wal_checkpoint(TRUNCATE)')
     // Every reused ID gets a generation newer than either catalog's previous entries.
     for (const table of ['videos', 'actresses', 'organizations', 'directors', 'series', 'playlists']) {
@@ -511,6 +571,7 @@ export function backupControl(host: BackupHost, database: Database.Database, raw
   const input = backupRequestSchema.parse(raw)
   const identity = readCatalogIdentity(database)
   if (!identity) invalid('资料库尚未初始化')
+  if (input.action === 'estimate') return { jobs: [], estimate: estimateBackup(host, database) }
   if (input.action === 'list') return { jobs: jobs(host).filter(x => x.owner === owner && !x.recordDeletedAt).map(publicJob).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) }
   const existing = fs.existsSync(path.join(jobDir(host, input.id), 'job.json')) ? readJob(host, input.id) : null
   // The caller is authenticated against its active device credential. Another

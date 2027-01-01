@@ -19,7 +19,7 @@ export function createRemoteAssetReader(backend: CatalogBackend): AssetReader {
   }
 }
 
-export async function serveMediaAssetRequest(request: Request, reader: AssetReader): Promise<Response> {
+export async function serveMediaAssetRequest(request: Request, reader: AssetReader, hidden: () => boolean = () => false): Promise<Response> {
   const headers = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
@@ -33,13 +33,17 @@ export async function serveMediaAssetRequest(request: Request, reader: AssetRead
     let size: ImageThumbnailSize | undefined
     try { size = parseImageThumbnailSize(new URL(request.url).searchParams.get('size')) }
     catch { return new Response(request.method === 'HEAD' ? null : 'Invalid image size', { status: 400, headers }) }
-    const { body, mime } = await reader.readForServeAsync(toStoredAssetPath(abs, root), request.signal, size)
+    const relPath = toStoredAssetPath(abs, root)
+    const privateImage = relPath.toLowerCase().startsWith('note_screenshots/')
+    if (privateImage && hidden()) return new Response(null, { status: 403, headers })
+    const { body, mime } = await reader.readForServeAsync(relPath, request.signal, size)
+    if (privateImage && hidden()) return new Response(null, { status: 403, headers })
     // Sharp's WASM encoder can return a view into shared memory. Fetch does
     // not accept shared views as binary bodies and may coerce them to text.
     const payload = request.method === 'HEAD' ? null
       : body.buffer instanceof SharedArrayBuffer ? Buffer.from(body) : body
     return new Response(payload, {
-      headers: { ...headers, 'Content-Type': mime, 'Content-Length': String(body.length) }
+      headers: { ...headers, ...(privateImage && { 'Cache-Control': 'private, no-store' }), 'Content-Type': mime, 'Content-Length': String(body.length) }
     })
   } catch (error) {
     if (isStructuredError(error) && (error.code === 'CONNECTION_UNAVAILABLE' || error.code === 'AUTH_REQUIRED')) {

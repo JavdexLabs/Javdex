@@ -5,6 +5,7 @@ export const UPLOAD_PURPOSES = [
   'actressGallery',
   'classificationImage',
   'playlistCover',
+  'noteScreenshot',
   'pendingScrapeStaging'
 ] as const
 

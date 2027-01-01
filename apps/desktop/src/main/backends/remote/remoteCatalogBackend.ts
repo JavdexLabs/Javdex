@@ -630,6 +630,11 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
       exportNotes: q('notes.exportNotes'),
       previewImport: q('notes.previewImport'),
       importNotes: m('notes.importNotes'),
+      playlists: q('notes.playlists'),
+      changePlaylist: m('notes.changePlaylist'),
+      queue: q('notes.queue'),
+      source: q('notes.source'),
+      storage: q('notes.storage'),
       bulk: m('notes.bulk'),
       previewRemoval: q('notes.previewRemoval'),
       get: q('notes.get'),
@@ -987,7 +992,8 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
           try {
             const hello = await ensureConnected(tracked.signal)
             if (!secret) throw structuredError('RECOVERY_REQUIRED', '缺少写入凭据')
-            const cache = cacheFor(hello.identity.catalogId)
+            // Private frames must be re-authorized, even when a device has viewed them before.
+            const cache = /(?:^|[\\/])note_screenshots[\\/]/i.test(input.relPath) ? null : cacheFor(hello.identity.catalogId)
             if (!tracked.signal.aborted) {
               const hit = cache?.get(input.relPath, input.size)
               if (hit) return hit

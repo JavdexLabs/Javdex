@@ -14,6 +14,7 @@ const ALLOWED_PREFIXES = new Set([
   'avatars',
   'actress_gallery',
   'samples',
+  'note_screenshots',
   'playlist_covers',
   UPLOAD_DIRNAME,
   PENDING_SCRAPE_STAGING_DIRNAME,

@@ -1,3 +1,4 @@
+import PlaylistKindSwitch from '../components/PlaylistKindSwitch'
 import PageHeader from '../components/PageHeader'
 import ListPage from '../components/ListPage'
 import ResultCount, { CountLabel } from '../components/ResultCount'
@@ -143,6 +144,7 @@ export default function PlaylistsPage(): JSX.Element {
     <ListPage >
       <PageHeader role="group" aria-label="清单工具栏">
         <ListToolbar
+          leading={<PlaylistKindSwitch />}
           search={{
             value: searchInput,
             placeholder: '搜索清单…',

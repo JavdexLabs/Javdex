@@ -30,11 +30,7 @@ if (testFiles.length === 0) {
     '--require',
     './scripts/register-test-paths.cjs',
     '--import',
-    './scripts/register-test-styles.mjs',
-    '--import',
-    'tsx',
-    '--import',
-    './scripts/register-library-test-host.ts',
+    './scripts/register-electron-tests.mjs',
     '--test',
     '--test-concurrency=4'
   ]

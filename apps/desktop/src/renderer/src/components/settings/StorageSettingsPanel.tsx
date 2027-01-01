@@ -1,3 +1,7 @@
+import { useQuery } from '@tanstack/react-query'
+import { formatNoteTime } from '@shared/videoNoteTime'
+import { api } from '../../api'
+import { formatFileSize } from '../videoResourcePresentation'
 import type { SettingsSnapshot } from '@shared/settingsTypes'
 import { FolderOpen, HardDrive, RotateCcw, ShieldCheck, ShieldOff } from 'lucide-react'
 import { UI_ICON_SM } from '../iconDefaults'
@@ -28,7 +32,7 @@ export default function StorageSettingsPanel({
   const resolvedPath = settings.mediaAssetsResolvedPath ?? settings.mediaAssetsPath
   const usingDefault = !settings.mediaAssetsPath.trim()
   const encryptionEnabled = settings.assetEncryption
-  const assetKinds = ['封面', '头像', '样张', '演员写真', '清单封面']
+  const assetKinds = ['封面', '头像', '样张', '演员写真', '清单封面', '笔记截图']
 
   if (tab === 'assets' && session.mode === 'remote') {
     const serverPath = session.remoteImagesDir ?? '暂无法读取服务端目录'
@@ -37,7 +41,7 @@ export default function StorageSettingsPanel({
         className={styles.root}
         headerClassName={styles.cardHeader}
         title="服务端图片资源"
-        hint="封面、头像、样张、演员写真与清单封面保存在当前连接的服务端。"
+        hint="封面、头像、样张、演员写真、清单封面和笔记截图保存在当前连接的服务端。"
         actions={<SettingsStatusPill status="info">服务端管理</SettingsStatusPill>}
       >
         <section className={styles.panel} aria-label="服务端图片资源目录">
@@ -61,6 +65,7 @@ export default function StorageSettingsPanel({
             如需更改目录，请先迁移现有图片，再修改服务端 imagesDir 或 JAVDEX_IMAGES_DIR 并重启服务。
           </p>
         </section>
+        <NoteStorage />
       </SettingsCard>
     )
   }
@@ -72,7 +77,7 @@ export default function StorageSettingsPanel({
           className={styles.root}
           headerClassName={styles.cardHeader}
           title="资源存储"
-          hint="管理封面、头像、样张与清单封面的保存位置和磁盘加密方式。"
+          hint="管理图片和笔记截图的保存位置与磁盘加密方式。"
           actions={
             <div className={styles.statusRow} aria-live="polite">
               <SettingsStatusPill
@@ -184,6 +189,7 @@ export default function StorageSettingsPanel({
               </SettingsDisclosure>
             </section>
           </div>
+          <NoteStorage />
         </SettingsCard>
       ) : null}
       {tab === 'export' ? (
@@ -191,4 +197,36 @@ export default function StorageSettingsPanel({
       ) : null}
     </>
   )
+}
+
+function NoteStorage() {
+  const { catalogReadsEnabled, session } = useDesktopSession()
+  const { data, error } = useQuery({
+    queryKey: ['videoNotes', session.catalogId, session.generation, 'storage'],
+    queryFn: () => api.notes.storage({}), enabled: catalogReadsEnabled, retry: false, gcTime: 0
+  })
+  if (!catalogReadsEnabled) return null
+  const peak = Math.max(1, ...data?.trend.map(row => row.bytes) ?? [])
+  return <SettingsDisclosure title="笔记截图占用" revealOnOpen>
+    {data ? <>
+      <p>{data.files} 张原图 · {formatFileSize(data.bytes)} · {data.attachments} 个附件。含回收站，重复使用的原图只算一次，本机草稿另计。</p>
+      {!!data.trend.length && <div className={styles.usage}>
+        <strong>占用趋势 · 最近 {data.trend.length} 个有变化的日期</strong>
+        <div className={styles.history}>
+          {data.trend.map(row => <div key={row.date}>
+            <time>{row.date}</time>
+            <meter min={0} max={peak} value={row.bytes} aria-label={row.date} />
+            <span>{formatFileSize(row.bytes)}</span>
+          </div>)}
+        </div>
+      </div>}
+      {!!data.largest.length && <div className={styles.usage}>
+        <strong>较大附件</strong>
+        {data.largest.map((item, i) => <div key={i}>
+          <span>{item.name || '未命名影片'} · {formatNoteTime(item.timeMs)}</span>
+          <span>{formatFileSize(item.bytes)}</span>
+        </div>)}
+      </div>}
+    </> : <p>{error?.message ?? '正在统计…'}</p>}
+  </SettingsDisclosure>
 }

@@ -9,11 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, it } from 'node:test'
-import Database from 'better-sqlite3'
-import {
-  CATALOG_MULTI_DEVICE_MIGRATION_SQL, LIBRARY_PLAYBACK_MIGRATION_SQL, MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL,
-  NETWORK_ROOT_SCHEMA_SQL, SCHEMA_SQL
-} from '@library/db/schema'
+import { releasedV26Database } from '../testFixtures/releasedV26Database'
 import { closeDatabase, getDb, initDatabaseAtPath } from '@library/db/database'
 import { ensureVideoMembership } from '@library/db/libraryMembershipRepo'
 import { insertTestVideoWithFile } from '@library/db/testVideoFixtures'
@@ -50,11 +46,9 @@ it('can reopen a film note by its permanent identity after restarting the catalo
 it('can write a note for an existing film after upgrading a released schema 26 catalog', () => {
   closeDatabase()
   const file = path.join(root, 'released.db')
-  const previous = new Database(file)
+  const previous = releasedV26Database(file)
   try {
-    previous.exec(SCHEMA_SQL + CATALOG_MULTI_DEVICE_MIGRATION_SQL + MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL
-      + LIBRARY_PLAYBACK_MIGRATION_SQL + NETWORK_ROOT_SCHEMA_SQL)
-    previous.exec("INSERT INTO videos(id, code) VALUES (42, 'OLDER-042'); PRAGMA user_version = 26")
+    previous.exec("INSERT INTO videos(id, code) VALUES (42, 'OLDER-042')")
   } finally {
     previous.close()
   }
@@ -355,7 +349,7 @@ it('previews identical, conflicting and unrelated identities separately before w
   assert.equal(notes.get(second.id)?.body, '另一台设备')
 })
 
-it('imports the JSON back onto the original disc and skips repeat imports even with a new local revision', () => {
+it('imports the exported records back onto the original disc and skips repeat imports even with a new local revision', () => {
   const first = notes.create({ videoId, resourceId, title: '细节', startMs: 500, endMs: 1350, tags: ['镜头', '夜景'] })
   const saved = notes.update({ id: first.id, revision: 1, patch: { favorite: true } })
   const file = portable(saved)
@@ -403,6 +397,9 @@ it('can save conflicting text as a new note without overwriting a later edit', (
 it('rejects malformed imports including repeated IDs, empty film notes and invalid time ranges at preview', () => {
   const film = portable(notes.create({ videoId, title: '影片' }))
   const clip = portable(notes.create({ videoId, resourceId, startMs: 12000 }))
+  const unknown = structuredClone(film)
+  Reflect.set(unknown, 'version', 2)
+  assert.throws(() => transfer.previewImport({ file: unknown }), { code: 'INVALID_INPUT' })
   for (const invalid of [
     film.notes.concat(film.notes),
     [{ ...film.notes[0], title: '  ' }],
@@ -539,7 +536,7 @@ it('never saves a point at the exact end of a disc where playback cannot start, 
   assert.equal(shifted.items.find(row => row.id === range.id)?.outOfBounds, false)
 })
 
-it('keeps a pending position review in portable JSON when the same resource is also missing', () => {
+it('keeps a pending position review in the note manifest when the same resource is also missing', () => {
   const db = getDb()
   db.prepare('UPDATE video_resources SET size_bytes = 20 WHERE id = ?').run(resourceId)
   const point = notes.create({ videoId, resourceId, startMs: 5500 })
@@ -637,7 +634,7 @@ it('keeps hidden and archived memberships out of library-scoped and global searc
   assert.equal(notes.get(clip.id)?.startMs, 100)
 })
 
-it('applies the tag name limit on note creation, editing and JSON preview so every saved name can be filtered', () => {
+it('applies the tag name limit on note creation, editing and import preview so every saved name can be filtered', () => {
   const tag = '字'.repeat(200)
   const tooLong = tag + '多'
   assert.throws(() => notes.create({ videoId, tags: [tooLong] }), { code: 'INVALID_INPUT' })

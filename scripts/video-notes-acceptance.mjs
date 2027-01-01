@@ -1,3 +1,8 @@
+import { pipeline } from 'node:stream/promises'
+import { ZipFile } from 'yazl'
+import { openPromise as openZip } from 'yauzl'
+import { buffer } from 'node:stream/consumers'
+import { createServer } from 'node:http'
 // Run against a desktop build. Synthetic silent media and a disposable user profile only.
 import { startNoteServer, launchNoteDesktop } from './video-notes-acceptance-support.mjs'
 import assert from 'node:assert/strict'
@@ -11,11 +16,49 @@ import {
   waitForState, waitForValue, revealFullscreenControls, clickFullscreenControl
 } from './playback-acceptance-support.mjs'
 
+// Each workflow gets its own catalog, devices and preferences.
+if (process.argv.includes('--enhancements') && !process.argv.some(arg => arg.startsWith('--case='))) {
+  const { workflows } = await import('./video-notes-enhancements.mjs')
+  const failed = []
+  for (const name of workflows) {
+    try {
+      execFileSync(process.execPath, [...process.execArgv, ...process.argv.slice(1), '--case=' + name], { stdio: 'inherit' })
+    } catch { failed.push(name) }
+  }
+  if (failed.length) console.error('Failed note workflows', failed)
+  process.exit(failed.length ? 1 : 0)
+}
+
 const directory = createAcceptanceDirectory('notes-')
 const cpu = process.argv.includes('--javdex-cpu')
 const remote = process.argv.includes('--remote')
 const host = remote ? createAcceptanceDirectory('server-notes-') : directory
 const mode = (remote ? 'remote-' : '') + (cpu ? 'cpu' : 'auto')
+const network = { reads: [], stall: false, pending: 0 }
+let mediaServer
+async function startStreamFixture(file) {
+  const size = fs.statSync(file).size
+  mediaServer = createServer((req, res) => {
+    network.reads.push(req.headers.range)
+    if (network.stall) {
+      network.pending++
+      res.once('close', () => network.pending--)
+      return
+    }
+    if (req.url === '/entry') return res.writeHead(302, { location: '/movie.mp4?token=fixture' }).end()
+    const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '')
+    const start = Number(range?.[1] ?? 0), end = Math.min(size - 1, Number(range?.[2] || size - 1))
+    if (start > end) return res.writeHead(416).end()
+    res.writeHead(range ? 206 : 200, { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', etag: '"movie"',
+      'content-length': end - start + 1, ...(range && { 'content-range': `bytes ${start}-${end}/${size}` }) })
+    const stream = fs.createReadStream(file, { start, end })
+    res.once('close', () => stream.destroy())
+    stream.pipe(res)
+  })
+  await new Promise(resolve => mediaServer.listen(0, '127.0.0.1', resolve))
+  return 'http://127.0.0.1:' + mediaServer.address().port
+}
+
 let server
 const peerDirectory = remote ? createAcceptanceDirectory('notes-peer-') : null
 let peer
@@ -24,13 +67,50 @@ const evidence = name => path.join(output, 'notes-' + mode + '-' + name + '.png'
 let app
 let page
 const errors = []
-try {
+acceptance: try {
   const media = path.join(host, 'media')
   fs.mkdirSync(media)
   const files = ['trip-CD1', 'trip-CD2', 'city'].map(name => path.join(media, name + '.mp4'))
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25:duration=30',
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', files[0]])
   for (const file of files.slice(1)) fs.copyFileSync(files[0], file)
+  if (process.argv.includes('--case=pureFrame')) {
+    const subtitle = path.join(host, 'overlay.srt')
+    fs.writeFileSync(subtitle, '1\n00:00:01,000 --> 00:00:09,000\nSoft subtitle 123 ABC\n\n')
+    fs.rmSync(files[1])
+    files[1] = path.join(media, 'trip-CD2.mkv')
+    fs.copyFileSync(subtitle, path.join(media, 'trip-CD2.zh-ja.ai.srt'))
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i',
+      'color=black:size=640x360:rate=25:duration=10,drawbox=x=24:y=24:w=100:h=36:color=white:t=fill',
+      '-i', subtitle, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', '-c:s', 'srt', files[1]])
+    fs.copyFileSync(subtitle, path.join(directory, 'external.srt'))
+  }
+  if (process.argv.includes('--case=frameClock')) {
+    // Ten black/white stripes encode the hard-burned frame number, LSB first.
+    const clock = "nullsrc=size=640x360:rate=25:duration=14,geq=lum='if(bitand(N,pow(2,floor(X/64))),235,16)':cb=128:cr=128"
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', clock,
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', files[1]])
+  }
+  if (process.argv.includes('--case=specialSources')) {
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25:duration=12',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', '-bsf:v',
+      'h264_metadata=colour_primaries=9:transfer_characteristics=16:matrix_coefficients=9', files[1]])
+    const transfer = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=color_transfer',
+      '-of', 'default=nw=1:nk=1', files[1]], { encoding: 'utf8' })
+    assert.equal(transfer.trim(), 'smpte2084', 'PQ metadata must reach the decoder')
+  }
+  if (process.argv.includes('--case=largeFrame')) {
+    for (const [file, size] of [[files[2], '2048x1152'], [files[1], '1152x2048']]) {
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=' + size + ':rate=25:duration=7',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', file])
+    }
+  }
+  const online = process.argv.some(arg => ['--case=networkMotion', '--case=networkFrame'].includes(arg))
+  const origin = online ? await startStreamFixture(files[0]) : undefined
+  if (origin) {
+    files[1] = path.join(media, 'trip-CD2.strm')
+    fs.writeFileSync(files[1], origin + '/entry')
+  }
   const [first, second, city] = seedAcceptanceCatalog(host, files)
   const db = new DatabaseSync(path.join(host, 'data', 'library.db'))
   try {
@@ -39,6 +119,13 @@ try {
     update.run(first.videoId, 0, 2, second.resourceId)
     db.prepare('DELETE FROM videos WHERE id=?').run(second.videoId)
     db.prepare('UPDATE video_resources SET duration_seconds=30 WHERE id=?').run(city.resourceId)
+    if (origin) {
+      db.prepare("UPDATE video_resources SET kind='web', strm_source_path=locator, locator=? WHERE id=?").run(origin + '/entry', second.resourceId)
+      db.prepare("UPDATE video_resources SET kind='direct', root_id=NULL, source_identity=NULL, locator=? WHERE id=?").run(origin + '/movie.mp4', city.resourceId)
+    }
+    if (process.argv.includes('--case=specialSources')) {
+      db.prepare("UPDATE video_resources SET projection='vr360' WHERE id=?").run(city.resourceId)
+    }
     second.videoId = first.videoId
   } finally { db.close() }
   if (remote) server = await startNoteServer(host, media)
@@ -85,6 +172,12 @@ try {
   if (process.argv.includes('--trace')) await page.context().tracing.start({ screenshots: true, snapshots: true })
   const win = await app.browserWindow(page)
   if (cpu) await win.evaluate((window, height) => window.setSize(1000, height), remote ? 640 : 700)
+  if (process.argv.includes('--enhancements')) {
+    const { runEnhancements } = await import('./video-notes-enhancements.mjs')
+    await runEnhancements({ network, page, app, directory, mode, other, button, field, catalogId, list, snapshot, control, shot, first, second, city })
+    assert.deepEqual(errors, [])
+    break acceptance
+  }
   const opened = await page.evaluate(t => window.api.playback.open(t), second)
   assert.ok(opened.ok, opened.error)
   await waitForState(page, s => s?.phase === 'playing' && s.target.resourceId === second.resourceId && s.position > 0.1, 'CD2')
@@ -456,16 +549,17 @@ try {
   await control({ kind: 'stop' })
   console.log(mode, 'loop, constrained seek, stop, center, thumbnails, search and ordinary jump passed')
   // Supply only the native dialog results. Exercise the real UI, preload, handlers and files.
-  const json = path.join(directory, 'roundtrip.json')
+  const zip = path.join(directory, 'roundtrip.zip')
+  const mixed = path.join(directory, 'mixed.zip')
   const markdown = path.join(directory, 'roundtrip.md')
   await app.evaluate(({ dialog }, files) => {
     dialog.showSaveDialog = async options => ({
-      canceled: false, filePath: options.defaultPath.endsWith('.md') ? files.markdown : files.json
+      canceled: false, filePath: options.defaultPath.endsWith('.md') ? files.markdown : files.zip
     })
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [files.json] })
-  }, { json, markdown })
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [files.mixed] })
+  }, { mixed, markdown, zip })
   await page.getByRole('checkbox', { name: '选择 站台转场' }).check()
-  for (const format of ['Markdown', 'JSON']) {
+  for (const format of ['Markdown', 'ZIP']) {
     await button('导出').click()
     await button('导出 ' + format).click()
     await page.getByRole('dialog', { name: '导出笔记' }).waitFor({ state: 'hidden' })
@@ -473,16 +567,28 @@ try {
   const text = fs.readFileSync(markdown, 'utf8')
   assert.match(text, /## 站台转场/)
   assert.ok(text.includes('双盘版 · CD2') && text.includes(saved.items[0].body))
-  const contents = fs.readFileSync(json, 'utf8')
-  assert.ok(!contents.includes(media))
+  const archive = await openZip(zip, { lazyEntries: true, autoClose: false })
+  let contents
+  try {
+    for await (const entry of archive.eachEntry()) {
+      if (entry.fileName === 'notes.json') contents = (await buffer(await archive.openReadStreamPromise(entry))).toString()
+    }
+  } finally { archive.close() }
+  assert.ok(contents && !contents.includes(media))
   const file = JSON.parse(contents)
+  assert.equal(file.version, 1)
+  assert.equal(file.complete, true)
   assert.equal(file.notes.length, 1)
   const [original] = file.notes
   assert.equal(original.id, point.id)
   assert.equal(original.startMs, point.startMs)
   file.notes.push({ ...original, id: randomUUID(), title: '导入的新标记' },
     { ...original, id: randomUUID(), title: '未知来源', origin: null })
-  fs.writeFileSync(json, JSON.stringify(file))
+  const modified = new ZipFile()
+  const writing = pipeline(modified.outputStream, fs.createWriteStream(mixed, { flags: 'wx' }))
+  modified.addBuffer(Buffer.from(JSON.stringify(file)), 'notes.json')
+  modified.end()
+  await writing
   await page.getByRole('checkbox', { name: '选择 站台转场' }).uncheck()
   await button('导入笔记').click()
   await page.getByText('新增 2 · 重复 1 · 冲突 0 · 无法关联 1', { exact: true }).waitFor()
@@ -497,7 +603,7 @@ try {
   assert.equal(detached.resourceId, null)
   assert.equal(detached.partNumber, 2)
   assert.equal(detached.startMs, point.startMs)
-  console.log(mode, 'Markdown, JSON export, mixed import preview and detached record passed')
+  console.log(mode, 'Markdown, ZIP export, mixed ZIP import preview and detached record passed')
   const search = field('搜索笔记')
   await search.fill('')
   await page.getByText('构图', { exact: true }).waitFor()
@@ -548,6 +654,8 @@ try {
     try { if (app) await closeAcceptance(app) }
     finally { if (peer) await closeAcceptance(peer) }
   } finally {
+    mediaServer?.closeAllConnections()
+    mediaServer?.close()
     if (peerDirectory) fs.rmSync(peerDirectory, { recursive: true, force: true })
     if (server) await server.stop()
     if (remote) fs.rmSync(host, { recursive: true, force: true })

@@ -60,3 +60,19 @@ describe('catalogBackupArchive', () => {
     )
   })
 })
+
+it('rejects expanded files over the backup limit even when highly compressible, accepting the exact boundary', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-note-archive-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const file = path.join(root, 'original.jpg')
+  const first = path.join(root, 'boundary.tar.gz')
+  const extra = path.join(root, 'exceeds.tar.gz')
+  const members = ['images/note_screenshots/1.jpg', 'images/note_screenshots/2.jpg'].map(name => ({ name, absPath: file }))
+  const maxBytes = 64 * 1024
+  fs.writeFileSync(file, Buffer.alloc(maxBytes / 2))
+  assert.ok((await packBackupArchive(members, first, { maxBytes })).bytes < maxBytes)
+  assert.equal((await unpackBackupArchive(first, path.join(root, 'control'), { maxBytes })).files.length, 2)
+  fs.appendFileSync(file, Buffer.of(0))
+  await assert.rejects(packBackupArchive(members, extra, { maxBytes }), { code: 'LIMIT_EXCEEDED' })
+  assert.ok(!fs.existsSync(extra))
+})

@@ -1149,3 +1149,22 @@ test('read-only Web and Jellyfin expose no note content, marker counts or note-o
   assert.match(JSON.stringify(publicData), /Alpha/)
   assert.doesNotMatch(JSON.stringify(publicData), /private-film-body|private-marker|private-label|"(?:notes?|videoNotes|note_?count|noteTags)":/i)
 })
+
+test('read-only Web and Jellyfin cannot see private clip collections or serve a screenshot as a film cover', async t => {
+  const f = await fixture(t)
+  const web = new WebCatalog(f.db)
+  const { request, login } = await f.launch()
+  const { authorization } = await login()
+  const { videoId, fileId } = f.first
+  const movie = makeJellyfinId('catalog-test', 'movie', 1, videoId)
+  const frame = await sharp({ create: { width: 32, height: 18, channels: 3, background: '#393765' } }).jpeg().toBuffer()
+  const imagePath = mediaAssetStore.importNoteScreenshot(frame)
+  const playlist = videoNoteService.changePlaylist({ action: 'create', name: 'private-clips' })
+  videoNoteService.create({ videoId, resourceId: fileId, startMs: 15, endMs: 230, playlists: [playlist], tags: ['private-tag'] })
+  const exposed = [web.collections(), web.detail(videoId), await (await request('/Items/Filters2', authorization)).json()]
+  assert.doesNotMatch(JSON.stringify(exposed), /private-clips|private-tag|note_screenshots|clipPlaylist|screenshots/i)
+  // A bad imported cover reference must never turn a private image into a public image.
+  f.db.prepare('UPDATE videos SET cover_path = ? WHERE id = ?').run(imagePath, videoId)
+  await assert.rejects(web.image(videoId, 'cover'), { status: 404 })
+  assert.equal((await request('/Items/' + movie + '/Images/Primary', authorization)).status, 404)
+})

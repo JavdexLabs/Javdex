@@ -25,6 +25,14 @@ const REFERENCE_QUERIES: Array<{ table: string; sql: string }> = [
     sql: "SELECT local_path AS p FROM actress_gallery_assets WHERE local_path IS NOT NULL AND trim(local_path) != ''"
   },
   {
+    table: 'clip_playlists',
+    sql: 'SELECT cover_path AS p FROM clip_playlists WHERE cover_path IS NOT NULL'
+  },
+  {
+    table: 'video_note_screenshots',
+    sql: 'SELECT image_path AS p FROM video_note_screenshots WHERE image_path IS NOT NULL'
+  },
+  {
     table: 'playlists',
     sql: "SELECT cover_path AS p FROM playlists WHERE cover_path IS NOT NULL AND trim(cover_path) != ''"
   },

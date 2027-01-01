@@ -1,3 +1,7 @@
+import { noteImportResultSchema } from '@shared/videoNoteTransfer'
+import { noteStorageSchema } from '@shared/videoNotes'
+import { noteSourceSchema } from '@shared/noteTimeReference'
+import { clipPlaylistRefSchema, clipPlaylistSchema, clipQueueEntrySchema } from '@shared/clipPlaylists'
 import { noteImportPreviewSchema, videoNoteFileSchema } from '@shared/videoNoteTransfer'
 import {
   noteBatchResultSchema, noteRemovalPreviewSchema, noteShiftPreviewSchema,
@@ -90,7 +94,12 @@ const complexResultSchemas: CatalogResultSchemas = {
   'notes.shift': noteBatchResultSchema,
   'notes.exportNotes': videoNoteFileSchema,
   'notes.previewImport': noteImportPreviewSchema,
-  'notes.importNotes': noteBatchResultSchema,
+  'notes.importNotes': noteImportResultSchema,
+  'notes.playlists': z.array(clipPlaylistSchema),
+  'notes.changePlaylist': clipPlaylistRefSchema,
+  'notes.queue': z.array(clipQueueEntrySchema),
+  'notes.source': noteSourceSchema.nullable(),
+  'notes.storage': noteStorageSchema,
   'notes.bulk': noteBatchResultSchema,
   'notes.previewRemoval': noteRemovalPreviewSchema,
   'notes.get': videoNoteSchema.nullable(),

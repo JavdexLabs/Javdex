@@ -215,6 +215,8 @@ export function applyBackupTransforms(
     database.prepare('DELETE FROM media_library_roots WHERE id = ?').run(root.id)
   }
 
+  // The explicit root mapping changes host paths, not the referenced edition.
+  const restoreKey = database.prepare('UPDATE video_note_sources SET source_key = ? WHERE resource_id = ?')
   const usedNormalized = new Set<string>()
   for (const root of roots) {
     const mountId = mapped.get(root.id)
@@ -227,9 +229,10 @@ export function applyBackupTransforms(
     usedNormalized.add(identity.normalizedPath)
     const locals = database
       .prepare(
-        `SELECT id, locator FROM video_resources WHERE root_id = ? AND kind = 'local'`
+        `SELECT id, locator, source_key FROM video_resources LEFT JOIN video_note_sources ON resource_id = id
+          WHERE root_id = ? AND kind = 'local'`
       )
-      .all(root.id) as Array<{ id: number; locator: string }>
+      .all(root.id) as Array<{ id: number; locator: string; source_key: string }>
     for (const local of locals) {
       const relative = relativizeLocator(local.locator, root.path, sourcePlatform)
       if (relative == null) {
@@ -245,13 +248,14 @@ export function applyBackupTransforms(
           'UPDATE video_resources SET locator = ?, source_identity = ?, resource_key = ? WHERE id = ?'
         )
         .run(nextLocator, sourceIdentity, sourceIdentity, local.id)
+      restoreKey.run(local.source_key, local.id)
     }
     const strms = database
       .prepare(
-        `SELECT id, strm_source_path FROM video_resources
+        `SELECT id, strm_source_path, source_key FROM video_resources LEFT JOIN video_note_sources ON resource_id = id
           WHERE root_id = ? AND strm_source_path IS NOT NULL`
       )
-      .all(root.id) as Array<{ id: number; strm_source_path: string }>
+      .all(root.id) as Array<{ id: number; strm_source_path: string; source_key: string }>
     for (const strm of strms) {
       const relative = relativizeLocator(strm.strm_source_path, root.path, sourcePlatform)
       if (relative == null) {
@@ -270,6 +274,7 @@ export function applyBackupTransforms(
             WHERE id = ?`
         )
         .run(nextPath, sourceIdentity, sourceIdentity, strm.id)
+      restoreKey.run(strm.source_key, strm.id)
     }
     database
       .prepare(

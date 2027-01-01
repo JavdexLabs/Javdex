@@ -9,16 +9,17 @@ import { runtimePath } from './playbackHostFactory'
 
 const maxBytes = 1280 * 1280 * 4 + 4
 
-export async function encodePersonalCover(data: Buffer, thumbnail = false): Promise<Buffer | null> {
+export async function encodePersonalCover(data: Buffer, thumbnail = false, note = false): Promise<Buffer | null> {
   if (!data.length) return null
-  if (data.length < 4 || data.length > maxBytes) throw new Error('取帧大小无效')
+  const side = note ? 1920 : 1280
+  if (data.length < 4 || data.length > side * side * 4 + 4) throw new Error('取帧大小无效')
   const width = data.readUInt16BE(0)
   const height = data.readUInt16BE(2)
-  if (!width || !height || width > 1280 || height > 1280 || data.length !== width * height * 4 + 4)
+  if (!width || !height || width > side || height > side || data.length !== width * height * 4 + 4)
     throw new Error('取帧尺寸无效')
   const image = sharp(data.subarray(4), { raw: { width, height, channels: 4 } })
   if (thumbnail) image.resize(256, 256, { fit: 'inside', withoutEnlargement: true })
-  return image.jpeg({ quality: 85 }).toBuffer()
+  return image.jpeg({ quality: note ? 94 : 85 }).toBuffer()
 }
 
 export async function capturePersonalCover(file: string, signal: AbortSignal, mode: 'file' | 'stream' = 'file'): Promise<Buffer | null> {

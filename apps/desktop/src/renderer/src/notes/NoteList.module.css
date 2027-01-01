@@ -211,6 +211,19 @@
   align-self: start;
 }
 
+/* Keep the time and playback controls together even in the narrow overlay panel. */
+.main[data-range] > .meta {
+  grid-column: 1 / -1;
+}
+
+.main[data-range] > .title {
+  grid-column: 1;
+}
+
+.main[data-range] + .actions {
+  grid-row: 2;
+}
+
 .list[data-grid] {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
   gap: var(--form-field-gap);
@@ -325,6 +338,8 @@
 }
 
 .regenerate {
+  z-index: 1;
+  display: flex;
   position: absolute;
   right: 6px;
   bottom: 6px;

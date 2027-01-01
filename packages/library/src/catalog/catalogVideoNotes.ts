@@ -1,3 +1,5 @@
+import { commitManageImageMutation } from './catalogImageApply'
+import { mediaAssetStore } from '@library/mediaAssetStore'
 import { videoNoteTransfer } from '@library/catalog/videoNoteTransfer'
 import { structuredError } from '@shared/protocol/errors'
 import type { ManageOperationInput } from '@shared/manage/inputs'
@@ -7,10 +9,11 @@ import { videoNoteService } from './videoNoteService'
 
 // Receipts must not retain deleted note text, tags or playback positions.
 export function createCatalogNote(input: VideoNoteInput, context: CatalogWriteContext) {
-  return commitCatalogMutation({ ...context, operation: 'notes.create', input }, () => {
-    const { id, generation, revision } = videoNoteService.create(input)
+  const commit = input.screenshots?.length ? commitManageImageMutation : commitCatalogMutation
+  return mediaAssetStore.coordinateDatabaseChange(() => commit({ ...context, operation: 'notes.create', input }, () => {
+    const { id, generation, revision } = videoNoteService.create(input, context.operationId)
     return { id, generation, revision }
-  }, context.database)
+  }, context.database))
 }
 
 function requireNoteVersion(id: string, context: CatalogWriteContext) {
@@ -25,11 +28,12 @@ function requireNoteVersion(id: string, context: CatalogWriteContext) {
 }
 
 export function updateCatalogNote(input: ManageOperationInput<'notes.update'>, context: CatalogWriteContext) {
-  return commitCatalogMutation({ ...context, operation: 'notes.update', input }, () => {
+  const commit = input.patch.screenshots ? commitManageImageMutation : commitCatalogMutation
+  return mediaAssetStore.coordinateDatabaseChange(() => commit({ ...context, operation: 'notes.update', input }, () => {
     const target = requireNoteVersion(input.id, context)
-    const { id, generation, revision } = videoNoteService.update({ ...target, patch: input.patch })
+    const { id, generation, revision } = videoNoteService.update({ ...target, patch: input.patch }, context.operationId)
     return { id, generation, revision }
-  }, context.database)
+  }, context.database))
 }
 
 export function moveCatalogNote(action: 'trash' | 'restore', input: { id: string }, context: CatalogWriteContext) {
@@ -40,7 +44,7 @@ export function moveCatalogNote(action: 'trash' | 'restore', input: { id: string
 }
 
 export function purgeCatalogNote(input: { id: string }, context: CatalogWriteContext) {
-  return commitCatalogMutation({ ...context, operation: 'notes.purge', input },
+  return commitManageImageMutation({ ...context, operation: 'notes.purge', input },
     () => videoNoteService.purge(requireNoteVersion(input.id, context)), context.database)
 }
 
@@ -50,11 +54,19 @@ export function shiftCatalogNotes(input: ManageOperationInput<'notes.shift'>, co
 }
 
 export function importCatalogNotes(input: ManageOperationInput<'notes.importNotes'>, context: CatalogWriteContext) {
-  return commitCatalogMutation({ ...context, operation: 'notes.importNotes', input },
-    () => videoNoteTransfer.importNotes(input), context.database)
+  const commit = input.uploads?.length ? commitManageImageMutation : commitCatalogMutation
+  return mediaAssetStore.coordinateDatabaseChange(() => commit({ ...context, operation: 'notes.importNotes', input },
+    () => videoNoteTransfer.importNotes(input, context.operationId), context.database))
 }
 
 export function bulkCatalogNotes(input: ManageOperationInput<'notes.bulk'>, context: CatalogWriteContext) {
   return commitCatalogMutation({ ...context, operation: 'notes.bulk', input },
     () => videoNoteService.bulk(input), context.database)
+}
+
+export function changeCatalogClipPlaylist(input: ManageOperationInput<'notes.changePlaylist'>, context: CatalogWriteContext) {
+  const commit = input.action === 'delete' || input.action === 'edit' || (input.action === 'create' && input.cover)
+    ? commitManageImageMutation : commitCatalogMutation
+  return mediaAssetStore.coordinateDatabaseChange(() => commit({ ...context, operation: 'notes.changePlaylist', input },
+    () => videoNoteService.changePlaylist(input, context.operationId), context.database))
 }

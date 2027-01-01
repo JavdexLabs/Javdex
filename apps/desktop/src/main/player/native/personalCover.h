@@ -78,7 +78,7 @@ inline bool considerFrame(mpv_handle *player, Bytes &best, double &bestScore) {
 }
 
 using Decoder = std::unique_ptr<mpv_handle, decltype(&mpv_terminate_destroy)>;
-inline Decoder openDecoder(const std::string &path, bool interactive, bool probe=false, bool preview=false) {
+inline Decoder openDecoder(const std::string &path, bool interactive, bool probe=false, bool preview=false, bool note=false) {
     Decoder handle(mpv_create(), mpv_terminate_destroy);
     auto *m=handle.get();
     if (!m || path.empty()) return Decoder(nullptr,mpv_terminate_destroy);
@@ -93,10 +93,12 @@ inline Decoder openDecoder(const std::string &path, bool interactive, bool probe
     };
     for (auto &option:options) {
         // Only cover selection starts halfway through the file.
-        if ((probe || preview) && !strcmp(option[0],"start")) continue;
+        if ((probe || preview || note) && !strcmp(option[0],"start")) continue;
         if (probe && !strcmp(option[0],"vf")) continue;
-        if (preview && !strcmp(option[0],"vf")) {
-            if (mpv_set_option_string(m,"vf","lavfi=[scale=w=min(256\\,iw):h=min(256\\,ih):force_original_aspect_ratio=decrease:force_divisible_by=2]")<0)
+        if ((preview || note) && !strcmp(option[0],"vf")) {
+            if (mpv_set_option_string(m,"vf",note
+                ? "lavfi=[scale=w=min(1920\\,iw):h=min(1920\\,ih):force_original_aspect_ratio=decrease:force_divisible_by=2]"
+                : "lavfi=[scale=w=min(256\\,iw):h=min(256\\,ih):force_original_aspect_ratio=decrease:force_divisible_by=2]")<0)
                 return Decoder(nullptr,mpv_terminate_destroy);
             continue;
         }

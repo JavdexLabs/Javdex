@@ -89,6 +89,7 @@ export type PlaybackControl =
   | { kind: 'presentation'; value: PlaybackPresentation }
   | { kind: 'disc'; resourceId: number }
   | { kind: 'autoAdvance'; enabled: boolean }
+  | { kind: 'clip'; action: 'pick'; index: number }
   | { kind: 'clip'; action: 'continue' | 'return' | 'next' | 'previous' | 'exit' }
   | { kind: 'restart' }
   | { kind: 'resume'; choice: 'continue' | 'start' }
@@ -103,7 +104,16 @@ export interface PlaybackTrack {
   channelCountHint: number | null
   selected: boolean
 }
+export type ClipQueueMode = 'sequential' | 'all' | 'one' | 'shuffle'
 export interface PlaybackClip {
+  reference?: boolean
+  point?: boolean
+  selection?: boolean
+  queueId?: string
+  queueMode?: ClipQueueMode
+  playlistId?: string
+  noteId?: string
+  remainingMs?: number
   canReturn: boolean
   index?: number
   total?: number
@@ -172,13 +182,25 @@ export interface PlaybackSnapshot {
 export interface PlaybackObservation { revision: number; snapshot: PlaybackSnapshot | null }
 export interface PlaybackAvailability { available: boolean; reason: string | null }
 
+export type NoteMotionCommand =
+  | { action: 'start'; requestId: string; catalogId: string; ref: import('../videoNotes').VideoNoteVersion; manual?: boolean }
+  | { action: 'next' | 'stop'; requestId: string }
+
+export interface NoteMotionFrame { image: string; positionMs: number; startMs: number; endMs: number }
+
 export type NotePreviewCommand =
   | { action: 'read'; requestId: string; catalogId: string; ref: import('../videoNotes').VideoNoteVersion; regenerate?: boolean }
   | { action: 'cancel'; requestId: string }
   | { action: 'clear' }
 
 export interface NotePlaybackCommand {
+  exitQueue?: boolean
+  reference?: import('../noteTimeReference').TimeReference
+  selection?: { sessionId: string; startMs: number; endMs: number }
   catalogId: string
   mode: 'jump' | 'once' | 'loop' | 'queue'
-  notes: import('../videoNotes').VideoNoteVersion[]
+  queueMode?: ClipQueueMode
+  playlistId?: string
+  startId?: string
+  notes: (import('../videoNotes').VideoNoteVersion | import('../clipPlaylists').ClipQueueEntry)[]
 }

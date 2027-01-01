@@ -9,10 +9,10 @@ import { configureCatalogReadWorkerEntry } from './services/catalogReadService'
 import { getSettings } from './settings/settingsStore'
 import { networkProxySession, proxyCandidates } from './utils/networkProxyTransport'
 
-function desktopAssetSettings() {
+function desktopAssetSettings(read: () => ReturnType<typeof getSettings> | undefined = getSettings) {
   return {
-    assetEncryption: () => getSettings().assetEncryption === true,
-    mediaAssetsPath: () => getSettings().mediaAssetsPath?.trim() || null
+    assetEncryption: () => read()?.assetEncryption === true,
+    mediaAssetsPath: () => read()?.mediaAssetsPath?.trim() || null
   }
 }
 
@@ -43,7 +43,8 @@ export function configureDesktopLibraryTestRuntime(): void {
     userDataPath: () =>
       readTestUserDataPath() ?? path.join(os.tmpdir(), 'Javdex-test-user-data'),
     images: createElectronImageCodec(),
-    assets: desktopAssetSettings(),
+    // Headless runtime tests can open a catalog without an Electron settings profile.
+    assets: desktopAssetSettings(() => readTestUserDataPath() ? getSettings() : undefined),
     http: desktopHttpSettings()
   })
 }

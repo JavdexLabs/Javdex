@@ -1,3 +1,5 @@
+import { timeReferenceSchema } from '@shared/noteTimeReference'
+import { clipQueueEntrySchema } from '@shared/clipPlaylists'
 import { DIRECT_ID_BATCH_MAX } from '@shared/protocol/limits'
 import { videoNoteVersionSchema } from '@shared/videoNotes'
 import { noteIpcSchemas } from './videoNoteHandlers'
@@ -770,6 +772,8 @@ export const appIpcSchemas = {
         playerPreference: z.enum(['external', 'builtin']).optional(),
         playbackRenderMode: z.enum(['auto', 'gpu', 'cpu']).optional(),
         resumePlayback: z.boolean().optional(),
+        noteMotion: z.boolean().optional(),
+        noteNetworkHover: z.boolean().optional(),
         networkSeekPreview: z.boolean().optional(),
         onlineSubtitleSources: z.object({ xunlei: z.boolean(), subtitlecat: z.boolean() }).strict().optional()
       })
@@ -1075,15 +1079,42 @@ export const appIpcSchemas = {
     z.object({ id: z.string().uuid(), action: z.enum(['play', 'pause', 'read', 'previous', 'next', 'pin', 'close', 'discard']) }).strict()
   ])]),
   [IPC.PLAYBACK_CONTROL]: z.tuple([playbackSessionIdSchema, playbackControlSchema]),
+  [IPC.PLAYBACK_NOTE_MOTION]: z.tuple([z.discriminatedUnion('action', [
+    z.strictObject({ action: z.literal('start'), requestId: z.uuid(), catalogId: z.string().min(1),
+      ref: videoNoteVersionSchema, manual: z.boolean().optional() }),
+    z.strictObject({ action: z.enum(['next', 'stop']), requestId: z.uuid() })
+  ])]),
   [IPC.PLAYBACK_NOTE_PREVIEW]: z.tuple([z.discriminatedUnion('action', [
     z.strictObject({ action: z.literal('read'), requestId: z.uuid(), catalogId: z.string().min(1), ref: videoNoteVersionSchema, regenerate: z.boolean().optional() }),
     z.strictObject({ action: z.literal('cancel'), requestId: z.uuid() }),
     z.strictObject({ action: z.literal('clear') })
   ])]),
-  [IPC.PLAYBACK_NOTES]: z.tuple([z.strictObject({
-    mode: z.enum(['jump', 'once', 'loop', 'queue']), catalogId: z.string().min(1),
-    notes: z.array(videoNoteVersionSchema).min(1).max(DIRECT_ID_BATCH_MAX)
-  }).refine(command => command.mode === 'queue' || command.notes.length === 1)]),
+  [IPC.PLAYBACK_NOTES]: z.tuple([z.union([
+    z.strictObject({
+      mode: z.enum(['once', 'loop', 'jump']), catalogId: z.string().min(1), notes: z.tuple([]),
+      reference: timeReferenceSchema, exitQueue: z.boolean().optional()
+    }),
+    z.strictObject({
+      mode: z.enum(['once', 'loop']), catalogId: z.string().min(1), notes: z.tuple([]),
+      selection: z.strictObject({ sessionId: playbackSessionIdSchema, startMs: z.int().nonnegative(), endMs: z.int().positive() })
+    }),
+    z.strictObject({
+      mode: z.literal('queue'), catalogId: z.string().min(1), playlistId: z.uuid(), startId: z.uuid().optional(),
+      queueMode: z.enum(['sequential', 'all', 'one', 'shuffle']).optional(),
+      notes: z.array(clipQueueEntrySchema).min(1).refine(rows => new Set(rows.map(row => row.id)).size === rows.length)
+    }),
+    z.strictObject({
+      mode: z.literal('queue'), catalogId: z.string().min(1), notes: z.array(clipQueueEntrySchema).min(1).max(DIRECT_ID_BATCH_MAX)
+    }),
+    z.strictObject({
+      mode: z.enum(['jump', 'once', 'loop', 'queue']), catalogId: z.string().min(1),
+      notes: z.array(videoNoteVersionSchema).min(1).max(DIRECT_ID_BATCH_MAX)
+    }).refine(command => command.mode === 'queue' || command.notes.length === 1)
+  ])]),
+  [IPC.PLAYBACK_NOTE_CAPTURE]: z.tuple([z.strictObject({
+    catalogId: z.string().min(1), sessionId: playbackSessionIdSchema, draftId: z.uuid(), selectionStartMs: z.int().nonnegative().optional()
+  })]),
+  [IPC.PLAYBACK_NOTE_QUEUE]: z.tuple([playbackSessionIdSchema]),
   [IPC.PLAYBACK_SEEK_PREVIEW]: z.tuple([playbackSessionIdSchema, z.number().finite().nonnegative().max(1e8).nullable(), z.boolean()]),
   [IPC.PLAYBACK_VIEWPORT]: z.tuple([playbackViewportSchema]),
   [IPC.PLAYBACK_SUBTITLE]: z.tuple([playbackSessionIdSchema]),

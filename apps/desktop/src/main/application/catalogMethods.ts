@@ -124,7 +124,7 @@ export const CATALOG_METHODS = {
     imageCandidates: true,
     setImage: true,
   },
-  notes: { previewRemoval: true, bulk: true, importNotes: true, previewImport: true, exportNotes: true, shift: true, previewShift: true, tags: true, get: true, list: true, create: true, update: true, trash: true, restore: true, purge: true },
+  notes: { storage: true, source: true, queue: true, playlists: true, changePlaylist: true, previewRemoval: true, bulk: true, importNotes: true, previewImport: true, exportNotes: true, shift: true, previewShift: true, tags: true, get: true, list: true, create: true, update: true, trash: true, restore: true, purge: true },
   playlists: {
     list: true,
     listPage: true,

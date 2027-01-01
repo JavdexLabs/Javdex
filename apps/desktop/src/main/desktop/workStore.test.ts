@@ -138,3 +138,15 @@ describe('desktop workStore', () => {
     }
   })
 })
+
+it('defaults note motion and network hover on while keeping an upgraded network opt-out and device choices', async () => {
+  const file = thisComputerSettingsPath(tempDir())
+  fs.writeFileSync(file, JSON.stringify({ networkSeekPreview: false }))
+  const store = createThisComputerSettingsStore(file)
+  const initial = await store.read()
+  assert.deepEqual([initial.networkSeekPreview, initial.noteMotion, initial.noteNetworkHover], [false, true, true])
+  await store.write({ noteNetworkHover: false, noteMotion: false })
+  await store.write({ mode: 'remote' })
+  const saved = await createThisComputerSettingsStore(file).read()
+  assert.deepEqual([saved.networkSeekPreview, saved.noteMotion, saved.noteNetworkHover], [false, false, false])
+})

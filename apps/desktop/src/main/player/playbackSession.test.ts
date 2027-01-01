@@ -37,6 +37,8 @@ function fixture(volume?: { read(): Promise<number>; remember(value: number): vo
   let validate = async (_source: PlaybackSource): Promise<void> => {}
   let readNote: (catalogId: string, id: string) => Promise<VideoNote | null> = async () => null
   const session = createPlaybackSession({ native, prepareNative, discs, qualityDetected,
+    readNoteSource: async (_catalog, input) =>
+      input.key === 'a'.repeat(32) ? { target: { ...target, resourceId: input.resourceId }, revision: 'revision' } : null,
     readNote: (catalog, id) => readNote(catalog, id),
     resolve: input => { resolves++; return resolve(input) }, validate: source => validate(source),
     release: source => { released.push(source) }, ending: next => { endings.push(next) },
@@ -1465,4 +1467,222 @@ test('a failed single interval load preserves the original playback position for
     assert.deepEqual(f.session.snapshot()?.target, target)
     assert.deepEqual(f.commands.slice(-2), [{ kind: 'seek', seconds: 12.125 }, { kind: 'pause', paused: false }])
   }
+})
+
+test('a saved queue accepts new labels and favorites but skips a changed interval or source', async () => {
+  const f = progressFixture()
+  const frozen = [queueNote(0), queueNote(1), queueNote(2)]
+  const edited = [queueNote(0, { startMs: 2500, revision: 2 }), queueNote(1, { resourceId: 55, revision: 2 }),
+    queueNote(2, { title: '改过标题', tags: ['夜景'], favorite: true, revision: 3 })]
+  f.notes(async (_catalog, id) => edited.find(note => note.id === id) ?? null)
+  await f.session.playNotes({ ...jump, mode: 'queue', playlistId: noteRef.id, notes: frozen })
+  const state = f.session.snapshot()!
+  assert.equal(state.target.videoId, 13)
+  assert.deepEqual(state.clip?.failures?.map(row => row.index), [0, 1])
+  assert.match(state.clip!.failures![0].reason, /时间/)
+  assert.match(state.clip!.failures![1].reason, /来源/)
+  assert.deepEqual(f.saves, [])
+})
+
+test('a clip playlist resumes by note identity at its new start and permits a direct jump in the fixed queue', async () => {
+  const f = progressFixture({ position: 75, duration: 120 })
+  const rows = [queueNote(2), queueNote(0, { startMs: 3000 }), queueNote(1)]
+  f.notes(async (_catalog, id) => rows.find(row => row.id === id) ?? null)
+  await f.session.playNotes({ ...jump, mode: 'queue', notes: rows, playlistId: noteRef.id, startId: rows[1].id })
+  const current = f.session.snapshot()!
+  const clip = current.clip!
+  assert.deepEqual([clip.index, clip.noteId, clip.playlistId, clip.startMs, clip.remainingMs],
+    [1, rows[1].id, noteRef.id, 3000, 8000])
+  assert.equal(current.resumePosition, null)
+  const pick = playbackControlSchema.parse({ kind: 'clip', action: 'pick', index: 0 })
+  f.session.control(current.sessionId, pick)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(f.session.snapshot()!.target.videoId, 13)
+  assert.deepEqual(f.saves, [])
+  assert.equal(f.starts(), 0)
+})
+
+test('a saved queue reports that a remembered item was removed instead of opening a different clip', async () => {
+  const f = progressFixture()
+  f.notes(async () => queueNote(0))
+  await assert.rejects(f.session.playNotes({
+    ...jump, mode: 'queue', notes: [queueNote(0)], playlistId: noteRef.id, startId: queueRefs[2].id
+  }), /上次播放的片段/)
+  assert.equal(f.loads.length, 0)
+})
+
+test('a saved queue loops back from the end but stops scanning once every entry is unavailable', async () => {
+  const f = progressFixture()
+  const rows = [queueNote(0), queueNote(1), queueNote(2)]
+  let deleted = false
+  const lookups: string[] = []
+  f.notes(async (_catalog, id) => {
+    lookups.push(id)
+    return deleted ? null : rows.find(row => row.id === id) ?? null
+  })
+  await f.session.playNotes({ ...jump, mode: 'queue', notes: rows, playlistId: noteRef.id, startId: rows[2].id, queueMode: 'all' })
+  for (const item of [2, 0]) {
+    assert.equal(f.session.snapshot()!.clip?.noteId, rows[item].id)
+    f.raw({ 'time-pos': 0 })
+    f.session.tick()
+    f.start(2)
+    if (item === 0) deleted = true
+    f.raw({ 'time-pos': 10 })
+    f.session.tick()
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  assert.equal(f.session.snapshot()!.clip?.ended, true)
+  assert.equal(f.session.snapshot()!.clip?.failures?.length, 3)
+  assert.equal(lookups.length, 5)
+  assert.deepEqual(f.saves, [])
+})
+
+test('single-clip repeat keeps the playing bounds even when the source note is edited, with next still available', async () => {
+  const f = progressFixture()
+  const rows = [queueNote(0), queueNote(1)]
+  f.notes(async (_catalog, id) => rows.find(row => row.id === id) ?? null)
+  await f.session.playNotes({ ...jump, mode: 'queue', notes: rows, playlistId: noteRef.id, queueMode: 'one' })
+  f.raw({ 'time-pos': 0 })
+  f.session.tick()
+  f.start(2)
+  rows[0] = queueNote(0, { startMs: 5000, endMs: 15500, revision: 2 })
+  f.raw({ 'time-pos': 10 })
+  f.session.tick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(f.session.snapshot()?.target.resourceId, 21)
+  assert.deepEqual(f.commands.slice(-2), [{ kind: 'seek', seconds: 2 }, { kind: 'pause', paused: false }])
+  f.session.control(f.session.snapshot()!.sessionId, { kind: 'clip', action: 'next' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(f.session.snapshot()?.target.resourceId, 22)
+  assert.deepEqual(f.saves, [])
+})
+
+test('shuffle plays all 10,000 queue entries exactly once, starting with the requested clip, and exposes a read-only order', async () => {
+  const f = progressFixture()
+  const rows = Array.from({ length: 10_000 }, (_, i) => queueNote(0, {
+    id: i.toString(16).padStart(8, '0') + noteRef.id.slice(8), generation: i + 1
+  }))
+  const byId = new Map(rows.map(note => [note.id, note]))
+  f.notes(async (_catalog, id) => byId.get(id) ?? null)
+  const startId = rows[458].id
+  await f.session.playNotes({ ...jump, mode: 'queue', notes: rows, playlistId: noteRef.id, queueMode: 'shuffle', startId })
+  const sessionId = f.session.snapshot()!.sessionId
+  const snapshot = f.session.noteQueue(sessionId)!
+  assert.equal(snapshot.notes.length, 10000)
+  assert.equal(snapshot.notes[0].id, startId)
+  assert.deepEqual(new Set(snapshot.notes.map(row => row.id)), new Set(byId.keys()))
+  assert.notDeepEqual(snapshot.notes.slice(1, 11).map(row => row.id), rows.slice(1, 11).map(row => row.id))
+  const expected = snapshot.notes.map(row => row.id)
+  snapshot.notes.reverse()
+  for (let index = 1; index < expected.length; index++) {
+    f.session.control(sessionId, { kind: 'clip', action: 'next' })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(f.session.snapshot()?.clip?.noteId, expected[index])
+  }
+  assert.deepEqual(f.saves, [])
+})
+
+test('auditions an unsaved selection on the active player without creating a note or starting a recording', async () => {
+  const f = progressFixture()
+  await f.session.open(target)
+  f.start(34)
+  const sessionId = f.session.snapshot()!.sessionId
+  const before = f.session.snapshot()!.position
+  const command = { ...jump, mode: 'once' as const, notes: [], selection: { sessionId, startMs: 3010, endMs: 8020 } }
+  await assert.rejects(f.session.playNotes({ ...command, selection: { ...command.selection, sessionId: 'past' } }))
+  assert.ok(await f.session.playNotes(command))
+  assert.equal(f.session.snapshot()!.clip?.canReturn, true)
+  assert.equal(f.session.snapshot()!.recordingProgress, false)
+  f.start(3.01)
+  f.raw({ 'time-pos': 8.02 })
+  f.session.tick()
+  assert.ok(f.session.snapshot()!.clip?.ended)
+  f.session.control(sessionId, { kind: 'clip', action: 'return' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(f.commands.at(-2), { kind: 'seek', seconds: before })
+  assert.equal(f.loads.length, 1)
+})
+
+test('a fixed interval replays without a note, rejecting a foreign or superseded source before replacing playback', async () => {
+  const f = progressFixture()
+  const reference = { videoId: 2, resourceId: 8, startMs: 5123, endMs: 12945, key: 'a'.repeat(32) }
+  const command = { ...jump, notes: [], mode: 'once' as const, reference }
+  await assert.rejects(f.session.playNotes({ ...command, reference: { ...reference, key: 'b'.repeat(32) } }), /原始资源/)
+  assert.equal(f.loads.length, 0)
+  assert.ok(await f.session.playNotes(command))
+  f.start(5.123)
+  assert.equal(f.session.snapshot()?.target.resourceId, 8)
+  assert.ok(f.commands.some(c => c.kind === 'seek' && c.seconds === 5.123))
+  f.raw({ 'time-pos': 13 })
+  f.session.tick()
+  assert.equal(f.session.snapshot()?.position, 12.945)
+  assert.equal(f.session.snapshot()?.paused, true)
+  assert.equal(f.starts(), 0)
+  assert.deepEqual(f.saves, [])
+  f.resolve(async t => ({ target: t, title: 'changed', locator: 'new', mode: 'local', revision: 'replaced', resumeKey: 'new', identityKey: 'catalog' }))
+  await assert.rejects(f.session.playNotes({ ...command, reference: { ...reference, resourceId: 9 } }), /原始资源/)
+  assert.equal(f.session.snapshot()?.target.resourceId, 8)
+})
+
+test('a time point can scrub to either end of the disc and pauses at EOF without advancing or writing history', async () => {
+  const f = progressFixture()
+  const reference = { videoId: 2, resourceId: 3, startMs: 8000, key: 'a'.repeat(32) }
+  await f.session.playNotes({ ...jump, mode: 'once', notes: [], reference })
+  f.start(8)
+  const state = f.session.snapshot()!
+  assert.equal(state.clip?.point, true)
+  assert.equal(state.clip?.endMs, 120000)
+  f.session.control(state.sessionId, { kind: 'seek', seconds: 2 })
+  assert.deepEqual(f.commands.at(-1), { kind: 'seek', seconds: 2 })
+  f.start(2)
+  f.raw({ 'eof-reached': true, 'time-pos': 119.98 }); f.session.tick()
+  assert.equal(f.session.snapshot()?.phase, 'paused')
+  assert.equal(f.session.snapshot()?.clip?.ended, true)
+  assert.equal(f.starts(), 0)
+  assert.deepEqual(f.saves, [])
+  assert.equal(f.loads.length, 1)
+})
+
+test('successive references return once to the original paused disc, speed, audio and subtitles', async () => {
+  const f = progressFixture()
+  await f.session.open(target)
+  const tracks = (selected: boolean) => JSON.stringify([
+    { type: 'audio', id: 1, selected: !selected }, { type: 'audio', id: 2, selected, lang: 'ja' },
+    { type: 'sub', id: 4, selected, codec: 'subrip' }
+  ])
+  f.raw({ 'time-pos': 32.1, pause: true, speed: 1.75, 'track-list': tracks(true) })
+  f.session.tick()
+  for (const resourceId of [6, 8]) {
+    const reference = { videoId: 2, resourceId, startMs: 5000, key: 'a'.repeat(32) }
+    await f.session.playNotes({ ...jump, mode: 'once', notes: [], reference })
+    f.raw({ speed: 1, 'track-list': '[]' }); f.start(5)
+  }
+  f.commands.length = 0
+  f.session.control(f.session.snapshot()!.sessionId, { kind: 'clip', action: 'return' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(f.session.snapshot()?.target, target)
+  assert.equal(f.session.snapshot()?.speed, 1.75)
+  assert.equal(f.session.snapshot()?.clip, undefined)
+  f.raw({ pause: true, 'track-list': tracks(false) }); f.session.tick()
+  assert.ok(f.commands.some(c => c.kind === 'seek' && c.seconds === 32.1))
+  assert.deepEqual(f.commands.filter(c => c.kind === 'track'), [
+    { kind: 'track', type: 'audio', id: 2 }, { kind: 'track', type: 'sub', id: 4 }
+  ])
+  assert.equal(f.session.snapshot()?.paused, true)
+})
+
+test('a reference must explicitly exit a queue and cannot return to that queue or its earlier origin', async () => {
+  const f = progressFixture()
+  await f.session.open(target)
+  f.start(22)
+  f.notes(async () => queueNote(0))
+  await f.session.playNotes({ ...jump, mode: 'queue', notes: [queueRefs[0]] })
+  f.start(2)
+  const reference = { videoId: 2, resourceId: 7, startMs: 4900, key: 'a'.repeat(32) }
+  const command = { ...jump, mode: 'once' as const, notes: [], reference }
+  await assert.rejects(f.session.playNotes(command), /退出当前连播/)
+  assert.equal(f.session.snapshot()!.clip?.mode, 'queue')
+  assert.ok(await f.session.playNotes({ ...command, exitQueue: true }))
+  assert.equal(f.session.snapshot()!.clip?.canReturn, false)
+  assert.equal(f.session.noteQueue(f.session.snapshot()!.sessionId), null)
 })

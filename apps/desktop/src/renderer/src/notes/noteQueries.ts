@@ -1,3 +1,4 @@
+import type { ClipPlaylistQuery } from '@shared/clipPlaylists'
 import { useQueryClient, useQuery } from '@tanstack/react-query'
 import type { VideoNoteQuery, VideoNoteVersion } from '@shared/videoNotes'
 import { api } from '../api'
@@ -22,4 +23,14 @@ export function useNoteRefresh() {
   return () => {
     for (const key of ['videoNotes', 'videos', 'home']) void client.invalidateQueries({ queryKey: [key] })
   }
+}
+
+export function useClipPlaylists(ids?: string[], enabled = true, range?: ClipPlaylistQuery['range']) {
+  const { session, catalogReadsEnabled } = useDesktopSession()
+  return useQuery({
+    queryKey: ['videoNotes', session.catalogId, session.generation, 'playlists', ids, range],
+    queryFn: () => api.notes.playlists({ ids: ids?.length ? ids : undefined, range }),
+    enabled: enabled && catalogReadsEnabled, retry: false, gcTime: 0,
+    refetchOnWindowFocus: false
+  })
 }

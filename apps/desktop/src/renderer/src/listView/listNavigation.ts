@@ -51,6 +51,7 @@ import {
   pendingVideoDetailPath
 } from './pendingRoutes'
 import {
+  parseClipPlaylistPath,
   parsePlaylistVideoPath,
   playlistDetailPath,
   playlistVideoDetailPath
@@ -634,6 +635,11 @@ export function getDetailBackFallback(
     return () => navigateBackFromActressDetail(navigate, location, options)
   }
   const { pathname } = location
+  if (parseClipPlaylistPath(pathname)) return () => {
+    const search = new URLSearchParams(location.search)
+    for (const key of [...search.keys()]) if (key !== LIST_PARAM.clipSearch && key !== LIST_PARAM.clipView) search.delete(key)
+    navigate({ pathname: ROUTE_PATH.clipPlaylists, search: search.toString() }, options)
+  }
   if (parsePlaylistVideoPath(pathname)) return () => navigateToPlaylistList(navigate, location, options)
   const facet = parseOrganizationPath(pathname)?.role ??
     (parseDirectorPath(pathname) ? 'director' : parseSeriesPath(pathname) ? 'series' : null)

@@ -11,7 +11,7 @@ using Bytes = std::vector<unsigned char>;
 
 // The renderer never sees a native pointer. Copy a bounded RGBA frame while
 // the screenshot-raw reply is alive. Active playback may be full resolution.
-inline Bytes copyFrame(const mpv_node &result, bool requireBgr0=false) {
+inline Bytes copyFrame(const mpv_node &result, bool requireBgr0=false, int maxSide=1280) {
     if (result.format != MPV_FORMAT_NODE_MAP) return {};
     int64_t w=0,h=0,stride=0;
     mpv_byte_array *data=nullptr;
@@ -31,7 +31,7 @@ inline Bytes copyFrame(const mpv_node &result, bool requireBgr0=false) {
     if (!data || !data->data || w<=0 || h<=0 || w>8192 || h>8192 || w*h>34000000 || stride<w*4 || stride>65536 ||
         data->size < static_cast<size_t>((h-1)*stride+w*4)) return {};
     auto *src=static_cast<const unsigned char *>(data->data);
-    const double scale=std::min(1.0,1280.0/std::max(w,h));
+    const double scale=std::min(1.0,double(maxSide)/std::max(w,h));
     const int width=std::max(1,int(std::round(w*scale)));
     const int height=std::max(1,int(std::round(h*scale)));
     Bytes out(4+width*height*4);
@@ -52,7 +52,7 @@ inline Bytes copyFrame(const mpv_node &result, bool requireBgr0=false) {
     return out;
 }
 
-inline Bytes readFrame(mpv_handle *player) {
+inline Bytes readFrame(mpv_handle *player, int maxSide=1280) {
     const char *cmd[]={"screenshot-raw","video","rgba",nullptr};
     mpv_node result{};
     const int error=mpv_command_ret(player,cmd,&result);
@@ -62,7 +62,7 @@ inline Bytes readFrame(mpv_handle *player) {
         const char *fallback[]={"screenshot-raw","video",nullptr};
         if (mpv_command_ret(player,fallback,&result)<0) return {};
     } else if (error<0) return {};
-    auto bytes=copyFrame(result,legacy);
+    auto bytes=copyFrame(result,legacy,maxSide);
     mpv_free_node_contents(&result);
     return bytes;
 }

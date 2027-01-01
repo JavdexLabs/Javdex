@@ -73,8 +73,9 @@
 ### 视频笔记
 
 - 媒体库影片列表使用 `notes=yes|no` 筛选有无笔记。关闭卡片上的数量显示时，列表筛选仍生效。
-- 笔记中心用 `section` 切换全部、失去关联和回收站。搜索词写入 `q`，筛选用 `kind`、`film`、`libraries`、`tags`、`from`、`until`、`favorite`、`text` 和 `status`。日期按本地日界线换算，失去关联时跳过影片、媒体库和资源状态条件。名称含逗号的标签通过 [noteFilters.ts](../apps/desktop/src/renderer/src/notes/noteFilters.ts) 编解码。
+- 笔记中心用 `section` 切换全部、需要处理、失去关联和回收站。搜索词写入 `q`，筛选用 `kind`、`film`、`libraries`、`tags`、`from`、`until`、`favorite`、`text`、`shots`、`minSec`、`maxSec` 和 `status`。日期按本地日界线换算，失去关联时跳过影片、媒体库和资源状态条件。名称含逗号的标签通过 [noteFilters.ts](../apps/desktop/src/renderer/src/notes/noteFilters.ts) 编解码。
 - `sort` 控制排序或影片分组，`view=grid` 切换网格。无查询参数首次进入时读取当前资料库在本机的筛选、排序和视图偏好。编辑内容和多选状态不写入 URL。
+- `/playlists/clips` 与 `/playlists/clips/:clipId` 共用片段清单布局。`clipSearch`、`clipView` 保留清单首页状态，详情复用笔记筛选和 `noteOffset`。部分结果不能覆盖完整顺序。队列与编辑草稿不写入路由。
 - 全局搜索通过 `category=notes` 逐条显示笔记结果。两个入口都用 `noteOffset` 保存页首偏移，搜索或筛选变化回到首页，打开影片再返回保留原页和滚动位置。
 
 ### Query Scope

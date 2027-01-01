@@ -1,3 +1,8 @@
+import ExportNotes from './ExportNotes'
+import RelinkNote from './RelinkNote'
+import NoteTrashDialog from './NoteTrashDialog'
+import type { ClipQueueEntry } from '@shared/clipPlaylists'
+import ClipPlaylistPicker from './ClipPlaylistPicker'
 import { DIRECT_ID_BATCH_MAX, TAG_NAME_MAX } from '@shared/protocol/limits'
 import { usePlayNotes } from './NotePlayback'
 import Button from '../components/Button'
@@ -15,7 +20,8 @@ import { noteVersion, useNoteRefresh } from './noteQueries'
 interface Selected {
   ref: VideoNoteVersion
   index: number
-  interval: boolean
+  detached?: VideoNote
+  interval?: ClipQueueEntry
 }
 
 export function useNoteSelection(catalogId: string, list: string, offset: number, detached: boolean) {
@@ -24,7 +30,7 @@ export function useNoteSelection(catalogId: string, list: string, offset: number
   const toast = useToast()
   const play = usePlayNotes()
   const refresh = useNoteRefresh()
-  const [dialog, setDialog] = useState<'tags' | 'trash' | 'export' | null>(null)
+  const [dialog, setDialog] = useState<'tags' | 'trash' | 'export' | 'clips' | 'relink' | null>(null)
   const [tags, setTags] = useState<MetadataListDraft>({ input: '', values: [] })
   function close() {
     setDialog(null)
@@ -41,25 +47,23 @@ export function useNoteSelection(catalogId: string, list: string, offset: number
     setSelected(previous => {
       const next = new Map(previous)
       if (next.has(note.id)) next.delete(note.id)
-      else next.set(note.id, { ref: noteVersion(note), index: offset + index, interval: note.endMs != null })
+      else {
+        const ref = noteVersion(note)
+        const { videoId, libraryId, resourceId, startMs, endMs, title, videoTitle } = note
+        const interval = endMs == null ? undefined : { ...ref, videoId, libraryId, resourceId, startMs, endMs, title, videoTitle }
+        next.set(note.id, { ref, index: offset + index, interval, detached: detached ? note : undefined })
+      }
       return next
     })
   }
-  const intervals = ordered.filter(entry => entry.interval).map(entry => entry.ref)
+  const intervals = ordered.flatMap(entry => entry.interval ?? [])
   const notes = ordered.map(entry => entry.ref)
+  const batch = ordered.flatMap(item => item.detached ?? [])
+  const canRelink = batch.length > 1 && !!batch[0].detachedSource && batch.every(item =>
+    item.status === 'detached' && item.detachedSource === batch[0].detachedSource)
   const labels = metadataListValues(tags)
   const tagTooLong = labels.some(tag => tag.length > TAG_NAME_MAX)
   const tagsDisabled = busy || !labels.length || tagTooLong
-  async function exportFile(format: 'md' | 'json') {
-    setBusy(true)
-    try {
-      const count = await api.notes.export(catalogId, notes, format)
-      toast.show(`已导出 ${count} 条笔记`, 'success', 'video-note-file')
-      close()
-    } catch (error) {
-      toast.show((error as Error).message, 'error')
-    } finally { setBusy(false) }
-  }
   async function apply(input: VideoNoteBulk) {
     setBusy(true)
     try {
@@ -78,7 +82,11 @@ export function useNoteSelection(catalogId: string, list: string, offset: number
   const hint = overLimit ? ` · 单次${queueLimit ? '编辑和连播' : '编辑'}最多 ${DIRECT_ID_BATCH_MAX} 条` : ''
   const toolbar = !selected.size ? null : <SelectionToolbar countLabel={`已选 ${selected.size} 条${hint}`} onClear={clear}
     actions={[
-      ...detached ? [] : [
+      ...detached ? (batch.length > 1 ? [
+        { key: 'relink', label: '批量重新关联', title: canRelink ? '保留每条笔记的原时间' : '请选择原来属于同一来源的笔记',
+          disabled: editDisabled || !canRelink, onClick: () => setDialog('relink') }
+      ] : []) : [
+      { key: 'clips', label: '加入片段清单', disabled: busy || !intervals.length, onClick: () => setDialog('clips') },
       { key: 'queue', label: '片段连播', title: '按列表顺序播放所选的 ' + intervals.length + ' 个时间段',
         disabled: !intervals.length || queueLimit || busy, onClick: () => { void play({ mode: 'queue', catalogId, notes: intervals }) } },
       { key: 'tags', label: '标签', onClick: () => setDialog('tags'), disabled: editDisabled },
@@ -87,22 +95,16 @@ export function useNoteSelection(catalogId: string, list: string, offset: number
       { key: 'export', label: '导出', onClick: () => setDialog('export'), disabled: busy },
       { key: 'trash', label: '删除', danger: true, onClick: () => setDialog('trash'), disabled: editDisabled }
     ]} />
-  const modal = dialog === 'tags' ? <Modal title="批量修改标签" size="md" layout="single-field" onCancel={close} busy={busy} showClose
+  const modal = dialog === 'relink' && canRelink ? <RelinkNote catalogId={catalogId} note={batch[0]} batch={batch}
+    close={saved => saved ? clear() : close()} /> : dialog === 'clips' ? <ClipPlaylistPicker catalogId={catalogId}
+    ids={intervals.map(n => n.id)} close={saved => saved ? clear() : close()} /> : dialog === 'tags' ? <Modal title="批量修改标签" size="md" layout="single-field" onCancel={close} busy={busy} showClose
     actions={<>
       <Button disabled={tagsDisabled} onClick={() => apply({ notes, action: 'removeTags', tags: labels })}>从所选笔记移除</Button>
       <Button variant="primary" disabled={tagsDisabled} onClick={() => apply({ notes, action: 'addTags', tags: labels })}>添加到所选笔记</Button>
     </>}>
     <MetadataListInput id="batch-note-tags" label="标签" value={tags} onChange={setTags} search={searchNoteTags} />
     {tagTooLong && <small role="alert">每个标签最多 {TAG_NAME_MAX} 个字符。</small>}
-  </Modal> : dialog === 'export' ? <Modal title="导出笔记" onCancel={close} busy={busy} showClose
-    actions={<>
-      <Button disabled={busy} onClick={() => exportFile('md')}>导出 Markdown</Button>
-      <Button variant="primary" disabled={busy} onClick={() => exportFile('json')}>导出 JSON</Button>
-    </>}>
-    选中 {notes.length} 条笔记。Markdown 便于阅读，JSON 可以重新导入。
-  </Modal> : dialog === 'trash' ? <Modal title="删除笔记" danger onCancel={close} busy={busy}
-    confirmText="移入回收站" onConfirm={() => apply({ notes, action: 'trash' })}>
-    将 {notes.length} 条笔记移入共享回收站，30 天内可以恢复。
-  </Modal> : null
+  </Modal> : dialog === 'export' ? <ExportNotes catalogId={catalogId} selection={notes} close={close} /> : dialog === 'trash' ? <NoteTrashDialog ids={notes.map(n => n.id)} onCancel={close}
+    busy={busy} onConfirm={() => apply({ notes, action: 'trash' })} /> : null
   return { selected, toggle, toolbar, modal }
 }

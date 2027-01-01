@@ -128,3 +128,22 @@ describe('mediaProtocol', () => {
     assert.equal(resolveMediaAssetPath('media://covers/%2E%2E/%2E%2E/secret.txt', root), null)
   })
 })
+
+it('keeps note images private even when privacy is turned on while a thumbnail is loading', async () => {
+  let hidden = true
+  let reads = 0
+  const reader = {
+    rootPath: () => path.resolve('tmp-assets'),
+    readForServeAsync: async () => { reads++; hidden = true; return { body: Buffer.from('secret'), mime: 'image/jpeg' } }
+  }
+  const read = () => serveMediaAssetRequest(new Request('media://note_screenshots/still.jpg?size=320'), reader, () => hidden)
+  assert.equal((await read()).status, 403)
+  assert.equal(reads, 0)
+  hidden = false
+  assert.equal((await read()).status, 403)
+  assert.equal(reads, 1)
+  hidden = false
+  const response = await serveMediaAssetRequest(new Request('media://note_screenshots/private.jpg'), reader, () => false)
+  assert.equal(response.status, 200)
+  assert.match(response.headers.get('Cache-Control')!, /no-store/)
+})

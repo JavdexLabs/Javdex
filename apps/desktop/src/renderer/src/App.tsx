@@ -15,6 +15,8 @@ import ActressDetailPage from './pages/ActressDetailPage'
 import OrganizationDetailPage from './pages/OrganizationDetailPage'
 import DirectorDetailPage from './pages/DirectorDetailPage'
 import SeriesDetailPage from './pages/SeriesDetailPage'
+import { ClipPlaylistsShell } from './notes/ClipPlaylists'
+import ClipPlaylistDetail from './notes/ClipPlaylistDetail'
 import PlaylistShell from './components/PlaylistShell'
 import PlaylistDetailPage from './pages/PlaylistDetailPage'
 import EmptyState from './components/EmptyState'
@@ -133,6 +135,10 @@ function AppContent(): JSX.Element {
                           />
                         </Route>
                       </Route>
+                    </Route>
+                    <Route path={ROUTE_PATH.clipPlaylists} element={<ClipPlaylistsShell />}>
+                      <Route index element={null} />
+                      <Route path={ROUTE_SEGMENT.clipPlaylistDetail} element={<ClipPlaylistDetail />} />
                     </Route>
                     <Route path={ROUTE_PATH.playlists} element={<PlaylistShell />}>
                       <Route index element={null} />

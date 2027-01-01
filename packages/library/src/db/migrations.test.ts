@@ -10,6 +10,7 @@ import { CURRENT_SCHEMA_VERSION, migrateDatabase } from './migrations'
 import { ActressIdentityConflictWorkflow } from '../../../../apps/desktop/src/main/services/actressIdentityConflictWorkflow'
 import { normalizeLocalPathIdentity } from '@library/localPathIdentity'
 import { releasedV19Database } from '../testFixtures/releasedV19Database'
+import { releasedV26Database } from '../testFixtures/releasedV26Database'
 import { releasedV22Database } from '../testFixtures/releasedV22Database'
 import { CATALOG_MULTI_DEVICE_MIGRATION_SQL, LIBRARY_PLAYBACK_MIGRATION_SQL, SCHEMA_SQL, VIDEO_SOURCES_SCHEMA_SQL } from './schema'
 import { authenticateWriter } from '../catalog/catalogWriter'
@@ -158,7 +159,9 @@ it('upgrades V23 through V24, preserving resource identities, locks, indexes and
     assert.equal(db.pragma('user_version', { simple: true }), CURRENT_SCHEMA_VERSION)
     assert.deepEqual(rows(), before)
     assert.deepEqual(rules(), [...beforeRules, { type: 'trigger', name: 'video_note_detach_clip' },
-      { type: 'trigger', name: 'video_note_review_position' }])
+      { type: 'trigger', name: 'video_note_review_position' },
+      { type: 'trigger', name: 'video_note_source_added' },
+      { type: 'trigger', name: 'video_note_source_changed' }])
     assert.deepEqual(db.pragma('foreign_key_check'), [])
     assert.equal(db.pragma('user_version', { simple: true }), CURRENT_SCHEMA_VERSION)
     db.exec("UPDATE video_resources SET projection='vr180' WHERE id=7")
@@ -273,9 +276,9 @@ it('adds built-in playlists on upgrade without claiming existing same-name lists
   } finally { db.close() }
 })
 
-/** Older fixtures intentionally model only the tables relevant to their test.
- * Supply the unaffected tag index needed by the combined V16 migration. */
-function ensureTagFixture(db: Database.Database): void {
+/** Partial actress fixtures still need the media tables used by later migrations. */
+function ensureMediaFixture(db: Database.Database): void {
+  db.exec('CREATE TABLE IF NOT EXISTS videos (id INTEGER PRIMARY KEY, code TEXT UNIQUE NOT NULL)')
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_tag'").get()) {
     db.exec(`CREATE TABLE video_tag (video_id INTEGER NOT NULL, tag_id INTEGER NOT NULL,
       origin TEXT NOT NULL DEFAULT 'manual', PRIMARY KEY(video_id,tag_id));
@@ -285,6 +288,7 @@ function ensureTagFixture(db: Database.Database): void {
 
 function migrateFixture(db: Database.Database): void {
   if (Number(db.pragma('user_version', { simple: true })) > 0) {
+    ensureMediaFixture(db)
     db.exec(`CREATE TABLE IF NOT EXISTS playlists (id INTEGER PRIMARY KEY, name TEXT NOT NULL,
       description TEXT, cover_path TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT)`)
     db.exec(`CREATE TABLE IF NOT EXISTS video_external_stats (
@@ -294,7 +298,6 @@ function migrateFixture(db: Database.Database): void {
       UNIQUE(video_id, source)
     )`)
   }
-  if (Number(db.pragma('user_version', { simple: true })) > 0) ensureTagFixture(db)
   migrateDatabase(db)
 }
 
@@ -1026,6 +1029,15 @@ describe('database schema', () => {
       db.exec(`DROP TRIGGER video_note_review_position;
         DROP TRIGGER video_note_detach_clip;
         DROP TRIGGER video_note_detach_film;
+        DROP TRIGGER video_note_source_added;
+        DROP TRIGGER video_note_source_changed;
+        DROP TABLE video_note_sources;
+        DROP TABLE video_note_detached_sources;
+        DROP TABLE video_note_review_offsets;
+        DROP TABLE video_note_screenshots;
+        DROP TABLE video_note_storage_history;
+        DROP TABLE clip_playlist_notes;
+        DROP TABLE clip_playlists;
         DROP TABLE video_note_tag;
         DROP TABLE video_notes;
         DROP TRIGGER personal_single_library;
@@ -1259,7 +1271,7 @@ describe('database schema', () => {
     const fixture = new Database(dbPath)
     try {
       createV4ActressSchema(fixture)
-      ensureTagFixture(fixture)
+      ensureMediaFixture(fixture)
       fixture.exec(`
         INSERT INTO actresses (id, main_name) VALUES
           (1, 'Ａlice Smith'),
@@ -2088,4 +2100,42 @@ describe('database schema', () => {
       db.close()
     }
   })
+})
+
+it('refuses an incomplete notes schema without writing to its existing records', () => {
+  const db = new Database(':memory:')
+  try {
+    migrateDatabase(db)
+    db.exec(`INSERT INTO videos(id,code) VALUES(42,'TEST-042');
+      DROP TABLE video_note_screenshots;`)
+    assert.throws(() => migrateDatabase(db), /incomplete schema 27/)
+    assert.equal(db.prepare('SELECT code FROM videos WHERE id=42').pluck().get(), 'TEST-042')
+    assert.equal(tableExistsForTest(db, 'video_note_screenshots'), false)
+  } finally { db.close() }
+})
+
+it('does not mark a released catalog missing the upload table as upgraded', () => {
+  const db = releasedV26Database()
+  try {
+    db.exec('DROP TABLE catalog_image_uploads')
+    assert.throws(() => migrateDatabase(db), /catalog_image_uploads|incomplete schema 26/)
+    assert.equal(db.pragma('user_version', { simple: true }), 26)
+    assert.equal(tableExistsForTest(db, 'video_notes'), false)
+    assert.equal(db.pragma('foreign_keys', { simple: true }), 1)
+  } finally { db.close() }
+})
+
+it('rolls back note setup if the catalog has lost the table needed to bind clips', () => {
+  const db = releasedV26Database()
+  try {
+    db.pragma('foreign_keys = OFF')
+    db.exec('DROP TABLE video_resources')
+    db.pragma('foreign_keys = ON')
+    assert.throws(() => migrateDatabase(db), /video_resources|incomplete schema 26/)
+    assert.equal(db.pragma('user_version', { simple: true }), 26)
+    assert.equal(tableExistsForTest(db, 'video_notes'), false)
+    assert.ok(!db.prepare<[], string>("SELECT sql FROM sqlite_master WHERE name='catalog_image_uploads'").pluck()
+      .get()?.includes('noteScreenshot'))
+    assert.equal(db.pragma('foreign_keys', { simple: true }), 1)
+  } finally { db.close() }
 })

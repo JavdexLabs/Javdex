@@ -1,6 +1,6 @@
 # 服务端实现与合同
 
-已发布的 0.10.2 使用资料库 Schema 26。视频笔记开发版使用 Schema 27，桌面云端模型文档格式仍为 4。本页集中维护架构、功能接线及合同导航；部署步骤见 [操作说明](SERVER_MODE.md)，功能与验收边界见 [当前状态](SERVER_MODE_NEXT_STEPS.md)，原始发行及一次整套替换见[发布记录](reviews/README.md)。合同描述不自动构成任何新增 GUI 或硬件验收结论。
+已发布的 0.10.2 使用资料库 Schema 26。视频笔记增强开发版使用 Schema 27，桌面云端模型文档格式仍为 4。本页集中维护架构、功能接线及合同导航；部署步骤见 [操作说明](SERVER_MODE.md)，功能与验收边界见 [当前状态](SERVER_MODE_NEXT_STEPS.md)，原始发行及一次整套替换见[发布记录](reviews/README.md)。合同描述不自动构成任何新增 GUI 或硬件验收结论。
 
 0.9.0 的维护改动包括影片来源分页及生命周期预览／提交结果运行时校验，以及桌面/服务端共用 `videoQueryService`；既有输入、授权、事务与本地/远程路径策略继续有效。单容器托管更新采用独立协议，不扩大普通管理接口的跨版本兼容范围。
 
@@ -17,7 +17,7 @@
 
 | 对象 | 约定与权威入口 |
 |---|---|
-| 资料库 | [migrations.ts](../packages/library/src/db/migrations.ts) 的 `CURRENT_SCHEMA_VERSION = 27`。历史升级见[开发指南](DEVELOPMENT.md#数据格式与数据库迁移)。不接受更高版本或不完整开发快照，不允许手降 `user_version` |
+| 资料库 | [migrations.ts](../packages/library/src/db/migrations.ts) 的 `CURRENT_SCHEMA_VERSION = 28`。历史升级见[开发指南](DEVELOPMENT.md#数据格式与数据库迁移)。不接受更高版本或不完整开发快照，不允许手降 `user_version` |
 | 模型配置 | [modelManagementTypes.ts](../packages/contracts/src/modelManagementTypes.ts) 的 `MODEL_MANAGEMENT_SCHEMA_VERSION = 4`；属于桌面配置，不是服务端 schema，也不包含在资料库备份中 |
 | 普通业务会话 | 桌面与当前服务端业务/网页包同源码版本；不匹配时不打开本机权威库、不自动回退连接 |
 | 独立更新协议 | 协议 1，`node22-bookworm-v1`，Linux amd64/arm64；可跨业务版本使用；与业务共用统一 HTTPS 入口，按可信设备授权 |
@@ -82,8 +82,10 @@
 [管理操作](../packages/contracts/src/manage/operations.ts)中的 `notes.*` 只对可信桌面设备开放。影片笔记归属影片，片段笔记额外绑定一条资源和盘内毫秒位置。标签词库与影片共用，关联与计数分开。浏览 Web 与 Jellyfin 不提供笔记、笔记计数或仅用于笔记的标签。
 
 - [读写服务](../packages/library/src/catalog/videoNoteService.ts)由本机与远程后端共用。单条更新、删除、恢复与永久删除用 `expectedVersions.N` 校验代次和修订。批量操作逐条检查选中时的版本，最多 200 条。[操作回执](../packages/library/src/catalog/catalogVideoNotes.ts)只保留标识和版本或操作结果，避免留存笔记正文。
-- 校时和 JSON 导入按预览摘要复核，导入不会覆盖冲突项。移除资源和删除影片均在提交前校验笔记影响范围。导出文件和选择文件的对话框由[桌面主进程](../apps/desktop/src/main/ipc/videoNoteFiles.ts)管理。大文件分批传输，导入前重新核对所有批次，每批独立提交。
-- 整库备份保留正式笔记及回收站，不含本机草稿、偏好和缩略图。恢复生成新的资料库身份，已有草稿和导入预览与新库隔离。缺失文件和目录映射规则见 [ADR-0039](adr/0039-protect-video-notes-during-cleanup.md)。
+- [片段清单](../packages/library/src/catalog/clipPlaylistService.ts)按清单修订号检查写入。手动清单保存去重的有序成员，智能清单与笔记中心共用[筛选查询](../packages/library/src/catalog/videoNoteQuery.ts)。播放只取固定队列所需的标识和位置。`notes.source` 返回不含文件路径的来源身份，时间引用由桌面校验后播放。
+- [正式截图](../packages/library/src/catalog/videoNoteScreenshots.ts)通过 `noteScreenshot` 上传，提交时与笔记及清单变更一起校验并写入。同一份上传只能绑定一次。保存原图时记录明文 SHA-256，导出笔记和校验整库备份时再次核对，避免把已损坏的原图当成完整副本。`note_screenshots/` 中的文件和使用它们的封面仅供可信桌面端读取。设备切换、撤权或恢复后需重新核对权限。笔记截图草稿不通过管理 API 共享。
+- 校时和 ZIP 导入按预览摘要复核，导入不会覆盖冲突项。移除资源和删除影片均在提交前校验笔记影响范围。导出文件和选择文件的对话框由[桌面主进程](../apps/desktop/src/main/ipc/videoNoteFiles.ts)管理。大文件分批传输，导入前重新核对所有批次，每批独立提交。[ZIP 读写](../apps/desktop/src/main/ipc/videoNoteArchive.ts)仅处理清单与笔记数据和附件，写入前复核清单文件和图片内容。
+- 整库备份保留正式笔记、截图、资源身份、手动清单顺序、智能清单规则及笔记回收站，不含本机草稿、偏好和缩略图。恢复生成新的资料库身份，已有草稿和导入预览与新库隔离。缺失文件和目录映射规则见 [ADR-0039](adr/0039-protect-video-notes-during-cleanup.md)。
 
 ## 共享用例与结果校验
 
@@ -305,7 +307,7 @@ C6 的最终语义集中如下，不再采用旧实施记录中的中间状态�
 
 导出进度报告数据库快照、图片复制与解密、路径整理、校验和打包阶段及实际完成量；桌面显示耗时和状态读取错误。数据库结构校验忽略 SQL 排版及历史迁移造成的列顺序差异，仍比较字段约束、默认值、索引和触发器；恢复按列名复制数据。
 
-格式 1 接受同版或更旧应用生成、数据库版本 17 至 `CURRENT_SCHEMA_VERSION` 的备份。应用版本按 SemVer（含预发布顺序）比较；更高版本拒绝，无法比较的不同开发版本不猜测兼容性。先验证归档/成员校验值、实际 `user_version`、原摘要及图片引用，再在隔离解包副本上调用共享 `migrateDatabase`，包含其开发快照拦截和事务回滚。升级后校验结构、外键及图片引用，重新读取目录、数量和无来源资源数；摘要保留来源版本，任务 `upgrade` 记录升级前后数据库版本。检查阶段不替换当前库、不改原包；重试重新解包，未知包格式不自动转换。格式 1 的未知可选顶层清单字段忽略，必需字段仍严格校验。
+格式 1 接受同版或更旧应用生成、数据库版本 17 至 `CURRENT_SCHEMA_VERSION` 的备份。应用版本按 SemVer（含预发布顺序）比较；更高版本拒绝，无法比较的不同开发版本不猜测兼容性。先验证归档、成员校验值及实际 `user_version`。同版本先核对完整结构和外键，再检查原摘要与正式图片引用，无需升级。旧版本在核对外键、原摘要与图片引用后，仅在隔离解包副本上调用共享 `migrateDatabase`，保留开发快照拦截和事务回滚。升级后校验结构、外键及图片引用，重新读取目录、数量和无来源资源数。摘要保留来源版本，任务 `upgrade` 记录升级前后数据库版本。检查阶段不替换当前库、不改原包；重试重新解包，未知包格式不自动转换。格式 1 的未知可选顶层清单字段忽略，必需字段仍严格校验。
 
 - `backup.control` 是备份恢复任务协议（`packages/contracts/src/protocol/backup.ts`）。`create/receive/inspect/preview/restore/status/cancel/list` 使用当前有效 writer，无额外迁库授权。即使当前资料库处于本任务维护状态，也可查询任务；来源 serverId、catalogId、writer epoch 和 secret digest 共同约束操作。完成后的同任务、同确认摘要返回原结果，不重复执行。
 - `GET/PUT /manage/v1/backups/:id?offset=` 使用鉴权流式传输；每块最多 8 MiB，上传偏移落盘，重复块须逐字节相同。总包和展开内容分别限 64 GiB。压缩包、展开文件均校验 SHA-256；检查可用磁盘空间及备份版本兼容性。备份摘要对照数据库目录/数量和正式图片引用验证。

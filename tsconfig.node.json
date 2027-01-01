@@ -1,5 +1,6 @@
 {
   "include": [
+    "apps/desktop/src/noteMarkdown.ts",
     "electron.vite.config.*",
     "apps/desktop/src/mcp/**/*",
     "apps/desktop/src/main/**/*",

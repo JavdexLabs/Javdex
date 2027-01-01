@@ -135,8 +135,15 @@ it('adds combined V16 to the released V15 schema without rewriting any legacy da
       'catalog_tasks',
       'catalog_writer_claims',
       'catalog_writer_credentials',
+      'clip_playlist_notes',
+      'clip_playlists',
       'library_scan_audit_entries',
       'library_scan_audit_manifests',
+      'video_note_detached_sources',
+      'video_note_review_offsets',
+      'video_note_screenshots',
+      'video_note_sources',
+      'video_note_storage_history',
       'video_note_tag',
       'video_notes'
     ])

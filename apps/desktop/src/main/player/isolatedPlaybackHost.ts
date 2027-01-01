@@ -277,7 +277,7 @@ export function createIsolatedPlaybackHost(runtime: string, mode: 'gpu' | 'cpu')
     resetTiming(timeline: number): void { discard(); post({ type: 'timing', timeline }) },
     setRenderBudget(milliseconds: number): void { post({ type: 'budget', milliseconds }) },
     requestSelfTest(): void { discard(); post({ type: 'probe' }) },
-    captureCover: () => covers.request(args => post({ type: 'command', args, generated: false })),
+    captureCover: (note?: (seconds: number) => void) => covers.request(args => post({ type: 'command', args, generated: false }), note),
     command(args: string[], generated = false): void { post({ type: 'command', args, generated }) },
     generatedSubtitles(operation: 'update' | 'visible' | 'clear', document: string, visible: boolean, revision: number): void {
       post({ type: 'subtitles', operation, document, visible, revision })

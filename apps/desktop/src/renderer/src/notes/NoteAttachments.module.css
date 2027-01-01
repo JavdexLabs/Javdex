@@ -1,0 +1,140 @@
+.attachments {
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.attachments > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.strip {
+  display: flex;
+  max-width: 100%;
+  gap: var(--form-label-gap);
+  padding-block: var(--form-label-gap);
+  overflow-x: auto;
+}
+
+.tile {
+  display: grid;
+  flex: none;
+  width: clamp(136px, (100% - var(--form-label-gap)) / 2, 166px);
+  grid-template-columns: minmax(0, 1fr);
+  font-variant-numeric: tabular-nums;
+  gap: 3px;
+}
+
+.image {
+  display: block;
+  object-fit: contain;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: var(--surface-control);
+  border-radius: var(--radius-sm);
+}
+
+.missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-sm);
+  background: var(--surface-control);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.actions,
+.drag {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.drag {
+  justify-content: flex-start;
+  cursor: grab;
+  gap: 4px;
+}
+
+.inline {
+  display: inline-block;
+  vertical-align: middle;
+  width: min(100%, 250px);
+}
+
+.open {
+  padding: 0;
+  color: inherit;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.strip > .open {
+  flex: none;
+  width: 96px;
+}
+
+.caption,
+.viewerTools {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--preview-control-border);
+  border-radius: var(--radius-md);
+  background: var(--preview-control-background);
+  box-shadow: var(--preview-control-shadow);
+}
+
+.caption {
+  width: fit-content;
+  max-width: min(88vw, 840px);
+  margin: auto;
+  padding: var(--form-label-gap) var(--form-field-gap);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.source {
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: var(--form-label-gap);
+}
+
+.picker > button {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  padding: 4px;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.picker > button:hover {
+  background: var(--surface-selected);
+  color: var(--text-accent);
+}
+
+.picker > button > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

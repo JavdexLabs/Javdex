@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import React from 'react'
@@ -15,7 +16,7 @@ function textOf(node: TestRenderer.ReactTestInstance | string): string {
 }
 
 it('shows the server image path without exposing local image actions in remote mode', async () => {
-  Object.defineProperty(globalThis, 'window', { configurable: true, value: { api: {} } })
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { api: { notes: { storage: async () => ({ files: 0, bytes: 0, attachments: 0, trend: [], largest: [] }) } } } })
   const { default: StorageSettingsPanel } = await import('./StorageSettingsPanel')
   const session: DesktopSession = {
     state: 'available', mode: 'remote', catalogId: 'catalog', serverId: 'server',
@@ -29,6 +30,7 @@ it('shows the server image path without exposing local image actions in remote m
   let tree: TestRenderer.ReactTestRenderer | undefined
   act(() => {
     tree = TestRenderer.create(
+      <QueryClientProvider client={new QueryClient()}>
       <DesktopSessionContext.Provider value={{
         session, capabilities: {} as never, catalogReadsEnabled: true,
         reconnect: async () => undefined,
@@ -44,6 +46,7 @@ it('shows the server image path without exposing local image actions in remote m
           onExportBlockingChange={() => undefined}
         />
       </DesktopSessionContext.Provider>
+      </QueryClientProvider>
     )
   })
   try {

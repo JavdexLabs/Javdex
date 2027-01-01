@@ -115,6 +115,8 @@ class MpvCore {
     // User-initiated screenshots have a separate async reply namespace. A
     // failure must never count as a player error or trigger GPU recovery.
     static constexpr uint64_t coverMask=uint64_t(1)<<63;
+    static constexpr uint64_t noteMask=uint64_t(1)<<62;
+    double coverSeconds=0;
     uint32_t coverId=0;
     javdex_cover::Bytes cover;
     mpv_handle *handle = nullptr;
@@ -409,12 +411,15 @@ public:
         if (values.empty() || values.size() > 8) throw std::runtime_error("Invalid command length");
         if (values[0] == "javdex-vr") { setVrView(VrView::parse(values)); return; }
         if (values[0] == "loadfile" && vr.view.mode != VrView::flat) setVrView({});
-        if (values.size()==2 && values[0]=="javdex-cover") {
+        if (values.size()==2 && (values[0]=="javdex-cover" || values[0]=="javdex-note")) {
             const auto id=static_cast<uint32_t>(std::stoul(values[1]));
             const auto gamma=observed.find("video-dec-params/gamma");
+            // The UI clock is sampled too infrequently for precise capture. Keep the
+            // playback clock even if a hardware surface requires a private decoder.
+            coverSeconds=number("time-pos");
             const char *screenshot[]={"screenshot-raw","video","rgba",nullptr};
             if (gamma==observed.end() || gamma->second.text.empty() || gamma->second.text=="pq" ||
-                gamma->second.text=="hlg" || mpv_command_async(handle,coverMask | id,screenshot)<0) {
+                gamma->second.text=="hlg" || mpv_command_async(handle,coverMask | (values[0]=="javdex-note" ? noteMask : 0) | id,screenshot)<0) {
                 cover.clear(); coverId=id;
             }
             return;
@@ -526,7 +531,7 @@ public:
         if (event.event_id==MPV_EVENT_COMMAND_REPLY && (event.reply_userdata & coverMask)) {
             coverId=static_cast<uint32_t>(event.reply_userdata);
             const auto *command=static_cast<const mpv_event_command *>(event.data);
-            cover=event.error<0 || !command ? javdex_cover::Bytes{} : javdex_cover::copyFrame(command->result);
+            cover=event.error<0 || !command ? javdex_cover::Bytes{} : javdex_cover::copyFrame(command->result,false,(event.reply_userdata & noteMask)?1920:1280);
             return;
         }
         if (event.event_id == MPV_EVENT_COMMAND_REPLY && event.reply_userdata == 3) {
@@ -649,7 +654,7 @@ public:
         if (coverId) {
             // Linux has a private newline-delimited JSON pipe. Only the one
             // response carrying a requested frame may exceed the state limit.
-            result+=",\"coverId\":"+std::to_string(coverId)+",\"coverPixels\":\"";
+            result+=",\"coverId\":"+std::to_string(coverId)+",\"coverSeconds\":"+std::to_string(coverSeconds)+",\"coverPixels\":\"";
             const char digits[]="0123456789abcdef";
             result.reserve(result.size()+2*cover.size());
             for (auto byte:cover) { result+=digits[byte>>4]; result+=digits[byte&15]; }
@@ -701,6 +706,7 @@ public:
             if (value.format == MPV_FORMAT_STRING || value.format == MPV_FORMAT_NODE) setString(env, result, key.c_str(), value.text);
         }
         if (drain && coverId) {
+            setNumber(env,result,"coverSeconds",coverSeconds);
             setNumber(env,result,"coverId",coverId);
             napi_value bytes;
             if (!cover.empty() && napi_create_buffer_copy(env,cover.size(),cover.data(),nullptr,&bytes)==napi_ok)

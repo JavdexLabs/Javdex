@@ -70,6 +70,8 @@ function windowTitle(pathname: string, scope: string | null): string {
   const root = primaryListRoot(pathname)
   if (root === ROUTE_PATH.pending) return '待确认'
   if (root === ROUTE_PATH.search) return '全局搜索'
+  if (pathname === ROUTE_PATH.clipPlaylists) return '清单'
+  if (matchPath(ROUTE_PATH.clipPlaylistDetail, pathname)) return '片段清单详情'
   if (root === ROUTE_PATH.playlists && pathname !== root) return '清单详情'
   const item = [...NAV_MAIN, ...NAV_FACETS, ...NAV_BOTTOM].find(item => item.to === root)
   if (item) return pathname === root ? item.label : `${item.label}详情`

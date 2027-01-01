@@ -216,10 +216,10 @@ function registerAssetProtocol(): void {
   protocol.handle('media', (request) => {
     if (startupPassword?.isLocked) return new Response(null, { status: 403 })
     const runtime = desktopRuntime
-    if (!runtime || runtime.mode !== 'remote') {
-      return serveMediaAssetRequest(request, mediaAssetStore)
-    }
-    return serveMediaAssetRequest(request, createRemoteAssetReader(runtime.backend))
+    const reader = runtime?.mode === 'remote' ? createRemoteAssetReader(runtime.backend) : mediaAssetStore
+    return serveMediaAssetRequest(request, reader, () =>
+      !!startupPassword?.isLocked || getSettings().privacyModeEnabled || runtime !== desktopRuntime ||
+      !!runtime && runtime.backend.session().state !== 'available')
   })
 }
 

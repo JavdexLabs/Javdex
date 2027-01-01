@@ -25,6 +25,8 @@ function playerDraft(settings: ThisComputerSettings | null) {
     playerPreference: settings?.playerPreference ?? 'builtin',
     playbackRenderMode: settings?.playbackRenderMode ?? 'auto',
     resumePlayback: settings?.resumePlayback ?? true,
+    noteMotion: settings?.noteMotion ?? true,
+    noteNetworkHover: settings?.noteNetworkHover ?? true,
     networkSeekPreview: settings?.networkSeekPreview ?? DEFAULT_NETWORK_SEEK_PREVIEW
   } as const
 }
@@ -210,10 +212,21 @@ export default function PlayerSettingsPanel(): JSX.Element {
               onChange={resumePlayback => playerForm.setDraft(current => ({ ...current, resumePlayback }))} />
           </div>
           <div className={styles.playerResumeRow}>
-            <SettingsSwitchRow title="网络视频进度条预览"
-              description="允许为远程资料库、STRM 和视频直链读取进度条预览及笔记起点缩略图，会额外消耗流量。"
+            <SettingsSwitchRow title="网络视频预览"
+              description="允许进度条和笔记预览读取远程原片、STRM 和视频直链。关闭后仍可查看已保存的截图。"
               checked={playerForm.draft.networkSeekPreview} disabled={savingPlayer || !savedSettings}
               onChange={networkSeekPreview => playerForm.setDraft(current => ({ ...current, networkSeekPreview }))} />
+          </div>
+          <div className={styles.playerResumeRow}>
+            <SettingsSwitchRow title="笔记动态预览" description="在缩略图、时间或标记上停留片刻，静音循环预览片段开头。"
+              checked={playerForm.draft.noteMotion} disabled={savingPlayer || !savedSettings}
+              onChange={noteMotion => playerForm.setDraft(current => ({ ...current, noteMotion }))} />
+          </div>
+          <div className={styles.playerResumeRow}>
+            <SettingsSwitchRow title="网络来源自动动态预览" description="自动预览会额外消耗流量。关闭后可用预览按钮手动触发。"
+              checked={playerForm.draft.noteNetworkHover}
+              disabled={savingPlayer || !savedSettings || !playerForm.draft.noteMotion || !playerForm.draft.networkSeekPreview}
+              onChange={noteNetworkHover => playerForm.setDraft(current => ({ ...current, noteNetworkHover }))} />
           </div>
           <div className={styles.playerMaintenanceRow}>
             <div className={styles.playerMaintenanceCopy}>

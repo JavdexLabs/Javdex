@@ -2376,6 +2376,8 @@ export function remapAssetPath(oldRel: string, newRel: string): void {
     oldRel
   )
   db.prepare('UPDATE actresses SET poster_path = ? WHERE poster_path = ?').run(newRel, oldRel)
+  db.prepare('UPDATE clip_playlists SET cover_path = ? WHERE cover_path = ?').run(newRel, oldRel)
+  db.prepare('UPDATE video_note_screenshots SET image_path = ? WHERE image_path = ?').run(newRel, oldRel)
   db.prepare('UPDATE playlists SET cover_path = ? WHERE cover_path = ?').run(newRel, oldRel)
   db.prepare('UPDATE video_assets SET local_path = ? WHERE local_path = ?').run(newRel, oldRel)
   db.prepare('UPDATE actress_gallery_assets SET local_path = ? WHERE local_path = ?').run(

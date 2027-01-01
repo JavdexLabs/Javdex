@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import Database from 'better-sqlite3'
-import { migrateDatabase } from '@library/db/migrations'
+import { CURRENT_SCHEMA_VERSION, migrateDatabase } from '@library/db/migrations'
 import { ASSET_MEDIA_SUBDIRS } from '@library/assetStoragePaths'
 import { decryptBlob, isEncryptedBlob } from '@library/assetCrypto'
 import { getPathAlias } from '@library/assetPathAliases'
@@ -72,15 +72,23 @@ export function restoreCatalogFromSnapshot(database: Database.Database, snapshot
   }
 }
 
-export const OFFICIAL_IMAGE_COLUMNS = [
+const CATALOG_IMAGE_COLUMNS = [
   ['videos', 'cover_path'], ['videos', 'poster_path'],
   ['actresses', 'avatar_path'], ['actresses', 'avatar_source_path'], ['actresses', 'poster_path'],
   ['playlists', 'cover_path'], ['video_assets', 'local_path'], ['actress_gallery_assets', 'local_path'],
   ['organizations', 'image_path'], ['directors', 'image_path'], ['series', 'image_path']
 ] as const
 
-export function referencedOfficialImages(db: Database.Database): string[] {
-  const rows = db.prepare(OFFICIAL_IMAGE_COLUMNS.map(([table, column]) =>
+export const OFFICIAL_IMAGE_COLUMNS = [
+  ...CATALOG_IMAGE_COLUMNS,
+  ['clip_playlists', 'cover_path'],
+  ['video_note_screenshots', 'image_path']
+] as const
+
+export function referencedOfficialImages(db: Database.Database, schemaVersion = CURRENT_SCHEMA_VERSION): string[] {
+  // Backups through 0.10.2 have no notes or clip playlists.
+  const columns = schemaVersion < 27 ? CATALOG_IMAGE_COLUMNS : OFFICIAL_IMAGE_COLUMNS
+  const rows = db.prepare(columns.map(([table, column]) =>
     `SELECT ${column} AS rel FROM ${table} WHERE ${column} IS NOT NULL AND ${column} != ''`
   ).join(' UNION ')).all() as Array<{ rel: string }>
   return rows.map(row => row.rel).sort()
@@ -91,6 +99,10 @@ export function remapAssetPathOn(
   fromRel: string,
   toRel: string | null
 ): void {
+  if (toRel === null) {
+    // Preserve confirmed losses on the staged copy without making them live image references.
+    database.prepare('UPDATE video_note_screenshots SET missing_path = image_path WHERE image_path = ?').run(fromRel)
+  }
   for (const [table, column] of OFFICIAL_IMAGE_COLUMNS) {
     database.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`).run(toRel, fromRel)
   }
@@ -141,9 +153,16 @@ export function copyAttachedCatalog(dest: Database.Database, alias: string): voi
         WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`
     )
     .all() as Array<{ name: string }>
+  // Keep identities before resource insertion. Replace accounting and cleanup
+  // records last so temporary trigger effects from removing the old catalog
+  // and inserting the restored attachments cannot survive the restore.
+  const generated = new Set(['video_note_storage_history', 'catalog_image_file_jobs'])
+  const order = (name: string) => name === 'video_note_sources' ? -1 : Number(generated.has(name))
+  names.sort((a, b) => order(a.name) - order(b.name))
   for (const { name } of names) {
     const quote = (value: string): string => '"' + value.replace(/"/g, '""') + '"'
     const columns = (dest.prepare(`PRAGMA table_info(${quote(name)})`).all() as Array<{ name: string }>).map(column => quote(column.name)).join(', ')
+    if (generated.has(name)) dest.exec(`DELETE FROM ${quote(name)}`)
     dest.exec(`INSERT INTO ${quote(name)} (${columns}) SELECT ${columns} FROM ${alias}.${quote(name)}`)
   }
   dest.pragma('defer_foreign_keys = OFF')

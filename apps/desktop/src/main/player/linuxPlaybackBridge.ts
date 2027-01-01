@@ -196,7 +196,7 @@ export function createLinuxPlaybackBridge(executable: string,
         input += data
         while (input.length) {
           const end = input.indexOf('\n')
-          const limit = input.startsWith('{"alive":true,"coverId":') ? 14 * LIMIT : LIMIT
+          const limit = input.startsWith('{"alive":true,"coverId":') ? 30 * LIMIT : LIMIT
           if ((end < 0 ? input.length : end) > limit) { failed(new Error('Linux 播放状态过长')); return }
           if (end < 0) break
           const line = input.slice(0, end); input = input.slice(end + 1)
@@ -236,7 +236,7 @@ export function createLinuxPlaybackBridge(executable: string,
       frameChannel?.setVisible(visible)
       syncNativeVisibility()
     },
-    captureCover: () => covers.request(args => send(['command', ...args])),
+    captureCover: (note?: (seconds: number) => void) => covers.request(args => send(['command', ...args]), note),
     command(args: string[], generatedSubtitle = false): void {
       send([generatedSubtitle ? 'generated-subtitle-command' : 'command', ...args])
       if (!generatedSubtitle && (['loadfile', 'seek', 'stop'].includes(args[0])

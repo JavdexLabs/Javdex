@@ -1,4 +1,4 @@
-// Measure the built application, never a developer's library. See VIDEO_NOTES_IMPLEMENTATION_PLAN.md.
+// Measure the built application against synthetic data only. See VIDEO_NOTES_ENHANCEMENTS_PLAN.md.
 import { startNoteServer, launchNoteDesktop } from './video-notes-acceptance-support.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -11,6 +11,25 @@ import {
   closeAcceptance, createAcceptanceDirectory, nativeEvidence, output, seedAcceptanceCatalog, waitForState
 } from './playback-acceptance-support.mjs'
 
+if (process.argv.includes('--bulk-import')) {
+  execFileSync(process.execPath, ['scripts/run-electron-tests.mjs',
+    'apps/desktop/src/main/backends/remote/multiDevice.integration.test.ts'], {
+    env: { ...process.env, JAVDEX_NOTE_BULK: '1' }, stdio: 'inherit'
+  })
+  process.exit(0)
+}
+
+if (process.argv.includes('--bulk-backup')) {
+  const { default: electron } = await import('electron')
+  execFileSync(electron, ['--require', './scripts/register-test-paths.cjs', '--import', './scripts/register-electron-tests.mjs',
+    '--test', '--test-name-pattern=10,000 screenshots',
+    'packages/library/src/catalog/catalogBackup.test.ts'], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JAVDEX_NOTE_BULK: '1',
+      JAVDEX_NOTE_REMOTE: process.argv.includes('--remote') ? '1' : '0' }, stdio: 'inherit'
+  })
+  process.exit(0)
+}
+
 const directory = createAcceptanceDirectory('notes-performance-')
 const cpu = process.argv.includes('--javdex-cpu')
 const remote = process.argv.includes('--remote')
@@ -20,7 +39,8 @@ const mode = (remote ? 'remote-' : '') + (cpu ? 'cpu' : 'auto')
 const result = {
   platform: process.platform, arch: process.arch, release: os.release(), cpu: os.cpus()[0].model,
   version: JSON.parse(fs.readFileSync('package.json', 'utf8')).version,
-  base: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+  // A copied desktop build can run on a test host without the original .git directory.
+  base: process.env.GITHUB_SHA || execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   main: createHash('sha256').update(fs.readFileSync('out/main/index.js')).digest('hex'),
   rows: 100000, markers: 1000, playback: {}, queries: {}
 }
@@ -32,6 +52,7 @@ function seed() {
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', files[0]])
   for (const file of files.slice(1)) fs.linkSync(files[0], file)
   const [empty, ...videos] = seedAcceptanceCatalog(host, files)
+  const ranges = []
   const db = new DatabaseSync(path.join(host, 'data', 'library.db'))
   try {
     db.exec('BEGIN; UPDATE video_resources SET duration_seconds=30')
@@ -49,18 +70,19 @@ function seed() {
         insert.run(id, video.videoId, film ? null : video.resourceId, film ? null : start,
           film || i % 3 === 0 ? null : start + 900, '场景 ' + i, i === 911 ? '寒夜站台' : '夜景片段，记录这次拍摄中的机位和色调。',
           Number(i % 8 === 0), created, created)
+        if (!film && i % 3 && ranges.length < 10000) ranges.push(id)
         link.run(id, tags[i % tags.length])
       }
     }
     db.exec('COMMIT')
   } finally { db.close() }
-  return { empty, dense: videos[0] }
+  return { empty, dense: videos[0], ranges }
 }
 
 let app
 let server
 try {
-  const { empty, dense } = seed()
+  const { empty, dense, ranges } = seed()
   if (remote) server = await startNoteServer(host, media)
   const errors = []
   const client = await launchNoteDesktop({
@@ -151,6 +173,57 @@ try {
   result.centerMiB = await memory()
   console.log('center', result.firstVisibleMs, result.nextVisibleMs, result.scroll, result.searchVisibleMs,
     'thumbnails', result.coldFrameMs, result.cachedFrameMs)
+  const hoverTarget = button('从起点播放').first()
+  await page.mouse.move(0, 0)
+  await hoverTarget.evaluate(element => {
+    element.addEventListener('pointerenter', () => element.dataset.entered = String(performance.now()), { once: true })
+  })
+  await hoverTarget.hover()
+  result.hoverToVisibleMs = ms(await hoverTarget.evaluate(async element => {
+    const entered = Number(element.dataset.entered)
+    if (!entered) throw new Error('The pointer did not reach the interval label')
+    while (performance.now() - entered < 8000) {
+      const frame = document.querySelector('img[alt="静音动态预览"]')
+      if (frame?.naturalWidth && frame.getBoundingClientRect().width) return performance.now() - entered
+      await new Promise(resolve => requestAnimationFrame(resolve))
+    }
+    throw new Error('No visible preview after hovering over a note')
+  }))
+  console.log('pointer entry to first visible frame', result.hoverToVisibleMs)
+  await page.mouse.move(0, 0)
+  await page.getByRole('img', { name: '静音动态预览' }).waitFor({ state: 'hidden' })
+  const prefs = value => page.evaluate(noteMotion => window.api.thisComputer.update({ noteMotion }), value)
+  const previewTarget = await page.evaluate(async id => {
+    const note = (await window.api.notes.list({ resourceId: id, kind: 'range', sort: 'position', limit: 1 })).items[0]
+    return { id: note.id, revision: note.revision, generation: note.generation }
+  }, dense.resourceId)
+  // Record decoder startup independently from the intentional hover delay.
+  async function sampleMotion() {
+    const id = randomUUID()
+    const request = (action) => page.evaluate(input => window.api.playback.noteMotion(input), action === 'start'
+      ? { action, requestId: id, catalogId: session.catalogId, ref: previewTarget } : { action, requestId: id })
+    let count = 0, firstMs, cachedMs, last, looped = false
+    try {
+      for (let i = 0; i < 32; i++) {
+        const start = performance.now()
+        const frame = await request(i ? 'next' : 'start')
+        if (!frame) break // The player is allowed to cancel preview when under pressure.
+        assert.ok(frame.positionMs >= frame.startMs && frame.positionMs < frame.endMs)
+        if (!i) firstMs = ms(performance.now() - start)
+        if (looped && cachedMs === undefined) cachedMs = ms(performance.now() - start)
+        if (last > frame.positionMs) looped = true
+        last = frame.positionMs
+        count++
+        await page.waitForTimeout(80)
+      }
+    } finally { await request('stop') }
+    return { count, firstMs, cachedMs }
+  }
+  result.motion = await sampleMotion()
+  console.log('moving preview, excluding dwell', result.motion)
+  assert.ok(result.motion.count > 1 && result.motion.cachedMs != null)
+  await prefs(false)
+  assert.equal((await sampleMotion()).count, 0)
   const track = page.getByRole('group', { name: '笔记标记轨' })
   for (const [kind, target] of [['empty', empty], ['dense', dense]]) {
     const openMs = await measure(async () => {
@@ -161,15 +234,26 @@ try {
     })
     const markers = await track.locator('button').count()
     assert.equal(markers, kind === 'dense' ? 1000 : 0)
+    const warm = await waitForState(page, s => s?.phase === 'playing' && s.position >= 2, '2 s warmup')
     const start = await nativeEvidence(app)
     const cadence = await frames(180)
-    const current = await waitForState(page, s => s?.phase === 'playing' && s.position >= 5, '5 s playback')
+    const current = await waitForState(page, s => s?.phase === 'playing', 'playback with motion disabled')
     const end = await nativeEvidence(app)
     assert.ok(end.renderedFrames > start.renderedFrames)
     result.playback[kind] = { openMs, markers, cadence, mode: current.info.playbackMode, decoder: current.info.hardwareDecoder,
-      droppedFrames: current.info.droppedFrames, position: current.position,
+      droppedFrames: current.info.droppedFrames - warm.info.droppedFrames,
+      elapsedSeconds: ms(current.position - warm.position), position: current.position,
       rendered: end.renderedFrames - start.renderedFrames, workingMiB: await memory() }
     console.log(kind, result.playback[kind])
+    await prefs(true)
+    const [active, preview] = await Promise.all([frames(180), sampleMotion()])
+    const running = await waitForState(page, s => s?.phase === 'playing', 'playback with motion enabled')
+    const activeEnd = await nativeEvidence(app)
+    result.playback[kind].withPreview = { cadence: active, preview, elapsedSeconds: ms(running.position - current.position),
+      rendered: activeEnd.renderedFrames - end.renderedFrames,
+      droppedFrames: running.info.droppedFrames - current.info.droppedFrames, workingMiB: await memory() }
+    console.log(kind, 'preview on', result.playback[kind].withPreview)
+    await prefs(false)
     if (kind === 'dense') {
       // A playback control read must be able to complete during an expensive, unrelated search.
       const concurrent = await page.evaluate(async () => {
@@ -225,7 +309,11 @@ try {
     await window.api.playback.control(sessionId, { kind: 'pause', paused: false })
   })
   result.panel = await frames(120)
-  console.log('dense notes panel', result.panel)
+  await prefs(true)
+  const [cadence, preview] = await Promise.all([frames(120), sampleMotion()])
+  result.panelWithPreview = { cadence, preview, workingMiB: await memory() }
+  console.log('dense notes panel', result.panel, result.panelWithPreview)
+  assert.ok(cadence.p95Ms < 50, 'the open notes panel stays responsive with previews')
   assert.ok(result.panel.p95Ms < 50, 'the open notes panel should not repeatedly stall frame delivery')
   await button('关闭笔记面板').click()
   const timebar = await page.getByRole('slider', { name: '播放进度' }).boundingBox()
@@ -251,6 +339,39 @@ try {
   const { sessionId } = await page.evaluate(() => window.api.playback.snapshot())
   await page.evaluate(id => window.api.playback.control(id, { kind: 'stop' }), sessionId)
   console.log('drag and pick', result.dragMs, result.chooseMs)
+  const queue = { count: ranges.length, beforeMiB: await memory() }
+  assert.equal(queue.count, 10000)
+  let list
+  const change = input => page.evaluate(({ catalogId, input }) => window.api.notes.changePlaylist(catalogId, input),
+    { catalogId: session.catalogId, input })
+  queue.createMs = await measure(async () => { list = await change({ action: 'create', name: '全片转场', ids: ranges }) })
+  const reversed = ranges.toReversed()
+  queue.reorderMs = await measure(async () => { list = await change({ action: 'reorder', playlist: list, ids: reversed }) })
+  const finalPage = await page.evaluate(id => window.api.notes.list({ playlistId: id, offset: 9950, limit: 50 }), list.id)
+  assert.equal(finalPage.total, 10000)
+  assert.deepEqual(finalPage.items.map(n => n.id), reversed.slice(-50))
+  for (const queueMode of ['sequential', 'shuffle']) {
+    const before = performance.now()
+    const launch = await page.evaluate(async ({ playlistId, catalogId, queueMode }) => {
+      const start = performance.now()
+      const notes = await window.api.notes.queue({ playlistId })
+      const fetched = performance.now()
+      const played = await window.api.playback.playNotes({ catalogId, playlistId, mode: 'queue', queueMode, notes })
+      return { played, readMs: fetched - start }
+    }, { playlistId: list.id, catalogId: session.catalogId, queueMode })
+    assert.ok(launch.played.ok, launch.played.error)
+    const live = await waitForState(page, s => s?.phase === 'playing' && s.clip?.total === 10000, '10k ' + queueMode)
+    const launchMs = ms(performance.now() - before)
+    assert.ok(!live.recordingProgress)
+    const ids = await page.evaluate(async id => (await window.api.playback.noteQueue(id)).notes.map(n => n.id), live.sessionId)
+    assert.equal(ids.length, 10000)
+    if (queueMode === 'sequential') assert.deepEqual(ids, reversed)
+    else assert.deepEqual(new Set(ids), new Set(reversed))
+    queue[queueMode] = { readMs: ms(launch.readMs), launchMs, workingMiB: await memory() }
+    await page.evaluate(id => window.api.playback.control(id, { kind: 'stop' }), live.sessionId)
+  }
+  result.playlist = queue
+  console.log('clip playlist', queue)
   assert.deepEqual(errors, [])
   fs.writeFileSync(path.join(output, 'notes-performance-' + mode + '.json'), JSON.stringify(result, null, 2))
 } finally {

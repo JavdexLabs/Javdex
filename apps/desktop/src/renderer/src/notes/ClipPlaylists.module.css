@@ -1,0 +1,156 @@
+.lists {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--form-label-gap);
+  font-variant-numeric: tabular-nums;
+}
+
+.lists[data-grid] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: var(--form-field-gap);
+}
+
+.header,
+.row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--form-field-gap);
+  padding-block: var(--form-label-gap);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.header {
+  margin-bottom: var(--form-label-gap);
+}
+
+.info {
+  flex: 1;
+  min-width: 0;
+}
+
+.info > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.draftTitle {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.info > .draftMeta {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.heading {
+  color: var(--text-primary);
+  font-size: 16px;
+  margin: 0;
+}
+
+.row {
+  border-bottom: 1px solid var(--border-subtle);
+  padding-inline: var(--form-label-gap);
+}
+
+.row:where(:hover, :focus-within) {
+  background: var(--surface-control);
+}
+
+.number {
+  width: 3em;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.thumb {
+  width: 104px;
+  flex: none;
+}
+
+.title {
+  display: block;
+  max-width: 100%;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.title:where(:hover, :focus-visible) {
+  color: var(--text-accent);
+}
+
+.clipSource {
+  display: flex;
+  column-gap: var(--form-field-gap);
+}
+
+.clipSource > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.clipSource > span:last-child {
+  flex: none;
+}
+
+.clipSource[data-grid] {
+  flex-direction: column;
+}
+
+.tags {
+  color: var(--text-muted);
+}
+
+.handle {
+  display: inline-flex;
+  cursor: grab;
+  color: var(--text-muted);
+  padding-block: var(--form-label-gap);
+}
+
+.handle:hover {
+  color: var(--text-primary);
+}
+
+.row[data-selected] {
+  background: var(--surface-selected);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 236px), 1fr));
+  gap: var(--form-field-gap);
+}
+
+.grid > .row {
+  flex-wrap: wrap;
+  gap: var(--form-label-gap);
+  padding: var(--form-field-gap);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.grid > .row > .number {
+  margin-right: auto;
+  width: auto;
+}
+
+.grid > .row > .thumb,
+.grid > .row > .info {
+  flex-basis: 100%;
+}
+
+.grid > .row > .thumb { order: -1; }
+.grid > .row > .info { order: 1; }

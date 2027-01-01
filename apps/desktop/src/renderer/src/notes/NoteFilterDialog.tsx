@@ -37,6 +37,7 @@ export function FilmPicker({ choose }: { choose(film: ScopedVideo): void }) {
 }
 
 interface Props {
+  rangesOnly?: boolean
   anchorRef: RefObject<HTMLButtonElement>
   params: URLSearchParams
   setFilter(key: string, value: string | null): void
@@ -46,7 +47,7 @@ interface Props {
   reset(): void
 }
 
-export default function NoteFilterDialog({ params, setFilter, libraries, anchorRef, close, reset, total }: Props) {
+export default function NoteFilterDialog({ rangesOnly, params, setFilter, libraries, anchorRef, close, reset, total }: Props) {
   const detached = params.get(P.noteSection) === 'detached'
   const [tag, setTag] = useState('')
   const search = useDebounce(tag.trim(), 180)
@@ -76,10 +77,15 @@ export default function NoteFilterDialog({ params, setFilter, libraries, anchorR
       <section className={columns.criteria} aria-label="笔记条件">
         <div className={layout.heading}><h3><NotebookPen {...UI_ICON} />笔记信息</h3></div>
         <div className={columns.fields}>
-          {select(P.noteKind, '笔记类型', noteKinds)}
+          {!rangesOnly && select(P.noteKind, '笔记类型', noteKinds)}
           {!detached && select(P.status, '资源状态', noteStatuses)}
           {select(P.noteFavorite, '收藏', { yes: '已收藏', no: '未收藏' })}
           {select(P.noteText, '文字内容', { yes: '有文字', no: '仅标记位置' })}
+          {select(P.noteShots, '截图附件', { yes: '有截图', no: '无截图' })}
+          {[[P.noteMin, '最短时长（秒）'], [P.noteMax, '最长时长（秒）']].map(([key, label]) =>
+            <FilterField key={key} label={label}><TextInput variant="filter" type="number" step="0.001"
+              min={key === P.noteMin ? 0 : 0.001} value={params.get(key) ?? ''} aria-label={label}
+              onChange={event => setFilter(key, event.target.value || null)} /></FilterField>)}
           {[[P.noteFrom, '创建起日'], [P.noteUntil, '创建止日']].map(([key, label]) =>
             <FilterField key={key} label={label}><TextInput variant="filter" type="date" value={params.get(key) ?? ''}
               aria-label={label} onChange={e => setFilter(key, e.target.value || null)} /></FilterField>)}

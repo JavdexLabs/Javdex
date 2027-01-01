@@ -36,11 +36,14 @@ function DiscNotes({ catalogId, state, resource, onEdit }: Context & { resource:
     else root.current.scrollIntoView({ block: 'nearest' })
   }, [active, ready, offset, page])
   return <section ref={root} className={styles.disc}>
-    <strong>{resource.part_number ? 'CD' + resource.part_number : '单盘'}{active && ' · 当前盘'}</strong>
+    <div className={styles.discHead}>
+      <strong>{resource.part_number ? 'CD' + resource.part_number : '单盘'}</strong>
+      {active && <span className={styles.activeDisc}>当前盘</span>}
+      {ready && <span className={styles.discCount}>{items.length ? items.length + ' 条' : '暂无片段笔记'}</span>}
+    </div>
     {query.error && <div role="alert">{query.error.message}</div>}
-    {ready && !items.length && <small>暂无片段笔记</small>}
-    <NoteList discContext catalogId={catalogId} items={items.slice(offset, offset + notePageSize)}
-      onEdit={active ? onEdit : undefined} active={note => atPosition(note, positionMs)} />
+    {!!items.length && <NoteList inPlayer catalogId={catalogId} items={items.slice(offset, offset + notePageSize)}
+      onEdit={active ? onEdit : undefined} active={note => atPosition(note, positionMs)} />}
     <NotePager total={items.length} offset={offset} move={setPage} />
   </section>
 }
@@ -50,8 +53,8 @@ function FilmNotes({ catalogId, state }: Context) {
   const { data, error } = useNotePage(catalogId, { videoId: state.target.videoId, kind: 'film', offset, limit: notePageSize })
   return <>
     {error && <div role="alert">{error.message}</div>}
-    {data?.total === 0 && <small>暂无影片笔记</small>}
-    {data && <><NoteList catalogId={catalogId} items={data.items} />
+    {data?.total === 0 && <span className={styles.empty}>暂无影片笔记</span>}
+    {data && <><NoteList inPlayer catalogId={catalogId} items={data.items} />
       <NotePager total={data.total} offset={offset} move={move} /></>}
   </>
 }
@@ -72,11 +75,15 @@ export default function PlaybackNotePanel({ catalogId, state, resources, close, 
         <SegmentedOption selected={!film} onClick={() => setFilm(false)}>片段笔记</SegmentedOption>
         <SegmentedOption selected={film} onClick={() => setFilm(true)}>影片笔记</SegmentedOption>
       </SegmentedControl>
-      <IconButton size="sm" label="显示标记轨" aria-pressed={showTrack} onClick={toggleTrack} icon={<ChartNoAxesGantt size={16} />} />
-      <IconButton size="sm" label="显示画面提示" aria-pressed={showSummary} onClick={toggleSummary} icon={<MessageSquareText size={16} />} />
-      <IconButton size="sm" label="关闭笔记面板" onClick={close} icon={<X size={16} />} />
+      <div className={styles.tools}>
+        <IconButton size="control" label="显示标记轨" tone={showTrack ? 'accent' : 'default'} aria-pressed={showTrack}
+          onClick={toggleTrack} icon={<ChartNoAxesGantt size={16} />} />
+        <IconButton size="control" label="显示画面提示" tone={showSummary ? 'accent' : 'default'} aria-pressed={showSummary}
+          onClick={toggleSummary} icon={<MessageSquareText size={16} />} />
+        <IconButton size="control" label="关闭笔记面板" onClick={close} icon={<X size={16} />} />
+      </div>
     </div>
-    {film ? <FilmNotes catalogId={catalogId} state={state} /> : <>
+    {film ? <div className={styles.scroll}><FilmNotes catalogId={catalogId} state={state} /></div> : <>
       <SelectControl aria-label="笔记播放版本" value={version?.[0].id ?? ''} onChange={e => setSelected(Number(e.target.value))}>
         {versions.map((group, i) => <option value={group[0].id} key={group[0].id}>
           {playbackTitle(group, i)}

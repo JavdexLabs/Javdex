@@ -1,6 +1,6 @@
 import { groupPlayback, playbackTitle } from '@shared/playbackVersions'
 import { z } from 'zod'
-import { Minus, Plus } from 'lucide-react'
+import { LocateFixed, Minus, Plus, RotateCcw } from 'lucide-react'
 import { TAG_NAME_MAX } from '@shared/protocol/limits'
 import { formatNoteTime, noteTimes, parseNoteTime } from '@shared/videoNoteTime'
 import type { VideoResourceDetail } from '@shared/videoTypes'
@@ -13,7 +13,7 @@ import { EditForm, EditFormField } from '../components/FormPrimitives'
 import TextInput from '../components/TextInput'
 import MetadataListInput from '../components/MetadataListInput'
 import { metadataListValues, type MetadataListDraft } from '../components/metadataListDraft'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import { SegmentedControl, SegmentedOption } from '../components/SegmentedControl'
 import TextArea from '../components/TextArea'
@@ -47,7 +47,8 @@ interface Props {
   catalogId: string
   videoId: number
   note?: VideoNote
-  positionMs?: number
+  /** Omitted outside playback, null while the player is locating a frame. */
+  positionMs?: number | null
   initialRange?: { startMs: number; endMs: number }
   resourceId?: number
   resources?: VideoResourceDetail[]
@@ -62,16 +63,25 @@ export async function searchNoteTags(search: string) {
   }))
 }
 
-export function TimeInput({ label, value, change }: { label: string; value: string; change(time: string): void }) {
+export function TimeInput({ label, value, change, positionMs }: {
+  label: string; value: string; change(time: string): void; positionMs?: number | null
+}) {
   const time = parseNoteTime(value)
+  const fromPlayer = '用当前位置作为' + label
   return <div className={styles.time}>
     <span>{label}</span>
-    <TextInput aria-label={label} value={value} placeholder={label === '终点' ? '留空为时间点' : '00:00'}
-      aria-invalid={!!value && time === null} onChange={e => change(e.target.value)} />
-    <IconButton size="sm" label={label + '前移 0.1 秒'} icon={<Minus size={14} />} disabled={!time}
-      onClick={() => change(formatNoteTime(Math.max(0, time! - 100)))} />
-    <IconButton size="sm" label={label + '后移 0.1 秒'} icon={<Plus size={14} />} disabled={time === null}
-      onClick={() => change(formatNoteTime(time! + 100))} />
+    <div className={styles.stepper}>
+      <TextInput aria-label={label} value={value} placeholder={label === '终点' ? '留空为时间点' : '00:00'}
+        aria-invalid={!!value && time === null} onChange={e => change(e.target.value)} />
+      <IconButton label={label + '前移 0.1 秒'} icon={<Minus size={14} />} disabled={!time}
+        onClick={() => change(formatNoteTime(Math.max(0, time! - 100)))} />
+      <IconButton label={label + '后移 0.1 秒'} icon={<Plus size={14} />} disabled={time === null}
+        onClick={() => change(formatNoteTime(time! + 100))} />
+    </div>
+    {positionMs !== undefined && <Button className={styles.current} size="sm" variant="ghost" aria-label={fromPlayer}
+      title={fromPlayer} disabled={positionMs === null} onClick={() => { if (positionMs !== null) change(formatNoteTime(positionMs)) }}>
+      <LocateFixed size={14} aria-hidden />当前
+    </Button>}
   </div>
 }
 
@@ -133,6 +143,10 @@ function Editor({ catalogId, videoId, resourceId, resources, initialRange, posit
   const [tags, setTags] = useState<MetadataListDraft>(draft?.tags ?? { input: '', values: note?.tags ?? [] })
   const [error, setError] = useState('')
   const [busy, setSaving] = useState(false)
+  const feedback = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (error || latest !== undefined) feedback.current?.scrollIntoView({ block: 'nearest' })
+  }, [error, latest])
   function setBusy(value: boolean) {
     setSaving(value)
     onBusyChange?.(value)
@@ -217,16 +231,12 @@ function Editor({ catalogId, videoId, resourceId, resources, initialRange, posit
     }
   }
   return <fieldset className={styles.form} disabled={busy}>
-    <EditForm>
+    <EditForm className={styles.fields}>
       {note?.status === 'review' && <div className={styles.conflict}>
         资源可能已更换，请核对时间。修改时间保存后将确认新位置。
         <Button size="sm" onClick={confirmPosition} disabled={dirty || busy || conflict}>确认原位置有效</Button>
       </div>}
       {storageError && <span role="alert" className={styles.error}>本机草稿保存失败，请在关闭前保存笔记。</span>}
-      {dirty && <div className={styles.row}>
-        <small>{draft ? '已恢复本机草稿' : '本机草稿'}</small>
-        <Button size="sm" variant="ghost" onClick={discard}>丢弃草稿</Button>
-      </div>}
       {disc && resources && <EditFormField label="版本与分盘">
         <SelectControl aria-label="版本与分盘" value={disc} onChange={event => setDisc(Number(event.target.value))}>
           {groupPlayback(resources).flatMap((version, index) => version.map(row => <option key={row.id} value={row.id}>
@@ -236,12 +246,8 @@ function Editor({ catalogId, videoId, resourceId, resources, initialRange, posit
         </SelectControl>
       </EditFormField>}
       {disc && <div className={styles.times}>
-        <TimeInput label="起点" value={start} change={setStart} />
-        <TimeInput label="终点" value={end} change={setEnd} />
-      </div>}
-      {disc && positionMs != null && <div className={styles.row}>
-        <Button size="sm" onClick={() => setStart(formatNoteTime(positionMs))}>用当前位置作为起点</Button>
-        <Button size="sm" onClick={() => setEnd(formatNoteTime(positionMs))}>用当前位置作为终点</Button>
+        <TimeInput label="起点" value={start} change={setStart} positionMs={positionMs} />
+        <TimeInput label="终点" value={end} change={setEnd} positionMs={positionMs} />
       </div>}
       {disc && (start || end) && !timeValid && <small className={styles.error}>请输入有效起点，终点需晚于起点。</small>}
       <EditFormField label="标题" htmlFor={id + '-title'}>
@@ -252,34 +258,45 @@ function Editor({ catalogId, videoId, resourceId, resources, initialRange, posit
         <MetadataListInput id={id + '-tags'} label="标签" disabled={busy} value={tags} onChange={setTags} search={searchNoteTags} />
         {tagTooLong && <small role="alert" className={styles.error}>每个标签最多 {TAG_NAME_MAX} 个字符。</small>}
       </EditFormField>
-      <div className={styles.row}>
-        <span>正文</span>
-        <SegmentedControl aria-label="Markdown">
-          <SegmentedOption selected={!preview} onClick={() => setPreview(false)}>编辑</SegmentedOption>
-          <SegmentedOption selected={preview} onClick={() => setPreview(true)}>预览</SegmentedOption>
-        </SegmentedControl>
+      <div className={styles.writing}>
+        <div className={styles.row}>
+          <span>正文</span>
+          <SegmentedControl aria-label="Markdown">
+            <SegmentedOption selected={!preview} onClick={() => setPreview(false)}>编辑</SegmentedOption>
+            <SegmentedOption selected={preview} onClick={() => setPreview(true)}>预览</SegmentedOption>
+          </SegmentedControl>
+        </div>
+        {preview ? <div className={styles.preview} tabIndex={0} role="region" aria-label="正文预览">
+          {body.trim() ? <NoteMarkdown body={body} /> : <span className={styles.placeholder}>暂无正文</span>}
+        </div> : <TextArea aria-label="笔记正文" value={body} disabled={busy} rows={4}
+          onFocus={event => event.currentTarget.scrollIntoView({ block: 'nearest' })}
+          placeholder="写下感想，支持 Markdown" onChange={event => setBody(event.target.value)} />}
       </div>
-      {preview ? <NoteMarkdown body={body} /> : <TextArea aria-label="笔记正文" value={body} disabled={busy}
-        rows={7} placeholder="写下感想，支持 Markdown" onChange={event => setBody(event.target.value)} />}
-      {error && <div role="alert" className={styles.error}>{error}</div>}
-      {conflict && <div className={styles.conflict}>
+      {error && <div ref={conflict ? undefined : feedback} role="alert" className={styles.error}>{error}</div>}
+      {conflict && <div ref={feedback} className={styles.conflict}>
         <div className={styles.row}>
           <Button size="sm" onClick={showLatest}>查看最新版</Button>
           <Button size="sm" disabled={!valid} busy={busy} onClick={() => save(true)}>另存为新笔记</Button>
         </div>
         {latest === null && <span>原笔记已删除</span>}
         {latest && <>
-          <p>{[latest.deletedAt && '已移入回收站', latest.versionLabel, latest.partNumber && 'CD' + latest.partNumber,
-            noteTimes(latest)].filter(Boolean).join(' · ')}</p>
-          <strong>{latest.title}</strong>
-          <p>{latest.tags.join(' · ')}</p>
-          <NoteMarkdown body={latest.body} />
+          <div className={styles.latest}>
+            <span>{[latest.deletedAt && '已移入回收站', latest.versionLabel, latest.partNumber && 'CD' + latest.partNumber,
+              noteTimes(latest)].filter(Boolean).join(' · ')}</span>
+            {latest.title && <strong>{latest.title}</strong>}
+            {latest.tags.length > 0 && <span>{latest.tags.join(' · ')}</span>}
+            <NoteMarkdown body={latest.body} />
+          </div>
         </>}
       </div>}
-      <div className={styles.actions}>
-        <Button disabled={busy} onClick={onCancel}>取消</Button>
-        <Button variant="primary" busy={busy} disabled={!valid || conflict} onClick={() => save()}>保存笔记</Button>
-      </div>
     </EditForm>
+    <div className={styles.actions}>
+      {dirty && <div className={styles.draft}>
+        {!storageError && <span>{draft ? '已恢复本机草稿' : '本机草稿'}</span>}
+        <IconButton label="丢弃草稿" icon={<RotateCcw size={14} />} onClick={discard} />
+      </div>}
+      <Button disabled={busy} onClick={onCancel}>取消</Button>
+      <Button variant="primary" busy={busy} disabled={!valid || conflict} onClick={() => save()}>保存笔记</Button>
+    </div>
   </fieldset>
 }

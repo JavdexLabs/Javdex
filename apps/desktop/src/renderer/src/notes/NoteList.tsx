@@ -32,8 +32,8 @@ function sameFilm(a: VideoNote, b: VideoNote) {
   return a.videoId === b.videoId && (a.videoId !== null || (a.code === b.code && a.videoTitle === b.videoTitle))
 }
 
-export default function NoteList({ items, catalogId, onFilm, grid, grouped, selection, active, onEdit, discContext }: {
-  discContext?: boolean
+export default function NoteList({ items, catalogId, onFilm, grid, grouped, selection, active, onEdit, inPlayer }: {
+  inPlayer?: boolean
   onEdit?(note: VideoNote): void
   active?(note: VideoNote): boolean
   selection?: { selected: ReadonlyMap<string, unknown>; toggle(note: VideoNote, index: number): void }
@@ -60,44 +60,51 @@ export default function NoteList({ items, catalogId, onFilm, grid, grouped, sele
       toast.show((error as Error).message, 'error')
     }
   }
-  return <div className={styles.list} data-grid={grid || undefined}>
+  function checkbox(note: VideoNote, index: number) {
+    return selection && <label className={styles.check}>
+      <Checkbox aria-label={'选择 ' + (note.title || noteTimes(note))}
+        checked={selection.selected.has(note.id)} onChange={() => selection.toggle(note, index)} />
+    </label>
+  }
+  return <div className={styles.list} data-grid={grid || undefined} data-player={inPlayer || undefined}>
     {items.map((note, i) => <Fragment key={note.id}>
       {grouped && (!i || !sameFilm(note, items[i - 1])) &&
         <h3 className={styles.group}>{note.videoTitle || note.code || '失去关联'}</h3>}
-      <article aria-current={active?.(note) ? 'time' : undefined} className={styles.note} data-grid={grid || undefined}>
-        {selection && <Checkbox aria-label={'选择 ' + (note.title || noteTimes(note))}
-          checked={selection.selected.has(note.id)} onChange={() => selection.toggle(note, i)} />}
+      <article aria-current={active?.(note) ? 'time' : undefined} className={styles.note}
+        data-selected={selection?.selected.has(note.id) || undefined} data-grid={grid || undefined}>
+        {!grid && checkbox(note, i)}
         {grid && <NoteThumbnail key={note.id + ':' + note.revision} note={note} catalogId={catalogId} />}
-        <div className={styles.main}>
-          <div className={styles.meta}>
+        <div className={styles.main} data-player={inPlayer || undefined}>
+          <div className={styles.meta} data-grid={grid || undefined}>
             {onFilm && <Button className={styles.link} size="sm" variant="ghost" disabled={!note.videoId} onClick={() => onFilm(note)}>
               <span className={styles.film} title={note.videoTitle ?? undefined}>
                 {[note.code, note.videoTitle].filter(Boolean).join(' · ') || '未命名影片'}
               </span>
             </Button>}
-            {note.startMs !== null && <NotePlayback catalogId={catalogId} note={note} discContext={discContext} />}
+            {note.startMs !== null && <NotePlayback catalogId={catalogId} note={note} discContext={inPlayer} grid={grid} />}
             {note.status !== 'available' && <span className={styles.warning}>
               {note.status === 'missing' ? '来源缺失' : note.status === 'review' ? '位置待确认' : '失去关联'}
             </span>}
           </div>
-          {note.title && <strong>{note.title}</strong>}
+          {note.title && <strong className={styles.title}>{note.title}</strong>}
           <NoteContent body={note.body} />
           {!!note.tags.length && <div className={styles.tags}>{note.tags.map(tag => <span key={tag}>#{tag}</span>)}</div>}
         </div>
-        <div className={styles.actions} data-grid={grid || undefined}>
+        <div className={styles.actions} data-grid={grid || undefined} data-player={inPlayer || undefined}>
+          {grid && checkbox(note, i)}
           {note.deletedAt ? <>
             <Button size="sm" onClick={() => restore(note)}>恢复笔记</Button>
-            <IconButton size="sm" label="永久删除笔记" tone="danger" icon={<Trash2 size={14} />} onClick={() => setDeleting(note)} />
+            <IconButton label="永久删除笔记" tone="danger" icon={<Trash2 size={14} />} onClick={() => setDeleting(note)} />
           </> : <>
             {note.status === 'detached' ? <Button size="sm" onClick={() => setRelink(note)}>重新关联</Button> : <>
-              <IconButton size="sm" label={note.favorite ? '取消收藏' : '收藏笔记'} aria-pressed={note.favorite}
+              <IconButton label={note.favorite ? '取消收藏' : '收藏笔记'} aria-pressed={note.favorite}
                 tone={note.favorite ? 'accent' : 'default'} icon={<Star size={14} fill={note.favorite ? 'currentColor' : 'none'} />}
                 onClick={() => toggleFavorite(note)} />
-              {note.resourceId && <IconButton size="sm" label="批量校时" icon={<ClockArrowUp size={14} />}
+              {note.resourceId && <IconButton label="批量校时" icon={<ClockArrowUp size={14} />}
                 onClick={() => setShift(note.resourceId!)} />}
-              <IconButton size="sm" label="编辑笔记" icon={<Pencil size={14} />} onClick={() => onEdit ? onEdit(note) : setEditing(note)} />
+              <IconButton label="编辑笔记" icon={<Pencil size={14} />} onClick={() => onEdit ? onEdit(note) : setEditing(note)} />
             </>}
-            <IconButton size="sm" label="删除笔记" icon={<Trash2 size={14} />} onClick={() => setDeleting(note)} />
+            <IconButton className={styles.remove} label="删除笔记" icon={<Trash2 size={14} />} onClick={() => setDeleting(note)} />
           </>}
         </div>
       </article>

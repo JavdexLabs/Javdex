@@ -13,9 +13,11 @@ export function markerTime(track: HTMLElement, clientX: number, duration: number
 export default function MarkerHandles({ bounds, duration, range }: {
   bounds: NoteBounds; duration: number; range: RefObject<HTMLInputElement>
 }) {
-  const pointer = useRef<number>()
+  const pointer = useRef<{ id: number; x: number }>()
   const { startMs, endMs, setStart, setEnd } = bounds
   const length = Math.round(duration * 1000)
+  const percent = (time: number) => Math.min(100, time * 100 / length)
+  const midpoint = startMs != null && endMs != null && startMs <= endMs ? percent((startMs + endMs) / 2) : null
   function handle(start: boolean, time: number) {
     const change = (next: number) => {
       const min = start ? 0 : (startMs ?? 0) + 1
@@ -25,13 +27,15 @@ export default function MarkerHandles({ bounds, duration, range }: {
       else setEnd(formatNoteTime(value))
     }
     const move = (event: PointerEvent<HTMLButtonElement>) => {
-      if (range.current && pointer.current === event.pointerId) change(markerTime(range.current, event.clientX, duration))
+      if (!range.current || pointer.current?.id !== event.pointerId || pointer.current.x === event.clientX) return
+      pointer.current.x = event.clientX
+      change(markerTime(range.current, event.clientX, duration))
     }
-    return <button type="button" className={styles.handle} aria-label={start ? '拖动起点' : '拖动终点'}
-      title={formatNoteTime(time)} style={{ left: Math.min(100, time * 100 / length) + '%' }}
+    const control = <button type="button" className={styles.handle} aria-label={start ? '拖动起点' : '拖动终点'}
+      title={formatNoteTime(time)} style={{ left: percent(time) + '%' }}
       onPointerDown={event => {
         event.preventDefault()
-        pointer.current = event.pointerId
+        pointer.current = { id: event.pointerId, x: event.clientX }
         event.currentTarget.setPointerCapture(event.pointerId)
       }} onPointerMove={move} onPointerUp={event => { move(event); pointer.current = undefined }}
       onPointerCancel={() => { pointer.current = undefined }}
@@ -41,6 +45,11 @@ export default function MarkerHandles({ bounds, duration, range }: {
         event.stopPropagation()
         change(time + (event.key === 'ArrowLeft' ? -100 : 100))
       }} />
+    // Split overlapping hit targets at the midpoint, keeping the grips on the exact time coordinates.
+    const clipPath = midpoint === null ? undefined : start
+      ? 'inset(-50% ' + (100 - midpoint) + '% -50% -50%)'
+      : 'inset(-50% -50% -50% ' + midpoint + '%)'
+    return <div className={styles.handleZone} style={{ clipPath }}>{control}</div>
   }
   return <div className={styles.handles}>
     {startMs != null && handle(true, startMs)}

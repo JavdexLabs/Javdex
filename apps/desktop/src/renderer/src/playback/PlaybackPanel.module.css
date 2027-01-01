@@ -322,8 +322,20 @@
   min-width: 0;
 }
 
+.progress[data-markers] {
+  align-items: flex-end;
+}
+
+.progress[data-markers] > :where(.currentTime, .time) {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  padding-block: 4px;
+}
+
 .timeline > input {
-  flex: 1;
+  flex: none;
+  height: var(--target-min);
   min-width: 0;
   width: 100%;
 }
@@ -611,16 +623,17 @@
 .clipBounds {
   position: absolute;
   inset-inline: calc(var(--playback-thumb) / 2);
-  height: var(--control-h-sm);
+  height: var(--target-min);
   bottom: 0;
   pointer-events: none;
+  overflow: hidden;
 }
 
 .clipRange {
   position: absolute;
-  inset-block: 2px;
-  background: var(--surface-selected);
+  inset-block: 4px;
+  background: color-mix(in srgb, var(--text-accent) 20%, transparent);
   border-inline: 2px solid var(--text-accent);
-  border-radius: var(--radius-sm);
+  border-radius: 3px;
   box-sizing: border-box;
 }

@@ -5,9 +5,11 @@ import { useNoteSelection } from './NoteSelection'
 import { useQuery } from '@tanstack/react-query'
 import { mediaLibraryKeys } from '../query/queryKeys'
 import { api } from '../api'
+import { useToast } from '../components/Toast'
 import FilterTrigger from '../components/FilterTrigger'
 import NoteFilterDialog from './NoteFilterDialog'
-import { LayoutGrid, List } from 'lucide-react'
+import { LayoutGrid, List, NotebookPen } from 'lucide-react'
+import EmptyState from '../components/EmptyState'
 import AppliedFilterBar from '../components/AppliedFilterBar'
 import { SegmentedActions, SegmentedAction } from '../components/SegmentedActions'
 import SelectControl from '../components/SelectControl'
@@ -69,6 +71,7 @@ export default function NotesPage({ catalogId }: { catalogId: string }) {
   const offset = Math.max(0, Math.trunc(Number(params.get(LIST_PARAM.noteOffset))) || 0)
   const [filterOpen, setFilterOpen] = useState(false)
   const filterButton = useRef<HTMLButtonElement>(null)
+  const toast = useToast()
   const libraries = useQuery({ queryKey: mediaLibraryKeys.activeList(), queryFn: () => api.mediaLibraries.list() })
   const { query: criteria, grid, chips } = noteFilters(params, setFilter, libraries.data)
   const section = params.get(LIST_PARAM.noteSection)
@@ -96,7 +99,7 @@ export default function NotesPage({ catalogId }: { catalogId: string }) {
   return <ListPage>
     <PageHeader role="group" aria-label="笔记工具栏">
       <ListToolbar actions={<ImportNotes catalogId={catalogId} />} selection={selection.toolbar} filter={<FilterTrigger ref={filterButton} open={filterOpen} active={!!chips.length}
-        onClick={() => setFilterOpen(true)} />} controls={<>
+        onClick={() => { toast.dismissSuccess('video-note-file'); setFilterOpen(true) }} />} controls={<>
         <SelectControl className={styles.sort} aria-label="笔记排序" value={criteria.sort ?? 'created'} onChange={e => setFilter(LIST_PARAM.sort, e.target.value)}>
           {Object.entries(noteSorts).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </SelectControl>
@@ -121,9 +124,12 @@ export default function NotesPage({ catalogId }: { catalogId: string }) {
       close={() => setFilterOpen(false)} reset={reset} total={query.data?.total} libraries={libraries.data ?? []} />}
     <div ref={ref} className={styles.scroll}>
       {query.error && <div role="alert">{query.error.message}<Button onClick={() => query.refetch()}>重试</Button></div>}
-      {query.isLoading && <div role="status">正在读取笔记…</div>}
-      {query.data && !total && <p>{search || chips.length ? '没有匹配的笔记' : section === 'trash' ? '回收站为空'
-        : section === 'detached' ? '没有失去关联的笔记' : '还没有笔记。可从影片详情或内置播放器添加。'}</p>}
+      {query.isLoading && <EmptyState variant="fill" loading description="正在读取笔记…" />}
+      {query.data && !total && <EmptyState variant="fill" icon={<NotebookPen size={28} aria-hidden />}
+        title={search || chips.length ? '没有匹配的笔记' : section === 'trash' ? '回收站为空'
+          : section === 'detached' ? '没有失去关联的笔记' : '还没有笔记'}
+        description={search || chips.length ? '试试其他关键词或调整筛选条件。'
+          : criteria.section === 'active' ? '可从影片详情或内置播放器添加。' : undefined} />}
       {query.data && <NoteList catalogId={catalogId} selection={section === 'trash' ? undefined : selection} items={query.data.items} onFilm={openFilm} grid={grid} grouped={criteria.sort === 'video'} />}
     </div>
     {query.data && !detail && <NotePager total={total} offset={offset} move={move} />}

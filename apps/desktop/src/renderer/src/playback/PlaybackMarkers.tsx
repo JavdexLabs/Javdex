@@ -45,7 +45,7 @@ export default function PlaybackMarkers({ items, duration, positionMs, onChoose 
       if (note.endMs == null) points.set(note.startMs!, (points.get(note.startMs!) ?? 0) + 1)
     }
     const seen = new Set<number>()
-    return items.filter(note => {
+    const markers = items.filter(note => {
       if (note.endMs != null) return true
       if (seen.has(note.startMs!)) return false
       seen.add(note.startMs!)
@@ -60,6 +60,7 @@ export default function PlaybackMarkers({ items, duration, positionMs, onChoose 
       return { note, label, lane, start: Math.min(100, 100 * start / length),
         width: note.endMs == null ? undefined : 100 * (Math.min(length, note.endMs) - start) / length }
     })
+    return { markers, rows: Math.max(1, lanes.filter(end => end > 0).length) }
   }, [items, duration])
   function pick(event: MouseEvent<HTMLButtonElement>, selected: VideoNote, context: boolean) {
     event.preventDefault()
@@ -71,7 +72,7 @@ export default function PlaybackMarkers({ items, duration, positionMs, onChoose 
       (note.endMs ?? note.startMs!) >= click - tolerance)), context)
   }
   const [focused, setFocused] = useState<string>()
-  const tabStop = layout.find(marker => marker.note.id === focused) ?? layout[0]
+  const tabStop = layout.markers.find(marker => marker.note.id === focused) ?? layout.markers[0]
   function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
     const buttons = event.currentTarget.children
@@ -88,12 +89,14 @@ export default function PlaybackMarkers({ items, duration, positionMs, onChoose 
   }
   return <div className={styles.track} role="group" aria-label="笔记标记轨"
     aria-description="左右方向键选择笔记，Home 和 End 移到首尾，回车播放" onKeyDown={moveFocus}>
-    {layout.map(({ note, label, lane, start, width }) =>
+    {layout.markers.map(({ note, label, lane, start, width }) =>
       <button type="button" key={note.id} tabIndex={note === tabStop.note ? 0 : -1}
         onFocus={() => setFocused(note.id)} onClick={event => pick(event, note, false)}
         onContextMenu={event => pick(event, note, true)} aria-label={label} title={label}
         aria-current={atPosition(note, positionMs) ? 'time' : undefined}
         className={width == null ? styles.point : styles.segment}
-        style={{ left: start + '%', width: width == null ? undefined : Math.max(0, width) + '%', top: width == null ? 0 : lane * 5 }} />)}
+        style={width == null ? { left: start + '%' } : {
+          left: start + '%', width: Math.max(0, width) + '%', top: lane * 100 / layout.rows + '%', height: 100 / layout.rows + '%'
+        }} />)}
   </div>
 }

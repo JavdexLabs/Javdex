@@ -13,9 +13,10 @@ interface ToastItem {
 
 interface ToastCtx {
   show: (message: string, kind?: ToastKind, replaceKey?: string) => void
+  dismissSuccess: (replaceKey: string) => void
 }
 
-const Ctx = createContext<ToastCtx>({ show: () => {} })
+const Ctx = createContext<ToastCtx>({ show: () => {}, dismissSuccess: () => {} })
 
 export function useToast(): ToastCtx {
   return useContext(Ctx)
@@ -59,7 +60,10 @@ export function ToastProvider({ children }: { children: ReactNode }): JSX.Elemen
     timers.current.add(timer)
   }, [])
 
-  const value = useMemo(() => ({ show }), [show])
+  const dismissSuccess = useCallback((replaceKey: string) => {
+    setItems(prev => prev.length ? prev.filter(item => item.kind !== 'success' || item.replaceKey !== replaceKey) : prev)
+  }, [])
+  const value = useMemo(() => ({ show, dismissSuccess }), [show, dismissSuccess])
 
   return (
     <Ctx.Provider value={value}>

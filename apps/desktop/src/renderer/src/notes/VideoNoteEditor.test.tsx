@@ -242,6 +242,13 @@ async function center(initial = '/notes') {
   })
 }
 
+test('the empty notes center explains where to write the first note', async () => {
+  api.notes = { async list() { return { total: 0, items: [] } } }
+  await center()
+  await waitUntil(() => renderedText(view.root).includes('还没有笔记'))
+  assert.match(renderedText(view.root), /影片详情或内置播放器/)
+})
+
 test('opens the notes center at a saved page and restarts a search on page one with the film context visible', async () => {
   const calls: VideoNoteQuery[] = []
   api.notes = { async list(query: VideoNoteQuery) {
@@ -847,9 +854,10 @@ test('a pending save holds the note dialog open and leaves the full draft editab
   assert.match(renderedText(view.root), /连接断开/)
 })
 
-test('success notices for consecutive note file operations show only the latest result above the next dialog', async () => {
+test('note file operations show only the latest result and clear it when the user opens filters', async () => {
   api.notes = {
     async list() { return { items: [original], total: 1 } },
+    async tags() { return { items: [], hasMore: false } },
     async export() { return 1 },
     async previewImport() { return { token: 'a'.repeat(64), counts: { added: 2, duplicate: 1, conflict: 0, unmatched: 1 } } },
     async import() { return { changed: 2, skipped: 1 } }
@@ -867,4 +875,7 @@ test('success notices for consecutive note file operations show only the latest 
   await click('确认导入')
   assert.match(renderedText(view.root), /已导入 2 条，跳过 1 条/)
   assert.doesNotMatch(renderedText(view.root), /已导出/)
+  await click('筛选')
+  assert.ok(button('查看结果'))
+  assert.doesNotMatch(renderedText(view.root), /已导入/)
 })

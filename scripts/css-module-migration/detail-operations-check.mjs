@@ -208,12 +208,17 @@ export async function checkDetailOperations({ page, name, width, theme, output }
     await dialog.getByText(/确认后也会删除待确认的刮削候选和暂存图片/).waitFor()
     assert.equal(await dialog.getByRole('button', { name: '查看删除范围', exact: true }).isEnabled(), true)
   }
+  if (!last) {
+    await dialog.getByText('将影响 2 条笔记', { exact: true }).waitFor()
+    await dialog.getByRole('button', { name: '笔记处理', exact: true }).waitFor()
+  }
   await snapshot('remove')
   await dialog.getByRole('button', { name: removeAction, exact: true }).click()
   await page.waitForFunction(() => window.lastDetailCommand?.name === 'remove')
   const input = await page.evaluate(() => window.lastDetailCommand.input)
   assert.deepEqual(input.slice(0, 3), [3, 1, last ? 11 : 13])
   assert.equal(input[3], last ? 'retain-video' : undefined)
+  assert.deepEqual(input[4], { token: 'preview-' + (last ? 11 : 13), action: 'keep' })
   await snapshot('remove-busy')
   await rejectCommand()
   await snapshot('remove-error')

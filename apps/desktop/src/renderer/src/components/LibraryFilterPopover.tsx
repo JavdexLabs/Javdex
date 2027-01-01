@@ -10,7 +10,7 @@ import TagFilter from './TagFilter'
 import { FilterField } from './FilterPanelContent'
 import { UI_ICON } from './iconDefaults'
 import VideoResourceFilterFieldset from './VideoResourceFilterFieldset'
-import styles from './LibraryFilterPopover.module.css'
+import styles from './CatalogFilterColumns.module.css'
 
 export interface LibraryFilterState {
   censorship?: VideoQuery['censorship'] | 'all'

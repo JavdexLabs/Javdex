@@ -17,11 +17,11 @@
 }
 
 .panel {
-  width: clamp(330px, 32vw, 424px);
+  width: clamp(calc(var(--control-h-md) * 10), 32vw, 424px);
   box-sizing: border-box;
   flex: none;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden;
   padding: var(--form-field-gap);
   display: flex;
   flex-direction: column;
@@ -45,54 +45,166 @@
 
 .track {
   position: relative;
-  height: 16px;
+  flex: none;
+  height: var(--target-min);
   margin-inline: calc(var(--playback-thumb) / 2);
 }
 
 .segment,
 .point {
   position: absolute;
-  height: 4px;
+  display: grid;
+  place-items: center;
+  min-width: 6px;
   padding: 0;
-  min-width: 4px;
-  background: var(--text-accent);
-  border: none;
+  border: 0;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  opacity: 0.65;
+  background: transparent;
+  color: var(--text-accent);
+  opacity: 0.6;
+}
+
+.segment::before,
+.point::before,
+.point::after {
+  content: '';
+  border-radius: var(--radius-pill);
+  background: currentcolor;
+}
+
+.segment::before {
+  width: 100%;
+  height: var(--playback-track-h);
 }
 
 .point {
-  height: 14px;
-  min-width: 3px;
+  top: 0;
+  width: var(--playback-thumb);
+  height: 100%;
   transform: translateX(-50%);
+}
+
+.point::before {
+  width: 2px;
+  height: var(--playback-thumb);
+}
+
+.point::after {
+  position: absolute;
+  top: 4px;
+  width: 6px;
+  height: 6px;
 }
 
 .segment:is([aria-current], :hover, :focus-visible),
 .point:is([aria-current], :hover, :focus-visible) {
   opacity: 1;
-  box-shadow: 0 0 0 1px var(--border-accent);
-  background: var(--text-primary);
   z-index: 1;
 }
 
-.panelHeader {
+.segment[aria-current]::before,
+.point[aria-current]::after {
+  box-shadow: 0 0 0 1px currentcolor;
+}
+
+.segment:is(:hover, :focus-visible),
+.point:is(:hover, :focus-visible) {
+  color: var(--text-primary);
+}
+
+.editorHeader {
+  display: flex;
+  flex: none;
+  padding-block: 4px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--form-label-gap);
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+@media (height <= 680px) {
+  .panel {
+    --form-field-gap: var(--form-label-gap);
+  }
+
+  .editorHeader {
+    padding-block: 0;
+  }
+}
+
+.editorHeader > span {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-accent);
+  overflow-wrap: anywhere;
+}
+
+.panelHeader,
+.tools,
+.discHead {
   display: flex;
   align-items: center;
+  gap: var(--form-label-gap);
+}
+
+.panelHeader {
   justify-content: space-between;
+}
+
+.tools {
+  gap: 4px;
+  color: var(--text-secondary);
+}
+
+.tools > button:hover {
+  color: var(--text-primary);
+  background: var(--surface-control-hover);
 }
 
 .scroll {
   min-height: 0;
   overflow-y: auto;
+  margin-inline-end: calc(-1 * var(--form-label-gap));
+  padding-inline-end: var(--focus-ring-space);
   scrollbar-gutter: stable;
+  overscroll-behavior: contain;
 }
 
 .disc {
   display: grid;
-  gap: var(--form-label-gap);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
   padding-block: var(--form-label-gap);
+  color: var(--text-secondary);
   font-size: 12px;
+}
+
+.disc:first-child {
+  padding-top: 0;
+}
+
+.disc + .disc {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.discHead {
+  min-height: var(--target-min);
+  padding-inline: var(--form-label-gap);
+  font-variant-numeric: tabular-nums;
+}
+
+.activeDisc {
+  color: var(--text-accent);
+}
+
+.discCount {
+  margin-inline-start: auto;
+}
+
+.empty {
+  font-size: 13px;
   color: var(--text-secondary);
 }
 
@@ -113,33 +225,84 @@
   border-radius: var(--radius-md);
 }
 
-.choices {
+.choices,
+.markerInfo {
   display: flex;
   flex-direction: column;
   gap: var(--form-label-gap);
+}
+
+.markerInfo {
+  font-size: 14px;
+}
+
+.choice[data-ui='button'] {
+  justify-content: flex-start;
+  text-align: start;
+  gap: var(--form-field-gap);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.choiceTime {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-accent);
 }
 
 .handles {
   position: absolute;
   inset-inline: calc(var(--playback-thumb) / 2);
   bottom: 0;
-  height: var(--control-h-sm);
+  height: var(--target-min);
   pointer-events: none;
+}
+
+.handleZone {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
 }
 
 .handle {
   position: absolute;
-  width: var(--playback-thumb);
-  height: var(--control-h-sm);
+  display: grid;
+  place-items: center;
+  width: var(--target-min);
+  height: 100%;
   transform: translateX(-50%);
   cursor: ew-resize;
   pointer-events: auto;
   touch-action: none;
   padding: 0;
-  background: var(--text-accent);
-  border: 1px solid var(--surface-panel);
+  background: transparent;
+  border: none;
   border-radius: var(--radius-sm);
-  z-index: 2;
+}
+
+.handle::before,
+.handle::after {
+  content: '';
+  border-radius: var(--radius-pill);
+}
+
+.handle::before {
+  width: 8px;
+  height: calc(100% - 2px);
+  border: 1px solid var(--surface-panel);
+  background: var(--text-accent);
+}
+
+.handle::after {
+  position: absolute;
+  height: 10px;
+  width: 2px;
+  background: var(--surface-panel);
+}
+
+.handle:is(:hover, :focus-visible, :active)::before {
+  background: var(--text-primary);
 }
 
 .clip {

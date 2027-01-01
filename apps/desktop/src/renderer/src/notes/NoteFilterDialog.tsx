@@ -6,7 +6,11 @@ import { api } from '../api'
 import { useDebounce } from '../hooks/useDebounce'
 import { LIST_PARAM as P } from '../listView/listQueryParams'
 import CatalogFilterDialog from '../components/CatalogFilterDialog'
-import { FilterField, FilterFields } from '../components/FilterPanelContent'
+import { FilterField } from '../components/FilterPanelContent'
+import { NotebookPen, Tags } from 'lucide-react'
+import { UI_ICON } from '../components/iconDefaults'
+import layout from '../components/CatalogFilterDialog.module.css'
+import columns from '../components/CatalogFilterColumns.module.css'
 import TextInput from '../components/TextInput'
 import Button from '../components/Button'
 import SelectControl from '../components/SelectControl'
@@ -68,9 +72,10 @@ export default function NoteFilterDialog({ params, setFilter, libraries, anchorR
     </label>
   }
   return <CatalogFilterDialog title="筛选笔记" unit="条笔记" onClose={close} onReset={reset} anchorRef={anchorRef} total={total}>
-    <div className={styles.filters}>
-      <div>
-        <FilterFields>
+    <div className={columns.columns}>
+      <section className={columns.criteria} aria-label="笔记条件">
+        <div className={layout.heading}><h3><NotebookPen {...UI_ICON} />笔记信息</h3></div>
+        <div className={columns.fields}>
           {select(P.noteKind, '笔记类型', noteKinds)}
           {!detached && select(P.status, '资源状态', noteStatuses)}
           {select(P.noteFavorite, '收藏', { yes: '已收藏', no: '未收藏' })}
@@ -78,22 +83,26 @@ export default function NoteFilterDialog({ params, setFilter, libraries, anchorR
           {[[P.noteFrom, '创建起日'], [P.noteUntil, '创建止日']].map(([key, label]) =>
             <FilterField key={key} label={label}><TextInput variant="filter" type="date" value={params.get(key) ?? ''}
               aria-label={label} onChange={e => setFilter(key, e.target.value || null)} /></FilterField>)}
-        </FilterFields>
+        </div>
         {!detached && <>
-        <h4>影片{params.get(P.noteVideo) && ' #' + params.get(P.noteVideo)}</h4>
-        <FilmPicker choose={film => setFilter(P.noteVideo, String(film.id))} />
-        <h4>媒体库</h4>
-        <div className={styles.options}>{libraries.map(lib => option(P.noteLibraries, String(lib.id), lib.name))}</div>
+          <div className={layout.caption}>影片{params.get(P.noteVideo) && ' #' + params.get(P.noteVideo)}</div>
+          <FilmPicker choose={film => setFilter(P.noteVideo, String(film.id))} />
+          <div className={layout.caption}>媒体库</div>
+          <div className={styles.options}>{libraries.map(lib => option(P.noteLibraries, String(lib.id), lib.name))}</div>
         </>}
-      </div>
-      <div>
-        <h4>笔记标签 · 同时包含</h4>
+      </section>
+      <section className={columns.tags} aria-label="笔记标签">
+        <div className={layout.heading}>
+          <h3><Tags {...UI_ICON} />笔记标签</h3>
+          <span>同时包含所选标签</span>
+        </div>
         <TextInput variant="filter" placeholder="搜索标签" aria-label="搜索标签" value={tag} onChange={e => setTag(e.target.value)} />
-        <div className={styles.options}>
+        <div className={styles.tagOptions}>
           {tags.data?.items.map(t => option(P.tags, t.name, t.name + ' · ' + t.noteCount, '标签 ' + t.name))}
+          {tags.data && !tags.data.items.length && <span>暂无匹配的标签</span>}
           {tags.error && <span role="alert">{tags.error.message}</span>}
         </div>
-      </div>
+      </section>
     </div>
   </CatalogFilterDialog>
 }

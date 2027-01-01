@@ -15,9 +15,10 @@ export default function MarkerChoices({ items, select }: { items: VideoNote[]; s
   return <div className={styles.choices}>
     {items.length > 8 && <TextInput aria-label="查找重叠笔记" placeholder={`在 ${items.length} 条笔记中查找…`}
       value={text} onChange={event => { setText(event.target.value); move(0) }} />}
-    {filtered.slice(offset, offset + notePageSize).map(item => <Button key={item.id}
+    {filtered.slice(offset, offset + notePageSize).map(item => <Button key={item.id} className={styles.choice}
       aria-label={'选择 ' + (item.title || noteTimes(item))} onClick={() => select(item)}>
-      {noteTimes(item)} · {item.title || item.tags.join(' · ') || item.body.slice(0, 48) || '标记'}
+      <span className={styles.choiceTime}>{noteTimes(item)}</span>
+      <span>{item.title || item.tags.join(' · ') || item.body.slice(0, 48) || '标记'}</span>
     </Button>)}
     {!filtered.length && <small>没有匹配的笔记</small>}
     <NotePager total={filtered.length} offset={offset} move={move} />

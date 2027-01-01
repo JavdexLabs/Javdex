@@ -2398,7 +2398,7 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       continue
     }
     await page.getByPlaceholder(/搜索番号/).waitFor()
-    await page.getByText(name === 'home' ? '媒体库还没有影片' : '输入番号、标题或演员名称开始搜索。', { exact: true }).waitFor()
+    await page.getByText(name === 'home' ? '媒体库还没有影片' : '输入番号、标题、演员名称或笔记关键词开始搜索。', { exact: true }).waitFor()
     if (name === 'home') await page.getByRole('button', { name: '前往媒体库设置', exact: true }).waitFor()
     const metrics = await page.locator('[data-scroll-viewport]').evaluate(el => {
       const style = getComputedStyle(el), rect = el.getBoundingClientRect()

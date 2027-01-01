@@ -84,7 +84,7 @@ try {
     s.phase === 'paused' && !s.seeking && Math.abs(s.position - at) < 0.2, 'paused at ' + at)
   if (process.argv.includes('--trace')) await page.context().tracing.start({ screenshots: true, snapshots: true })
   const win = await app.browserWindow(page)
-  if (cpu) await win.evaluate(window => window.setSize(1000, 700))
+  if (cpu) await win.evaluate((window, height) => window.setSize(1000, height), remote ? 640 : 700)
   const opened = await page.evaluate(t => window.api.playback.open(t), second)
   assert.ok(opened.ok, opened.error)
   await waitForState(page, s => s?.phase === 'playing' && s.target.resourceId === second.resourceId && s.position > 0.1, 'CD2')
@@ -100,6 +100,7 @@ try {
   await waitForState(page, s => s?.phase === 'paused' && s.paused, 'pause before editing')
   // Exercise Chromium's composition lifecycle without depending on the host's input method.
   await field('笔记标题').focus()
+  const titleTop = (await field('笔记标题').boundingBox()).y
   const ime = await page.context().newCDPSession(page)
   try {
     await ime.send('Input.imeSetComposition', { text: 'zhantai', selectionStart: 7, selectionEnd: 7 })
@@ -111,6 +112,15 @@ try {
   assert.equal(await field('笔记正文').inputValue(), 'nio')
   await field('笔记正文').fill('**色彩** 随列车进站渐变。')
   await shot('editor')
+  const saveVisible = () => button('保存笔记').evaluate(el => {
+    const { left, right, top, bottom } = el.getBoundingClientRect()
+    return [top + 3, bottom - 3].every(y => el.contains(document.elementFromPoint((left + right) / 2, y)))
+  })
+  assert.ok(await saveVisible(), 'saving a note remains in view while editing the body')
+  assert.equal((await field('笔记标题').boundingBox()).y, titleTop, 'draft status does not move the fields')
+  await button('预览').click()
+  assert.ok(await saveVisible(), 'saving a note remains in view while previewing')
+  await button('编辑').click()
   await button('保存笔记').click()
   await waitForState(page, s => s?.phase === 'playing', 'resume after saving')
   const saved = await list()
@@ -158,12 +168,30 @@ try {
   await field('笔记标题').fill('窗外夜景')
   await pausedAt(second, 7)
   const startHandle = button('拖动起点')
+  const originalEnd = await field('终点').inputValue()
+  const originalStart = await field('起点').inputValue()
+  await field('起点').fill('00:12')
+  await field('终点').fill('00:12.050')
+  for (const [bound, direction] of [['起点', -1], ['终点', 1]]) {
+    const handle = button('拖动' + bound)
+    await waitForValue(() => handle.evaluate((el, side) => {
+      const { x, width, y, height } = el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(x + width / 2 + side * 3, y + height / 2))
+    }, direction), Boolean, 'both edges of a short selection remain reachable', 1200)
+  }
+  await field('终点').fill(originalEnd)
+  await field('起点').fill(originalStart)
+  await waitForValue(() => startHandle.getAttribute('title'), title => title === originalStart, 'restore the selection')
   const thumb = await startHandle.boundingBox()
+  assert.ok(thumb && thumb.width >= 24 && thumb.height >= 24, 'the trim handle has a usable pointer target')
   await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2)
   await page.mouse.down()
   await page.mouse.move(box.x + box.width * 0.5, height, { steps: 8 })
   await page.mouse.up()
   await shot('handles')
+  const selectedRange = await page.getByRole('img', { name: '笔记选区' }).boundingBox()
+  assert.ok(selectedRange && Math.abs(selectedRange.width - box.width * 0.2) < 10,
+    'the selected range follows corrections to the start handle')
   await button('保存笔记').click()
   const { items: [dragged] } = await waitForValue(() => list({ search: '窗外夜景' }), r => r.total === 1, 'drag')
   assert.ok(Math.abs(dragged.startMs - 15000) < 100, 'drag start ' + dragged.startMs)
@@ -182,6 +210,10 @@ try {
   await waitForValue(() => track.locator('[aria-current=time]').count(), count => count === 2, 'highlight both tracks')
   await waitForValue(() => page.locator('article[aria-current=time]').count(), count => count === 2, 'highlight both rows')
   await shot('panel')
+  const markerBox = await track.boundingBox()
+  const seekBox = await slider.boundingBox()
+  assert.ok(markerBox && seekBox && markerBox.y + markerBox.height <= seekBox.y + 0.5 && seekBox.height >= 24,
+    'the marker track leaves a separate seek target')
   const marks = track.getByRole('button')
   const focusedMark = () => marks.evaluateAll(nodes => nodes.findIndex(node => node === document.activeElement))
   await marks.first().focus()
@@ -196,7 +228,11 @@ try {
   await page.keyboard.press('Home')
   assert.equal(await focusedMark(), 0)
   await pausedAt(second, 5.5)
-  const pointLink = page.getByRole('article').filter({ hasText: '站台转场' }).getByRole('button', { name: '从起点播放' })
+  const pointRow = page.getByRole('article').filter({ hasText: '站台转场' })
+  const paragraph = await pointRow.locator('p').boundingBox()
+  assert.ok(paragraph && paragraph.width > 0.8 * (await pointRow.boundingBox()).width,
+    'side panel comments use the width below the action buttons')
+  const pointLink = pointRow.getByRole('button', { name: '从起点播放' })
   const timeLines = await pointLink.evaluate(el => {
     const range = document.createRange()
     const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
@@ -219,8 +255,13 @@ try {
     assert.ok(video && video.width > width * 0.9, 'narrow windows overlay the notes panel')
   }
   await track.getByRole('button', { name: /构图/ }).click({ button: 'right' })
+  await shot('overlap')
+  const chooser = page.getByRole('dialog', { name: '选择笔记', exact: true })
+  assert.ok((await chooser.boundingBox()).height < 300, 'a short list of overlapping notes uses a compact dialog')
   await button('选择 声音').click()
   const popup = page.getByRole('dialog', { name: '片段笔记', exact: true })
+  await shot('marker')
+  assert.ok((await popup.boundingBox()).height < 300, 'one note does not reserve space for a long picker')
   await popup.getByRole('button', { name: '仅播放此段' }).click()
   const clipEnd = await waitForState(page, s => s?.clip?.ended && s.phase === 'paused' && !s.seeking, 'pause at end')
   assert.equal(clipEnd.position, 7)
@@ -299,6 +340,11 @@ try {
   await page.locator('nav').getByText('笔记', { exact: true }).click()
   await page.getByText('拍摄手记', { exact: true }).waitFor()
   await shot('center')
+  const firstNote = page.getByRole('article').filter({ hasText: '远景' })
+  const check = await firstNote.getByRole('checkbox').boundingBox()
+  const film = await firstNote.getByRole('button', { name: /PLAYBACK-3/ }).boundingBox()
+  assert.ok(check && film && Math.abs(check.y + check.height / 2 - film.y - film.height / 2) < 2,
+    'selection and the film link share a centerline')
   const sortAt = await button('笔记排序').boundingBox()
   const viewsAt = await button('紧凑列表').boundingBox()
   assert.ok(sortAt && viewsAt && Math.abs(sortAt.y - viewsAt.y) < 5,
@@ -325,6 +371,9 @@ try {
   const once = await interval.getByRole('button', { name: '仅播放此段' }).boundingBox()
   const repeat = await interval.getByRole('button', { name: '循环播放' }).boundingBox()
   assert.ok(once && repeat && Math.abs(once.y - repeat.y) < 1, 'related playback controls stay together')
+  const gridJump = await interval.getByRole('button', { name: '从起点播放' }).boundingBox()
+  assert.ok(gridJump && Math.abs(once.y + once.height / 2 - gridJump.y - gridJump.height / 2) < 2,
+    'the interval and playback controls stay on the same grid line')
   await field('搜索笔记').fill('站台')
   await waitForValue(() => page.locator('article').count(), count => count === 1, 'find point')
   const originUrl = page.url()
@@ -345,6 +394,7 @@ try {
   assert.equal(await field('起点').inputValue(), '00:23.125')
   assert.equal(await field('笔记正文').inputValue(), '从影片详情选定第二盘')
   await shot('detail-draft')
+  assert.ok(await saveVisible(), 'saving a restored draft stays in view')
   if (other) {
     const visible = await other.evaluate(async () => (await window.api.notes.list({ search: '银幕余晖' })).total)
     assert.equal(visible, 0, 'the second desktop cannot read an unpublished draft')
@@ -358,6 +408,7 @@ try {
   const detailRow = page.getByRole('article').filter({ hasText: '银幕余晖' })
   await detailRow.getByRole('button', { name: '编辑笔记' }).click()
   await field('笔记正文').fill('我的独立补充')
+  const bodyWidth = (await field('笔记正文').boundingBox()).width
   const edit = page.getByRole('dialog', { name: '编辑片段笔记' })
   const writer = other ?? page
   await writer.evaluate(([catalog, version]) => window.api.notes.update(catalog, version, { body: '另一台电脑的修改' }),
@@ -367,6 +418,11 @@ try {
   await edit.getByText('另一台电脑的修改', { exact: true }).waitFor()
   assert.equal(await field('笔记正文').inputValue(), '我的独立补充')
   await shot('conflict')
+  assert.equal((await field('笔记正文').boundingBox()).width, bodyWidth, 'conflict feedback keeps the text column stable')
+  assert.ok(await edit.getByText('另一台电脑的修改', { exact: true }).evaluate(el => {
+    const { x, y, width, height } = el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+  }), 'viewing the latest edit reveals its content')
   await button('另存为新笔记').click()
   await waitForValue(() => list({ search: '银幕余晖' }), r => r.total === 2, 'save a conflict as another note')
   console.log(mode, 'conflicting desktop edit, view latest and save a separate copy passed')
@@ -462,6 +518,10 @@ try {
   await waitForValue(() => option.isChecked(), Boolean, 'tag selection')
   await tabTo(button('查看结果'))
   await shot('filter')
+  assert.ok(await button('查看结果').evaluate(el => {
+    const { x, y, width, height } = el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+  }), 'the last file transfer notice must not obstruct filter results')
   await page.keyboard.press('Enter')
   await waitForValue(() => focused(button('筛选')), Boolean, 'return focus after filtering')
   await waitForValue(() => page.locator('article').count(), count => count === 1, 'single result for tag')

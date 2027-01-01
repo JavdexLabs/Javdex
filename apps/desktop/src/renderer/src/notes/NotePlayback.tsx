@@ -23,28 +23,37 @@ export function usePlayNotes() {
   }
 }
 
-export default function NotePlayback({ catalogId, note, close, discContext }: {
+export default function NotePlayback({ catalogId, note, close, discContext, grid }: {
+  grid?: boolean
   discContext?: boolean
   catalogId: string; note: VideoNote; close?(): void
 }) {
   const play = usePlayNotes()
-  const source = [note.versionLabel, note.partNumber && 'CD' + note.partNumber].filter(Boolean).join(' · ')
+  const disc = note.partNumber ? 'CD' + note.partNumber : ''
+  const source = [note.versionLabel, disc].filter(Boolean).join(' · ')
   const label = [source, noteTimes(note)].filter(Boolean).join(' · ')
+  const version = !discContext && source && <span className={styles.source} title={source}>
+    {note.versionLabel && <span className={styles.film}>{note.versionLabel}</span>}
+    {disc && <span>{note.versionLabel && ' · '}{disc}</span>}
+  </span>
   const caption = <span className={styles.time}>
-    {!discContext && source && <span className={styles.film}>{source} · </span>}
+    {!grid && version}
     <span>{noteTimes(note)}</span>
   </span>
-  if (note.status !== 'available' || note.deletedAt) return caption
+  if (note.status !== 'available' || note.deletedAt) return <>{grid && version}{caption}</>
   async function start(mode: 'jump' | 'once' | 'loop') {
     if (await play({ catalogId, mode, notes: [noteVersion(note)] })) close?.()
   }
-  return <div className={styles.play}>
-    <Button className={styles.link} size="sm" variant="ghost" aria-label="从起点播放" title={'从起点播放 · ' + label} onClick={() => start('jump')}>
-      <Play size={13} aria-hidden />{caption}
-    </Button>
-    {note.endMs !== null && <span className={styles.modes}>
-      <IconButton label="仅播放此段" size="sm" icon={<SquarePlay size={15} />} onClick={() => start('once')} />
-      <IconButton label="循环播放" size="sm" icon={<Repeat size={15} />} onClick={() => start('loop')} />
-    </span>}
-  </div>
+  return <>
+    {grid && version}
+    <div className={styles.play}>
+      <Button className={styles.link} size="sm" variant="ghost" aria-label="从起点播放" title={'从起点播放 · ' + label} onClick={() => start('jump')}>
+        <Play className={styles.playIcon} size={13} aria-hidden />{caption}
+      </Button>
+      {note.endMs !== null && <span className={styles.modes}>
+        <IconButton label="仅播放此段" icon={<SquarePlay size={14} />} onClick={() => start('once')} />
+        <IconButton label="循环播放" icon={<Repeat size={14} />} onClick={() => start('loop')} />
+      </span>}
+    </div>
+  </>
 }

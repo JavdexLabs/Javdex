@@ -20,6 +20,23 @@ function Actions() {
 const button = (label: string) => renderer!.root.findAllByType('button').find(node => renderedText(node) === label)!
 afterEach(() => { act(() => renderer?.unmount()); renderer = undefined })
 
+test('dismissing a completed operation preserves errors and unrelated notices', () => {
+  function Transfer() {
+    const toast = useToast()
+    return <button onClick={() => {
+      toast.show('文件已保存', 'success', 'file')
+      toast.show('已收藏', 'success', 'favorite')
+      toast.show(error, 'error', 'network')
+      toast.dismissSuccess('file')
+      toast.dismissSuccess('network')
+    }}>完成</button>
+  }
+  act(() => { renderer = TestRenderer.create(<ToastProvider><Transfer /></ToastProvider>) })
+  act(() => button('完成').props.onClick())
+  const text = renderedText(renderer!.root)
+  assert.ok(!text.includes('文件已保存') && text.includes('已收藏') && text.includes(error))
+})
+
 test('errors persist and deduplicate while successes expire, full errors can be copied and dismissed', async context => {
   context.mock.timers.enable({ apis: ['setTimeout'] })
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async (value: string) => { copied = value } } } })

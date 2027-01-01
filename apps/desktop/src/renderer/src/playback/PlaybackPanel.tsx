@@ -381,6 +381,7 @@ export default function PlaybackPanel(): JSX.Element | null {
   </SelectControl>
   const volume = volumeDraft ?? state.volume
   const clip = state.clip
+  const displayedRange = notes.selection ?? clip
   const clampSeek = (value: number) => clip ? Math.max(clip.startMs / 1000, Math.min(value, clip.endMs / 1000)) : value
   const position = clampSeek(seekDraft ?? state.position ?? 0)
   const playbackTitle = (videoTitle?.sessionId === state.sessionId && videoTitle.label) || state.title
@@ -572,15 +573,16 @@ export default function PlaybackPanel(): JSX.Element | null {
       {state.phase !== 'error' && <div ref={toolbar} className={styles.controls} hidden={!chromeShown && !rendererFullscreen}
         data-chrome-visible={chromeShown} aria-hidden={rendererFullscreen && !chromeShown || undefined} data-playback-overlay-surface={rendererFullscreen || undefined}>
         {!docked && state.clip && <ClipControls clip={state.clip} control={transport} />}
-        <div className={styles.progress}>
+        <div className={styles.progress} data-markers={!!notes.track || undefined}>
           <span className={styles.currentTime}>{playbackTime(seekDraft ?? state.position)}</span>
           <div className={styles.timeline}>
           {notes.track}
           {notes.handles}
-          {clip && !!state.duration && <div className={styles.clipBounds}>
-            <span className={styles.clipRange} aria-label="当前片段区间" title={noteTimes(clip)}
-              style={{ left: 100 * clip.startMs / 1000 / state.duration + '%',
-                width: 100 * (clip.endMs - clip.startMs) / 1000 / state.duration + '%' }} />
+          {displayedRange && !!state.duration && <div className={styles.clipBounds}>
+            <span className={styles.clipRange} role="img" aria-label={notes.selection ? '笔记选区' : '当前片段区间'}
+              title={noteTimes(displayedRange)}
+              style={{ left: Math.min(100, 100 * displayedRange.startMs / 1000 / state.duration) + '%',
+                right: Math.max(0, 100 - 100 * displayedRange.endMs / 1000 / state.duration) + '%' }} />
           </div>}
           <input ref={seekRange} className={styles.range} aria-label="播放进度" type="range" min={0} max={state.duration || 1} step={clip ? 0.001 : 0.1} disabled={seekDisabled || !state.duration}
             style={rangeFill(position, state.duration || 1)} value={position} onChange={event => { if (notes.dragging) return; seekDraftRef.current = clampSeek(Number(event.target.value)); setSeekDraft(seekDraftRef.current) }}

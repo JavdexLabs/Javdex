@@ -45,7 +45,10 @@ export default function ShiftNotes({ catalogId, resourceId, close }: {
     </AppFormField>
     {preview && <>
       {!preview.durationMs && <p>片长未知，无法检查是否超过片尾。</p>}
-      <p>{valid} 条可以调整，{preview.items.length - valid} 条越界</p>
+      <div className={styles.shiftSummary}>{valid} 条可以调整，{preview.items.length - valid} 条越界</div>
+      <div className={styles.shift} data-heading>
+        <span>原时间</span><span /><span>调整后</span>
+      </div>
       {preview.items.map(row => <div key={row.id} className={styles.shift}>
         <span>{noteTimes(row)}</span><span>→</span>
         <span>{noteTimes({ startMs: row.nextStartMs, endMs: row.nextEndMs })}</span>

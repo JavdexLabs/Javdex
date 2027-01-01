@@ -51,6 +51,10 @@ export default function DetailOperationsFixture({ variant }) {
     splitResource: async (...input) => deferredCommand('split', input),
     removeResource: async (...input) => deferredCommand('remove', input)
   })
+  window.api.notes = {
+    list: async () => ({ items: [], total: 0 }),
+    previewRemoval: async ({ resourceId }) => ({ count: last ? 0 : 2, token: 'preview-' + resourceId })
+  }
   const fileMissing = async () => ({ ok: false, fileMissing: true })
   window.api.player = { play: fileMissing, openResource: fileMissing, revealResource: fileMissing }
   window.api.playback = { ...window.api.playback, open: fileMissing, onQualityChanged: () => () => {} }

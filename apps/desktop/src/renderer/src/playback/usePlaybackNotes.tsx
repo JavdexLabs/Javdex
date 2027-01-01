@@ -192,7 +192,15 @@ export function usePlaybackNotes(state: PlaybackSnapshot | null, seekRange: Reac
       refresh()
     } catch (cause) { toast.show((cause as Error).message, 'error') }
   }
+  const selectedMarker = choices.length === 1 ? choices[0] : undefined
+  const editingDisc = visible && editing && editing.mark.sessionId === state.sessionId && editing.mark.resourceId === state.target.resourceId
+  const selection = visible && drag
+    ? { startMs: Math.min(drag.mark.startMs, drag.endMs), endMs: Math.max(drag.mark.startMs, drag.endMs) }
+    : editingDisc && bounds?.startMs != null && bounds.endMs != null && bounds.endMs > bounds.startMs
+      ? { startMs: bounds.startMs, endMs: bounds.endMs }
+      : undefined
   return {
+    selection,
     dialog: visible && deleting ? <Modal title="删除笔记" danger confirmText="移入回收站"
       onCancel={() => setDeleting(undefined)} onConfirm={async () => {
         await api.notes.trash(catalogId, noteVersion(deleting))
@@ -200,19 +208,21 @@ export function usePlaybackNotes(state: PlaybackSnapshot | null, seekRange: Reac
         setDeleting(undefined)
       }}>
       「{deleting.title || noteTimes(deleting)}」将移入共享回收站，30 天内可以恢复。
-    </Modal> : visible && choices.length > 0 && <Modal title={choices.length > 1 ? '选择笔记' : '片段笔记'}
-      onCancel={() => setChoices([])} size="sm" layout="picker" hideActions showClose>
-      {choices.length > 1 ? <MarkerChoices items={choices} select={item => chooseMarker([item], contextMenu)} /> : <>
-        <p>{choices[0].title || '位置标记'}</p>
-        <NotePlayback note={choices[0]} catalogId={catalogId} close={() => setChoices([])} />
-        {choices[0].status !== 'available' && <p>{choices[0].status === 'review' ? '位置待确认' : '来源不可用'}</p>}
-        <Button onClick={() => edit(choices[0])}>编辑笔记</Button>
-        <Button variant="ghost" onClick={() => { setDeleting(choices[0]); setChoices([]) }}>删除笔记</Button>
-      </>}
+    </Modal> : visible && choices.length > 0 && <Modal title={selectedMarker ? '片段笔记' : '选择笔记'}
+      onCancel={() => setChoices([])} size="sm" layout={choices.length > 8 ? 'picker' : 'content'}
+      showClose hideActions={!selectedMarker} actions={selectedMarker && <>
+        <Button variant="dangerGhost" onClick={() => { setDeleting(selectedMarker); setChoices([]) }}>删除笔记</Button>
+        <Button onClick={() => edit(selectedMarker)}>编辑笔记</Button>
+      </>}>
+      {selectedMarker ? <div className={styles.markerInfo}>
+        <strong>{selectedMarker.title || '位置标记'}</strong>
+        <NotePlayback note={selectedMarker} catalogId={catalogId} close={() => setChoices([])} />
+        {selectedMarker.status !== 'available' && <span>{selectedMarker.status === 'review' ? '位置待确认' : '来源不可用'}</span>}
+      </div> : <MarkerChoices items={choices} select={item => chooseMarker([item], contextMenu)} />}
     </Modal>,
     summary: hits && hits.length > 0 && <Summary key={hits.map(note => note.id).join()}
       label={hits.slice(0, 3).map(note => [note.title || formatNoteTime(note.startMs!), ...note.tags.map(tag => '#' + tag)].join(' ')).join(' · ')} />,
-    handles: visible && !busy && editing && bounds && !!state.duration && editing.mark.resourceId === state.target.resourceId &&
+    handles: editingDisc && !busy && bounds && !!state?.duration &&
       <MarkerHandles bounds={bounds} duration={state.duration} range={seekRange} />,
     track: visible && showTrack && !!state.duration && !!markers.data?.length &&
       <PlaybackMarkers onChoose={chooseMarker} items={markers.data} duration={state.duration} positionMs={Math.round((state.position ?? -1) * 1000)} />,
@@ -262,25 +272,28 @@ export function usePlaybackNotes(state: PlaybackSnapshot | null, seekRange: Reac
         resources={resources ?? []} close={() => setPanel(false)} />
       : visible && editing && editing.mark.sessionId === state.sessionId &&
       <aside className={styles.panel} aria-label="笔记编辑">
-        <strong>编辑笔记 · {description(editing.mark)}</strong>
+        <div className={styles.editorHeader}>
+          <strong>编辑笔记</strong>
+          <span>{[editing.mark.part && 'CD' + editing.mark.part, bounds?.startMs != null && noteTimes(bounds)]
+            .filter(Boolean).join(' · ')}</span>
+        </div>
         <VideoNoteEditor onBusyChange={pending => setSaving(current => pending ? editing : current === editing ? undefined : current)}
           onBounds={setBounds} catalogId={catalogId} videoId={editing.mark.videoId} note={editing.note}
-          positionMs={state.position == null || state.seeking ? undefined : Math.round(state.position * 1000)}
+          positionMs={state.position == null || state.seeking ? null : Math.round(state.position * 1000)}
           resourceId={editing.range ? editing.mark.resourceId : undefined} initialRange={editing.range}
           onCancel={finish} onSaved={() => { refresh(); finish() }} />
       </aside>,
     actions: visible && <><IconButton label="快速标记" title="快速标记 (N)" icon={<BookmarkPlus size={18} />}
       size="control" disabled={!enabled} onClick={quick} />
-      <IconButton label="设置起点" title="设置起点 (I)" icon={<PanelLeftOpen size={16} />} size="control"
+      <IconButton label="设置起点" tone={begin ? 'accent' : 'default'} title="设置起点 (I)" icon={<PanelLeftOpen size={16} />} size="control"
         aria-pressed={!!begin} disabled={!enabled} onClick={start} />
       <IconButton label="设置终点" title="设置终点 (O)" icon={<PanelRightOpen size={16} />} size="control"
         disabled={!enabled || !begin} onClick={() => complete()} />
-      <IconButton label="笔记面板" disabled={busy} size="control" icon={<NotebookPen size={17} />} aria-pressed={panel || !!editing}
+      <IconButton label="笔记面板" disabled={busy} size="control" icon={<NotebookPen size={17} />}
+        tone={panel || editing ? 'accent' : 'default'} aria-pressed={panel || !!editing}
         onClick={() => editing ? finish() : setPanel(!panel)} />
     </>,
-    notice: visible && drag ? <div className={styles.notice}>
-      选段 {formatNoteTime(Math.min(drag.mark.startMs, drag.endMs))}–{formatNoteTime(Math.max(drag.mark.startMs, drag.endMs))}
-    </div> : visible && begin ? <div className={styles.notice} role="status">已设起点 {description(begin.mark)}</div>
+    notice: drag && selection ? <div className={styles.notice}>选段 {noteTimes(selection)}</div> : visible && begin ? <div className={styles.notice} role="status">已设起点 {description(begin.mark)}</div>
       : visible && saved && saved.mark.sessionId === state.sessionId && saved.mark.catalogId === catalogId &&
       <div className={styles.notice} role="status">
         已标记 {description(saved.mark)}

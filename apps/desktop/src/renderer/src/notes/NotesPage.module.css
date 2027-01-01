@@ -3,7 +3,7 @@
   min-height: 0;
   overflow: auto;
   scrollbar-gutter: stable;
-  padding: 0 var(--page-pad-x) var(--form-section-gap);
+  padding: var(--form-field-gap) var(--page-pad-x) var(--form-section-gap);
   color: var(--text-secondary);
   font-size: 13px;
 }
@@ -20,13 +20,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.filters {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 312px), 1fr));
-  gap: 20px;
-}
-
 .options,
+.tagOptions,
 .check {
   display: flex;
   align-items: center;
@@ -35,13 +30,26 @@
   font-size: 13px;
 }
 
-.options {
-  margin-block: 8px;
+.options,
+.tagOptions {
   flex-wrap: wrap;
-  gap: 10px 14px;
+  gap: var(--form-label-gap) var(--form-field-gap);
 }
 
-.check { cursor: pointer; }
+.tagOptions {
+  align-content: flex-start;
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
+  padding: var(--focus-ring-space);
+  margin: calc(-1 * var(--focus-ring-space));
+  font-variant-numeric: tabular-nums;
+}
+
+.check {
+  cursor: pointer;
+  min-height: var(--target-min);
+  overflow-wrap: anywhere;
+}
 
 .sort[data-variant] {
   width: auto;
@@ -56,4 +64,22 @@
   gap: 12px;
   color: var(--text-muted);
   font-size: 12px;
+}
+
+.noteTabs {
+  display: flex;
+  align-items: center;
+  gap: var(--form-field-gap);
+  font-variant-numeric: tabular-nums;
+}
+
+.write[data-ui='button'] {
+  gap: 4px;
+}
+
+.empty {
+  display: block;
+  color: var(--text-muted);
+  padding-block: var(--form-label-gap);
+  font-size: 13px;
 }

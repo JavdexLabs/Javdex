@@ -99,11 +99,59 @@ window.api = {
   },
   videos: { get: async () => ({ activeLibraryId: 1, resources: [{ id: 3, library_id: 1, video_id: 2, kind: 'local', display_name: 'Fixture' }] }) }
 }
-const [{ default: PlaybackPanel }, { ToastProvider }, { OverlayHistoryProvider }] = await Promise.all([
+if (query.has('films')) {
+  // Chromium doesn't implement Electron's local media protocol.
+  document.addEventListener('error', event => {
+    if (!event.target.src?.startsWith('media://covers/fixture.png')) return
+    event.stopPropagation()
+    event.target.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 60"><rect width="90" height="60" fill="#6598a5"/><circle cx="22" cy="18" r="11" fill="#efdfab"/><path d="M0 45L35 23L60 35L90 12V60H0" fill="#375a72"/></svg>')
+  }, true)
+  const rows = Array.from({ length: 10000 }, (_, i) => {
+    const videoId = i + 1
+    return { id: videoId, videoId, libraryId: 1, position: videoId, code: 'FILM-' + videoId,
+      title: ['夏日散步', '去海岸的列车 · 很长的名字'.repeat(5), '回声', '桥上的鸟', '等风来'][i % 5],
+      cover_path: 'covers/fixture.png', durationSeconds: 4752 + i, unavailable: i === 525 ? '指定版本失效' : null,
+      ...(i === 523 && { resourceId: 3, versionName: '剧场版' }) }
+  })
+  let queue = { catalogId: 'fixture', revision: 1, index: 523, total: rows.length, current: rows[523],
+    shuffle: false, repeat: 'off', ended: false, failures: [], blocked: false }
+  snapshot.target.videoId = 524
+  const observed = new Set()
+  window.queueCommands = []
+  window.api.filmQueue = {
+    state: async () => queue,
+    onChanged: fn => { observed.add(fn); return () => observed.delete(fn) },
+    command: async command => { window.queueCommands.push(command); return { ok: true } },
+    page: async ({ offset = 0, limit = 60, search, videoId }) => {
+      const matches = rows.filter(row => (!search || row.code.includes(search)) && (!videoId || row.id === videoId))
+      return { total: matches.length, items: matches.slice(offset, offset + limit), offset }
+    },
+    range: async ({ anchor, end }) => rows.slice(Math.min(anchor, end) - 1, Math.max(anchor, end)).map(row => row.id)
+  }
+  window.previewNext = () => {
+    queue = { ...queue, countdown: { target: rows[524], seconds: 5 } }
+    for (const callback of observed) callback(queue)
+    snapshot = { ...snapshot, phase: 'ended' }
+    revision++
+    for (const callback of listeners) callback(snapshot, revision)
+  }
+  window.api.notes = { list: async () => ({ items: [], total: 0 }) }
+  document.getElementById('root').style.cssText = 'display:flex; flex-direction:column; justify-content:end; height:100vh;'
+}
+const [{ default: PlaybackPanel }, { ToastProvider }, { OverlayHistoryProvider }, { DesktopSessionContext, useDesktopSession }] = await Promise.all([
   import('../../apps/desktop/src/renderer/src/playback/PlaybackPanel'),
   import('../../apps/desktop/src/renderer/src/components/Toast'),
-  import('../../apps/desktop/src/renderer/src/interaction/OverlayHistoryContext')
+  import('../../apps/desktop/src/renderer/src/interaction/OverlayHistoryContext'),
+  import('../../apps/desktop/src/renderer/src/desktop/DesktopSessionContext')
 ])
+function Fixture() {
+  const value = useDesktopSession()
+  if (!query.has('films')) return <PlaybackPanel />
+  return <DesktopSessionContext.Provider value={{ ...value, session: { ...value.session, catalogId: 'fixture' } }}>
+    <button type="button" style={{ alignSelf: 'start' }}>浏览资料库</button>
+    <PlaybackPanel />
+  </DesktopSessionContext.Provider>
+}
 createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><ToastProvider><OverlayHistoryProvider>
-  <PlaybackPanel />
+  <Fixture />
 </OverlayHistoryProvider></ToastProvider></MemoryRouter></QueryClientProvider>)

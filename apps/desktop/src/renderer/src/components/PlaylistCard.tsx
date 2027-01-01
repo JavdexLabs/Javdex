@@ -16,7 +16,7 @@ export function CompactPlaylistSkeleton(): JSX.Element {
 }
 
 export default function PlaylistCard({ item, active, onOpen, compact = false }: {
-  item: PlaylistBrowseItem & { local_kind?: 'recently_played' }
+  item: PlaylistBrowseItem & { local_kind?: 'recently_played' | 'now_playing' }
   active: boolean
   onOpen: () => void
   compact?: boolean
@@ -33,7 +33,7 @@ export default function PlaylistCard({ item, active, onOpen, compact = false }: 
       <PlaylistCover variant={compact ? 'shortcut' : 'card'} playlist={item} />
       <div className={styles.main}>
         <div className={styles.name}>{item.system_kind === 'favorites' ? '收藏' : item.name}</div>
-        <div className={styles.meta}>{item.video_count} 部影片{compact && item.local_kind === 'recently_played' ? ' · 仅此设备' : ''}</div>
+        <div className={styles.meta}>{item.video_count} 部影片{compact && item.local_kind ? ' · 仅此设备' : ''}</div>
         {!compact && item.description && <div className={styles.description}>{item.description}</div>}
       </div>
     </button>

@@ -17,7 +17,7 @@ import PlaybackVersionEditor from './PlaybackVersionEditor'
 import { formatVideoQuality } from './videoResourcePresentation'
 import { expectedVideoVersion } from '@shared/protocol/versions'
 import { useToast } from './Toast'
-import { Pin, Play, SquarePen } from 'lucide-react'
+import { ListStart, Pin, Play, SquarePen } from 'lucide-react'
 import DetailIconButton from './DetailIconButton'
 import { DetailSection, DetailSectionActions, DetailSectionHead, DetailSectionCount } from './DetailSection'
 import DetailSectionTitle from './DetailSectionTitle'
@@ -40,12 +40,14 @@ export default function PlaybackVersions({
   libraryId,
   onChange,
   onPlay,
+  onNext,
   onDefault
 }: {
   video: VideoDetail
   libraryId: number
   onChange: () => void
   onPlay: (id: number) => void
+  onNext?: (id: number) => void
   onDefault: (id: number) => void
 }) {
   const [editing, setEditing] = useState<(
@@ -203,6 +205,13 @@ export default function PlaybackVersions({
               </div>
             </div>
             <div className={meta.actions}>
+              {onNext && <DetailIconButton
+                className={meta.resourceAction}
+                icon={<ListStart {...UI_ICON} />}
+                label="下一部播放"
+                disabled={!!first.is_missing || (first.part_number ?? 1) !== 1}
+                onClick={() => onNext(first.id)}
+              />}
               {!isDefault && (
                 <DetailIconButton
                   className={meta.resourceAction}

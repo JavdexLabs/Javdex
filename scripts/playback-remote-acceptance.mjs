@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import electron from 'electron'
@@ -7,26 +8,31 @@ import { prepareMediaFixtures } from './playback-media-fixtures.mjs'
 import { checkBitmapSubtitlePixels, checkComplexSubtitlePixels, checkLocalSubtitlePicker, fullscreenSubtitleComposition } from './playback-subtitle-checks.mjs'
 import { dockPlayback, stopPlayback, openPlaybackSettings, closePlaybackSettings, selectPlaybackSetting } from './playback-settings-ui.mjs'
 import { startPlaybackRemoteServer } from './playback-remote-server.ts'
+import { checkRemoteQueue, queueMedia } from './playback-remote-queue.mjs'
 import { assertOrdinaryAcceptanceExit } from './playback-acceptance-cleanup.mjs'
 
-if (!['darwin', 'win32'].includes(process.platform)) throw new Error('This acceptance covers macOS and Windows desktops only')
+const queue = process.argv.includes('--queue')
+if (process.platform === 'linux' && !queue) throw new Error('Use --queue for the Linux remote desktop check')
+assert.ok(!queue || !process.argv.includes('--media-matrix'), 'Run the media matrix and the queue separately')
 assert.equal(process.versions.electron, undefined, 'the server must run on Node, not Electron')
 const serverEntry = path.join(root, 'out/server/index.js')
 const fixtures = process.argv.includes('--media-matrix') ? prepareMediaFixtures() : null
 const subtitlePicker = process.argv.includes('--system-subtitle-picker')
 assert.ok(!subtitlePicker || fixtures, '--system-subtitle-picker requires --media-matrix')
-const media = fixtures?.media ?? ['synthetic-h264.mp4', 'synthetic-subtitles.mkv'].map(file => path.join(output, file))
+const serverDirectory = createAcceptanceDirectory('server-')
+const mount = queue ? path.join(serverDirectory, 'synthetic') : output
+const media = queue ? queueMedia(mount) : fixtures?.media ?? ['synthetic-h264.mp4', 'synthetic-subtitles.mkv'].map(file => path.join(output, file))
 for (const file of [serverEntry, electron, ...media]) {
   if (!fs.existsSync(file)) throw new Error('Requires server:build, desktop:build, playback:native:build and the local playback acceptance fixtures')
 }
-const serverDirectory = createAcceptanceDirectory('server-')
 const desktopDirectory = createAcceptanceDirectory('remote-')
+const fixtureKey = randomBytes(32).toString('hex')
 seedAcceptanceCatalog(serverDirectory, media)
 const configFile = path.join(serverDirectory, 'server.json')
 fs.writeFileSync(configFile, JSON.stringify({
   listenHost: '127.0.0.1', port: 0, accessHosts: ['127.0.0.1'], dataDir: path.join(serverDirectory, 'data'),
   imagesDir: path.join(serverDirectory, 'images'), staticRoot: path.join(root, 'out/server/web'),
-  mediaMounts: { synthetic: output }, web: { username: 'acceptance' }
+  mediaMounts: { synthetic: mount }, web: { username: 'acceptance' }
 }), { mode: 0o600 })
 const statsFile = path.join(serverDirectory, 'traffic.json')
 const server = await startPlaybackRemoteServer(serverDirectory, serverEntry, configFile, statsFile)
@@ -40,7 +46,7 @@ try {
   fs.writeFileSync(path.join(desktopDirectory, 'this-computer.json'), JSON.stringify({
     mode: 'remote', remoteBaseUrl: baseUrl, playerPreference: 'builtin', resumePlayback: false
   }))
-  application = await launchAcceptance(desktopDirectory, 'remote-application.log')
+  application = await launchAcceptance(desktopDirectory, 'remote-application.log', [], fixtureKey)
   let page = await application.firstWindow()
   page.on('pageerror', error => errors.push(error.message))
   await page.waitForFunction(() => window.api?.desktop && window.api.playback)
@@ -51,7 +57,7 @@ try {
   assert.equal(claim.paired, true); assert.equal(claim.connectionRestartRequired, true)
   const pairingCleanup = await closeAcceptance(application)
   assertOrdinaryAcceptanceExit(pairingCleanup)
-  application = await launchAcceptance(desktopDirectory, 'remote-restarted-application.log')
+  application = await launchAcceptance(desktopDirectory, 'remote-restarted-application.log', [], fixtureKey)
   page = await application.firstWindow()
   page.on('pageerror', error => errors.push(error.message))
   await page.waitForFunction(() => window.api?.desktop && window.api.playback)
@@ -65,7 +71,8 @@ try {
   const playing = await until(state, value => value?.source === 'remote' && value.phase === 'playing' && value.position > 1,
     'remote original file did not start')
   if (process.platform === 'darwin') assert.equal(playing.info.hardwareDecoder, 'videotoolbox')
-  assert.equal(playing.info.audioOutput, process.platform === 'win32' ? 'wasapi' : 'coreaudio')
+  if (process.platform === 'linux') assert.match(playing.info.audioOutput, /pulse|pipewire|alsa/)
+  else assert.equal(playing.info.audioOutput, process.platform === 'win32' ? 'wasapi' : 'coreaudio')
   assert.equal(playing.recordingProgress, false)
   const nativeState = () => nativeEvidence(application)
   const nativeBefore = await nativeState()
@@ -214,6 +221,10 @@ try {
   } else {
     await stopPlayback(page)
     await until(state, value => value === null, 'remote stop')
+    if (queue) {
+      report.queue = await checkRemoteQueue(page, server, targets, traffic, errors)
+      console.log('Remote queue passed', report.queue)
+    }
     console.log(`${process.platform} partial remote application playback acceptance passed`)
   }
 } catch (error) {
@@ -234,5 +245,9 @@ try {
     }
   } finally {
     await server.stop()
+    if (queue) {
+      fs.rmSync(serverDirectory, { recursive: true, force: true })
+      fs.rmSync(desktopDirectory, { recursive: true, force: true })
+    }
   }
 }

@@ -14,7 +14,7 @@ const [{ default: PlaylistCard }, { default: PlaylistCover }, { default: Playlis
 applyTheme('graphite')
 const lists = [
   { id: 1, name: '我喜欢', description: '保存喜欢的影片', system_kind: 'favorites', cover_path: null, preview_cover_path: null, video_count: 0, contains_video: false },
-  { id: 2, name: '稍后观看', description: '留到下次观看', system_kind: 'watch_later', cover_path: null, preview_cover_path: null, video_count: 0, contains_video: false },
+  { id: -1, name: '正在播放', description: '仅此设备', local_kind: 'now_playing', cover_path: null, preview_cover_path: null, video_count: 0, contains_video: false },
   { id: 0, name: '最近播放', description: '仅此设备 · 按最近一次播放倒序', local_kind: 'recently_played', cover_path: null, preview_cover_path: null, video_count: 0, contains_video: false }
 ]
 function Fixture() {

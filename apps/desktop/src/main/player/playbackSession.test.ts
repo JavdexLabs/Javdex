@@ -1,5 +1,9 @@
 import type { VideoNote } from '@shared/videoNotes'
 import assert from 'node:assert/strict'
+import { FilmQueueStore } from './filmQueueStore'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
 import type { PlaybackControl, PlaybackSnapshot, PlaybackTarget } from '@shared/desktop/playback'
 import { createPlaybackSession } from './playbackSession'
@@ -1685,4 +1689,434 @@ test('a reference must explicitly exit a queue and cannot return to that queue o
   assert.ok(await f.session.playNotes({ ...command, exitQueue: true }))
   assert.equal(f.session.snapshot()!.clip?.canReturn, false)
   assert.equal(f.session.noteQueue(f.session.snapshot()!.sessionId), null)
+})
+
+function confirmVideo(f: ReturnType<typeof fixture>, position = 1) {
+  f.raw({ 'time-pos': position, pause: false, presentedFrames: 1, 'eof-reached': false })
+  f.session.tick()
+  f.raw({ 'time-pos': position + 0.1, presentedFrames: 2 })
+  f.session.tick()
+}
+
+const nextFilm = { libraryId: 1, videoId: 4, resourceId: 5 }
+
+test('the last successful film queue survives an opening, a failed decode and an early stop', async () => {
+  const f = fixture()
+  await f.session.open(target)
+  assert.equal(f.session.films.queue.entries.length, 0)
+  confirmVideo(f)
+  assert.deepEqual(f.session.films.queue.entries, [{ videoId: 2, libraryId: 1 }])
+  await f.session.open(nextFilm)
+  assert.equal(f.session.films.queue.current?.videoId, 2)
+  f.session.fail('不能解码')
+  assert.equal(f.session.films.queue.current?.videoId, 2)
+  await f.session.open(nextFilm)
+  f.session.stop()
+  assert.equal(f.session.films.queue.current?.videoId, 2)
+  await f.session.open(nextFilm, { explicitVersion: true })
+  confirmVideo(f)
+  assert.deepEqual(f.session.films.queue.entries, [nextFilm])
+  assert.equal(f.starts(), 2)
+})
+
+test('a second click on the playing resource can change scope without reloading, resetting progress or recording it twice', async () => {
+  const f = fixture()
+  await f.session.open(target)
+  confirmVideo(f, 49)
+  await f.session.open(target, { list: { entries: [nextFilm, target] } })
+  assert.deepEqual(f.session.films.queue.saveIds(), [4, 2])
+  assert.equal(f.session.films.queue.index, 1)
+  await f.session.open(target)
+  assert.deepEqual(f.session.films.queue.saveIds(), [2])
+  assert.equal(f.session.snapshot()?.position, 49.1)
+  assert.equal(f.loads.length, 1)
+  assert.equal(f.starts(), 1)
+})
+
+function naturalEnd(f: ReturnType<typeof fixture>) {
+  f.raw({ 'eof-reached': true, 'time-pos': 120 })
+  f.session.tick()
+}
+const settleSwitch = () => new Promise<void>(resolve => setImmediate(resolve))
+
+test('a natural end opens the next film once, preserves the display and waits for actual playback to advance', async () => {
+  const f = fixture()
+  f.session.films.configure({ countdown: false })
+  await f.session.open(target, { list: { entries: [target, nextFilm] } })
+  confirmVideo(f)
+  const id = f.session.snapshot()!.sessionId
+  f.session.control(id, { kind: 'volume', value: 28 })
+  f.session.control(id, { kind: 'mute', muted: true })
+  f.session.control(id, { kind: 'speed', value: 1.25 })
+  f.session.control(id, { kind: 'presentation', value: 'docked' })
+  f.raw({ volume: 28, mute: true, speed: 1.25 })
+  naturalEnd(f)
+  naturalEnd(f)
+  await settleSwitch()
+  assert.equal(f.loads.length, 2)
+  assert.equal(f.session.films.queue.current?.videoId, 2)
+  const state = f.session.snapshot()!
+  assert.deepEqual(state.target, nextFilm)
+  assert.deepEqual([state.volume, state.muted, state.speed, state.presentation], [28, true, 1.25, 'docked'])
+  assert.equal(state.previousFilmSessionId, id)
+  assert.equal(state.previousDiscSessionId, undefined)
+  confirmVideo(f)
+  assert.equal(f.session.films.queue.current?.videoId, 4)
+  naturalEnd(f)
+  await settleSwitch()
+  assert.equal(f.session.films.queue.ended, true)
+  assert.equal(f.loads.length, 2)
+  assert.equal(f.starts(), 2)
+})
+
+test('the five-second countdown follows the next target, resets only on a change and can be cancelled on the last frame', async () => {
+  const f = fixture()
+  const films = f.session.films
+  const third = { videoId: 6, libraryId: 1, resourceId: 7 }
+  await f.session.open(target, { list: { entries: [target, nextFilm, third] } })
+  confirmVideo(f)
+  naturalEnd(f)
+  await settleSwitch()
+  assert.deepEqual(films.countdown, { target: nextFilm, seconds: 5 })
+  f.advance(3900)
+  f.session.tick()
+  films.playNext([nextFilm])
+  assert.equal(films.countdown?.seconds, 2)
+  films.move([third.videoId], nextFilm.videoId)
+  assert.deepEqual(films.countdown, { target: third, seconds: 5 })
+  f.advance(2100)
+  f.session.tick()
+  assert.equal(f.loads.length, 1)
+  films.cancelCountdown()
+  f.advance(5000)
+  f.session.tick()
+  await settleSwitch()
+  assert.equal(f.loads.length, 1)
+  assert.equal(films.countdown, undefined)
+  assert.equal(f.session.snapshot()?.phase, 'ended')
+  assert.deepEqual(films.queue.saveIds(), [2, 6, 4])
+})
+
+test('immediate play and timer expiry each switch once, while stopping cancels a pending switch', async () => {
+  for (const action of ['now', 'timeout', 'stop'] as const) {
+    const f = fixture()
+    await f.session.open(target, { list: { entries: [target, nextFilm] } })
+    confirmVideo(f)
+    naturalEnd(f)
+    await settleSwitch()
+    if (action === 'now') await f.session.films.playNow()
+    if (action === 'stop') f.session.stop()
+    f.advance(4999)
+    f.session.tick()
+    assert.equal(f.loads.length, action === 'now' ? 2 : 1)
+    f.advance(1)
+    f.session.tick()
+    await settleSwitch()
+    assert.equal(f.loads.length, action === 'stop' ? 1 : 2)
+    assert.equal(f.session.films.countdown, undefined)
+  }
+})
+
+test('a film boundary is reached only after the last disc, including when automatic disc changes are disabled', async () => {
+  for (const autoAdvance of [true, false]) {
+    const f = qualityFixture()
+    await f.session.open(target, { list: { entries: [target, nextFilm] } })
+    confirmVideo(f)
+    f.session.control(f.session.snapshot()!.sessionId, { kind: 'autoAdvance', enabled: autoAdvance })
+    naturalEnd(f)
+    await settleSwitch()
+    assert.equal(f.session.films.countdown?.seconds, undefined)
+    if (!autoAdvance) {
+      assert.equal(f.loads.length, 1)
+      f.session.control(f.session.snapshot()!.sessionId, { kind: 'disc', resourceId: 4 })
+      await settleSwitch()
+    }
+    assert.equal(f.session.snapshot()?.target.resourceId, 4)
+    confirmVideo(f)
+    naturalEnd(f)
+    await settleSwitch()
+    assert.equal(f.session.films.countdown?.target.videoId, 4)
+    assert.equal(f.session.films.queue.current?.resourceId, 3)
+  }
+})
+
+test('single repeat returns to the first disc and restarts a single file without an announcement', async () => {
+  for (const multi of [true, false]) {
+    const f = multi ? qualityFixture() : fixture()
+    f.session.films.queue.setRepeat('one')
+    await f.session.open(target, { list: { entries: [target, nextFilm] } })
+    confirmVideo(f)
+    naturalEnd(f)
+    await settleSwitch()
+    if (multi) {
+      assert.equal(f.session.snapshot()?.target.resourceId, 4)
+      confirmVideo(f)
+      naturalEnd(f)
+      await settleSwitch()
+    }
+    assert.equal(f.session.films.countdown, undefined)
+    assert.equal(f.session.snapshot()?.target.resourceId, 3)
+    assert.equal(f.session.snapshot()?.phase, 'opening')
+    assert.equal(f.loads.length, multi ? 3 : 2)
+  }
+})
+
+test('automatic film changes default to the start, can resume or ask, and never resume when progress is disabled', async () => {
+  for (const mode of ['start', 'resume', 'ask', 'disabled'] as const) {
+    const f = fixture(undefined, {
+      prepare: async source => ({ enabled: mode !== 'disabled', point: source.target.videoId === 4 ? { position: 52, duration: 120 } : null }),
+      save() {}, clear() {}
+    })
+    f.session.films.configure({ countdown: false, automaticStart: mode === 'disabled' ? 'resume' : mode })
+    await f.session.open(target, { list: { entries: [target, nextFilm] } })
+    confirmVideo(f)
+    naturalEnd(f)
+    await settleSwitch()
+    f.raw({ 'time-pos': 0, 'eof-reached': false })
+    f.session.tick()
+    assert.equal(f.session.snapshot()?.resumePosition, mode === 'ask' ? 52 : null, mode)
+    assert.equal(f.commands.some(command => command.kind === 'seek' && command.seconds === 52), mode === 'resume', mode)
+    if (mode === 'ask') {
+      f.session.stop()
+      assert.equal(f.session.films.queue.current?.videoId, 2)
+    }
+  }
+})
+
+test('manual stepping ignores single repeat, asks for resume and picking the playing film keeps its position', async () => {
+  const f = fixture(undefined, {
+    prepare: async source => ({ enabled: true, point: source.target.videoId === 4 ? { position: 31, duration: 120 } : null }),
+    save() {}, clear() {}
+  })
+  const films = f.session.films
+  await f.session.open(target, { list: { entries: [target, nextFilm] } })
+  confirmVideo(f)
+  films.queue.setRepeat('one')
+  await films.pick(2)
+  assert.equal(f.loads.length, 1)
+  await films.step(1)
+  assert.equal(f.session.snapshot()?.resumePosition, 31)
+  f.session.tick()
+  f.session.control(f.session.snapshot()!.sessionId, { kind: 'resume', choice: 'start' })
+  confirmVideo(f, 0)
+  assert.equal(films.queue.current?.videoId, 4)
+  assert.equal(films.queue.repeat, 'one')
+  await films.step(-1)
+  assert.equal(f.session.snapshot()?.target.videoId, 2)
+  assert.equal(films.countdown, undefined)
+})
+
+test('removing a paused current film loads its successor paused and clearing or removing the last one stops the decoder', async () => {
+  for (const clear of [true, false]) {
+    const f = fixture()
+    await f.session.open(target, { list: { entries: [target, nextFilm] } })
+    confirmVideo(f)
+    f.raw({ pause: true })
+    f.session.tick()
+    await f.session.films.remove([2])
+    assert.equal(f.session.snapshot()?.target.videoId, 4)
+    assert.equal(f.loadOptions.at(-1)?.paused, true)
+    assert.equal(f.session.films.queue.current?.videoId, 4)
+    assert.equal(f.starts(), 1)
+    if (clear) f.session.films.clear()
+    else await f.session.films.remove([4])
+    assert.equal(f.session.snapshot(), null)
+    assert.equal(f.session.films.queue.entries.length, 0)
+  }
+})
+
+test('automatic playback skips unavailable films, reports safe reasons and stops after five or exhaustion even on repeat', async () => {
+  for (const count of [2, 6]) {
+    const f = fixture()
+    const films = f.session.films
+    films.configure({ countdown: false })
+    films.queue.setRepeat('all')
+    const missing = Array.from({ length: count }, (_, i) => ({ libraryId: null, videoId: 10 + i }))
+    await f.session.open(target, { list: { entries: [target, ...missing] } })
+    confirmVideo(f)
+    naturalEnd(f)
+    await settleSwitch()
+    assert.equal(films.failures.length, count === 2 ? 2 : 5)
+    assert.equal(films.blocked, count > 5)
+    assert.equal(films.queue.ended, count === 2)
+    assert.equal(f.loads.length, 1)
+    assert.equal(films.queue.current?.videoId, 2)
+    assert.equal(films.queue.entries.length, count + 1)
+  }
+})
+
+test('startup errors skip to a playable film without recording the failures, but a mid-film interruption never advances', async () => {
+  const f = fixture()
+  const films = f.session.films
+  films.configure({ countdown: false })
+  const third = { libraryId: 1, videoId: 6, resourceId: 7 }
+  const last = { libraryId: 1, videoId: 8, resourceId: 9 }
+  await f.session.open(target, { list: { entries: [target, nextFilm, third, last] } })
+  confirmVideo(f)
+  naturalEnd(f)
+  await settleSwitch()
+  f.session.fail('解码失败')
+  await settleSwitch()
+  assert.equal(f.session.snapshot()?.target.videoId, 6)
+  assert.deepEqual(films.failures.map(item => item.videoId), [4])
+  assert.equal(f.starts(), 1)
+  confirmVideo(f)
+  f.session.fail('断流')
+  await settleSwitch()
+  assert.equal(f.session.snapshot()?.phase, 'error')
+  assert.equal(films.queue.current?.videoId, 6)
+  assert.equal(f.loads.length, 3)
+  assert.equal(f.starts(), 2)
+})
+
+test('timeline jumps and temporary reviews preserve the film list, normal note playback and continuing a review replace it', async () => {
+  for (const review of [true, false]) {
+    const f = fixture()
+    const films = f.session.films
+    await f.session.open(target, { list: { entries: [target, nextFilm] } })
+    confirmVideo(f)
+    f.notes(async () => playingNote({ ...target, startMs: 1000, endMs: 5000 }))
+    await f.session.playNotes({ ...jump, markerSessionId: f.session.snapshot()!.sessionId })
+    assert.deepEqual(films.queue.saveIds(), [2, 4])
+    f.notes(async () => playingNote({ ...nextFilm, startMs: 1000, endMs: 5000 }))
+    await f.session.playNotes({ ...jump, mode: review ? 'once' : 'jump' })
+    f.session.tick()
+    if (review) {
+      confirmVideo(f)
+      assert.deepEqual(films.queue.saveIds(), [2, 4])
+      f.session.control(f.session.snapshot()!.sessionId, { kind: 'clip', action: 'continue' })
+    }
+    confirmVideo(f)
+    assert.deepEqual(films.queue.entries, [nextFilm])
+    assert.equal(f.starts(), 2)
+  }
+})
+
+test('the playback entry restores without autoplay, retains queues offline and drops just the revoked device catalog', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-queue-session-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const file = path.join(dir, 'queues.json')
+  const remote = { mode: 'remote' as const, serverId: 'one', catalogId: '1' }
+  const local = { mode: 'local' as const, catalogId: '1' }
+  const first = fixture()
+  const storage = new FilmQueueStore(file)
+  first.session.films.connect(storage, remote, 'available')
+  await first.session.open(target)
+  confirmVideo(first)
+  first.session.films.playNext([nextFilm])
+  first.session.stop()
+  first.session.films.connect(storage, local, 'available')
+  first.session.films.playNext([target])
+  const second = fixture()
+  const reopened = new FilmQueueStore(file)
+  second.session.films.connect(reopened, remote, 'available')
+  assert.equal(second.loads.length, 0)
+  assert.deepEqual(second.session.films.queue.saveIds(), [2, 4])
+  second.session.films.connect(reopened, remote, 'disconnected')
+  second.session.films.connect(reopened, remote, 'available')
+  assert.equal(second.session.films.queue.current?.videoId, 2)
+  second.session.films.connect(reopened, remote, 'authInvalid')
+  assert.equal(second.session.films.queue.entries.length, 0)
+  assert.equal(new FilmQueueStore(file).get(remote).entries.length, 0)
+  assert.deepEqual(new FilmQueueStore(file).get(local).saveIds(), [2])
+})
+
+test('a remote outage during automatic handoff pauses the queue without treating further films as unavailable', async () => {
+  const f = fixture()
+  const films = f.session.films
+  films.configure({ countdown: false })
+  await f.session.open(target, { list: { entries: [target, nextFilm, { ...nextFilm, videoId: 6 }] } })
+  confirmVideo(f)
+  f.resolve(async () => { throw Object.assign(new Error('offline'), { code: 'PLAYBACK_BRIDGE_CLOSED' }) })
+  naturalEnd(f)
+  await settleSwitch()
+  assert.equal(f.resolves(), 2)
+  assert.equal(films.state().blocked, true)
+  assert.deepEqual(films.failures, [])
+  assert.equal(films.queue.ended, false)
+  assert.equal(films.queue.current?.videoId, 2)
+})
+
+test('a late rejection after Stop cannot skip to another film or resurrect playback', async () => {
+  const f = fixture()
+  f.session.films.configure({ countdown: false })
+  const last = { videoId: 6, libraryId: 1, resourceId: 7 }
+  await f.session.open(target, { list: { entries: [target, nextFilm, last] } })
+  confirmVideo(f)
+  let reject!: (reason: Error) => void
+  f.resolve(() => new Promise((_, failed) => { reject = failed }))
+  naturalEnd(f)
+  await settleSwitch()
+  f.session.stop()
+  reject(new Error('late'))
+  await settleSwitch()
+  assert.equal(f.resolves(), 2)
+  assert.equal(f.session.snapshot(), null)
+  assert.deepEqual(f.session.films.failures, [])
+})
+
+test('arranging the existing queue cancels a delayed replacement before its resource loads', async () => {
+  const f = fixture()
+  const films = f.session.films
+  await f.session.open(target, { list: { entries: [target, nextFilm] } })
+  confirmVideo(f)
+  let release!: (source: PlaybackSource) => void
+  f.resolve(() => new Promise(done => { release = done }))
+  const other = { libraryId: 1, videoId: 6, resourceId: 7 }
+  const replacing = f.session.open(other)
+  await settleSwitch()
+  films.playNext([{ videoId: 8, libraryId: 1, resourceId: 9 }])
+  release({ target: other, title: '', mode: 'local', locator: 'test.mp4', identityKey: 'catalog', revision: '1', resumeKey: '8' })
+  assert.equal(await replacing, false)
+  assert.equal(f.session.snapshot()?.target.videoId, 2)
+  assert.equal(f.loads.length, 1)
+  assert.equal(f.released.length, 1)
+  assert.deepEqual(films.queue.saveIds(), [2, 8, 4])
+})
+
+test('ordinary playback of the resource under temporary review exits its bounds without losing position', async () => {
+  const f = fixture()
+  const films = f.session.films
+  await f.session.open(target, { list: { entries: [target, nextFilm] } })
+  confirmVideo(f)
+  f.notes(async () => playingNote({ ...nextFilm, startMs: 1000, endMs: 5000 }))
+  await f.session.playNotes({ ...jump, mode: 'once' })
+  confirmVideo(f)
+  const preview = f.session.snapshot()!
+  assert.ok(preview.clip)
+  await f.session.open(nextFilm)
+  assert.equal(f.session.snapshot()?.sessionId, preview.sessionId)
+  assert.equal(f.session.snapshot()?.position, preview.position)
+  assert.equal(f.session.snapshot()?.clip, undefined)
+  assert.deepEqual(films.queue.saveIds(), [2, 4])
+  confirmVideo(f)
+  assert.deepEqual(films.queue.saveIds(), [4])
+  assert.equal(f.starts(), 2)
+})
+
+test('removing the active film stops its decoder even when the successor cannot open', async () => {
+  const f = fixture()
+  const missing = { libraryId: null, videoId: 4 }
+  await f.session.open(target, { list: { entries: [target, missing] } })
+  confirmVideo(f)
+  await assert.rejects(f.session.films.remove([target.videoId]), /所选影片资源不存在/)
+  assert.equal(f.session.snapshot(), null)
+  assert.deepEqual(f.session.films.queue.entries, [missing])
+  assert.equal(f.starts(), 1)
+})
+
+
+test('replaying the current film from the transport clears the finished status without resetting queue order', async () => {
+  const f = fixture()
+  await f.session.open(nextFilm, { list: { entries: [target, nextFilm] } })
+  confirmVideo(f)
+  naturalEnd(f)
+  await settleSwitch()
+  assert.equal(f.session.films.state().ended, true)
+  f.session.control(f.session.snapshot()!.sessionId, { kind: 'restart' })
+  confirmVideo(f, 0)
+  assert.equal(f.session.snapshot()?.phase, 'playing')
+  assert.equal(f.session.films.state().ended, false)
+  assert.equal(f.session.films.state().index, 1)
+  assert.deepEqual(f.session.films.queue.saveIds(), [2, 4])
 })

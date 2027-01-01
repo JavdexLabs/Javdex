@@ -25,6 +25,10 @@ function playerDraft(settings: ThisComputerSettings | null) {
     playerPreference: settings?.playerPreference ?? 'builtin',
     playbackRenderMode: settings?.playbackRenderMode ?? 'auto',
     resumePlayback: settings?.resumePlayback ?? true,
+    filmAutoQueue: settings?.filmAutoQueue ?? false,
+    rememberFilmQueue: settings?.rememberFilmQueue ?? true,
+    filmAutomaticStart: settings?.filmAutomaticStart ?? 'start',
+    filmCountdown: settings?.filmCountdown ?? true,
     noteMotion: settings?.noteMotion ?? true,
     noteNetworkHover: settings?.noteNetworkHover ?? true,
     networkSeekPreview: settings?.networkSeekPreview ?? DEFAULT_NETWORK_SEEK_PREVIEW
@@ -210,6 +214,33 @@ export default function PlayerSettingsPanel(): JSX.Element {
               : '内置播放器的续播位置仅保存在此电脑。关闭并保存后，当前播放立即停止记录，已有进度保留。'}
               checked={playerForm.draft.resumePlayback} disabled={manualExternal || savingPlayer || !savedSettings}
               onChange={resumePlayback => playerForm.setDraft(current => ({ ...current, resumePlayback }))} />
+          </div>
+          <div className={styles.playerResumeRow}>
+            <SettingsSwitchRow title="点击播放时自动连播当前列表" description="仅适用于内置播放器。从列表进入影片详情时，也会按原列表的顺序连播。"
+              checked={playerForm.draft.filmAutoQueue} disabled={savingPlayer || !savedSettings}
+              onChange={filmAutoQueue => playerForm.setDraft(current => ({ ...current, filmAutoQueue }))} />
+          </div>
+          <div className={styles.playerResumeRow}>
+            <SettingsSwitchRow title="退出后记住播放队列" description="关闭并保存后，清除此电脑为所有资料库保存的队列。当前队列可用至退出。"
+              checked={playerForm.draft.rememberFilmQueue} disabled={savingPlayer || !savedSettings}
+              onChange={rememberFilmQueue => playerForm.setDraft(current => ({ ...current, rememberFilmQueue }))} />
+          </div>
+          <div className={styles.playerRow}>
+            <span className={styles.playerFieldLabel}>自动切换影片时的起播方式</span>
+            <div className={styles.playerRowContent}>
+              <SegmentedControl variant="subtle" className={styles.playerModes} aria-label="自动切换影片时的起播方式">
+                {([['start', '从头播放'], ['resume', '自动续播'], ['ask', '每次询问']] as const).map(([value, label]) =>
+                  <SegmentedOption key={value} className={styles.playerModeOption} selected={playerForm.draft.filmAutomaticStart === value}
+                    disabled={savingPlayer || !savedSettings}
+                    onClick={() => playerForm.setDraft(current => ({ ...current, filmAutomaticStart: value }))}>{label}</SegmentedOption>)}
+              </SegmentedControl>
+              <p className={styles.playerNote}>手动换片沿用普通播放的续播选择。关闭保存续播进度后，统一从头播放。</p>
+            </div>
+          </div>
+          <div className={styles.playerResumeRow}>
+            <SettingsSwitchRow title="下一部播放倒计时" description="自动换片前显示 5 秒预告，可立即播放或取消连播。"
+              checked={playerForm.draft.filmCountdown} disabled={savingPlayer || !savedSettings}
+              onChange={filmCountdown => playerForm.setDraft(current => ({ ...current, filmCountdown }))} />
           </div>
           <div className={styles.playerResumeRow}>
             <SettingsSwitchRow title="网络视频预览"

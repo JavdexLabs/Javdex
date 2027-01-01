@@ -1,5 +1,6 @@
 .root {
   --playback-gap: var(--form-label-gap);
+  --film-panel-width: clamp(330px, 29vw, 404px);
   --playback-track: var(--border-strong);
   --playback-track-h: 4px;
   --playback-thumb: 12px;

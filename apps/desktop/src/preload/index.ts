@@ -555,6 +555,14 @@ const api = {
     splitResource: (libraryId: number, videoId: number, resourceId: number) =>
       invokeVideo(IPC.VIDEO_RESOURCE_SPLIT, libraryId, videoId, resourceId)
   },
+  filmQueue: {
+    command: (command: import('@shared/desktop/filmQueue').FilmQueueCommand) => invokeApp(IPC.FILM_QUEUE_COMMAND, command),
+    page: (query: import('@shared/desktop/filmQueue').FilmQueuePageQuery & { catalogId: string }) => invokeApp(IPC.FILM_QUEUE_PAGE, query),
+    save: (input: import('@shared/desktop/filmQueue').FilmQueueSave) => invokeApp(IPC.FILM_QUEUE_SAVE, input),
+    range: (input: import('@shared/desktop/filmQueue').FilmRange) => invokeApp(IPC.FILM_QUEUE_RANGE, input),
+    state: () => invokeApp(IPC.FILM_QUEUE_STATE),
+    onChanged: (cb: (state: import('@shared/desktop/filmQueue').FilmQueueState) => void) => onAppEvent(IPC.FILM_QUEUE_CHANGED, cb)
+  },
   recentPlayback: {
     metadata: () => invokeApp(IPC.RECENT_PLAYBACK_METADATA),
     page: (query: import('@shared/desktop/recentPlayback').RecentPlaybackPageQuery) => invokeApp(IPC.RECENT_PLAYBACK_PAGE, query),
@@ -563,7 +571,6 @@ const api = {
     onChanged: (cb: () => void) => onAppEvent(IPC.RECENT_PLAYBACK_CHANGED, cb)
   },
   playlists: {
-    onWatchLaterRemoved: (cb: (change: { playlistId: number; videoId: number }) => void) => onAppEvent(IPC.WATCH_LATER_REMOVED, cb),
     listPage: (query: import('@shared/playlistTypes').PlaylistListQuery) => invokeApp(IPC.PLAYLIST_LIST_PAGE, query),
     metadata: (id: number, sortBy?: PlaylistVideoSortBy, sortDir?: SortDir) =>
       invokeApp(IPC.PLAYLIST_METADATA, id, sortBy, sortDir),
@@ -912,7 +919,8 @@ const api = {
     sharedTextureConsumer: 'video' as const,
     bindSharedTextureSurface,
     availability: () => invokeApp(IPC.PLAYBACK_AVAILABILITY),
-    open: (target: import('@shared/desktop/playback').PlaybackTarget) => invokeApp(IPC.PLAYBACK_OPEN, target),
+    open: (target: import('@shared/desktop/playback').PlaybackTarget, origin?: import('@shared/desktop/filmQueue').FilmQueueSource) =>
+      origin ? invokeApp(IPC.PLAYBACK_OPEN, target, origin) : invokeApp(IPC.PLAYBACK_OPEN, target),
     snapshot: async () => (await invokeApp(IPC.PLAYBACK_SNAPSHOT)).snapshot,
     observation: () => invokeApp(IPC.PLAYBACK_SNAPSHOT),
     probeResolution: (command: import('@shared/desktop/playback').ResolutionProbeCommand) =>
@@ -958,12 +966,12 @@ const api = {
       onAppEvent(IPC.PLAYBACK_CHANGED, value => cb(value.snapshot, value.revision))
   },
   player: {
-    play: (libraryId: number, videoId: number, source?: 'card') =>
-      source ? invokeApp(IPC.PLAYER_PLAY, libraryId, videoId, source) : invokeApp(IPC.PLAYER_PLAY, libraryId, videoId),
+    play: (libraryId: number, videoId: number, source?: 'card', origin?: import('@shared/desktop/filmQueue').FilmQueueSource) =>
+      origin ? invokeApp(IPC.PLAYER_PLAY, libraryId, videoId, source, origin) : source ? invokeApp(IPC.PLAYER_PLAY, libraryId, videoId, source) : invokeApp(IPC.PLAYER_PLAY, libraryId, videoId),
     reveal: (libraryId: number, videoId: number) =>
       invokeApp(IPC.PLAYER_REVEAL, libraryId, videoId),
-    openResource: (libraryId: number, resourceId: number, videoId?: number, player?: 'external') =>
-      invokeApp(IPC.PLAYER_OPEN_RESOURCE, libraryId, resourceId, videoId, player),
+    openResource: (libraryId: number, resourceId: number, videoId?: number, player?: 'external', origin?: import('@shared/desktop/filmQueue').FilmQueueSource) =>
+      origin ? invokeApp(IPC.PLAYER_OPEN_RESOURCE, libraryId, resourceId, videoId, player, origin) : invokeApp(IPC.PLAYER_OPEN_RESOURCE, libraryId, resourceId, videoId, player),
     revealResource: (libraryId: number, resourceId: number) =>
       invokeApp(IPC.PLAYER_REVEAL_RESOURCE, libraryId, resourceId)
   },

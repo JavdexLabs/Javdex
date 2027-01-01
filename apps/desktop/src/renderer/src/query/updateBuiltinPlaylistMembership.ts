@@ -7,11 +7,10 @@ interface CardPage { items: VideoCard[]; total: number }
 
 /** Membership changes affect card flags, not the library's rows, order or count. */
 export async function updateBuiltinPlaylistMembership(
-  client: QueryClient, videoId: number, kind: 'favorites' | 'watch_later', selected: boolean
+  client: QueryClient, videoId: number, kind: 'favorites', selected: boolean
 ): Promise<void> {
-  const field = kind === 'favorites' ? 'is_favorite' : 'is_watch_later'
   const update = <T extends VideoCard>(cards: T[]): T[] => cards.map(card =>
-    card.id === videoId ? { ...card, [field]: Number(selected) } : card)
+    card.id === videoId ? { ...card, is_favorite: Number(selected) } : card)
   const isCardPage = (query: Query): boolean =>
     (query.queryKey[0] === 'videos' && query.queryKey[1] === 'list'
       || query.queryKey[0] === 'home' && query.queryKey[1] === 'search')
@@ -33,7 +32,7 @@ export async function updateBuiltinPlaylistMembership(
 }
 
 export async function publishBuiltinPlaylistMembership(
-  client: QueryClient, videoId: number, kind: 'favorites' | 'watch_later', selected: boolean, playlistId?: number
+  client: QueryClient, videoId: number, kind: 'favorites', selected: boolean, playlistId?: number
 ): Promise<void> {
   await updateBuiltinPlaylistMembership(client, videoId, kind, selected)
   window.dispatchEvent(new CustomEvent('builtin-playlist-changed', { detail: { playlistId, videoId, kind, selected } }))

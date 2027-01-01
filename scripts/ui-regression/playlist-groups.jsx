@@ -12,21 +12,22 @@ import { NavIcon } from '../../apps/desktop/src/renderer/src/components/NavIcons
 window.React = React
 const recent = { id: 0, name: '最近播放', local_kind: 'recently_played', system_kind: null, description: '仅此设备',
   cover_path: null, preview_cover_path: null, links: [], created_at: '', updated_at: null, video_count: 0, contains_video: false }
-const base = { generation: 1, revision: 1, remove_after_play: 0, description: null, cover_path: null, preview_cover_path: null, contains_video: false, links: [], created_at: '', updated_at: null }
+const base = { generation: 1, revision: 1, default_sort: 'added_at', description: null, cover_path: null, preview_cover_path: null, contains_video: false, links: [], created_at: '', updated_at: null }
 let lists = [
   { ...base, id: 1, name: '收藏', system_kind: 'favorites', video_count: 1 },
-  { ...base, id: 2, name: '稍后观看', system_kind: 'watch_later', video_count: 3 },
   ...['稍后观看', 'NTR系列', '剧情', '水中', '深喉', '可怜', '周末片单', '待整理', '旅行', '精选', '经典'].map((name, i) =>
     ({ ...base, id: i + 3, name, system_kind: null, video_count: [11, 7, 1, 3, 2, 10, 6, 4, 2, 9, 8][i] }))
 ]
 window.api = {
+  filmQueue: { state: async () => ({ catalogId: 'fixture', revision: 1, total: 0, index: -1, current: null,
+    shuffle: false, repeat: 'off', ended: false, failures: [], blocked: false }), onChanged: () => () => {}, command: async () => ({ ok:true }) },
   recentPlayback: { metadata: async () => recent, onChanged: () => () => {}, page: async ({ limit = 60, offset = 0 }) =>
     ({ videos: [], total: 0, filteredTotal: 0, limit, offset }) },
   playlists: { listPage: async ({ search = '', offset = 0, limit = 60, kind }) => {
     const filtered = lists.filter(item => item.name.includes(search) && (!kind || (kind === 'builtin' ? !!item.system_kind : !item.system_kind)))
     return { items: filtered.slice(offset, offset + limit), total: filtered.length, limit, offset, hasExactName: filtered.some(item => item.name === search) }
   }, metadata: async id => lists.find(item => item.id === id) ?? null,
-    update: async (id, input) => { lists = lists.map(item => item.id === id ? { ...item, ...input, remove_after_play: Number(input.removeAfterPlay), revision: item.revision + 1 } : item) },
+    update: async (id, input) => { lists = lists.map(item => item.id === id ? { ...item, ...input, revision: item.revision + 1 } : item) },
     videoPage: async (id, { limit = 60, offset = 0 }) => ({ videos: [], total: 0, filteredTotal: 0, limit, offset }),
     create: async input => { const id = Math.max(...lists.map(item => item.id)) + 1; lists = [...lists, { ...base, ...input, id, system_kind: null, video_count: 0 }]; return id } },
   playlistImport: { onSnapshotChanged: () => () => {} }, mediaLibraries: { list: async () => [] }

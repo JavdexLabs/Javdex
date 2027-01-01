@@ -149,6 +149,8 @@ export interface CatalogOperationResults {
   }
   'home.load': HomeSnapshot
   'home.search': GlobalSearchResult
+  'videos.selectionCards': import('@shared/catalogTypes').VideoSelectionCard[]
+  'videos.selectionPage': import('@shared/catalogTypes').VideoSelectionPage | null
   'videos.cardsByIds': VideoCard[]
   'videos.list': ScopedVideoListResult
   'videos.get': ScopedVideoDetail | null
@@ -336,6 +338,7 @@ export interface CatalogOperationResults {
   'playlists.create': number
   'playlists.update': boolean
   'playlists.delete': boolean
+  'playlists.saveSelection': import('@shared/playlistTypes').PlaylistSelectionResult
   'playlists.addVideo': boolean
   'playlists.removeVideo': boolean
   'playlists.applyImport': PlaylistApplyImportResult

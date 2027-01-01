@@ -1,3 +1,4 @@
+import { LEGACY_PLAYLIST_TABLES } from '../testFixtures/legacyPlaylistTables'
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -145,7 +146,7 @@ function createV13ReleaseFixture(database: Database.Database): void {
   database.exec(`CREATE TABLE IF NOT EXISTS video_external_stats (
     id INTEGER PRIMARY KEY, video_id INTEGER NOT NULL, source TEXT NOT NULL,
     rating_average REAL, rating_count INTEGER, fetched_at TEXT, UNIQUE(video_id,source));
-    CREATE TABLE IF NOT EXISTS playlists (id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at TEXT);`)
+    ${LEGACY_PLAYLIST_TABLES}`)
   database.pragma(`user_version = ${V13_SCHEMA_VERSION}`)
 }
 

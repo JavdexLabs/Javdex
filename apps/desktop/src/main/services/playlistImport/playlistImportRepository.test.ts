@@ -32,7 +32,7 @@ describe('PlaylistImportRepository', () => {
     const { database, repository } = setup()
     try {
       const builtins = database.prepare('SELECT id FROM playlists WHERE system_kind IS NOT NULL').all() as { id: number }[]
-      assert.equal(builtins.length, 2)
+      assert.equal(builtins.length, 1)
       for (const { id } of builtins) {
         assert.throws(() => repository.validateStartTargets({ targetLibraryId: 1,
           destination: { kind: 'append', playlistId: id }

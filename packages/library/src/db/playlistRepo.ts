@@ -96,14 +96,12 @@ export function updatePlaylistRecord(
   const nextCoverPath = input.removeCover ? null : coverRelPath
 
   db.transaction(() => {
-    if (current.system_kind === 'watch_later' && input.removeAfterPlay !== undefined) {
-      db.prepare('UPDATE playlists SET remove_after_play = ? WHERE id = ?').run(Number(input.removeAfterPlay), id)
-    }
     db.prepare(
       `UPDATE playlists
        SET name = @name,
            description = @description,
            cover_path = CASE WHEN @shouldUpdateCover THEN @coverPath ELSE cover_path END,
+           revision = revision + 1,
            updated_at = @updatedAt
        WHERE id = @id`
     ).run({
@@ -138,12 +136,10 @@ export function getPlaylistById(id: number): Playlist | null {
   return (db.prepare("SELECT *, CASE WHEN system_kind='favorites' THEN '收藏' ELSE name END AS name FROM playlists WHERE id = ?").get(id) as Playlist | undefined) ?? null
 }
 
-const PLAYLIST_VIDEO_SORT_COLUMNS: Record<PlaylistVideoSortBy, string> = {
-  added_at: 'pv.added_at',
-  release_date: 'v.release_date'
-}
-
-function playlistVideoOrderBy(sortBy: PlaylistVideoSortBy, sortDir: 'ASC' | 'DESC'): string {
+export function playlistVideoOrderBy(playlist: Pick<Playlist, 'default_sort'>, sort: PlaylistVideoSort): string {
+  const sortBy = sort.sortBy ?? playlist.default_sort
+  if (sortBy === 'manual') return 'pv.position ASC, pv.added_at ASC, pv.video_id ASC'
+  const sortDir = sort.sortDir === 'asc' ? 'ASC' : 'DESC'
   if (sortBy === 'release_date') {
     return `(v.release_date IS NULL OR trim(v.release_date) = '') ASC,
             v.release_date ${sortDir},
@@ -152,7 +148,7 @@ function playlistVideoOrderBy(sortBy: PlaylistVideoSortBy, sortDir: 'ASC' | 'DES
             pv.video_id DESC`
   }
 
-  return `${PLAYLIST_VIDEO_SORT_COLUMNS.added_at} ${sortDir},
+  return `pv.added_at ${sortDir},
           pv.position ${sortDir},
           pv.video_id ${sortDir}`
 }
@@ -161,9 +157,7 @@ export function getPlaylistDetail(id: number, sort: PlaylistVideoSort = {}): Pla
   const playlist = getPlaylistById(id)
   if (!playlist) return null
   const db = getDb()
-  const sortBy = playlist.system_kind === 'watch_later' ? 'added_at' : sort.sortBy ?? 'added_at'
-  const sortDir = playlist.system_kind === 'watch_later' || sort.sortDir === 'asc' ? 'ASC' : 'DESC'
-  const orderBy = playlistVideoOrderBy(sortBy, sortDir)
+  const orderBy = playlistVideoOrderBy(playlist, sort)
   const videos = db
     .prepare(
       `SELECT v.*${videoListSelectExtras()}
@@ -180,22 +174,27 @@ export function getPlaylistDetail(id: number, sort: PlaylistVideoSort = {}): Pla
   }
 }
 
+export function playlistVideoFilter(query: PlaylistPageQuery) {
+  const kinds = [...new Set(query.resourceKinds ?? [])]
+  const concrete = kinds.filter(kind => kind !== 'none')
+  const alternatives: string[] = []
+  if (concrete.length) alternatives.push(`EXISTS (SELECT 1 FROM video_resources vr
+    WHERE vr.video_id = v.id AND vr.kind IN (${concrete.map(() => '?').join(',')}))`)
+  if (kinds.includes('none')) alternatives.push('NOT EXISTS (SELECT 1 FROM video_resources vr WHERE vr.video_id = v.id)')
+  const filter = alternatives.length ? ` AND (${alternatives.join(' OR ')})` : ''
+  return { filter, concrete }
+}
+
 /** Bounded detail read: filtering and pagination precede expensive card projection. */
 export function listPlaylistVideoPage(id: number, query: PlaylistPageQuery = {}): PlaylistVideosPage | null {
   const db = getDb()
   return db.transaction(() => {
-    if (!db.prepare('SELECT id FROM playlists WHERE id = ?').get(id)) return null
+    const playlist = db.prepare('SELECT default_sort FROM playlists WHERE id = ?').get(id) as Pick<Playlist, 'default_sort'> | undefined
+    if (!playlist) return null
     const limit = Math.max(1, Math.min(200, Math.trunc(query.limit ?? 60)))
     const offset = Math.max(0, Math.trunc(query.offset ?? 0))
-    const watchLater = (db.prepare('SELECT system_kind FROM playlists WHERE id = ?').get(id) as { system_kind: string | null }).system_kind === 'watch_later'
-    const orderBy = playlistVideoOrderBy(watchLater ? 'added_at' : query.sortBy ?? 'added_at', watchLater || query.sortDir === 'asc' ? 'ASC' : 'DESC')
-    const kinds = [...new Set(query.resourceKinds ?? [])]
-    const concrete = kinds.filter(kind => kind !== 'none')
-    const alternatives: string[] = []
-    if (concrete.length) alternatives.push(`EXISTS (SELECT 1 FROM video_resources vr
-      WHERE vr.video_id = v.id AND vr.kind IN (${concrete.map(() => '?').join(',')}))`)
-    if (kinds.includes('none')) alternatives.push('NOT EXISTS (SELECT 1 FROM video_resources vr WHERE vr.video_id = v.id)')
-    const filter = alternatives.length ? ` AND (${alternatives.join(' OR ')})` : ''
+    const orderBy = playlistVideoOrderBy(playlist, query)
+    const { filter, concrete } = playlistVideoFilter(query)
     const total = (db.prepare('SELECT COUNT(*) AS n FROM playlist_video WHERE playlist_id = ?').get(id) as { n: number }).n
     const filteredTotal = !filter ? total : (db.prepare(`SELECT COUNT(*) AS n
       FROM playlist_video pv JOIN videos v ON v.id = pv.video_id
@@ -215,8 +214,7 @@ export function getPlaylistMetadata(id: number, sort: PlaylistVideoSort = {}): P
   return db.transaction(() => {
     const playlist = getPlaylistById(id)
     if (!playlist) return null
-    const watchLater = playlist.system_kind === 'watch_later'
-    const orderBy = playlistVideoOrderBy(watchLater ? 'added_at' : sort.sortBy ?? 'added_at', watchLater || sort.sortDir === 'asc' ? 'ASC' : 'DESC')
+    const orderBy = playlistVideoOrderBy(playlist, sort)
     const preview = db.prepare(`SELECT v.cover_path FROM playlist_video pv JOIN videos v ON v.id = pv.video_id
       WHERE pv.playlist_id = ? AND v.cover_path IS NOT NULL AND v.cover_path != ''
       ORDER BY ${orderBy} LIMIT 1`).get(id) as { cover_path: string } | undefined
@@ -255,26 +253,30 @@ export function listPlaylistsForVideo(videoId: number): PlaylistVideoMembership[
 
 export function addVideoToPlaylist({ playlistId, videoId }: PlaylistVideoTarget): boolean {
   const db = getDb()
-  const position = (
-    db
-      .prepare('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM playlist_video WHERE playlist_id = ?')
-      .get(playlistId) as { n: number }
-  ).n
-  const info = db
-    .prepare(
-      `INSERT OR IGNORE INTO playlist_video (playlist_id, video_id, position, added_at)
-       VALUES (?, ?, ?, ?)`
-    )
-    .run(playlistId, videoId, position, nowIso())
-  return info.changes > 0
+  return db.transaction(() => appendPlaylistVideos(playlistId, [videoId]) > 0)()
+}
+
+/** Call inside the same transaction as the destination's version check. */
+export function appendPlaylistVideos(playlistId: number, videoIds: readonly number[]): number {
+  const db = getDb()
+  const start = db.prepare('SELECT coalesce(max(position),-1)+1 FROM playlist_video WHERE playlist_id=?')
+    .pluck().get(playlistId) as number
+  const add = db.prepare(`INSERT INTO playlist_video(playlist_id,video_id,position,added_at)
+    VALUES(?,?,?,?) ON CONFLICT(playlist_id,video_id) DO NOTHING`)
+  const now = nowIso()
+  let added = 0
+  for (const id of videoIds) added += add.run(playlistId, id, start + added, now).changes
+  if (added) db.prepare('UPDATE playlists SET revision=revision+1,updated_at=? WHERE id=?').run(now, playlistId)
+  return added
 }
 
 export function removeVideoFromPlaylist({ playlistId, videoId }: PlaylistVideoTarget): boolean {
   const db = getDb()
-  const info = db
-    .prepare('DELETE FROM playlist_video WHERE playlist_id = ? AND video_id = ?')
-    .run(playlistId, videoId)
-  return info.changes > 0
+  return db.transaction(() => {
+    const info = db.prepare('DELETE FROM playlist_video WHERE playlist_id = ? AND video_id = ?').run(playlistId, videoId)
+    if (info.changes) db.prepare('UPDATE playlists SET revision=revision+1,updated_at=? WHERE id=?').run(nowIso(), playlistId)
+    return info.changes > 0
+  })()
 }
 
 export function deletePlaylistRecord(id: number): string | null {

@@ -284,7 +284,7 @@ export function usePlaybackNotes(state: PlaybackSnapshot | null, seekRange: Reac
     if (editing) return
     if (items.length === 1 && !context && items[0].status === 'available' && catalogId) {
       setChoices([])
-      void play({ catalogId, mode: 'jump', notes: [noteVersion(items[0])] })
+      void play({ catalogId, mode: 'jump', markerSessionId: state?.sessionId, notes: [noteVersion(items[0])] })
     } else {
       setChoices(items)
       setContextMenu(context)
@@ -309,6 +309,7 @@ export function usePlaybackNotes(state: PlaybackSnapshot | null, seekRange: Reac
       : undefined
   return {
     selection,
+    composing: Boolean(drag || editing || begin || capturing),
     dialog: visible && choosing ? <NoteTarget catalogId={catalogId} close={() => choose(false)}
       choose={changeTarget} continuous={continuous} film={() => changeTarget()} /> : visible && confirmCancel && begin ? <Modal title="取消选段" confirmText="保留草稿" cancelText="继续选段"
       onCancel={() => askCancel(false)} onConfirm={() => { askCancel(false); setBegin(undefined) }}
@@ -333,7 +334,7 @@ export function usePlaybackNotes(state: PlaybackSnapshot | null, seekRange: Reac
       </>}>
       {selectedMarker ? <div className={styles.markerInfo}>
         <strong>{selectedMarker.title || '位置标记'}</strong>
-        <NotePlayback note={selectedMarker} catalogId={catalogId} close={() => setChoices([])} />
+        <NotePlayback note={selectedMarker} catalogId={catalogId} markerSessionId={state?.sessionId} close={() => setChoices([])} />
         {selectedMarker.status !== 'available' && <span>{selectedMarker.status === 'review' ? '位置待确认' : '来源不可用'}</span>}
       </div> : <MarkerChoices catalogId={catalogId} items={choices} select={item => chooseMarker([item], contextMenu)} />}
     </Modal>,

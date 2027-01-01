@@ -1,6 +1,7 @@
 import type { z } from 'zod'
 import type {
   playlistSchema,
+  playlistSelectionResultSchema,
   playlistDetailSchema,
   playlistMetadataSchema,
   playlistVideosPageSchema,
@@ -12,6 +13,7 @@ import type { VideoResourceFilter } from './videoTypes'
 import type { RelatedLinkInput } from './relatedLinkTypes'
 
 export type Playlist = z.infer<typeof playlistSchema>
+export type PlaylistSelectionResult = z.infer<typeof playlistSelectionResultSchema>
 
 export interface PlaylistListItem extends Playlist {
   video_count: number
@@ -20,7 +22,7 @@ export interface PlaylistListItem extends Playlist {
 
 export type PlaylistDetail = z.infer<typeof playlistDetailSchema>
 
-export type PlaylistVideoSortBy = 'added_at' | 'release_date'
+export type PlaylistVideoSortBy = 'added_at' | 'release_date' | 'manual'
 
 export interface PlaylistVideoMembership extends PlaylistListItem {
   contains_video: boolean
@@ -35,7 +37,6 @@ export interface PlaylistCreateInput {
 }
 
 export interface PlaylistUpdateInput extends PlaylistCreateInput {
-  removeAfterPlay?: boolean
   /** Remove the custom playlist cover and fall back to the first video cover. */
   removeCover?: boolean
 }

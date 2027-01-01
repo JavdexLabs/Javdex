@@ -6,7 +6,6 @@ import { test } from 'node:test'
 import { ModuleKind, ScriptTarget, transpileModule } from 'typescript'
 import { IPC } from '@shared/ipc-channels'
 import type { CatalogBackend } from '../application/catalogBackend'
-import { removePlayedWatchLater } from '../application/watchLaterPlayback'
 
 function load<T>(relative: string, mocks: Record<string, unknown>): T {
   const url = new URL(relative, import.meta.url)
@@ -28,7 +27,7 @@ function deferred() {
 }
 
 for (const mode of ['local', 'remote'] as const) {
-  for (const pause of ['launch', 'recent', 'playlist', 'preference', 'path', ...(mode === 'remote' ? ['query', 'grant'] : [])]) {
+  for (const pause of ['launch', 'recent', 'preference', 'path', ...(mode === 'remote' ? ['query', 'grant'] : [])]) {
     for (const change of ['catalog', 'generation', 'none'] as const) {
     test(`${mode} external playback ${pause} boundary with ${change} change`, { timeout: 5000 }, async () => {
       const entered = deferred(), release = deferred()
@@ -42,7 +41,6 @@ for (const mode of ['local', 'remote'] as const) {
         queries: { getResource: async () => { await boundary('query'); return resource } },
         assets: { grantPlayback: async () => { await boundary('grant'); return { playbackHandle: 'https://synthetic.invalid/grant' } } },
         playlists: {
-          listForVideo: async () => { await boundary('playlist'); return [{ id: 2, generation: 1, revision: 1, system_kind: 'watch_later', remove_after_play: 1, contains_video: true }] },
           removeVideo: async () => { removals.push(state.catalogId) }
         }
       } as unknown as CatalogBackend
@@ -58,7 +56,6 @@ for (const mode of ['local', 'remote'] as const) {
       const handlerModule = load<typeof import('./playerHandlers')>('./playerHandlers.ts', {
         '../services/playerService': { createPlayerService: (dependencies: Parameters<typeof serviceModule.createPlayerService>[0]) => serviceModule.createPlayerService({ ...dependencies, fileExists: () => true, spawnPlayer: launch }) },
         './appContractAdapter': { appCommandAdapter: { register: (name: string, handler: Handler) => handlers.set(name, handler) } },
-        '../application/watchLaterPlayback': { removePlayedWatchLater }
       })
       let settingsReads = 0
       const settings = { read: async () => { await boundary(++settingsReads === 1 ? 'preference' : 'path'); return { playerPreference: 'external', playerPath: '/synthetic/player' } } }
@@ -73,7 +70,7 @@ for (const mode of ['local', 'remote'] as const) {
       release.resolve()
       await operation
       assert.ok(!starts.includes('B'), 'late launch must not record a different catalog as recently played')
-      assert.deepEqual(removals, change === 'none' ? ['A'] : [], 'only the original live owner may remove its watch-later item')
+      assert.deepEqual(removals, [], 'external playback may not edit a shared playlist')
       assert.ok(!launches.includes('B'), 'stale lookup must not launch a replacement catalog resource')
       if (change === 'none') { assert.deepEqual(starts, ['A']); assert.deepEqual(launches, ['A']) }
     })

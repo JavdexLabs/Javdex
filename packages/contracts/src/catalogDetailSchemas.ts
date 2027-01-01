@@ -93,8 +93,7 @@ export const videoSchema = z.object({
   resource_kinds: z.array(videoResourceKindSchema).optional(),
   /** Independent pending-decision dimension; not part of scraped_status. */
   has_pending_scrape: z.boolean().optional(),
-  is_favorite: z.number().optional(),
-  is_watch_later: z.number().optional()
+  is_favorite: z.number().optional()
 })
 
 export const videoCardSchema = videoSchema.pick({
@@ -102,10 +101,14 @@ export const videoCardSchema = videoSchema.pick({
   original_censorship: true, note_count: true, version_count: true, default_edition: true, default_projection: true,
   default_quality: true, has_other_decensored: true, primary_resource_kind: true,
   id: true, code: true, title: true, cover_path: true, scraped_status: true,
-  has_pending_scrape: true, resource_kinds: true, is_favorite: true, is_watch_later: true
+  has_pending_scrape: true, resource_kinds: true, is_favorite: true
 }).extend({
   // Older servers omit the date from compact card responses.
   release_date: videoSchema.shape.release_date.optional()
+})
+
+export const videoSelectionCardSchema = videoCardSchema.extend({
+  durationSeconds: z.number().nullable(), versionName: z.string().nullable(), unavailable: z.string().nullable()
 })
 
 export const videoResourceSchema = z.object({

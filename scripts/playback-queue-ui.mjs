@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { dockPlayback, revealFullscreenControls } from './playback-settings-ui.mjs'
+
+/** Exercise the production queue surface against an isolated playback boundary. */
+export async function checkFilmQueue(browser, url) {
+  const output = process.env.JAVDEX_QUEUE_SCREENSHOTS
+  if (output) fs.mkdirSync(output, { recursive: true })
+  for (const [width, height, theme, fullscreen] of [[1000, 640, 'glass-day', false], [1440, 900, 'graphite', true]]) {
+    const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' })
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    const capture = async label => {
+      if (output) await page.screenshot({ path: path.join(output, width + '-' + label + '.png') })
+    }
+    const button = name => page.getByRole('button', { name, exact: true })
+    try {
+      page.setDefaultTimeout(6000)
+      await page.goto(url + '?films=1' + (fullscreen ? '&fullscreen=1' : ''))
+      await page.evaluate(theme => { document.documentElement.dataset.theme = theme }, theme)
+      const surface = page.locator('[data-playback-session]')
+      await surface.waitFor()
+      await revealFullscreenControls(page)
+      await button('正在播放').waitFor()
+      await page.keyboard.press('p')
+      const queue = page.getByRole('complementary', { name: '影片播放队列' })
+      const active = queue.locator('[data-film-row][aria-current]')
+      await active.waitFor()
+      assert.equal(await active.getAttribute('data-film-row'), '524')
+      assert.ok(await active.evaluate(el => el.getBoundingClientRect().bottom < innerHeight))
+      assert.ok(await queue.locator('[data-film-row]').count() < 30, 'bounded rows')
+      await capture('open')
+      assert.ok(await surface.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'toolbar stays within window')
+      const search = queue.getByRole('searchbox')
+      await search.fill('FILM-9898')
+      await button('播放 FILM-9898').waitFor()
+      await search.press('Shift+N')
+      assert.equal(await page.evaluate(() => window.queueCommands.some(c => c.action === 'next')), false)
+      await button('定位当前影片').click()
+      await active.waitFor()
+      const trigger = button('FILM-524 更多操作')
+      await trigger.press('Enter')
+      const menu = page.getByRole('menu')
+      // FloatingLayer positions the menu before moving keyboard focus on the next frame.
+      const focused = menu.locator('[role="menuitem"]:focus')
+      await focused.waitFor()
+      assert.equal(await focused.innerText(), '播放')
+      await page.keyboard.press('End')
+      assert.equal(await focused.innerText(), '移出队列')
+      await page.keyboard.press('Escape')
+      await menu.waitFor({ state: 'hidden' })
+      await page.waitForFunction(el => document.activeElement === el, await trigger.elementHandle())
+      await queue.getByRole('checkbox', { name: '选择 FILM-523' }).click()
+      await queue.getByRole('checkbox', { name: '选择 FILM-524' }).click({ modifiers: ['Shift'] })
+      await queue.getByText('已选择 2 部').waitFor()
+      await capture('selection')
+      assert.equal(await queue.getByRole('checkbox', { checked: true }).count(), 2)
+      assert.ok(await queue.getByRole('group', { name: '播放队列操作' }).evaluate(el => {
+        const centers = Array.from(el.children, child => {
+          const rect = child.getBoundingClientRect()
+          return rect.y + rect.height / 2
+        })
+        return Math.max(...centers) - Math.min(...centers) < 1
+      }), 'selection tools stay on one line')
+      await page.waitForFunction(() => {
+        const checked = document.querySelector('[data-film-row][aria-current] input:checked')
+        return checked && getComputedStyle(checked).opacity === '1'
+      })
+      const grip = active.locator('[title="拖动调序"]')
+      const start = await grip.boundingBox()
+      const bounds = await queue.boundingBox()
+      await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(start.x, bounds.y + bounds.height - 8, { steps: 12 })
+      await queue.locator('[data-film-row="527"]').waitFor()
+      await page.waitForFunction(() => !document.querySelector('[data-film-row="523"]'))
+      await page.mouse.up()
+      await page.waitForFunction(() => window.queueCommands.at(-1).action === 'move')
+      const moved = await page.evaluate(() => window.queueCommands.at(-1))
+      assert.deepEqual(moved.videoIds, [523, 524])
+      assert.ok(moved.beforeId > 525)
+      await button('定位当前影片').click()
+      await active.waitFor()
+      await page.evaluate(() => { document.documentElement.dataset.privacyMode = 'true'; document.documentElement.dataset.privacyCovers = 'true' })
+      assert.match(await active.locator('img').evaluate(el => getComputedStyle(el).filter), /blur/)
+      await page.keyboard.press('Escape')
+      await queue.waitFor({ state: 'hidden' })
+      await revealFullscreenControls(page)
+      await button('播放设置').click()
+      await button('正在播放').click()
+      assert.equal(await button('播放设置').getAttribute('aria-expanded'), 'false')
+      await queue.waitFor()
+      await page.evaluate(() => window.previewNext())
+      await button('取消连播').waitFor()
+      await capture('countdown')
+      assert.ok(await button('取消连播').evaluate(el => {
+        const rect = el.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+      }), 'fullscreen controls cannot cover the countdown buttons')
+      await dockPlayback(page)
+      await page.getByRole('region', { name: '内置播放器' }).waitFor()
+      await queue.waitFor()
+      await capture('docked')
+      await button('浏览资料库').click()
+      await page.keyboard.press('Shift+P')
+      assert.equal(await page.evaluate(() => window.queueCommands.some(c => c.action === 'previous')), false)
+      await button('正在播放').press('Shift+P')
+      await page.waitForFunction(() => window.queueCommands.at(-1).action === 'previous')
+      await page.keyboard.press('Escape')
+      await queue.waitFor({ state: 'hidden' })
+      assert.deepEqual(errors, [])
+      console.log('Film queue', width, theme, 'PASS')
+    } catch (error) {
+      await capture('failure')
+      if (errors.length) console.error(errors)
+      throw error
+    } finally { await page.close() }
+  }
+}

@@ -422,6 +422,18 @@ function readBadges(database: Database.Database, videoId: number): MediaLibraryB
     .all(videoId) as MediaLibraryBadge[]
 }
 
+/** Use the same predicates and tie breakers as the visible grid, without its card projection. */
+export function readScopedSelection(db: Database.Database, scope: CatalogScope, query: VideoQuery, limit: number, offset: number) {
+  if (scope.kind === 'library' && !db.prepare("SELECT 1 FROM media_libraries WHERE id=? AND status='active'").get(scope.libraryId)) return null
+  const where = buildWhere(query, scopeSql(scope))
+  const from = `FROM videos v ${where.joins} ${where.sql}`
+  const total = db.prepare(`SELECT count(*) ${from}`).pluck().get(...where.params) as number
+  const items = db.prepare(`SELECT v.id AS videoId, scope_m.preferred_library_id AS libraryId
+    ${from} ORDER BY ${orderBy(query)} LIMIT ? OFFSET ?`).all(...where.params, limit, offset) as
+    Array<{ videoId: number; libraryId: number }>
+  return { items, total }
+}
+
 const connectedRepos = new WeakMap<Database.Database, ScopedVideoCatalogRepo>()
 
 export function createScopedVideoCatalogRepo(

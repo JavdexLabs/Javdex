@@ -283,7 +283,8 @@ export default function OrganizationDetailPage(): JSX.Element {
             />
           ) : (
             <>
-              <ContinuousPosterGrid window={videoPage.window} initialIndex={videoPage.offset} onAnchor={videoPage.move} scope={videoQueryHash} />
+              <ContinuousPosterGrid source={{ kind: 'catalog', scope: ALL_CATALOG_SCOPE, query: videoQuery, works: true }}
+                window={videoPage.window} initialIndex={videoPage.offset} onAnchor={videoPage.move} scope={videoQueryHash} />
             </>
           )}
         </ClassificationDetailSurface>

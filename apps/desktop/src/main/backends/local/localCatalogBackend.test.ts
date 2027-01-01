@@ -29,6 +29,7 @@ import type { ScopedVideoDetail, ScopedVideoListResult } from '@shared/catalogTy
 import { isStructuredError } from '@shared/protocol/errors'
 import { createLocalCatalogBackend, createCatalogBackendForMode } from './localCatalogBackend'
 import { createUnconfiguredRemoteBackend } from '../remote/unconfiguredRemoteBackend'
+import { saveFilmQueue } from '../../player/saveFilmQueue'
 import { loadOrCreateLocalCatalogIdentity, localCatalogIdentityPath } from '../../desktop/localCatalogIdentity'
 
 let tempRoot: string | null = null
@@ -599,6 +600,25 @@ it('does not replace an existing ZIP export with duplicate entries that cannot b
   const saved = fs.readFileSync(target)
   await assert.rejects(invoke(IPC.NOTE_EXPORT, id, [note, note], 'zip'), /重复/)
   assert.deepEqual(fs.readFileSync(target), saved)
+})
+
+it('saves the complete device selection in playlist order across request limits without duplicating the destination', async () => {
+  const { root, videoId } = setupLibrary()
+  const identity = loadOrCreateLocalCatalogIdentity(localCatalogIdentityPath(root))
+  const backend = createLocalCatalogBackend({ identity })
+  try {
+    getDb().exec(`WITH RECURSIVE n(i) AS (VALUES(2) UNION ALL SELECT i+1 FROM n WHERE i<405)
+      INSERT INTO videos(id,code) SELECT i,'MOV-'||i FROM n`)
+    const ids = Array.from({ length: 405 }, (_, n) => 405 - n)
+    const saved = await saveFilmQueue(backend, ids, { name: '周末' })
+    assert.equal(saved.added, 405)
+    const list = await backend.playlists.get({ playlistId: saved.playlistId })
+    assert.deepEqual(list?.videos.map(video => video.id), ids)
+    assert.equal(list?.videos.at(-1)?.id, videoId)
+    const repeated = await saveFilmQueue(backend, [3, 1], { playlistId: saved.playlistId, ...saved.versions.P })
+    assert.equal(repeated.added, 0)
+    assert.equal((await backend.playlists.listPage({ kind: 'custom' })).total, 1)
+  } finally { await backend.dispose() }
 })
 
 it('saves a clip playlist through desktop IPC only for the active catalog and replays a retry once', async () => {

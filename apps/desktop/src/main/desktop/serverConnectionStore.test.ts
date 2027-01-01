@@ -71,3 +71,21 @@ it('refuses inconsistent origins and unavailable secure storage without deleting
   const locked = createServerConnectionStore(root, { assertAvailable() { throw new Error('locked') }, decrypt: () => { assert.fail('must not decrypt') }, encrypt: () => { assert.fail('must not encrypt') } })
   assert.throws(() => locked.read(), /locked/)
 })
+
+it('forgetting the saved device clears only its film queue even if a different catalog is open', async () => {
+  const { store, root } = fixture('device')
+  const { FilmQueueStore } = await import('../player/filmQueueStore')
+  const filename = path.join(root, 'films.json')
+  const films = new FilmQueueStore(filename)
+  const remote = { mode: 'remote' as const, catalogId: pairing.catalogId, serverId: pairing.serverId }
+  const local = { mode: 'local' as const, catalogId: pairing.catalogId }
+  for (const source of [remote, local]) {
+    films.get(source).playNext([{ videoId: 5, libraryId: 1 }])
+    films.save(source)
+  }
+  await store.forget({ deleteWriterSecret: async () => {} }, identity => films.forget(identity))
+  assert.equal(films.get(remote).entries.length, 0)
+  const reopened = new FilmQueueStore(filename)
+  assert.equal(reopened.get(remote).entries.length, 0)
+  assert.deepEqual(reopened.get(local).saveIds(), [5])
+})

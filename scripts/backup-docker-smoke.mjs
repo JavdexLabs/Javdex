@@ -76,8 +76,8 @@ try {
   await post('playlists.create', { name: '备份清单' }, secret, true)
   const playlistIdentity = item => ({ id: item.id, name: item.name, system_kind: item.system_kind ?? null })
   const originalPlaylists = (await post('playlists.listPage', { limit: 60 })).items.map(playlistIdentity)
-  assert.equal(originalPlaylists.length, 3)
-  assert.deepEqual(originalPlaylists.filter(item => item.system_kind).map(item => item.system_kind).sort(), ['favorites', 'watch_later'])
+  assert.equal(originalPlaylists.length, 2)
+  assert.deepEqual(originalPlaylists.filter(item => item.system_kind).map(item => item.system_kind), ['favorites'])
   assert.deepEqual(originalPlaylists.filter(item => !item.system_kind).map(item => item.name), ['备份清单'])
   const login = await fetch(`${base}/api/login`, { method: 'POST', headers: {
     Origin: base, 'Content-Type': 'application/json', 'X-Javdex-Client': 'web'
@@ -87,7 +87,7 @@ try {
   const backupId = randomUUID()
   await post('backup.control', { action: 'create', id: backupId })
   const backup = await wait(backupId, 'completed')
-  assert.equal(backup.summary.counts.playlists, originalPlaylists.length, 'backup must include the two built-in playlists')
+  assert.equal(backup.summary.counts.playlists, originalPlaylists.length, 'backup includes favorites and the shared playlist')
   await post('playlists.create', { name: '仅存在目标的清单' }, secret, true)
   const chunks = []
   for (let offset = 0; offset < backup.bytes;) {
@@ -167,8 +167,12 @@ try {
   identity.catalogId = importedJob.newCatalogId
   const importedPlaylists = (await post('playlists.listPage', { limit: 60 })).items
   assert.equal(importedPlaylists.length, 2)
-  assert.deepEqual(importedPlaylists.map(item => item.system_kind).sort(), ['favorites', 'watch_later'])
-  assert.ok(importedPlaylists.every(item => item.video_count === 1), 'desktop import must retain both built-in video memberships')
+  assert.deepEqual(importedPlaylists.filter(item => item.system_kind).map(item => item.system_kind), ['favorites'])
+  const saved = importedPlaylists.find(item => !item.system_kind)
+  assert.equal(saved.name, '已保存的选片')
+  const detail = await post('playlists.metadata', { playlistId: saved.id })
+  assert.equal(detail.default_sort, 'manual')
+  assert.ok(importedPlaylists.every(item => item.video_count === 1), 'desktop import retains favorites and the saved selection')
   const restored = JSON.parse(docker('exec', name, 'node', '-e', 'const D=require("better-sqlite3"),fs=require("fs");const d=new D("/data/library.db",{readonly:true});const v=d.prepare("SELECT cover_path FROM videos").get();console.log(JSON.stringify({image:fs.readFileSync("/data/media_assets/"+v.cover_path,"utf8"),locator:d.prepare("SELECT locator FROM video_resources").get().locator}))'))
   assert.equal(restored.image, 'original-image-plaintext')
   assert.equal(restored.locator, `${targetDirectory}/电影 avi.avi`)

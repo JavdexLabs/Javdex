@@ -22,6 +22,7 @@
 - [视频笔记首版设计](VIDEO_NOTES_DESIGN.md)记录已确认的笔记归属、播放标记、检索与清理规则。[实施与验收计划](VIDEO_NOTES_IMPLEMENTATION_PLAN.md)列出开发顺序、验收清单和实测要求。[开发验证记录](reviews/video-notes-2027-01-01.md)汇总已测范围和待验项目。
 - [视频笔记增强设计](VIDEO_NOTES_ENHANCEMENTS.md)确定片段清单、手动截图附件、时间引用和动态预览的行为。[增强实施与验收计划](VIDEO_NOTES_ENHANCEMENTS_PLAN.md)列出六个阶段、验收场景与性能目标。[增强验证记录](reviews/video-notes-enhancements-2027-01-01.md)列出已测范围、复现命令和平台限制。
 - [影片与演员筛选、卡片播放和个人拍摄库分盘](LIBRARY_FILTERS_AND_PLAYBACK.md)说明组合筛选、快捷播放和分盘识别规则。
+- [影片播放队列与连播设计](VIDEO_PLAYBACK_QUEUE.md)确定「正在播放」、来源更新、插播、随机与循环规则。[实施与验收计划](VIDEO_PLAYBACK_QUEUE_PLAN.md)列出七个阶段。[开发验证记录](reviews/video-playback-queue-2027-01-01.md)区分已验证的桌面、服务端和待补平台。
 - [从外部评分打开来源页](EXTERNAL_RATING_LINKS.md)说明评分跳转、链接维护与旧库升级规则。
 - [在线字幕搜索与下载](ONLINE_SUBTITLES.md)说明桌面端的来源、匹配规则、保存行为和验收场景。
 - [ADR](adr) 保存架构选择及其理由；现行实现以相应合同和代码为准。

@@ -1,5 +1,6 @@
 import { timeReferenceSchema } from '@shared/noteTimeReference'
 import { clipQueueEntrySchema } from '@shared/clipPlaylists'
+import { filmQueueCommandSchema, filmQueuePageSchema, filmQueueSaveSchema, filmRangeSchema, filmSourceSchema } from '../player/filmQueueSchemas'
 import { DIRECT_ID_BATCH_MAX } from '@shared/protocol/limits'
 import { videoNoteVersionSchema } from '@shared/videoNotes'
 import { noteIpcSchemas } from './videoNoteHandlers'
@@ -64,7 +65,7 @@ const object = z.object({}).passthrough()
 const noArgs = z.tuple([])
 const sortDirection = z.enum(['asc', 'desc'])
 const playlistPageQuery = z.object({
-    sortBy: z.enum(['added_at', 'release_date']).optional(),
+    sortBy: z.enum(['added_at', 'release_date', 'manual']).optional(),
     sortDir: sortDirection.optional(),
     resourceKinds: z.array(z.enum(['local', 'direct', 'web', 'magnet', 'ed2k', 'none'])).max(6).optional(),
     limit: z.number().int().min(1).max(200).optional(),
@@ -772,6 +773,10 @@ export const appIpcSchemas = {
         playerPreference: z.enum(['external', 'builtin']).optional(),
         playbackRenderMode: z.enum(['auto', 'gpu', 'cpu']).optional(),
         resumePlayback: z.boolean().optional(),
+        filmAutoQueue: z.boolean().optional(),
+        rememberFilmQueue: z.boolean().optional(),
+        filmAutomaticStart: z.enum(['start', 'resume', 'ask']).optional(),
+        filmCountdown: z.boolean().optional(),
         noteMotion: z.boolean().optional(),
         noteNetworkHover: z.boolean().optional(),
         networkSeekPreview: z.boolean().optional(),
@@ -899,6 +904,11 @@ export const appIpcSchemas = {
     locale: z.string().min(1).max(100).refine(value => { try { Intl.getCanonicalLocales(value); return true } catch { return false } }).optional()
   }).strict()]),
   [IPC.PLAYLIST_LIST]: noArgs,
+  [IPC.FILM_QUEUE_COMMAND]: z.tuple([filmQueueCommandSchema]),
+  [IPC.FILM_QUEUE_PAGE]: z.tuple([filmQueuePageSchema]),
+  [IPC.FILM_QUEUE_SAVE]: z.tuple([filmQueueSaveSchema]),
+  [IPC.FILM_QUEUE_RANGE]: z.tuple([filmRangeSchema]),
+  [IPC.FILM_QUEUE_STATE]: noArgs,
   [IPC.RECENT_PLAYBACK_METADATA]: noArgs,
   [IPC.RECENT_PLAYBACK_PAGE]: z.tuple([z.object({ limit: z.number().int().min(1).max(100).optional(),
     offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
@@ -907,11 +917,11 @@ export const appIpcSchemas = {
   [IPC.RECENT_PLAYBACK_CLEAR]: noArgs,
   [IPC.PLAYLIST_GET]: z.tuple([
     id,
-    z.enum(['added_at', 'release_date']).optional(),
+    z.enum(['added_at', 'release_date', 'manual']).optional(),
     sortDirection.optional()
   ]),
   [IPC.PLAYLIST_VIDEO_PAGE]: z.tuple([id, playlistPageQuery]),
-  [IPC.PLAYLIST_METADATA]: z.tuple([id, z.enum(['added_at', 'release_date']).optional(), sortDirection.optional()]),
+  [IPC.PLAYLIST_METADATA]: z.tuple([id, z.enum(['added_at', 'release_date', 'manual']).optional(), sortDirection.optional()]),
   [IPC.PLAYLIST_GET_PAGE]: z.tuple([id, playlistPageQuery]),
   [IPC.PLAYLIST_CREATE]: z.tuple([profileInput]),
   [IPC.PLAYLIST_UPDATE]: z.tuple([id, profileInput, expectedVersionsSchema.optional()]),
@@ -1061,12 +1071,12 @@ export const appIpcSchemas = {
   [IPC.PLAYLIST_IMPORT_START]: z.tuple([playlistImportStart]),
   [IPC.PLAYLIST_IMPORT_SNAPSHOT]: z.tuple([nonEmptyText.optional()]),
   [IPC.PLAYLIST_IMPORT_CONTROL]: z.tuple([nonEmptyText, playlistImportControl]),
-  [IPC.PLAYER_PLAY]: z.union([z.tuple([id, id]), z.tuple([id, id, z.literal('card')])]),
+  [IPC.PLAYER_PLAY]: z.union([z.tuple([id, id]), z.tuple([id, id, z.literal('card')]), z.tuple([id, id, z.literal('card').optional(), filmSourceSchema])]),
   [IPC.PLAYER_REVEAL]: z.tuple([id, id]),
-  [IPC.PLAYER_OPEN_RESOURCE]: z.tuple([id, id, id.optional(), z.literal('external').optional()]),
+  [IPC.PLAYER_OPEN_RESOURCE]: z.tuple([id, id, id.optional(), z.literal('external').optional(), filmSourceSchema.optional()]),
   [IPC.PLAYER_REVEAL_RESOURCE]: z.tuple([id, id]),
   [IPC.PLAYBACK_AVAILABILITY]: z.tuple([]),
-  [IPC.PLAYBACK_OPEN]: z.tuple([playbackTargetSchema]),
+  [IPC.PLAYBACK_OPEN]: z.tuple([playbackTargetSchema, filmSourceSchema.optional()]),
   [IPC.PLAYBACK_SNAPSHOT]: z.tuple([]),
   [IPC.PLAYBACK_PROBE_RESOLUTION]: z.tuple([z.discriminatedUnion('action', [
     z.object({ id: z.string().uuid(), action: z.literal('probe'), target: playbackTargetSchema }).strict(),
@@ -1108,8 +1118,10 @@ export const appIpcSchemas = {
     }),
     z.strictObject({
       mode: z.enum(['jump', 'once', 'loop', 'queue']), catalogId: z.string().min(1),
+      markerSessionId: playbackSessionIdSchema.optional(),
       notes: z.array(videoNoteVersionSchema).min(1).max(DIRECT_ID_BATCH_MAX)
-    }).refine(command => command.mode === 'queue' || command.notes.length === 1)
+    }).refine(command => (!command.markerSessionId || command.mode === 'jump') &&
+      (command.mode === 'queue' || command.notes.length === 1))
   ])]),
   [IPC.PLAYBACK_NOTE_CAPTURE]: z.tuple([z.strictObject({
     catalogId: z.string().min(1), sessionId: playbackSessionIdSchema, draftId: z.uuid(), selectionStartMs: z.int().nonnegative().optional()

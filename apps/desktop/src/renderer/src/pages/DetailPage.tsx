@@ -29,6 +29,7 @@ import VideoSampleGallery from '../components/VideoSampleGallery'
 import VideoTagPanel from '../components/VideoTagPanel'
 import RelatedLinksList from '../components/RelatedLinksList'
 import AddToPlaylistModal from '../components/AddToPlaylistModal'
+import { usePlayNext } from '../filmQueue/useFilmCommand'
 import DetailScrollBody from '../components/DetailScrollBody'
 import MetaLink from '../components/MetaLink'
 import {
@@ -62,6 +63,7 @@ import { resolveVideoDetailDisplayBackgroundPath } from '@shared/detailDisplayBa
 import { useDismissOverlaysOnNavigate } from '../hooks/useDismissOverlaysOnNavigate'
 import { useListSurfaceRefetch } from '../hooks/useListSurfaceRefetch'
 import {
+  detailFilmSource,
   navigateBackFromVideoDetail,
   navigateToActressFromVideoDetail,
   navigateToVideoListSurface,
@@ -153,6 +155,8 @@ export default function DetailPage(): JSX.Element {
   )
   const queryClient = useQueryClient()
   const { capabilities, session } = useDesktopSession()
+  const filmSource = detailFilmSource(location.state, session.catalogId, videoId)
+  const playNext = usePlayNext()
   const { data: libraries } = useNavigationLibraries()
   const toast = useToast()
   const toastRef = useRef(toast)
@@ -410,7 +414,8 @@ export default function DetailPage(): JSX.Element {
   const handlePlay = async (): Promise<void> => {
     if (!video) return
     try {
-      const res = await api.player.play(video.activeLibraryId, videoId)
+      const res = filmSource ? await api.player.play(video.activeLibraryId, videoId, undefined, filmSource)
+        : await api.player.play(video.activeLibraryId, videoId)
       if (currentDetailScopeRef.current !== detailScopeKey) return
       if (res.ok) {
         void load({ silent: true })
@@ -430,7 +435,8 @@ export default function DetailPage(): JSX.Element {
   const handleOpenResource = async (resourceId: number, player?: 'external'): Promise<void> => {
     if (!video) return
     try {
-      const result = await api.player.openResource(video.activeLibraryId, resourceId, videoId, player)
+      const result = filmSource ? await api.player.openResource(video.activeLibraryId, resourceId, videoId, player, filmSource)
+        : await api.player.openResource(video.activeLibraryId, resourceId, videoId, player)
       if (currentDetailScopeRef.current !== detailScopeKey) return
       if (result.ok) return
       if (result.fileMissing) {
@@ -449,7 +455,8 @@ export default function DetailPage(): JSX.Element {
   const handleBuiltinResource = async (resourceId: number): Promise<void> => {
     if (!video) return
     try {
-      const result = await api.playback.open({ libraryId: video.activeLibraryId, videoId, resourceId })
+      const target = { libraryId: video.activeLibraryId, videoId, resourceId }
+      const result = filmSource ? await api.playback.open(target, filmSource) : await api.playback.open(target)
       if (currentDetailScopeRef.current !== detailScopeKey || result.ok) return
       const resource = video.resources.find((item) => item.id === resourceId)
       if (result.fileMissing && resource?.kind === 'local') openResourceRemoval(resource, 'playback-missing')
@@ -963,6 +970,7 @@ export default function DetailPage(): JSX.Element {
         key={`${video.activeLibraryId}-${video.id}`}
         video={video} libraryId={video.activeLibraryId}
         onPlay={id => { void handleOpenResource(id) }}
+        onNext={id => { void playNext(video.id, video.activeLibraryId, id) }}
         onDefault={id => { void handleSetPrimaryResource(id) }}
         onChange={() => { void load({ silent: true }); invalidateVideos() }}
       />
@@ -972,6 +980,7 @@ export default function DetailPage(): JSX.Element {
 
       <VideoDetailSecondaryMeta
         video={video}
+        onNextResource={id => { void playNext(video.id, video.activeLibraryId, id) }}
         onBuiltinResource={(resourceId) => { void handleBuiltinResource(resourceId) }}
         onOpenResource={(resourceId, player) => {
           void handleOpenResource(resourceId, player)
@@ -1272,6 +1281,7 @@ export default function DetailPage(): JSX.Element {
 
       {showAddToPlaylist && (
         <AddToPlaylistModal
+          libraryId={video.activeLibraryId}
           videoId={videoId}
           videoCode={video.code || video.title || ''}
           onCancel={() => setShowAddToPlaylist(false)}

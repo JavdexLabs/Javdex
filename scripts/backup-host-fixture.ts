@@ -12,6 +12,7 @@ import { insertTestVideoWithFile } from '../packages/library/src/db/testVideoFix
 import { backupControl, writeBackupChunk } from '../packages/library/src/catalog/catalogBackup'
 import { sha256File } from '../packages/library/src/catalog/catalogBackupArchive'
 import { readVideoNotes, videoNoteService } from '../packages/library/src/catalog/videoNoteService'
+import { savePlaylistSelection } from '../packages/library/src/catalog/playlistService'
 import { initDatabaseAtPath, closeDatabase } from '../packages/library/src/db/database'
 
 // Invoked by backup-docker-smoke with a freshly generated fixture directory.
@@ -48,7 +49,11 @@ async function main(): Promise<void> {
       const builtins = db.prepare(`SELECT p.system_kind, COUNT(pv.video_id) AS video_count FROM playlists p
         LEFT JOIN playlist_video pv ON pv.playlist_id=p.id WHERE p.system_kind IS NOT NULL
         GROUP BY p.id ORDER BY p.system_kind`).all()
-      assert.deepEqual(builtins, [{ system_kind: 'favorites', video_count: 1 }, { system_kind: 'watch_later', video_count: 1 }])
+      assert.deepEqual(builtins, [{ system_kind: 'favorites', video_count: 1 }])
+      const saved = db.prepare(`SELECT p.name, p.default_sort, pv.position, v.code FROM playlists p
+        JOIN playlist_video pv ON p.id=pv.playlist_id JOIN videos v ON v.id=pv.video_id
+        WHERE p.system_kind IS NULL`).all()
+      assert.deepEqual(saved, [{ name: '已保存的选片', default_sort: 'manual', position: 0, code: 'BACKUP-1' }])
       const expected = JSON.parse(fs.readFileSync(path.join(dir, 'note-ids.json'), 'utf8'))
       const [range] = readVideoNotes(db, { favorite: true }).items
       assert.equal(range.id, expected.range)
@@ -82,6 +87,7 @@ async function main(): Promise<void> {
   db.close()
   initDatabaseAtPath(path.join(dir, 'data/library.db'))
   try {
+    savePlaylistSelection({ name: '已保存的选片', videoIds: [video.videoId] }, {})
     const film = videoNoteService.create({ videoId: video.videoId, body: '跨设备手记' })
     const range = videoNoteService.create({ videoId: video.videoId, resourceId: video.fileId, startMs: 1105, endMs: 4950, tags: ['站台'] })
     const trashed = videoNoteService.trash(videoNoteService.create({ videoId: video.videoId, title: '已移入回收站' }))

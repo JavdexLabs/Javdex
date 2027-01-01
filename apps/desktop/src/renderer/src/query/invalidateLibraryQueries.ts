@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
+import { filmSourcesChanged } from './filmSourceChanges'
 import {
   actressKeys,
   directorKeys,
@@ -12,6 +13,7 @@ import {
 
 /** Invalidate list queries and overview counters after library mutations (scrape, edit, scan). */
 export function invalidateVideoLibraryQueries(queryClient: QueryClient): void {
+  filmSourcesChanged()
   void queryClient.invalidateQueries({ queryKey: ['videoNotes'] })
   void queryClient.invalidateQueries({ queryKey: videoKeys.all })
   void queryClient.invalidateQueries({ queryKey: organizationKeys.all })
@@ -23,6 +25,7 @@ export function invalidateVideoLibraryQueries(queryClient: QueryClient): void {
 }
 
 export async function invalidateActressLibraryQueries(queryClient: QueryClient): Promise<void> {
+  filmSourcesChanged()
   // The face manifest is deliberately disabled on ordinary actress pages.
   // Reset its cached data so the next without-face workflow explicitly reloads it.
   await Promise.all([
@@ -34,6 +37,7 @@ export async function invalidateActressLibraryQueries(queryClient: QueryClient):
 
 /** Full library resync after scan or mixed batch operations. */
 export function invalidateAllLibraryQueries(queryClient: QueryClient): void {
+  filmSourcesChanged()
   void queryClient.invalidateQueries({ queryKey: ['videoNotes'] })
   void queryClient.invalidateQueries({ queryKey: videoKeys.all })
   void queryClient.invalidateQueries({ queryKey: ['pending-scan-groups'] })

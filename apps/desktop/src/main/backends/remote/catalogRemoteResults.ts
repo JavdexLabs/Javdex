@@ -12,6 +12,7 @@ import { DIRECT_ID_BATCH_MAX, PAGE_SIZE_MAX } from '@shared/protocol/limits'
 import { MANAGE_SUBTITLE_MAX_BYTES, SUBTITLE_BASE64_MAX_CHARS } from '@shared/protocol/subtitles'
 import { z } from 'zod'
 import { applyMetadataTranslationResultSchema, translationTargetsResultSchema } from '@shared/metadataTranslation'
+import { playlistSelectionResultSchema } from '@shared/playlistSchemas'
 import { playlistApplyImportResultSchema } from '@shared/playlistImportCommit'
 import { catalogVideoSourcePageSchema } from '@shared/catalogVideoSourceSchemas'
 import { videoLifecycleImpactSchema, videoLifecycleResultSchema } from '@shared/videoLifecycleSchemas'
@@ -19,7 +20,7 @@ import { browseMediaMountResultSchema } from '@shared/mediaLibraryIpcContract'
 import { playlistDetailSchema, playlistMetadataSchema, playlistPageSchema, playlistVideosPageSchema, playlistListPageSchema } from '@shared/playlistSchemas'
 import { actressEditResultSchema } from '@shared/actressEditContract'
 import { structuredError } from '@shared/protocol/errors'
-import { scopedVideoDetailSchema, actressDetailSchema, actressProfileSchema, actressMetadataSchema, videoCardSchema } from '@shared/catalogDetailSchemas'
+import { scopedVideoDetailSchema, actressDetailSchema, actressProfileSchema, actressMetadataSchema, videoCardSchema, videoSelectionCardSchema } from '@shared/catalogDetailSchemas'
 import type { CatalogOperationResults } from '../../application/catalogOperationResults'
 
 type OperationsReturning<T> = {
@@ -83,6 +84,13 @@ const complexResultSchemas: CatalogResultSchemas = {
   'videos.removeFromLibrary': videoLifecycleResultSchema,
   'videos.moveResource': videoLifecycleResultSchema,
   'videos.deleteGlobal': videoLifecycleResultSchema,
+  'videos.selectionCards': z.array(videoSelectionCardSchema).max(DIRECT_ID_BATCH_MAX),
+  'videos.selectionPage': z.object({
+    items: z.array(z.object({
+      videoId: z.int().positive(), libraryId: z.int().positive().nullable(), label: z.string().optional()
+    })).max(PAGE_SIZE_MAX),
+    readRevision: z.string().min(1), total: z.int().nonnegative()
+  }).nullable(),
   'videos.cardsByIds': z.array(videoCardSchema).max(DIRECT_ID_BATCH_MAX),
   'videos.get': scopedVideoDetailSchema.nullable(),
   'actresses.get': actressDetailSchema.nullable(),
@@ -113,6 +121,7 @@ const complexResultSchemas: CatalogResultSchemas = {
   'playlists.getPage': playlistPageSchema.nullable(),
   'playlists.videoPage': playlistVideosPageSchema.nullable(),
   'playlists.listPage': playlistListPageSchema,
+  'playlists.saveSelection': playlistSelectionResultSchema,
   'playlists.applyImport': playlistApplyImportResultSchema,
   'libraries.coverTargets': z.array(personalCoverTargetSchema).max(PAGE_SIZE_MAX),
   'libraries.fillCover': personalCoverOutcomeSchema,

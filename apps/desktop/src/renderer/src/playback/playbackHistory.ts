@@ -54,7 +54,7 @@ export function createPlaybackHistory(history: OverlayHistory, command: (id: str
       if (expanded) history.close(expanded)
       return
     }
-    if (expanded && previous && value.previousDiscSessionId === previous.sessionId) return
+    if (expanded && previous && (value.previousDiscSessionId === previous.sessionId || value.previousFilmSessionId === previous.sessionId)) return
     if (expanded && previous && previous.sessionId !== value.sessionId) {
       history.abandon(expanded)
       expanded = null

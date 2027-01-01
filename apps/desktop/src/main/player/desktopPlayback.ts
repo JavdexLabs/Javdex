@@ -11,8 +11,8 @@ import { createPlaybackEngine } from './playbackEngine'
 import { app, dialog, shell, powerSaveBlocker, powerMonitor, type BrowserWindow, type Event } from 'electron'
 import path from 'node:path'
 import type { CatalogBackend } from '../application/catalogBackend'
-import { removePlayedWatchLater } from '../application/watchLaterPlayback'
 import { createPlaybackSession } from './playbackSession'
+import { FilmQueueStore } from './filmQueueStore'
 import { createPlaybackSourceResolver, playbackCatalogKey, type PlaybackSource } from './playbackSource'
 import { builtinPlaybackAvailability, createLibmpvPlayback } from './libmpvPlayback'
 import { appCommandAdapter, appEventAdapter } from '../ipc/appContractAdapter'
@@ -74,8 +74,8 @@ export function disposeBuiltinPlayback(): Promise<void> {
 }
 
 export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () => BrowserWindow | null, settings: DesktopSettingsStore,
-  recentStarted?: (videoId: number) => Promise<void>, watchLaterRemoved?: (playlistId: number, videoId: number) => void
-): (target: PlaybackTarget) => Promise<PlayResult> {
+  recentStarted?: (videoId: number) => Promise<void>, recent?: import('./filmPlayback').FilmPlaybackCatalog['recent']
+) {
   const forceCpu = softwareStartupRequested(process.argv)
     || process.argv.slice(1, process.argv.indexOf('--') < 0 ? undefined : process.argv.indexOf('--')).includes('--javdex-cpu')
   const runtimePreload = schedulePlaybackRuntimePreload(getWindow, settings, forceCpu, preloadBuiltinPlaybackRuntime)
@@ -122,6 +122,10 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   let easeUntil = 0
   let observationRevision = 0
   const session = createPlaybackSession({
+    films: { backend, recent, changed(state) {
+      const window = getWindow()
+      if (window && !window.isDestroyed()) appEventAdapter.send(window.webContents, IPC.FILM_QUEUE_CHANGED, state)
+    } },
     native, ...resolver,
     readNoteSource: async (catalogId, { videoId, resourceId, key }) => {
       if (catalogId !== backend.identity.catalogId) throw new PlaybackFailure('identity')
@@ -190,8 +194,6 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
       const current = (): boolean => source.identityKey === playbackCatalogKey(backend)
       if (!current()) return
       await recentStarted?.(source.target.videoId)
-      const playlistId = await removePlayedWatchLater(backend, source.target.videoId, current)
-      if (playlistId != null) watchLaterRemoved?.(playlistId, source.target.videoId)
     },
     awake: playing => {
       if (playing && blocker == null) blocker = powerSaveBlocker.start('prevent-display-sleep')
@@ -352,8 +354,66 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     resolution.dispose()
     covers.dispose()
   }
-  const unsubscribe = backend.onSessionChanged?.(() => { disposeReaders(); session.stop() })
+  const queues = new FilmQueueStore(path.join(app.getPath('userData'), 'film-queues.json'))
+  const configureFilms = (value: import('@shared/desktop/settings').FilmQueueSettings) => {
+    queues.remember(value.rememberFilmQueue !== false)
+    session.films.configure({ autoQueue: value.filmAutoQueue, countdown: value.filmCountdown, automaticStart: value.filmAutomaticStart })
+  }
+  let pairingForgotten = false
+  const connectFilms = () => {
+    session.films.connect(queues, backend.identity, pairingForgotten ? 'authInvalid' : backend.session().state)
+    if (session.films.queue.entries.length || session.films.queue.source) void session.films.refresh()
+  }
+  const queueReady = settings.read().then(value => { configureFilms(value); connectFilms() })
+  appCommandAdapter.register(IPC.FILM_QUEUE_STATE, async () => { await queueReady; return session.films.state() })
+  const checkQueue = async (id: string) => {
+    await queueReady
+    if (pairingForgotten) throw new PlaybackFailure('authorization')
+    if (id !== backend.identity.catalogId || id !== session.films.state().catalogId) throw new PlaybackFailure('identity')
+    if (backend.session().state !== 'available') throw new PlaybackFailure('connection')
+  }
+  appCommandAdapter.register(IPC.FILM_QUEUE_RANGE, async input => {
+    await checkQueue(input.catalogId)
+    return session.films.range(input.source, input.anchor, input.end)
+  })
+  appCommandAdapter.register(IPC.FILM_QUEUE_SAVE, async input => {
+    await checkQueue(input.catalogId)
+    return session.films.saveSelection(input.destination, input.videoIds)
+  })
+  appCommandAdapter.register(IPC.FILM_QUEUE_PAGE, async query => {
+    await checkQueue(query.catalogId)
+    return session.films.page(query)
+  })
+  appCommandAdapter.register(IPC.FILM_QUEUE_COMMAND, async command => {
+    try {
+      await checkQueue(command.catalogId)
+      const { films } = session
+      switch (command.action) {
+        case 'start': return open(() => films.start(command.selection, command.shuffle, !!command.selection.selection))
+        case 'pick': return open(() => films.pick(command.videoId))
+        case 'next': return open(() => films.step(1))
+        case 'previous': return open(() => films.step(-1))
+        case 'restart': case 'random': return open(() => films.restart(command.action === 'random'))
+        case 'refresh': await films.refresh(); break
+        case 'playNow': await films.playNow(); break
+        case 'cancelCountdown': films.cancelCountdown(); break
+        case 'cancelBuild': films.cancelBuild(); break
+        case 'schedule':
+          if (!await films.schedule(command.selection)) return { ok: false, error: '没有可安排的影片' }
+          break
+        case 'playNext': films.scheduleMembers(command.videoIds); break
+        case 'move': films.move(command.videoIds, command.beforeId); break
+        case 'remove': await films.remove(command.videoIds); break
+        case 'mode': films.mode(command); break
+        case 'version': await films.version(command.entry); break
+        case 'clear': films.clear(); break
+      }
+      return { ok: true }
+    } catch (error) { return playbackOpenError(playbackFailure(error)) }
+  })
+  const unsubscribe = backend.onSessionChanged?.(() => { disposeReaders(); session.stop(); connectFilms() })
   const unsubscribeSettings = settings.onChanged?.(value => {
+    configureFilms(value)
     previewSettings = value
     notePreview.dispose()
     runtimePreload.settingsChanged(value)
@@ -507,14 +567,20 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     return subtitleDiscovery.notice()
   })
   let openRequest = 0
-  const open = async (target: PlaybackTarget | NotePlaybackCommand): Promise<PlayResult> => {
+  function beginOpen() {
+    const request = ++openRequest
+    session.films.cancelBuild()
+    return () => request === openRequest
+  }
+  const open = async (target: PlaybackTarget | NotePlaybackCommand | (() => Promise<boolean>),
+    options?: import('./filmPlayback').FilmOpenOptions, current = beginOpen()): Promise<PlayResult> => {
     runtimePreload.beginPlayback()
     // Stop and newer playback requests also supersede the asynchronous settings read.
-    const request = ++openRequest
     const prior = session.snapshot()?.sessionId
     const catalog = playbackCatalogKey(backend)
     const preferences = await settings.read()
-    if (request !== openRequest || active !== session || prior !== session.snapshot()?.sessionId ||
+    if (pairingForgotten) return playbackOpenError(new PlaybackFailure('authorization'))
+    if (!current() || active !== session || prior !== session.snapshot()?.sessionId ||
       catalog !== playbackCatalogKey(backend)) return { ok: false, error: '播放请求已更新或取消' }
     session.setNetworkSeekPreview(preferences.networkSeekPreview)
     renderMode = forceCpu ? 'cpu' : preferences.playbackRenderMode ?? 'auto'
@@ -523,7 +589,8 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     try {
       bind()
       if ('notes' in target && target.catalogId !== backend.identity.catalogId) throw new PlaybackFailure('identity')
-      const opened = 'notes' in target ? await session.playNotes(target) : await session.open(target)
+      const opened = typeof target === 'function' ? await target()
+        : 'notes' in target ? await session.playNotes(target) : await session.open(target, options)
       if (!opened) return { ok: false, error: '播放请求已更新或取消' }
       return { ok: true }
     }
@@ -533,7 +600,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
       return 'notes' in target ? { ok: false, error: failure.message } : playbackOpenError(failure)
     }
   }
-  appCommandAdapter.register(IPC.PLAYBACK_OPEN, open)
+  appCommandAdapter.register(IPC.PLAYBACK_OPEN, (target, source) => open(target, { explicitVersion: true, source }))
   appCommandAdapter.register(IPC.PLAYBACK_PROBE_RESOLUTION, command => {
     bind()
     return resolution.run(command)
@@ -582,5 +649,12 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     if (!['.srt', '.ass'].includes(path.extname(file).toLowerCase())) throw new Error('仅支持 SRT / ASS 字幕')
     if (await subtitleDiscovery.manual(id, file)) aiSubtitles.selectionChanged()
   })
-  return open
+  const forgetQueue = (identity: import('@shared/protocol/identity').CatalogIdentity) => {
+    if (backend.mode === 'remote' && backend.identity.serverId === identity.serverId && backend.identity.catalogId === identity.catalogId) {
+      pairingForgotten = true
+      session.stop()
+      connectFilms()
+    } else queues.forget(identity)
+  }
+  return { open, beginOpen, forgetQueue }
 }

@@ -42,6 +42,7 @@ import { useDebounce } from '../hooks/useDebounce'
 import { useTagLabels } from '../hooks/useTagLabels'
 import { useListSurfaceRefetch } from '../hooks/useListSurfaceRefetch'
 import { useRangeSelection } from '../hooks/useRangeSelection'
+import { FilmPlayButtons, FilmSource, useFilmSelectionActions } from '../filmQueue/FilmPlayButtons'
 import { useToast } from '../components/Toast'
 import VirtualPosterGrid from '../components/VirtualPosterGrid'
 import AppliedFilterBar, { type AppliedFilterItem } from '../components/AppliedFilterBar'
@@ -415,6 +416,8 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
     window: catalogWindow,
     onError: handlePageError
   })
+  const filmSource = useMemo(() => ({ kind: 'catalog' as const, scope, query }), [scope, query])
+  const playSelection = useFilmSelectionActions(filmSource, selectedIds, clearSelection, selectingRange)
   useEffect(() => {
     removalPreviewRequestRef.current += 1
     removalPreviewAbort.current?.abort()
@@ -802,6 +805,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
               countLabel={`已选择 ${selectedCount} 部影片 · ${selectingRange ? '正在读取范围…' : 'Shift 连选'}`}
               onClear={clearSelection}
               actions={[
+                ...playSelection,
                 {
                   key: 'playlist',
                   label: '加入清单',
@@ -885,6 +889,8 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
           }
           actions={
             <>
+              <FilmPlayButtons selection={{ source: filmSource }} filtered={!!query.search || hasAppliedFilters}
+                disabled={!knownTotal || detailOpen || searchInput.trim() !== (query.search ?? '')} />
               <Button type="button" variant="primary" size="sm" onClick={() => setShowResourceImport(true)}>
                 <Plus {...UI_ICON_SM} aria-hidden />
                 添加影片
@@ -992,6 +998,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
             </EmptyState>
           </PageContent>
         ) : (
+          <FilmSource.Provider value={filmSource}>
           <VirtualPosterGrid
             builtinActions="all"
             scrollMemoryKey={scrollMemoryKey}
@@ -1015,11 +1022,13 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
             onDelete={openSingleRemoval}
             deleteLabel="删除影片"
           />
+          </FilmSource.Provider>
         )}
       </ListSurface>
 
       {playlistTarget && (
         <AddToPlaylistModal
+          libraryId={libraryId}
           videoId={playlistTarget.id}
           videoCode={playlistTarget.code || playlistTarget.title || ''}
           onCancel={() => setPlaylistTarget(null)}
@@ -1061,6 +1070,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
 
       {showBulkPlaylist && (
         <AddVideosToPlaylistModal
+          source={filmSource}
           videoIds={[...selectedIds]}
           onCancel={() => setShowBulkPlaylist(false)}
           onChanged={() => {

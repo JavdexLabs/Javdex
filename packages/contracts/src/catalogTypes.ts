@@ -14,6 +14,14 @@ export interface ScopedVideo extends Video {
   libraries: MediaLibraryBadge[]
 }
 
+export type VideoSelectionCard = z.infer<typeof import('./catalogDetailSchemas').videoSelectionCardSchema>
+
+export interface VideoSelectionPage {
+  items: Array<{ videoId: number; libraryId: number | null; label?: string }>
+  total: number
+  readRevision: string
+}
+
 export interface ScopedVideoListResult extends Omit<VideoListResult, 'items'> {
   items: ScopedVideo[]
   /** Opaque read snapshot identity for cross-page selection consistency. */

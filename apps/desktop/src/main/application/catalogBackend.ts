@@ -35,6 +35,8 @@ export interface CatalogQueries {
   homeLoad: Query<'home.load'>
   homeSearch: Query<'home.search'>
   listVideos: Query<'videos.list'>
+  videoSelectionCards: Query<'videos.selectionCards'>
+  videoSelectionPage: Query<'videos.selectionPage'>
   videoCardsByIds: Query<'videos.cardsByIds'>
   getVideo: Query<'videos.get'>
   listVideoYears: Query<'videos.years'>
@@ -167,6 +169,7 @@ export interface CatalogPlaylistCommands {
   create: Command<'playlists.create'>
   update: Command<'playlists.update'>
   delete: Command<'playlists.delete'>
+  saveSelection: Command<'playlists.saveSelection'>
   addVideo: Command<'playlists.addVideo'>
   removeVideo: Command<'playlists.removeVideo'>
   applyImport: Command<'playlists.applyImport'>

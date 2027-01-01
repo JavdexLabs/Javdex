@@ -20,7 +20,8 @@ import type { IpcContext } from '../ipc/shared'
 const empty: ServerUpdateSnapshot = { protocolVersion: 1, paired: false, serverId: null, catalogId: null, currentVersion: null, platform: null, targetVersion: null, job: null }
 
 export function createServerUpdateService(backend: CatalogBackend, ctx: IpcContext, settings: DesktopSettingsStore,
-  options: { queryEnvironment?: typeof queryServerEnvironment } = {}): (command: ServerUpdateCommand) => Promise<ServerUpdateSnapshot> {
+  options: { queryEnvironment?: typeof queryServerEnvironment
+    forgetQueue?: (identity: import('@shared/protocol/identity').CatalogIdentity) => void } = {}): (command: ServerUpdateCommand) => Promise<ServerUpdateSnapshot> {
   const root = readTestUserDataPath() ?? app.getPath('userData')
   const connectionStore = createServerConnectionStore(root)
   let connectionRestartRequired = false
@@ -84,7 +85,7 @@ export function createServerUpdateService(backend: CatalogBackend, ctx: IpcConte
       if (transferBusy) throw new Error('更新包正在传输，请完成后取消配对')
       connecting = true
       try {
-        await connectionStore.forget(createWriterCredentialStore({ userDataPath: root }))
+        await connectionStore.forget(createWriterCredentialStore({ userDataPath: root }), options.forgetQueue)
         connectionRestartRequired = true
         return { ...empty, connection: null, connectionRestartRequired }
       } finally { connecting = false }

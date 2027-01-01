@@ -206,3 +206,28 @@ test('requires a successful single export for the whole batch before deleting ei
     assert.deepEqual(commits.map(row => row.noteAction), ['trash', 'trash'])
   } finally { affectedNotes = 0; failNoteExport = false }
 })
+
+test('the library play toolbar addresses its complete search and a selection across distant windows', async () => {
+  const commands: import('@shared/desktop/filmQueue').FilmQueueCommand[] = []
+  Object.assign(window.api, { filmQueue: {
+    state: async () => ({ catalogId: 'desktop' }),
+    command: async (command: typeof commands[number]) => { commands.push(command); return { ok: true } }
+  } })
+  await mount('/?q=CODE')
+  await wait(() => renderer!.root.findAllByType(Grid).length === 1)
+  const play = renderer!.root.findAllByType('button').find(button => renderedText(button) === '播放结果')
+  assert.ok(play)
+  await act(async () => play.props.onClick())
+  const start = commands[0]
+  assert.ok(start.action === 'start' && start.selection.source.kind === 'catalog')
+  assert.deepEqual(start.selection.source.scope, { kind: 'library', libraryId: 1 })
+  assert.equal(start.selection.source.query.search, 'CODE')
+  assert.equal(start.selection.selection, undefined)
+  act(() => grid().props.onToggleSelect(rows[0], 0))
+  act(() => grid().props.catalogWindow.onVisibleRange(600, 609))
+  await wait(() => !!grid().props.catalogWindow.getItem(600))
+  act(() => grid().props.onToggleSelect(rows[600], 600))
+  await act(async () => bulk('play'))
+  assert.deepEqual(commands[1], { ...start, selection: { ...start.selection, selection: [1, 601] } })
+  assert.equal(grid().props.selectionMode, false)
+})

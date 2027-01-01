@@ -14,9 +14,10 @@ const metadata = () => ({ id: 0, name: '最近播放', description: '仅此设�
 const changed = () => listeners.forEach(listener => listener())
 const lists = [
   { id: 1, name: '收藏', system_kind: 'favorites', description: null, cover_path: null, preview_cover_path: null, video_count: 0, contains_video: false },
-  { id: 2, name: '稍后观看', system_kind: 'watch_later', description: null, cover_path: null, preview_cover_path: null, video_count: 0, contains_video: false }
 ]
 window.api = {
+  filmQueue: { state: async () => ({ catalogId: 'fixture', revision: 1, total: 0, index: -1, current: null,
+    shuffle: false, repeat: 'off', ended: false, failures: [], blocked: false }), onChanged: () => () => {}, command: async () => ({ ok:true }) },
   recentPlayback: { metadata: async () => metadata(), onChanged: listener => { listeners.add(listener); return () => listeners.delete(listener) },
     page: async ({ limit = 60, offset = 0, resourceKinds = [] }) => { const filtered = resourceKinds.length && !resourceKinds.includes('local') ? [] : entries
       return { videos: filtered.slice(offset, offset + limit), total: entries.length, filteredTotal: filtered.length, limit, offset } },

@@ -2,39 +2,32 @@
   --poster-mark: color-mix(in srgb, var(--text-on-media) 65%, var(--danger));
 }
 
-.watch {
-  --poster-mark: color-mix(in srgb, var(--text-on-media) 65%, var(--accent));
-}
-
 .heart {
   fill-opacity: 0;
   transform-origin: center;
   transition: fill-opacity var(--motion-med), transform var(--motion-med);
 }
 
-.favorite[aria-pressed='true'] .heart {
+.favorite[aria-pressed='true'] > :where(span) > .heart {
   fill-opacity: 1;
   transform: scale(1.12);
 }
 
-.hands {
-  transform-origin: center;
-  transition: opacity var(--motion-fast), transform var(--motion-med);
+.next[data-pulse] > span > svg {
+  animation: next-film 320ms ease-out;
 }
 
-.check {
-  opacity: 0;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  transition: opacity var(--motion-fast), stroke-dashoffset var(--motion-med);
+@keyframes next-film {
+  35% {
+    transform: translateY(-12%) scale(1.18);
+    color: color-mix(in srgb, var(--text-on-media) 48%, var(--accent));
+  }
 }
 
-.watch[aria-pressed='true'] .hands {
-  opacity: 0;
-  transform: rotate(35deg);
+@media (prefers-reduced-motion: reduce) {
+  .next[data-pulse] > span > svg { animation-name: next-film-quiet; }
 }
 
-.watch[aria-pressed='true'] .check {
-  opacity: 1;
-  stroke-dashoffset: 0;
+@keyframes next-film-quiet {
+  45% { color: color-mix(in srgb, var(--text-on-media) 48%, var(--accent)); }
 }

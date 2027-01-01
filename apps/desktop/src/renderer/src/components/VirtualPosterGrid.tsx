@@ -47,7 +47,7 @@ interface VirtualPosterGridProps<TVideo extends VideoCard> {
   selectionMode?: boolean
   onToggleSelect?: (video: TVideo, index: number, event?: React.MouseEvent) => void
   onEdit?: (video: TVideo) => void
-  builtinActions?: 'all' | 'watch'
+  builtinActions?: 'all' | 'next'
   onAddToPlaylist?: (video: TVideo) => void
   onScrape?: (video: TVideo) => void
   onMarkScrapeSuccess?: (video: TVideo) => void

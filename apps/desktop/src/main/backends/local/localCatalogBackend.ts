@@ -20,6 +20,7 @@ import {
 } from '@library/catalog/catalogScrapeCommands'
 import { resolveCatalogScrapeFields } from '@library/catalog/catalogScrapeFields'
 import { createCatalogVideoCommands, listTranslationTargets } from '@library/catalog/catalogVideoCommands'
+import { videoSelectionPage, videoSelectionCards } from '@library/db/videoSelectionPage'
 import { videoCardsByIds } from '@library/db/videoRepo'
 import { getDb } from '@library/db/database'
 import { assertExpectedVideoVersion, readVideoAggregateVersion } from '@library/catalog/catalogVideoVersion'
@@ -173,6 +174,7 @@ import { seriesMergeService } from '../../services/seriesMergeService'
 import { organizationDeletionService } from '../../services/organizationDeletionService'
 import { classificationDeletionService } from '../../services/classificationDeletionService'
 import { tagQueryService } from '../../services/tagQueryService'
+import { savePlaylistSelection } from '@library/catalog/playlistService'
 import { createPlaylist, deletePlaylist, updatePlaylist } from '../../services/playlistService'
 import {
   createMediaLibraryService,
@@ -282,6 +284,12 @@ export function createLocalCatalogBackend(
     },
     async listVideos(input, _ctx?: CatalogQueryContext) {
       return queries.list(input.scope, input.query)
+    },
+    async videoSelectionCards(input) {
+      return videoSelectionCards(input)
+    },
+    async videoSelectionPage(input) {
+      return videoSelectionPage({ ...input, limit: input.limit ?? 50, offset: input.offset ?? 0 })
     },
     async videoCardsByIds(input) {
       return videoCardsByIds(input.videoIds)
@@ -844,6 +852,12 @@ export function createLocalCatalogBackend(
     async delete(input) {
       deletePlaylist(input.playlistId)
       return true
+    },
+    async saveSelection(input, ctx) {
+      return commitCatalogMutation(
+        { ...ctx, operation: 'playlists.saveSelection', input, writerEpoch: 0 },
+        () => savePlaylistSelection(input, ctx.expectedVersions, ctx.operationId)
+      ).data
     },
     async addVideo(input) {
       return addVideoToPlaylist(input)

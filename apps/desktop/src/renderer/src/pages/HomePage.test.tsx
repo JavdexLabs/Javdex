@@ -62,12 +62,16 @@ function fakeScopedVideo(id: number): ScopedVideo {
   }
 }
 
+let queueUpdate: ((value: { catalogId: string; total: number }) => void) | undefined
 const fakeApi = {
+  filmQueue: {
+    state: async () => ({ catalogId: 'home', total: 2 }),
+    onChanged: (cb: typeof queueUpdate) => { queueUpdate = cb; return () => { queueUpdate = undefined } }
+  },
   playlists: {
     listPage: async ({ kind }: PlaylistListQuery) => {
       assert.equal(kind, 'builtin')
-      return { total: 2, items: [
-        { id: 27, system_kind: 'watch_later', name: '稍后观看', video_count: 2 },
+      return { total: 1, items: [
         { id: 48, system_kind: 'favorites', name: '我喜欢', video_count: favoritesCount }
       ] }
     }
@@ -166,8 +170,10 @@ describe('HomePage', () => {
     })
     const cards = () => renderer!.root.findByProps({ 'aria-label': '内置清单' }).findAllByProps({ 'data-playlist-card': true })
     await waitFor(() => cards().length === 3)
-    assert.deepEqual(cards().map(nodeText), ['收藏1 部影片', '稍后观看2 部影片', '最近播放1 部影片 · 仅此设备'])
+    assert.deepEqual(cards().map(nodeText), ['收藏1 部影片', '正在播放2 部影片 · 仅此设备', '最近播放1 部影片 · 仅此设备'])
     assert.equal(renderer!.root.findAllByType('section').at(-1)!.props['aria-label'], '内置清单')
+    await act(async () => queueUpdate?.({ catalogId: 'home', total: 0 }))
+    assert.equal(nodeText(cards()[1]), '正在播放0 部影片 · 仅此设备')
     favoritesCount = 2
     await act(async () => { windowEvents.dispatchEvent(new CustomEvent('builtin-playlist-changed', { detail: { videoId: 1, kind: 'favorites', selected: true } })) })
     await waitFor(() => nodeText(cards()[0]) === '收藏2 部影片')
@@ -175,7 +181,7 @@ describe('HomePage', () => {
     const { invalidateVideoLibraryQueries } = await import('../query/invalidateLibraryQueries')
     await act(async () => invalidateVideoLibraryQueries(queryClient!))
     await waitFor(() => nodeText(cards()[2]) === '最近播放0 部影片 · 仅此设备')
-    for (const [index, id] of [48, 27, 0].entries()) {
+    for (const [index, id] of [48, -1, 0].entries()) {
       await act(async () => cards()[index].props.onClick())
       assert.equal(currentLocation, `/playlists/${id}`)
       await act(async () => renderer!.root.findByType(ReturnHomeButton).findByType('button').props.onClick())
@@ -239,7 +245,12 @@ describe('HomePage', () => {
     await waitFor(() => currentLocation === '/')
   })
 
-  it('keeps discovery stable through refreshes and remounts until replaced', async () => {
+  it('keeps discovery stable through refreshes and remounts until replaced', async t => {
+    const commands: unknown[] = []
+    const clicks: unknown[][] = []
+    Object.assign(fakeApi.filmQueue, { command: async (command: unknown) => { commands.push(command); return { ok: true } } })
+    Object.assign(fakeApi, { player: { play: async (...args: unknown[]) => { clicks.push(args); return { ok: true } } } })
+    t.after(() => { Reflect.deleteProperty(fakeApi, 'player') })
     const HomePage = (await import('./HomePage')).default
     const renderHome = async (): Promise<void> => {
       queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -261,6 +272,16 @@ describe('HomePage', () => {
         homeLoadSeeds.length === 1 &&
         Boolean(renderer && nodeText(renderer.root).includes('DISC-1'))
     )
+    const discovery = () => renderer!.root.findByProps({ 'aria-labelledby': 'home-discovery-title' })
+    const playAll = () => discovery().findAllByType('button').find(node => nodeText(node) === '全部播放')!
+    assert.ok(playAll())
+    await act(async () => { await playAll().props.onClick() })
+    const source = { kind: 'snapshot', entries: [{ videoId: 1, libraryId: 1 }] }
+    assert.deepEqual(commands[0], { catalogId: 'home', action: 'start', selection: { source } })
+    const quick = discovery().findAllByType('button').find(node => node.props['aria-label'] === '播放 DISC-1')!
+    await act(async () => { await quick.props.onClick({ stopPropagation() {} }) })
+    assert.deepEqual(clicks[0], [1, 1, 'card', source])
+    assert.equal(discovery().findAllByProps({ 'aria-label': '选择 DISC-1' }).length, 0)
     const initialSeed = homeLoadSeeds[0]
     const initialSnapshot = queryClient!.getQueryData<HomeSnapshot>([
       'home',
@@ -300,6 +321,11 @@ describe('HomePage', () => {
       replacedSeed
     ])?.discovery[0]?.code
     assert.notEqual(replacedDiscoveryCode, initialDiscoveryCode)
+    assert.equal(commands.length, 1)
+    const random = discovery().findAllByType('button').find(node => node.props['aria-label'] === '随机播放')!
+    await act(async () => { await random.props.onClick() })
+    assert.deepEqual(commands[1], { catalogId: 'home', action: 'start', shuffle: true,
+      selection: { source: { kind: 'snapshot', entries: [{ videoId: 3, libraryId: 1 }] } } })
 
     await act(async () => renderer?.unmount())
     renderer = null
@@ -360,4 +386,32 @@ describe('HomePage', () => {
     await waitFor(() => !button('换一批').props.disabled)
     assert.equal(cards().length, 1)
   })
+})
+
+it('home and global search limit group playback to the displayed query and active library filter', async t => {
+  Object.defineProperty(globalThis, 'getComputedStyle', { configurable: true, value: () => ({ getPropertyValue: () => '' }) })
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { documentElement: {}, body: { style: {}, appendChild() {} },
+    createElement: () => ({ style: {}, offsetWidth: 100, appendChild() {}, remove() {} }) } })
+  const { default: Global } = await import('./GlobalSearchPage')
+  const { default: Home } = await import('./HomePage')
+  const commands: unknown[] = []
+  Object.assign(fakeApi.filmQueue, { command: async (command: unknown) => { commands.push(command); return { ok: true } } })
+  Object.assign(fakeApi, { mediaLibraries: { list: async () => [] } })
+  t.mock.method(fakeApi.home, 'search', async () => ({ items: [fakeScopedVideo(8)], total: 1 }))
+  for (const [Page, route] of [[Home, '/?q=ABC'], [Global, '/search?q=ABC&libraries=1,3']] as const) {
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    await act(async () => {
+      renderer = TestRenderer.create(<QueryClientProvider client={queryClient!}>
+        <MemoryRouter initialEntries={[route]}><Page /></MemoryRouter></QueryClientProvider>)
+    })
+    const play = () => renderer!.root.findAllByType('button').find(button => nodeText(button) === '播放结果')
+    await waitFor(() => Boolean(play() && !play()!.props.disabled))
+    await act(async () => play()!.props.onClick())
+    assert.deepEqual(commands.at(-1), { catalogId: 'home', action: 'start',
+      selection: { source: { kind: 'catalog', scope: Page === Home ? { kind: 'all' } : { kind: 'all', libraryIds: [1, 3] },
+        query: { search: 'ABC', sortBy: 'add_time', sortDir: 'desc' } } } })
+    await act(async () => renderer!.unmount())
+    renderer = null
+    queryClient.clear()
+  }
 })

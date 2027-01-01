@@ -26,10 +26,10 @@ function macAcceptanceBundle(originalPlist) {
   return path.join(root, 'out/playback-acceptance', `Javdex Playback Acceptance-${version}.app`)
 }
 
-export function seedAcceptanceCatalog(directory, media, { personal = false } = {}) {
+export function seedAcceptanceCatalog(directory, media, { personal = false, personalRoot } = {}) {
   assert.ok(path.basename(directory).startsWith('javdex-playback-acceptance-'))
   const seeded = spawnSync(electron, ['--require', './scripts/register-test-paths.cjs', '--import', 'tsx',
-    'scripts/playback-acceptance-seed.ts', ...(personal ? ['--personal'] : []), ...media], {
+    'scripts/playback-acceptance-seed.ts', ...(personal ? ['--personal'] : personalRoot ? ['--personal-root', personalRoot] : []), ...media], {
     cwd: root, stdio: 'inherit', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JAVDEX_TEST_USER_DATA: directory }
   })
   if (seeded.error) throw seeded.error
@@ -37,7 +37,7 @@ export function seedAcceptanceCatalog(directory, media, { personal = false } = {
   return JSON.parse(fs.readFileSync(path.join(directory, 'targets.json'), 'utf8'))
 }
 
-export async function launchAcceptance(directory, logName = 'application.log', args = []) {
+export async function launchAcceptance(directory, logName = 'application.log', args = [], fixtureKey) {
   assert.ok(['darwin', 'win32', 'linux'].includes(process.platform), 'unsupported desktop acceptance host')
   assert.match(logName, /^[a-z-]+\.log$/)
   assert.ok(process.platform !== 'darwin' || !process.env.JAVDEX_PLAYBACK_ACCEPTANCE_APP_PATH,
@@ -80,6 +80,7 @@ export async function launchAcceptance(directory, logName = 'application.log', a
   }
   const env = { ...process.env, JAVDEX_TEST_USER_DATA: directory }
   delete env.ELECTRON_RUN_AS_NODE
+  if (env.JAVDEX_ACCEPTANCE_NO_KEYCHAIN === '1' && fixtureKey) env.JAVDEX_FIXTURE_SESSION_KEY = fixtureKey
   const entry = env.JAVDEX_ACCEPTANCE_NO_KEYCHAIN === '1'
     ? [path.join(root, 'scripts/playback-acceptance-no-keychain.cjs'), root] : [root]
   const application = await _electron.launch({ executablePath: path.join(bundle, 'Contents/MacOS/Electron'),

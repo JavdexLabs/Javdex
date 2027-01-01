@@ -148,6 +148,8 @@ export interface PlaybackSnapshot {
   subtitleDelay: number | null
   /** Disc changes replace the decoder but share one viewing history entry. */
   previousDiscSessionId?: string
+  /** Preserve the viewing surface across films, without inheriting disc-specific settings. */
+  previousFilmSessionId?: string
   autoAdvance?: boolean
   switchingDisc?: boolean
   discNotice?: string | null
@@ -194,6 +196,7 @@ export type NotePreviewCommand =
   | { action: 'clear' }
 
 export interface NotePlaybackCommand {
+  markerSessionId?: string
   exitQueue?: boolean
   reference?: import('../noteTimeReference').TimeReference
   selection?: { sessionId: string; startMs: number; endMs: number }

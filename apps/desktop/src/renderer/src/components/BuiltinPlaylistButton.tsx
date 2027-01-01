@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Circle, Heart } from 'lucide-react'
+import { ListStart, Heart } from 'lucide-react'
 import type { VideoCard } from '@shared/videoTypes'
 import { expectedPlaylistVersion } from '@shared/protocol/versions'
+import { usePlayNext } from '../filmQueue/useFilmCommand'
 import { api } from '../api'
 import { publishBuiltinPlaylistMembership } from '../query/updateBuiltinPlaylistMembership'
 import { useToast } from './Toast'
@@ -10,8 +11,28 @@ import { PosterActionButton } from './PosterActions'
 import { UI_ICON } from './iconDefaults'
 import styles from './BuiltinPlaylistButton.module.css'
 
-export default function BuiltinPlaylistButton({ video, kind }: { video: VideoCard; kind: 'favorites' | 'watch_later' }): JSX.Element {
-  const initial = Boolean(kind === 'favorites' ? video.is_favorite : video.is_watch_later)
+interface Props { video: VideoCard; kind: 'favorites' | 'next'; libraryId?: number }
+
+export default function BuiltinPlaylistButton({ video, kind, libraryId }: Props): JSX.Element {
+  return kind === 'favorites' ? <FavoriteButton video={video} /> : <NextButton video={video} libraryId={libraryId} />
+}
+
+function NextButton({ video, libraryId }: Pick<Props, 'video' | 'libraryId'>) {
+  const playNext = usePlayNext()
+  const [pulse, setPulse] = useState(false)
+  return <PosterActionButton label="下一部播放" className={styles.next}
+    data-pulse={pulse || undefined} onAnimationEnd={() => setPulse(false)}
+    icon={<ListStart {...UI_ICON} />}
+    onClick={async event => {
+      event.stopPropagation()
+      setPulse(true)
+      await playNext(video.id, libraryId)
+    }} />
+}
+
+function FavoriteButton({ video }: Pick<Props, 'video'>) {
+  const kind = 'favorites'
+  const initial = Boolean(video.is_favorite)
   const [selected, setSelected] = useState(initial)
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
@@ -26,7 +47,7 @@ export default function BuiltinPlaylistButton({ video, kind }: { video: VideoCar
     window.addEventListener('builtin-playlist-changed', listener)
     return () => window.removeEventListener('builtin-playlist-changed', listener)
   }, [kind, video.id])
-  const name = kind === 'favorites' ? '收藏' : '稍后观看'
+  const name = '收藏'
   const label = `${selected ? '移出' : '加入'}${name}`
   const toggle = async (event: React.MouseEvent<HTMLButtonElement>): Promise<void> => {
     event.stopPropagation()
@@ -58,17 +79,12 @@ export default function BuiltinPlaylistButton({ video, kind }: { video: VideoCar
   return (
     <PosterActionButton
       label={label}
-      className={kind === 'favorites' ? styles.favorite : styles.watch}
+      className={styles.favorite}
       aria-pressed={selected}
       aria-disabled={busy}
       aria-busy={busy}
       onClick={toggle}
-      icon={kind === 'favorites' ? <Heart {...UI_ICON} className={styles.heart} fill="currentColor" /> : (
-        <Circle {...UI_ICON}>
-          <path className={styles.hands} d="M12 6v6l4 2" />
-          <path className={styles.check} d="m7.5 12 3 3 6-6" pathLength="1" />
-        </Circle>
-      )}
+      icon={<Heart {...UI_ICON} className={styles.heart} fill="currentColor" />}
     />
   )
 }

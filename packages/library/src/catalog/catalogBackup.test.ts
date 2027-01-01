@@ -30,7 +30,7 @@ import { digestToken } from './catalogSecrets'
 import { spawnSync } from 'node:child_process'
 import Database from 'better-sqlite3'
 import { CURRENT_SCHEMA_VERSION } from '@library/db/migrations'
-import { CATALOG_TASK_SCHEMA_SQL, CATALOG_IMAGE_UPLOAD_SCHEMA_SQL, NETWORK_ROOT_SCHEMA_SQL, PENDING_RESOURCE_IDENTITIES_SCHEMA_SQL } from '@library/db/schema'
+import { BUILTIN_PLAYLISTS_SQL, CATALOG_TASK_SCHEMA_SQL, CATALOG_IMAGE_UPLOAD_SCHEMA_SQL, NETWORK_ROOT_SCHEMA_SQL, PENDING_RESOURCE_IDENTITIES_SCHEMA_SQL } from '@library/db/schema'
 
 const cleanups: Array<() => void> = []
 afterEach(() => { for (const clean of cleanups.splice(0).reverse()) clean() })
@@ -146,8 +146,9 @@ async function historicalBackup(source: ReturnType<typeof fixture>, version: num
     }
     if (version < 26) db.exec('ALTER TABLE video_external_stats DROP COLUMN source_url')
     if (version < 22) db.exec('ALTER TABLE media_library_configs DROP COLUMN use_filename_as_code')
-    if (version < 20) {
-      db.exec("DELETE FROM playlists WHERE system_kind IS NOT NULL; DROP INDEX idx_playlists_system_kind; ALTER TABLE playlists DROP COLUMN system_kind; ALTER TABLE playlists DROP COLUMN remove_after_play;")
+    if (version < 27) {
+      db.exec("DELETE FROM playlists WHERE system_kind IS NOT NULL; DROP INDEX idx_playlists_system_kind; ALTER TABLE playlists DROP COLUMN system_kind; ALTER TABLE playlists DROP COLUMN default_sort;")
+      if (version >= 20) db.exec(BUILTIN_PLAYLISTS_SQL)
     }
     if (version < 20) db.exec('ALTER TABLE video_external_stats DROP COLUMN is_default')
     if (version < 19) removeTables(CATALOG_TASK_SCHEMA_SQL)

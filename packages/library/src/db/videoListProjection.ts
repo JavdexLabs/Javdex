@@ -11,9 +11,7 @@ const VIDEO_RESOURCE_KINDS = new Set<VideoResourceKind>([
 
 function builtinMembershipSelect(alias: string): string {
   return `EXISTS (SELECT 1 FROM playlist_video pv JOIN playlists p ON p.id = pv.playlist_id
-    WHERE pv.video_id = ${alias}.id AND p.system_kind = 'favorites') AS is_favorite,
-    EXISTS (SELECT 1 FROM playlist_video pv JOIN playlists p ON p.id = pv.playlist_id
-    WHERE pv.video_id = ${alias}.id AND p.system_kind = 'watch_later') AS is_watch_later`
+    WHERE pv.video_id = ${alias}.id AND p.system_kind = 'favorites') AS is_favorite`
 }
 
 type ProjectionRow<T> = Omit<T, 'personal' | 'resource_kinds' | 'has_pending_scrape'> & {

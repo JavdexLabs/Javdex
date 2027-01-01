@@ -479,6 +479,8 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
       homeLoad: q('home.load'),
       homeSearch: q('home.search'),
       listVideos: q('videos.list'),
+      videoSelectionCards: q('videos.selectionCards'),
+      videoSelectionPage: q('videos.selectionPage'),
       videoCardsByIds: q('videos.cardsByIds'),
       getVideo: q('videos.get'),
       listVideoYears: q('videos.years'),
@@ -656,6 +658,7 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
       create: m('playlists.create'),
       update: m('playlists.update'),
       delete: m('playlists.delete'),
+      saveSelection: m('playlists.saveSelection'),
       addVideo: m('playlists.addVideo'),
       removeVideo: m('playlists.removeVideo'),
       applyImport: m('playlists.applyImport')

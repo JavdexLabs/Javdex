@@ -15,7 +15,7 @@ import { registerDesktopSessionHandlers } from './desktopSessionHandlers'
 import { registerVideoHandlers, type VideoHandlerDesktopPorts } from './videoHandlers'
 import { registerUpdateHandlers } from './updateHandlers'
 import { createServerUpdateService } from '../desktop/serverUpdateService'
-import { appCommandAdapter, appEventAdapter } from './appContractAdapter'
+import { appCommandAdapter } from './appContractAdapter'
 import { IPC } from '@shared/ipc-channels'
 import type { IpcContext } from './shared'
 import { configureIpcSecurity } from './ipcSecurity'
@@ -66,7 +66,6 @@ export function registerIpcHandlers(
   registerNfoExportHandlers(ctx, options.backend)
   registerMediaLibraryHandlers(options.backend, options.mediaLibraryDesktop)
   registerUpdateHandlers(ctx)
-  appCommandAdapter.register(IPC.SERVER_UPDATE_CONTROL, createServerUpdateService(options.backend, ctx, options.settings))
   registerAssetHandlers()
   registerScanHandlers(ctx, options.backend)
   registerVideoHandlers(options.backend, options.videoDesktop)
@@ -81,12 +80,10 @@ export function registerIpcHandlers(
     backend: options.backend,
     workStore: options.workStore
   })
-  const recentStarted = registerRecentPlaybackHandlers(ctx, options.backend)
-  const watchLaterRemoved = (playlistId: number, videoId: number): void => {
-    appEventAdapter.send(getWindow()?.webContents, IPC.WATCH_LATER_REMOVED, { playlistId, videoId })
-  }
-  const openBuiltin = registerBuiltinPlayback(options.backend, getWindow, options.settings, recentStarted, watchLaterRemoved)
-  registerPlayerHandlers(options.backend, options.settings, openBuiltin, recentStarted, watchLaterRemoved)
+  const { started: recentStarted, history } = registerRecentPlaybackHandlers(ctx, options.backend)
+  const { open: openBuiltin, beginOpen, forgetQueue } = registerBuiltinPlayback(options.backend, getWindow, options.settings, recentStarted, history)
+  appCommandAdapter.register(IPC.SERVER_UPDATE_CONTROL, createServerUpdateService(options.backend, ctx, options.settings, { forgetQueue }))
+  registerPlayerHandlers(options.backend, options.settings, openBuiltin, recentStarted, beginOpen)
   bindMainWindow(getWindow())
   return { stopPlaylistImport }
 }

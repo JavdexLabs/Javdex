@@ -57,10 +57,10 @@ function fixture(): {
 }
 
 describe('PlaylistImportModule interface', () => {
-  it('rejects both built-in import destinations through the local catalog boundary', async () => {
-    for (const systemKind of ['favorites', 'watch_later']) {
+  it('rejects the built-in import destination through the local catalog boundary', async () => {
+    {
       const catalog = { mode: 'local', libraries: { get: async () => ({ id: 1, name: 'Library', status: 'active' }) },
-        playlists: { get: async () => ({ id: 2, name: 'Builtin', system_kind: systemKind }) }
+        playlists: { get: async () => ({ id: 2, name: 'Builtin', system_kind: 'favorites' }) }
       } as unknown as CatalogBackend
       await assert.rejects(validatePlaylistImportStartTargets(catalog, { targetLibraryId: 1,
         destination: { kind: 'append', playlistId: 2 }

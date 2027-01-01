@@ -20,6 +20,9 @@ import type { ThisComputerSettings } from '@shared/desktop/settings'
 import { playbackStreamUrl } from '../player/strmPlayback'
 import { playbackFailure, playbackOpenError } from '../player/playbackFailure'
 
+import type { FilmOpenOptions } from '../player/filmPlayback'
+import type { FilmQueueSource } from '@shared/desktop/filmQueue'
+
 interface PlayerServiceDependencies {
   getMediaLibrary: typeof getMediaLibrary
   getVideoById: typeof getVideoById
@@ -32,14 +35,15 @@ interface PlayerServiceDependencies {
   catalog?: CatalogBackend
   readExternalPlayer?: () => Promise<Pick<ThisComputerSettings, 'playerPath' | 'useSystemPlayer'>>
   readPlayerPreference?: () => Promise<'builtin' | 'external'>
-  openBuiltin?: (target: PlaybackTarget) => Promise<PlayResult>
+  beginOpen?: () => () => boolean
+  openBuiltin?: (target: PlaybackTarget, options?: FilmOpenOptions, current?: () => boolean) => Promise<PlayResult>
   externalStarted?: (videoId: number, current: () => boolean) => Promise<void>
   spawnPlayer?: (program: string, args: string[]) => Promise<PlayResult>
 }
 
 export interface PlayerService {
-  playVideo(libraryId: number, videoId: number, source?: 'card'): Promise<PlayResult>
-  openResource(libraryId: number, resourceId: number, videoId?: number, player?: 'external'): Promise<PlayResult>
+  playVideo(libraryId: number, videoId: number, source?: 'card', origin?: FilmQueueSource): Promise<PlayResult>
+  openResource(libraryId: number, resourceId: number, videoId?: number, player?: 'external', origin?: FilmQueueSource): Promise<PlayResult>
   revealVideo(libraryId: number, videoId: number): PlayResult | Promise<PlayResult>
   revealResource(libraryId: number, resourceId: number): PlayResult | Promise<PlayResult>
 }
@@ -93,9 +97,12 @@ export function createPlayerService(
   const readExternalPlayer = dependencies.readExternalPlayer ?? (async () => ({ playerPath: null, useSystemPlayer: true }))
   const catalog = dependencies.catalog
   const catalogKey = (): string => JSON.stringify([catalog?.mode, catalog?.identity, catalog?.generation])
+  let playbackRequest = 0
   const captureOwner = (): (() => boolean) => {
     const key = catalogKey()
-    return () => key === catalogKey()
+    const request = ++playbackRequest
+    const owns = dependencies.beginOpen?.()
+    return () => request === playbackRequest && key === catalogKey() && (!owns || owns())
   }
   const staleResult = (): PlayResult => ({ ok: false, error: '资料库已更换，请重新打开影片' })
 
@@ -134,7 +141,7 @@ export function createPlayerService(
     return openExternalLink(resource.locator)
   }
 
-  async function openPreferred(resource: VideoResource, libraryId: number, videoId: number, current: () => boolean, player?: 'external'): Promise<PlayResult> {
+  async function openPreferred(resource: VideoResource, libraryId: number, videoId: number, current: () => boolean, options: FilmOpenOptions, player?: 'external'): Promise<PlayResult> {
     if (resource.is_missing) return { ok: false, error: '文件已缺失，请重新定位或选择其他资源' }
     if (!current()) return staleResult()
     if (resource.library_id !== libraryId || resource.video_id !== videoId) return { ok: false, error: '资源不属于所选影片或媒体库' }
@@ -155,8 +162,7 @@ export function createPlayerService(
     }
     if (preference === 'builtin' || (stream && !streamPlayer)) {
       // The native owner revalidates the target and obtains any remote grant itself.
-      // An opening window is not evidence of actual playback and must not mark watch-later as played.
-      return dependencies.openBuiltin?.({ libraryId, videoId, resourceId: resource.id })
+      return dependencies.openBuiltin?.({ libraryId, videoId, resourceId: resource.id }, options, current)
         ?? { ok: false, error: '内置播放不可用，请显式选择外部播放' }
     }
     let result: PlayResult
@@ -169,7 +175,7 @@ export function createPlayerService(
     else result = await openLocalOrExternal(resource, current)
     if (result.ok && current()) {
       try { await dependencies.externalStarted?.(videoId, current) }
-      catch { console.warn('播放已开始，但未能从稍后观看移出影片') }
+      catch { console.warn('播放已开始，但未能记录最近播放') }
     }
     return result
   }
@@ -226,7 +232,7 @@ export function createPlayerService(
   }
 
   return {
-    async playVideo(libraryId, videoId, source): Promise<PlayResult> {
+    async playVideo(libraryId, videoId, source, origin): Promise<PlayResult> {
       const unavailable = (error: string): PlayResult => ({
         ok: false, error, ...(source === 'card' ? { chooseResource: true } : {})
       })
@@ -236,7 +242,7 @@ export function createPlayerService(
           if (resource.is_missing) return unavailable('默认资源已缺失，请选择其他资源')
           if (!canPlayBuiltinResource(resource)) return unavailable('默认资源不是视频，请在详情页选择资源')
         }
-        const result = await openPreferred(resource, libraryId, videoId, current)
+        const result = await openPreferred(resource, libraryId, videoId, current, { source: origin })
         return current() ? result : staleResult()
       }
       if (catalog?.mode === 'remote') {
@@ -272,7 +278,7 @@ export function createPlayerService(
       if ((resource.part_number ?? 1) !== 1) return unavailable('默认版本缺少首盘，请手动选择资源')
       return playDefault(resource)
     },
-    async openResource(libraryId, resourceId, videoId, player): Promise<PlayResult> {
+    async openResource(libraryId, resourceId, videoId, player, origin): Promise<PlayResult> {
       const current = captureOwner()
       if (catalog?.mode === 'remote') {
         if (videoId == null) return { ok: false, error: '缺少影片编号' }
@@ -283,7 +289,7 @@ export function createPlayerService(
             resourceId
           })) as (VideoResource & { locatorRevision?: string }) | null
           if (!resource) return { ok: false, error: '资源记录不存在' }
-          return openPreferred(resource, libraryId, videoId, current, player)
+          return openPreferred(resource, libraryId, videoId, current, { source: origin, explicitVersion: true }, player)
         } catch (error) {
           return playError(error, '无法读取远程影片资源')
         }
@@ -292,7 +298,7 @@ export function createPlayerService(
       if (libraryError) return libraryError
       const resource = readResource(libraryId, resourceId)
       if (!resource) return { ok: false, error: '资源记录不存在' }
-      return openPreferred(resource, libraryId, videoId ?? resource.video_id, current, player)
+      return openPreferred(resource, libraryId, videoId ?? resource.video_id, current, { source: origin, explicitVersion: true }, player)
     },
     revealVideo(libraryId, videoId): PlayResult {
       if (catalog?.mode === 'remote') {

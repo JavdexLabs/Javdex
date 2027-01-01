@@ -31,8 +31,8 @@ it('upgrades released scores and custom playlists together without adopting same
     assert.deepEqual(db.prepare('SELECT source FROM video_external_stats WHERE is_default=1').all(), [{ source: 'A' }])
     assert.deepEqual(db.prepare('SELECT id,name,created_at FROM playlists WHERE system_kind IS NULL ORDER BY id').all(), playlists)
     assert.deepEqual(db.prepare('SELECT * FROM playlist_video').all(), membership)
-    assert.deepEqual(db.prepare('SELECT system_kind,remove_after_play FROM playlists WHERE system_kind IS NOT NULL ORDER BY system_kind').all(), [
-      { system_kind: 'favorites', remove_after_play: 0 }, { system_kind: 'watch_later', remove_after_play: 0 }
+    assert.deepEqual(db.prepare('SELECT system_kind FROM playlists WHERE system_kind IS NOT NULL ORDER BY system_kind').all(), [
+      { system_kind: 'favorites' }
     ])
     db.exec("UPDATE video_external_stats SET is_default=CASE WHEN source='Older' THEN 1 ELSE 0 END")
     const before = db.serialize()
@@ -132,7 +132,7 @@ it('fresh and upgraded catalogs expose identical tables, columns and indexes', (
     assert.deepEqual(structure(upgraded), structure(fresh))
     for (const db of [upgraded, fresh]) {
       assert.throws(() => db.exec("UPDATE playlists SET system_kind='custom'"), /CHECK/)
-      assert.throws(() => db.exec('UPDATE playlists SET remove_after_play=2'), /CHECK/)
+      assert.throws(() => db.exec("UPDATE playlists SET system_kind='watch_later'"), /CHECK/)
       assert.throws(() => db.exec("INSERT INTO playlists (name,system_kind) VALUES ('duplicate','favorites')"), /UNIQUE/)
       db.exec("INSERT INTO videos (id,code) VALUES (1,'CONSTRAINT')")
       assert.throws(() => db.exec("INSERT INTO video_external_stats (video_id,source,is_default) VALUES (1,'invalid',2)"), /CHECK/)

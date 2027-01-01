@@ -1,3 +1,4 @@
+import { LEGACY_PLAYLIST_TABLES } from '../testFixtures/legacyPlaylistTables'
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -43,9 +44,8 @@ it('upgrades V22 by grouping only consecutive unambiguous discs while retaining 
 })
 
 it('seeds rating links once from exact video and source matches without changing scores or defaults', () => {
-  const db = new Database(':memory:')
+  const db = releasedV26Database()
   try {
-    migrateDatabase(db)
     db.exec(`ALTER TABLE video_external_stats DROP COLUMN source_url;
       PRAGMA user_version = 25;
       INSERT INTO videos(id, code) VALUES (1,'ABC-123'),(2,'XYZ-123');
@@ -66,9 +66,8 @@ it('seeds rating links once from exact video and source matches without changing
 })
 
 it('rolls back the entire V25 upgrade on a late batch failure and can retry', () => {
-  const db = new Database(':memory:')
+  const db = releasedV26Database()
   try {
-    migrateDatabase(db)
     db.exec(`ALTER TABLE video_external_stats DROP COLUMN source_url;
       PRAGMA user_version = 25;
       INSERT INTO videos(id, code) VALUES (1, 'ABC-123');
@@ -267,11 +266,10 @@ it('adds built-in playlists on upgrade without claiming existing same-name lists
     db.exec("INSERT INTO playlists (name, created_at) VALUES ('我喜欢', '2026-01-01')")
     migrateDatabase(db)
     migrateDatabase(db)
-    const rows = db.prepare('SELECT name, system_kind, remove_after_play FROM playlists ORDER BY id').all()
+    const rows = db.prepare('SELECT name, system_kind FROM playlists ORDER BY id').all()
     assert.deepEqual(rows, [
-      { name: '我喜欢', system_kind: null, remove_after_play: 0 },
-      { name: '我喜欢', system_kind: 'favorites', remove_after_play: 0 },
-      { name: '稍后观看', system_kind: 'watch_later', remove_after_play: 0 }
+      { name: '我喜欢', system_kind: null },
+      { name: '我喜欢', system_kind: 'favorites' }
     ])
   } finally { db.close() }
 })
@@ -289,8 +287,7 @@ function ensureMediaFixture(db: Database.Database): void {
 function migrateFixture(db: Database.Database): void {
   if (Number(db.pragma('user_version', { simple: true })) > 0) {
     ensureMediaFixture(db)
-    db.exec(`CREATE TABLE IF NOT EXISTS playlists (id INTEGER PRIMARY KEY, name TEXT NOT NULL,
-      description TEXT, cover_path TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT)`)
+    db.exec(LEGACY_PLAYLIST_TABLES)
     db.exec(`CREATE TABLE IF NOT EXISTS video_external_stats (
       id INTEGER PRIMARY KEY, video_id INTEGER NOT NULL, source TEXT NOT NULL,
       rating_average REAL, rating_count INTEGER, fetched_at TEXT,
@@ -1025,7 +1022,7 @@ describe('database schema', () => {
       db.exec(`DELETE FROM playlists WHERE system_kind IS NOT NULL;
         DROP INDEX idx_playlists_system_kind;
         ALTER TABLE playlists DROP COLUMN system_kind;
-        ALTER TABLE playlists DROP COLUMN remove_after_play;`)
+        ALTER TABLE playlists DROP COLUMN default_sort;`)
       db.exec(`DROP TRIGGER video_note_review_position;
         DROP TRIGGER video_note_detach_clip;
         DROP TRIGGER video_note_detach_film;
@@ -1299,8 +1296,7 @@ describe('database schema', () => {
         rating_average REAL, rating_count INTEGER, fetched_at TEXT,
         UNIQUE(video_id, source)
       )`)
-      fixture.exec(`CREATE TABLE IF NOT EXISTS playlists (id INTEGER PRIMARY KEY, name TEXT NOT NULL,
-        description TEXT, cover_path TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT)`)
+      fixture.exec(LEGACY_PLAYLIST_TABLES)
       fixture.close()
     }
 

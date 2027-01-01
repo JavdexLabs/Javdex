@@ -25,23 +25,16 @@ import {
 
 let tempRoot: string | null = null
 
-it('creates stable default lists, defaults auto-removal off and orders watch later FIFO', () => {
+it('creates favorites as the only shared built-in and omits device queue membership from cards', () => {
   setupDb()
   const lists = listPlaylists()
-  assert.deepEqual(lists.map(p => p.system_kind).sort(), ['favorites', 'watch_later'])
-  const queue = lists.find(p => p.system_kind === 'watch_later')!
-  assert.equal(queue.remove_after_play, 0)
-  addVideoToPlaylist({ playlistId: queue.id, videoId: 2 })
-  addVideoToPlaylist({ playlistId: queue.id, videoId: 1 })
-  const page = listPlaylistVideoPage(queue.id, { sortBy: 'release_date', sortDir: 'desc' })!
-  assert.deepEqual(page.videos.map(v => [v.id, v.release_date]), [[2, '2024-04-01'], [1, '2024-03-01']])
-  updatePlaylistRecord(queue.id, { name: 'rename', removeAfterPlay: true })
-  assert.equal(getPlaylistMetadata(queue.id)!.remove_after_play, 1)
-  assert.equal(getPlaylistMetadata(queue.id)!.name, '稍后观看')
-  const favorite = lists.find(p => p.system_kind === 'favorites')!
+  assert.deepEqual(lists.map(p => p.system_kind), ['favorites'])
+  const favorite = lists[0]
   addVideoToPlaylist({ playlistId: favorite.id, videoId: 1 })
-  assert.equal(listPlaylistVideoPage(queue.id)!.videos.find(v => v.id === 1)!.is_favorite, 1)
-  assert.equal(listPlaylistVideoPage(queue.id)!.videos[0].is_watch_later, 1)
+  const card = listPlaylistVideoPage(favorite.id)!.videos[0]
+  assert.equal(card.is_favorite, 1)
+  assert.equal('is_watch_later' in card, false)
+  assert.equal('remove_after_play' in favorite, false)
 })
 
 function setupDb(): void {
@@ -181,7 +174,7 @@ describe('playlistRepo', () => {
     )
 
     const items = listPlaylists()
-    assert.equal(items.length, 3)
+    assert.equal(items.length, 2)
     assert.equal(items[0].id, id)
     assert.equal(items[0].name, 'Favorites')
     assert.equal(items[0].description, 'Keepers')

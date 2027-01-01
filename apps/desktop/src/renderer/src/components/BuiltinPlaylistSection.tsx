@@ -18,7 +18,6 @@ export default function BuiltinPlaylistSection({ lists, activeId, onOpen, reserv
         <div className={styles.grid}>
           {reserveSlots && lists.catalogLoading && <>
             <CompactPlaylistSkeleton />
-            <CompactPlaylistSkeleton />
           </>}
           {lists.items.map(item => (
             <PlaylistCard key={item.id} item={item} compact active={activeId === item.id} onOpen={() => onOpen(item.id)} />

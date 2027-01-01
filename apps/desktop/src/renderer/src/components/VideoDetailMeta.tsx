@@ -239,6 +239,7 @@ function VideoLocalResourceRow({
   multiResources,
   onOpenResource,
   onBuiltinResource,
+  onNextResource,
   onRevealResource,
   onSplitResource,
   onMoveResource,
@@ -249,6 +250,7 @@ function VideoLocalResourceRow({
   multiResources: boolean
   onOpenResource?: (resourceId: number, player?: 'external') => void
   onBuiltinResource?: (resourceId: number) => void
+  onNextResource?: (resourceId: number) => void
   onRevealResource?: (resourceId: number) => void
   onSplitResource?: (resource: VideoResourceDetail) => void
   onMoveResource?: (resource: VideoResourceDetail) => void
@@ -316,6 +318,7 @@ function VideoLocalResourceRow({
           />
           {menuOpen ? (
             <DetailMenuPanel>
+              {!resource.is_missing && onNextResource && <DetailMenuItem onClick={() => { closeMenu(); onNextResource(resource.id) }}>下一部播放</DetailMenuItem>}
               {!resource.is_missing && onBuiltinResource && <DetailMenuItem onClick={() => { closeMenu(); onBuiltinResource(resource.id) }}>
                 内置播放
               </DetailMenuItem>}
@@ -371,6 +374,7 @@ function VideoLinkResourceRow({
   resource,
   onOpenResource,
   onBuiltinResource,
+  onNextResource,
   onRevealResource,
   onReadResourceLocator,
   onEditResource,
@@ -381,6 +385,7 @@ function VideoLinkResourceRow({
   resource: VideoResourceDetail
   onOpenResource?: (resourceId: number, player?: 'external') => void
   onBuiltinResource?: (resourceId: number) => void
+  onNextResource?: (resourceId: number) => void
   onRevealResource?: (resourceId: number) => void
   onReadResourceLocator?: (resourceId: number) => Promise<string | null>
   onEditResource?: (resource: VideoResourceDetail) => void
@@ -474,6 +479,7 @@ function VideoLinkResourceRow({
           {menuOpen ? (
             <DetailMenuPanel>
               {playable && <>
+                {!resource.is_missing && onNextResource && <DetailMenuItem onClick={() => { closeMenu(); onNextResource(resource.id) }}>下一部播放</DetailMenuItem>}
                 {!resource.is_missing && onBuiltinResource && <DetailMenuItem onClick={() => {
                   closeMenu()
                   onBuiltinResource(resource.id)
@@ -609,6 +615,7 @@ export function VideoDetailSecondaryMeta({
   video,
   onOpenResource,
   onBuiltinResource,
+  onNextResource,
   onRevealResource,
   onReadResourceLocator,
   onEditResource,
@@ -620,6 +627,7 @@ export function VideoDetailSecondaryMeta({
   video: VideoDetail
   onOpenResource?: (resourceId: number, player?: 'external') => void
   onBuiltinResource?: (resourceId: number) => void
+  onNextResource?: (resourceId: number) => void
   onRevealResource?: (resourceId: number) => void
   onReadResourceLocator?: (resourceId: number) => Promise<string | null>
   onEditResource?: (resource: VideoResourceDetail) => void
@@ -655,6 +663,7 @@ export function VideoDetailSecondaryMeta({
                   multiResources={multiResources}
                   onOpenResource={onOpenResource}
                   onBuiltinResource={onBuiltinResource}
+                  onNextResource={onNextResource}
                   onRevealResource={onRevealResource}
                   onSplitResource={onSplitResource}
                   onMoveResource={onMoveResource}
@@ -667,6 +676,7 @@ export function VideoDetailSecondaryMeta({
                   resource={resource}
                   onOpenResource={onOpenResource}
                   onBuiltinResource={onBuiltinResource}
+                  onNextResource={onNextResource}
                   onRevealResource={onRevealResource}
                   onReadResourceLocator={onReadResourceLocator}
                   onEditResource={onEditResource}

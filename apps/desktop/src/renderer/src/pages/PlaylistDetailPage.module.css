@@ -80,17 +80,6 @@
   user-select: text;
 }
 
-.playbackToggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--form-field-gap);
-  min-height: var(--control-h-sm);
-  color: var(--text-secondary);
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
 @media (width <= 760px) {
   .head {
     grid-template-columns: 1fr;

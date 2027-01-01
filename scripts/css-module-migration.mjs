@@ -67,7 +67,7 @@ try {
     server: { host: '127.0.0.1', port: 0, watch: null, fs: { allow: [repo] } } })
   await server.listen()
   browser = await chromium.launch({ channel: process.env.JAVDEX_BROWSER_CHANNEL || 'chrome', headless: true })
-for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'light']) for (const name of ['home', 'search', 'controls', 'grid', 'covers', 'playlistCards', 'playlistPicker', 'playlistDetail', 'detailTitles', 'detailSections', 'videoTags', 'videoInfo', 'classificationCards', 'aliasTagEditor', 'pluginFieldTags', 'pluginDevConfigCreate', 'pluginDevConfigDebug', 'pluginDevTargetVideo', 'pluginDevTargetActress', 'pluginDevConversationActive', 'pluginDevConversationEmpty', 'pluginDevAgentRail', 'pluginDevWorkspaceSettings', 'pluginDevWorkspaceStandalone', 'appFormField', 'codeEditorSyntax', 'pluginDevCodeModal', 'pluginDevKindToggle', 'entityEditForm', 'entityMediaSection', 'imageImportField', 'actressAvatarEditor', 'scrapeFieldsModal', 'sharedChrome', 'appShell', 'pluginDevPanelSettings', 'pluginDevPanelStandalone', 'styleGeometry', 'batchTaskControls', 'batchSettingsEmpty', 'batchSettingsRunning', 'batchSettingsPaused', 'settingsEmptyVariants', 'settingsLoading', 'actressConflict', 'conflictMerge', 'conflictMergeBlocked', 'deleteSeries', 'deleteDirector', 'deleteOrganization', 'deleteRole', 'deleteRoleBlocked', 'deleteImpactError', 'deleteImpactLoading', 'galleryPaging', 'avatarGalleryPaging', 'settingsDensityWorkspace', 'settingsDensityStandalone', 'settingsDensityPanels', 'nativeEditorDirector', 'nativeEditorDirectorWorkspace', 'nativeEditorSeries', 'nativeEditorOrganization', 'nativeEditorPlaylist', 'nativeEditorVideo', 'nativeEditorActress', 'videoDetailOperations', 'videoDetailLastLocal', 'videoDetailLastStrm', 'resourceImportSingle', 'resourceImportLibrary', 'resourceImportEdit', 'resourceImportStrm', 'resourceImportRemote', 'appearanceReady', 'appearancePending', 'appearanceError', 'imagePreview', 'imagePreviewWindow', 'imagePreviewMissing', 'classificationMerge', 'classificationMergeEmpty', 'classificationMergeError', 'directorChoice', 'actressMerge', 'actressMergeEmpty', 'actressMergeError', 'pluginsSettingsEmpty', 'pluginsSettingsCards', 'pluginConfigBuiltin', 'pluginConfigUser', 'scrapeCoverage', 'settingsStatusCards', 'batchOverview', 'settingsWorkspaceShell', 'appUpdate', 'appUpdateIgnored', 'settingsOverview', 'settingsOverviewEmpty', 'settingsOverviewNotices', 'pluginConnectionNotice', 'actressDeleteNotice', 'classificationPickerError', 'classificationDetailLayout', 'classificationProfileDirector', 'classificationProfileSeries', 'classificationProfileOrganization', 'relatedLinksEditor', 'videoTitle', 'videoResources', 'videoMeta', 'detailActions', 'detailPane', 'detailScroll', 'listDetailShell', 'galleryTiles', 'actressProfileMeta', 'actressHeader', 'actressGrid', 'faceScan', 'crypto', 'imageImport', 'selection']) {
+for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'light']) for (const name of ['home', 'search', 'controls', 'grid', 'filmQueue', 'covers', 'playlistCards', 'playlistPicker', 'playlistDetail', 'detailTitles', 'detailSections', 'videoTags', 'videoInfo', 'classificationCards', 'aliasTagEditor', 'pluginFieldTags', 'pluginDevConfigCreate', 'pluginDevConfigDebug', 'pluginDevTargetVideo', 'pluginDevTargetActress', 'pluginDevConversationActive', 'pluginDevConversationEmpty', 'pluginDevAgentRail', 'pluginDevWorkspaceSettings', 'pluginDevWorkspaceStandalone', 'appFormField', 'codeEditorSyntax', 'pluginDevCodeModal', 'pluginDevKindToggle', 'entityEditForm', 'entityMediaSection', 'imageImportField', 'actressAvatarEditor', 'scrapeFieldsModal', 'sharedChrome', 'appShell', 'pluginDevPanelSettings', 'pluginDevPanelStandalone', 'styleGeometry', 'batchTaskControls', 'batchSettingsEmpty', 'batchSettingsRunning', 'batchSettingsPaused', 'settingsEmptyVariants', 'settingsLoading', 'actressConflict', 'conflictMerge', 'conflictMergeBlocked', 'deleteSeries', 'deleteDirector', 'deleteOrganization', 'deleteRole', 'deleteRoleBlocked', 'deleteImpactError', 'deleteImpactLoading', 'galleryPaging', 'avatarGalleryPaging', 'settingsDensityWorkspace', 'settingsDensityStandalone', 'settingsDensityPanels', 'nativeEditorDirector', 'nativeEditorDirectorWorkspace', 'nativeEditorSeries', 'nativeEditorOrganization', 'nativeEditorPlaylist', 'nativeEditorVideo', 'nativeEditorActress', 'videoDetailOperations', 'videoDetailLastLocal', 'videoDetailLastStrm', 'resourceImportSingle', 'resourceImportLibrary', 'resourceImportEdit', 'resourceImportStrm', 'resourceImportRemote', 'appearanceReady', 'appearancePending', 'appearanceError', 'imagePreview', 'imagePreviewWindow', 'imagePreviewMissing', 'classificationMerge', 'classificationMergeEmpty', 'classificationMergeError', 'directorChoice', 'actressMerge', 'actressMergeEmpty', 'actressMergeError', 'pluginsSettingsEmpty', 'pluginsSettingsCards', 'pluginConfigBuiltin', 'pluginConfigUser', 'scrapeCoverage', 'settingsStatusCards', 'batchOverview', 'settingsWorkspaceShell', 'appUpdate', 'appUpdateIgnored', 'settingsOverview', 'settingsOverviewEmpty', 'settingsOverviewNotices', 'pluginConnectionNotice', 'actressDeleteNotice', 'classificationPickerError', 'classificationDetailLayout', 'classificationProfileDirector', 'classificationProfileSeries', 'classificationProfileOrganization', 'relatedLinksEditor', 'videoTitle', 'videoResources', 'videoMeta', 'detailActions', 'detailPane', 'detailScroll', 'listDetailShell', 'galleryTiles', 'actressProfileMeta', 'actressHeader', 'actressGrid', 'faceScan', 'crypto', 'imageImport', 'selection']) {
     if (requestedFixtures.size && !requestedFixtures.has(name)) continue
     // Exercise every supported width. Only the theme surfaces need both palettes at the same width.
     const checkBothThemes = name === 'appShell' || name === 'styleGeometry' || name.startsWith('appearance')
@@ -88,6 +88,29 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
     }
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/${name === 'appShell' ? 'app-shell.html' : name.startsWith('pluginDevPanel') ? 'plugin-dev-panel.html' : name === 'styleGeometry' ? 'geometry.html' : ''}?page=${name}&theme=${theme}`)
 
+    if (name === 'filmQueue') {
+      const grid = page.locator('[data-now-playing]')
+      const current = grid.locator('[data-video-card][aria-current=true]')
+      await current.waitFor({ timeout: 5000 })
+      await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}.png`) })
+      await current.press('Shift+F10')
+      const menu = page.getByRole('menu')
+      await menu.waitFor({ timeout: 3000 })
+      for (const label of ['查看详情', '下一部播放', '移至队首', '移至队尾', '移出队列', '更换版本']) {
+        assert.equal(await menu.getByRole('menuitem', { name: label, exact: true }).count(), 1, label)
+      }
+      await menu.getByText('更换版本').click()
+      const modal = page.getByRole('dialog')
+      await modal.getByText('精简版', { exact: true }).click({ timeout: 3000 })
+      await modal.waitFor({ state: 'hidden' })
+      assert.deepEqual(await page.evaluate(() => window.queueCommands.at(-1)), {
+        action: 'version', catalogId: 'qa', entry: { videoId: 1, libraryId: 1, resourceId: 12 }
+      })
+      assert.deepEqual(errors, [])
+      results.push({ name, width, height, theme })
+      await page.close()
+      continue
+    }
     if (name === 'styleGeometry') {
       const metrics = await checkStyleGeometry({ page, name, width, theme, output })
       assert.deepEqual(errors, [])
@@ -2265,32 +2288,35 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       await checkBadges(false)
       await first.hover()
       const favorite = first.getByRole('button', { name: '加入收藏', exact: true })
-      const watch = first.getByRole('button', { name: '加入稍后观看', exact: true })
+      const nextFilm = first.getByRole('button', { name: '下一部播放', exact: true })
       const more = first.getByRole('button', { name: 'TEST-1 功能菜单', exact: true })
-      for (const button of [favorite, watch, more]) await checkCardAction(button)
+      for (const button of [favorite, nextFilm, more]) await checkCardAction(button)
       const cardBounds = await first.boundingBox()
-      const watchBounds = await watch.boundingBox()
-      assert.ok(Math.abs(watchBounds.x + watchBounds.width / 2 - cardBounds.x - cardBounds.width / 2) < 1)
+      const nextFilmBounds = await nextFilm.boundingBox()
+      assert.ok(Math.abs(nextFilmBounds.x + nextFilmBounds.width / 2 - cardBounds.x - cardBounds.width / 2) < 1)
       const favoriteBounds = await favorite.boundingBox()
       const moreBounds = await more.boundingBox()
-      const gap = watchBounds.x - favoriteBounds.x - favoriteBounds.width
+      const gap = nextFilmBounds.x - favoriteBounds.x - favoriteBounds.width
       assert.ok(gap >= 0 && gap <= 4)
-      assert.equal(moreBounds.x - watchBounds.x - watchBounds.width, gap)
+      assert.equal(moreBounds.x - nextFilmBounds.x - nextFilmBounds.width, gap)
       await favorite.click()
       const removeFavorite = first.getByRole('button', { name: '移出收藏', exact: true })
       await removeFavorite.waitFor()
       assert.equal(await removeFavorite.getAttribute('aria-pressed'), 'true')
       await page.getByText('TEST-1 已加入收藏', { exact: true }).waitFor()
       if (width === 1440 && theme === 'graphite') await checkSelectedPosterMark(removeFavorite)
-      await watch.click()
-      const removeWatch = first.getByRole('button', { name: '移出稍后观看', exact: true })
-      await removeWatch.waitFor()
-      await page.getByText('TEST-1 已加入稍后观看', { exact: true }).waitFor()
-      if (width === 1440 && theme === 'graphite') await checkSelectedPosterMark(removeWatch)
-      await removeWatch.click()
-      await first.getByRole('button', { name: '加入稍后观看', exact: true }).waitFor()
-      await page.getByText('TEST-1 已移出稍后观看', { exact: true }).waitFor()
-      assert.equal(await page.getByText('TEST-1 已加入稍后观看', { exact: true }).count(), 0)
+      const before = await nextFilm.locator('svg').evaluate(el => [el.outerHTML, getComputedStyle(el).color])
+      await nextFilm.click()
+      await page.waitForFunction(() => window.fixtureQueueActions.length === 1)
+      await nextFilm.evaluate(async button => {
+        await Promise.all(button.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {})))
+      })
+      assert.equal(await nextFilm.getAttribute('aria-pressed'), null)
+      assert.equal(await nextFilm.getAttribute('data-pulse'), null)
+      assert.deepEqual(await nextFilm.locator('svg').evaluate(el => [el.outerHTML, getComputedStyle(el).color]), before)
+      await nextFilm.click()
+      await page.waitForFunction(() => window.fixtureQueueActions.length === 2)
+      assert.deepEqual(await page.evaluate(() => window.fixtureQueueActions), ['schedule', 'schedule'])
       assert.equal(await first.getByRole('button', { name: '编辑 TEST-1 元数据', exact: true }).count(), 0)
       await page.keyboard.press('Tab')
       assert.ok(await more.evaluate(el => el.matches(':focus-visible')))
@@ -2306,6 +2332,16 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
         el === document.activeElement && getComputedStyle(el).outlineStyle === 'solid'))
       await page.keyboard.press('Escape')
       assert.equal(await more.evaluate(el => el === document.activeElement), true)
+      for (const gesture of ['mouse', 'keyboard']) {
+        if (gesture === 'mouse') await first.click({ button: 'right', position: { x: 12, y: 12 } })
+        else await first.press('Shift+F10')
+        const menu = page.getByRole('menu')
+        await menu.waitFor({ timeout: 3000 })
+        assert.equal(await menu.getByRole('menuitem', { name: '播放', exact: true }).count(), 1)
+        assert.equal(await menu.getByText('从这里连播').count(), 0)
+        await menu.getByRole('menuitem', { name: '下一部播放', exact: true }).click()
+      }
+      assert.equal(await page.evaluate(() => window.fixtureQueueActions.length), 4)
       await more.click()
       await page.getByRole('menuitem', { name: '编辑元数据', exact: true }).click()
       await page.getByText('编辑已触发', { exact: true }).waitFor()

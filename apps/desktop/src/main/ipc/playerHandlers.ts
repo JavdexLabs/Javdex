@@ -4,30 +4,28 @@ import { createPlayerService } from '../services/playerService'
 import { appCommandAdapter } from './appContractAdapter'
 import type { CatalogBackend } from '../application/catalogBackend'
 import type { DesktopSettingsStore } from '../application/desktopPorts'
-import { removePlayedWatchLater } from '../application/watchLaterPlayback'
 import type { PlaybackTarget } from '@shared/desktop/playback'
 
 export function registerPlayerHandlers(
   backend: CatalogBackend,
   settings: DesktopSettingsStore,
-  openBuiltin: (target: PlaybackTarget) => Promise<PlayResult>,
+  openBuiltin: (target: PlaybackTarget, options?: import('../player/filmPlayback').FilmOpenOptions, current?: () => boolean) => Promise<PlayResult>,
   recentStarted?: (videoId: number) => Promise<void>,
-  watchLaterRemoved?: (playlistId: number, videoId: number) => void
+  beginOpen?: () => () => boolean
 ): void {
   const service = createPlayerService({
     catalog: backend,
     readExternalPlayer: () => settings.read(),
     readPlayerPreference: async () => (await settings.read()).playerPreference,
     openBuiltin,
+    beginOpen,
     externalStarted: async (videoId, current) => {
       if (!current()) return
       await recentStarted?.(videoId)
-      const playlistId = await removePlayedWatchLater(backend, videoId, current)
-      if (playlistId != null) watchLaterRemoved?.(playlistId, videoId)
     }
   })
-  appCommandAdapter.register(IPC.PLAYER_PLAY, async (libraryId, videoId, source): Promise<PlayResult> =>
-    service.playVideo(libraryId, videoId, source))
+  appCommandAdapter.register(IPC.PLAYER_PLAY, async (libraryId, videoId, source, origin): Promise<PlayResult> =>
+    service.playVideo(libraryId, videoId, source, origin))
 
   appCommandAdapter.register(IPC.PLAYER_REVEAL, (libraryId, videoId): PlayResult =>
     service.revealVideo(libraryId, videoId) as PlayResult
@@ -35,8 +33,8 @@ export function registerPlayerHandlers(
 
   appCommandAdapter.register(
     IPC.PLAYER_OPEN_RESOURCE,
-    async (libraryId, resourceId, videoId, player): Promise<PlayResult> =>
-      service.openResource(libraryId, resourceId, videoId, player)
+    async (libraryId, resourceId, videoId, player, origin): Promise<PlayResult> =>
+      service.openResource(libraryId, resourceId, videoId, player, origin)
   )
 
   appCommandAdapter.register(

@@ -22,3 +22,21 @@ test('shared playback settings persist all three explicit choices without rewrit
   writeFileSync(file, JSON.stringify({ playbackRenderMode: 'gpu' }))
   assert.equal((await createThisComputerSettingsStore(file).read()).playbackRenderMode, 'gpu')
 })
+
+test('film autoplay, queue memory, automatic start and countdown are independent device preferences', async t => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'javdex-queue-preferences-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const file = path.join(directory, 'this-computer.json')
+  const store = createThisComputerSettingsStore(file)
+  const prefs = async () => {
+    const value = await createThisComputerSettingsStore(file).read()
+    return [value.filmAutoQueue, value.rememberFilmQueue, value.filmAutomaticStart, value.filmCountdown]
+  }
+  assert.deepEqual(await prefs(), [false, true, 'start', true])
+  await store.write({ filmAutoQueue: true, rememberFilmQueue: false, filmAutomaticStart: 'resume', filmCountdown: false })
+  assert.deepEqual(await prefs(), [true, false, 'resume', false])
+  await store.write({ filmAutomaticStart: 'ask', resumePlayback: false })
+  assert.deepEqual(await prefs(), [true, false, 'ask', false])
+  writeFileSync(file, JSON.stringify({ filmAutomaticStart: 'other', filmAutoQueue: 1 }))
+  assert.deepEqual(await prefs(), [false, true, 'start', true])
+})

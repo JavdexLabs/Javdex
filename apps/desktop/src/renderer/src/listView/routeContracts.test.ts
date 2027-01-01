@@ -945,3 +945,23 @@ it('remembers the notes category and page when leaving a global search via film 
   assert.deepEqual(Object.fromEntries(new URLSearchParams(primaryNavigationTarget('/search').search)),
     { q: 'moon', libraries: '2', category: 'notes', noteOffset: '100' })
 })
+
+it('detail playback inherits its own list as entered, keeping the source out of URLs, history state and other catalogs', async () => {
+  const { detailFilmSource, navigateToActressWork } = await import('./listNavigation')
+  const route = { pathname: '/libraries/4', search: '', hash: '', state: null, key: 'list' } as Location
+  let state: unknown
+  const navigate = ((to: unknown, options?: { state?: unknown }) => {
+    state = options?.state
+    assert.doesNotMatch(JSON.stringify([to, state]), /private-query|sortBy|catalog-A|actressId/)
+  }) as NavigateFunction
+  const source = { kind: 'catalog' as const, scope: { kind: 'library' as const, libraryId: 4 }, query: { search: 'private-query', sortBy: 'code' as const } }
+  navigateToVideoDetail(navigate, route, 8, { origin: { catalogId: 'catalog-A', source } })
+  source.query.search = 'new query'
+  assert.deepEqual(detailFilmSource(state, 'catalog-A', 8), { ...source, query: { search: 'private-query', sortBy: 'code' } })
+  assert.equal(detailFilmSource(state, 'catalog-B', 8), undefined)
+  assert.equal(detailFilmSource(state, 'catalog-A', 6), undefined)
+  assert.equal(detailFilmSource(null, 'catalog-A', 8), undefined)
+  navigateToActressWork(navigate, route, 17, 9, 60, 'catalog-A')
+  assert.deepEqual(detailFilmSource(state, 'catalog-A', 9), { kind: 'actress', actressId: 17 })
+  assert.equal((state as { actressWorkBack?: boolean }).actressWorkBack, true)
+})

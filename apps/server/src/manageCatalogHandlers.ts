@@ -32,6 +32,7 @@ import {
   listPlaylistsForVideo,
   removeVideoFromPlaylist
 } from '@library/db/playlistRepo'
+import { videoSelectionCards, videoSelectionPage } from '@library/db/videoSelectionPage'
 import { listPlaylistBrowsePage } from '@library/db/playlistListPageRepo'
 import { tagQueryService } from '@library/catalog/tagQueryService'
 import { actressQueryService } from '@library/catalog/actressQueryService'
@@ -41,7 +42,7 @@ import { actressIdentityConflictWorkflow } from '@library/catalog/actressIdentit
 import { classificationQueryService } from '@library/catalog/classificationQueryService'
 import { classificationMaintenanceService } from '@library/catalog/classificationMaintenanceService'
 import { catalogVideoCommands } from '@library/catalog/catalogVideoCommands'
-import { deletePlaylist } from '@library/catalog/playlistService'
+import { deletePlaylist, savePlaylistSelection } from '@library/catalog/playlistService'
 import {
   createMediaLibraryService,
   createMediaLibraryServiceDependencies
@@ -237,6 +238,12 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
   'home.search'(args) {
     const input = args.envelope.input as GlobalSearchInput
     return createHomeDiscoveryRepo({ database: catalogDb(args.database) }).search(input)
+  },
+  'videos.selectionCards'(args) {
+    return videoSelectionCards(args.envelope.input as Parameters<typeof videoSelectionCards>[0], catalogDb(args.database))
+  },
+  'videos.selectionPage'(args) {
+    return videoSelectionPage(args.envelope.input as Parameters<typeof videoSelectionPage>[0], catalogDb(args.database))
   },
   'videos.cardsByIds'(args) {
     const { videoIds } = args.envelope.input as { videoIds: number[] }
@@ -800,6 +807,11 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
       deletePlaylist(input.playlistId)
       return { ok: true }
     })
+  },
+  'playlists.saveSelection'(args) {
+    const input = args.envelope.input as Parameters<typeof savePlaylistSelection>[0]
+    const mutation = requireMutation(args.envelope)
+    return commit(args, () => savePlaylistSelection(input, mutation.expectedVersions, mutation.operationId))
   },
   'playlists.addVideo'(args) {
     const input = args.envelope.input as { playlistId: number; videoId: number }

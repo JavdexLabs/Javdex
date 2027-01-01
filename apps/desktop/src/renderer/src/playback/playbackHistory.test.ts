@@ -343,3 +343,14 @@ test('switching discs retains the viewing entry and Back docks the new decoder',
   f.pop()
   assert.deepEqual(f.commands, [{ id: 'two', value: { kind: 'presentation', value: 'docked' } }])
 })
+
+test('switching films keeps the same viewing entry and Back docks the new film', () => {
+  const f = fixture()
+  f.playback.observe(f.state('fullscreen'))
+  const before = f.playback.view().activation
+  f.playback.observe({ ...f.state('fullscreen', 'opening', 'two'), previousFilmSessionId: 'one' })
+  assert.equal(f.length(), 2)
+  assert.equal(f.playback.view().activation, before)
+  f.pop()
+  assert.deepEqual(f.commands, [{ id: 'two', value: { kind: 'presentation', value: 'docked' } }])
+})

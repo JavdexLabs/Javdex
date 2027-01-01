@@ -56,12 +56,15 @@ it('appends new videos and links without duplicating original members', () => {
   const initial = writePlaylistImport({ destination: { kind: 'create', name: 'List' }, libraryId: 1,
     entries: [{ kind: 'existing', videoId: 11 }], reusedMembership: 'preserve' }, db)
   const link = { label: 'Source', url: 'https://example.test/item' }
+  const revision = () => db.prepare('SELECT revision FROM playlists WHERE id=?').pluck().get(initial.playlistId) as number
+  const before = revision()
   const result = writePlaylistImport({ destination: { kind: 'append', playlistId: initial.playlistId },
     libraryId: 1, sourceLinks: [link, link], reusedMembership: 'preserve', entries: [
       { kind: 'existing', videoId: 11 },
       { kind: 'create', code: 'NEW-001', title: 'New', links: [link, link] }
     ] }, db)
   assert.equal(result.playlistRelatedLinksAdded, 1)
+  assert.equal(revision(), before + 1)
   assert.equal(result.entries[0].alreadyInPlaylist, true)
   assert.equal(result.entries[1].created, true)
   assert.deepEqual(db.prepare('SELECT original_censorship FROM videos WHERE id=?').get(result.entries[1].videoId),
@@ -76,7 +79,7 @@ it('appends new videos and links without duplicating original members', () => {
 it('rejects webpage imports into built-in lists before any catalog write', () => {
   const db = fixture()
   const builtins = db.prepare('SELECT id FROM playlists WHERE system_kind IS NOT NULL').all() as { id: number }[]
-  assert.equal(builtins.length, 2)
+  assert.equal(builtins.length, 1)
   for (const { id } of builtins) {
     assert.throws(() => writePlaylistImport({ destination: { kind: 'append', playlistId: id },
       libraryId: 1, reusedMembership: 'preserve', sourceLinks: [{ label: 'Source', url: 'https://example.test/list' }],

@@ -6,7 +6,7 @@ import { updateBuiltinPlaylistMembership } from './updateBuiltinPlaylistMembersh
 it('patches only matching card flags and cancels an older read without changing rows or counts', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const key = ['videos', 'list', 'library:1', 'test', {}, 'window-page', 0]
-  const page = { items: [{ id: 7, is_favorite: 0, is_watch_later: 1 }, { id: 8, is_favorite: 0 }], total: 40, readRevision: 'snapshot' }
+  const page = { items: [{ id: 7, is_favorite: 0, video_note_count: 1 }, { id: 8, is_favorite: 0 }], total: 40, readRevision: 'snapshot' }
   const otherPage = { items: [{ id: 99, is_favorite: 0 }], total: 1 }
   const home = { seed: 'test', recent: [page.items[0]], discovery: [page.items[1]], libraries: [] }
   client.setQueryData(key, page)
@@ -25,7 +25,7 @@ it('patches only matching card flags and cancels an older read without changing 
     await Promise.resolve()
     const updated = client.getQueryData<typeof page>(key)!
     assert.equal(updated.items[0].is_favorite, 1, 'a late pre-write read must not restore the old membership')
-    assert.equal(updated.items[0].is_watch_later, 1)
+    assert.equal(updated.items[0].video_note_count, 1)
     assert.equal(updated.items[1], page.items[1])
     assert.equal(updated.total, page.total)
     assert.equal(updated.readRevision, page.readRevision)

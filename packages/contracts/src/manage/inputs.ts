@@ -349,7 +349,7 @@ const resourceFilterSchema = z.enum(['local', 'direct', 'web', 'magnet', 'ed2k',
 const playlistSortSchema = z
   .object({
     playlistId: idSchema,
-    sortBy: z.enum(['added_at', 'release_date']).optional(),
+    sortBy: z.enum(['added_at', 'release_date', 'manual']).optional(),
     sortDir: sortDirSchema.optional()
   })
   .strict()
@@ -388,6 +388,13 @@ const videoQuerySchema = z
     offset: z.number().int().min(0).optional()
   })
   .strict()
+
+export const videoSelectionSourceSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('ids'), videoIds: idListSchema, withLabels: z.boolean().optional() }),
+  z.strictObject({ kind: z.literal('actress'), actressId: idSchema }),
+  playlistSortSchema.extend({ kind: z.literal('playlist'), resourceKinds: z.array(resourceFilterSchema).max(6).optional() }),
+  z.strictObject({ kind: z.literal('catalog'), scope: catalogScopeSchema, query: videoQuerySchema, works: z.boolean().optional() })
+])
 
 const videoEditFields = z
   .object({
@@ -619,6 +626,10 @@ export const MANAGE_OPERATION_INPUTS = {
       query: videoQuerySchema.optional()
     })
     .strict(),
+  'videos.selectionCards': z.strictObject({ entries: z.array(z.strictObject({
+    videoId: idSchema, libraryId: idSchema.nullable(), resourceId: idSchema.optional()
+  })).max(DIRECT_ID_BATCH_MAX) }),
+  'videos.selectionPage': pageQuerySchema.extend({ source: videoSelectionSourceSchema }).strict(),
   'videos.cardsByIds': z.object({ videoIds: idListSchema }).strict(),
   'videos.get': z.object({ scope: catalogScopeSchema, videoId: idSchema }).strict(),
   'videos.sources': videoSourceQuerySchema,
@@ -1158,7 +1169,6 @@ export const MANAGE_OPERATION_INPUTS = {
     .strict(),
   'playlists.update': z
     .object({
-      removeAfterPlay: z.boolean().optional(),
       playlistId: idSchema,
       name: limitedTextSchema.min(1),
       description: limitedTextSchema.nullable().optional(),
@@ -1168,6 +1178,10 @@ export const MANAGE_OPERATION_INPUTS = {
     .strict(),
   'playlists.delete': z.object({ playlistId: idSchema }).strict(),
   'playlists.listForVideo': z.object({ videoId: idSchema }).strict(),
+  'playlists.saveSelection': z.union([
+    z.strictObject({ name: limitedTextSchema.trim().min(1), videoIds: idListSchema.min(1) }),
+    z.strictObject({ playlistId: idSchema, videoIds: idListSchema.min(1) })
+  ]),
   'playlists.addVideo': z.object({ playlistId: idSchema, videoId: idSchema }).strict(),
   'playlists.removeVideo': z.object({ playlistId: idSchema, videoId: idSchema }).strict(),
   'playlists.applyImport': z

@@ -10,6 +10,7 @@ import { normalizeVideoCode } from '@shared/videoCode'
 import { buildVideoResourceSourceIdentity } from '@library/videoResourceIdentity'
 import {
   BUILTIN_PLAYLISTS_SQL,
+  PLAYLIST_ORDER_MIGRATION_SQL,
   CLASSIFICATION_V8_SCHEMA_SQL,
   AGENT_METADATA_SCHEMA_SQL,
   AGENT_PLATFORM_SCHEMA_SQL,
@@ -1481,6 +1482,7 @@ function needsPlaybackUpgrade(database: Database.Database): boolean {
 }
 
 function migrateToV27(database: Database.Database): void {
+  database.exec(PLAYLIST_ORDER_MIGRATION_SQL)
   // Only the upload purpose constraint changes. Keep the referencing job table
   // in place while the migration transaction has foreign keys disabled.
   database.exec(`
@@ -1660,11 +1662,15 @@ export function migrateDatabase(database: Database.Database): void {
     !columnNames(database, 'video_note_screenshots').has('sha256')
     || !tableExists(database, 'clip_playlist_notes') || !tableExists(database, 'video_note_sources')
   )
-  if (incompleteCatalog || incompleteNotes) {
+  const incompletePlaylists = current >= 27 && (
+    !columnNames(database, 'playlists').has('default_sort') || !columnNames(database, 'playlists').has('system_kind')
+    || columnNames(database, 'playlists').has('remove_after_play')
+  )
+  if (incompleteCatalog || incompleteNotes || incompletePlaylists) {
     throw new Error(`Database uses an incomplete schema ${current} snapshot. Restore a released pre-upgrade backup; do not change user_version manually.`)
   }
   if (current >= 20 && (!columnNames(database, 'video_external_stats').has('is_default')
-    || !columnNames(database, 'playlists').has('system_kind') || !columnNames(database, 'playlists').has('remove_after_play'))) {
+    || (current < 27 && (!columnNames(database, 'playlists').has('system_kind') || !columnNames(database, 'playlists').has('remove_after_play'))))) {
     throw new Error('Database uses an unreleased or incomplete schema 20 snapshot. Restore a released pre-upgrade backup; do not change user_version manually.')
   }
   // Before release, schema 16 briefly contained only the cleanup queue. Do not
@@ -1700,6 +1706,7 @@ export function migrateDatabase(database: Database.Database): void {
       database.exec(MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL)
       database.exec(LIBRARY_PLAYBACK_MIGRATION_SQL)
       database.exec(NETWORK_ROOT_SCHEMA_SQL)
+      database.exec(PLAYLIST_ORDER_MIGRATION_SQL)
       database.exec(VIDEO_NOTES_SCHEMA_SQL)
       database.pragma(`user_version = ${CURRENT_SCHEMA_VERSION}`)
     })()

@@ -5,6 +5,7 @@ import path from 'node:path'
 import { createServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import { chromium } from 'playwright-core'
+import { checkFilmQueue } from './playback-queue-ui.mjs'
 import { dockPlayback, stopPlayback, openPlaybackSettings, closePlaybackSettings, selectPlaybackSetting, playbackSettingLabels } from './playback-settings-ui.mjs'
 
 // Actual production PlaybackPanel; synthetic RPC only. No native media or
@@ -39,6 +40,7 @@ try {
   await server.listen()
   browser = await chromium.launch({ ...(process.env.JAVDEX_BROWSER_EXECUTABLE
     ? { executablePath: process.env.JAVDEX_BROWSER_EXECUTABLE } : { channel: process.env.JAVDEX_BROWSER_CHANNEL || 'chrome' }), headless: true })
+  await checkFilmQueue(browser, `http://127.0.0.1:${server.httpServer.address().port}/playback-settings.html`)
   for (const viewport of [{ width: 1440, height: 900 }, { width: 1000, height: 640 }]) {
     for (const fullscreen of [false, true]) {
     const page = await browser.newPage({ viewport, reducedMotion: 'reduce' })

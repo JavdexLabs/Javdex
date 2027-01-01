@@ -1,3 +1,6 @@
+import { useRangeSelection } from '../hooks/useRangeSelection'
+import { FilmPlayButtons, FilmSelectionBar, FilmSource } from '../filmQueue/FilmPlayButtons'
+import type { FilmQueueSource } from '@shared/desktop/filmQueue'
 import PageHeader from '../components/PageHeader'
 import ListPage from '../components/ListPage'
 import PageContent from '../components/PageContent'
@@ -91,6 +94,11 @@ export default function GlobalSearchPage(): JSX.Element {
   }
   const videos = resultsQuery.items
   const total = resultsQuery.total
+  const source = useMemo<FilmQueueSource>(() => ({
+    kind: 'catalog', scope: { kind: 'all', ...(selectedLibraryIds.length && { libraryIds: selectedLibraryIds }) },
+    query: { search: urlQ.trim(), sortBy: 'add_time', sortDir: 'desc' }
+  }), [selectedLibraryIds, urlQ])
+  const selection = useRangeSelection(videos, queryHash + String(showNotes), { window: resultsQuery.window })
   const detailLibraryIds = useMemo(
     () => new Map(videos.map((video) => [video.id, video.preferredLibraryId])),
     [videos]
@@ -117,6 +125,9 @@ export default function GlobalSearchPage(): JSX.Element {
     <ListPage >
       <PageHeader className={styles.header} role="group" aria-label="搜索工具栏">
         <ListToolbar
+          selection={selection.selectionMode && <FilmSelectionBar source={source} values={selection.selectedIds}
+            clear={selection.clearSelection} reading={selection.selectingRange} />}
+          actions={hasQuery && !showNotes && total > 0 && <FilmPlayButtons selection={{ source }} filtered disabled={!searchSettled} />}
           search={{
             value: searchInput,
             placeholder: '搜索番号、标题、演员或笔记…',
@@ -233,13 +244,16 @@ export default function GlobalSearchPage(): JSX.Element {
             />
           </PageContent>
         ) : (
-          <VirtualPosterGrid
-            videos={videos}
-            detailLibraryIds={detailLibraryIds}
-            catalogWindow={resultsQuery.window}
-            showLibraryBadges
-            scrollMemoryKey={`global-search:${queryHash}`}
-          />
+          <FilmSource.Provider value={source}>
+            <VirtualPosterGrid builtinActions="next"
+              selectedIds={selection.selectedIds} selectionMode={selection.selectionMode} onToggleSelect={selection.toggleSelection}
+              videos={videos}
+              detailLibraryIds={detailLibraryIds}
+              catalogWindow={resultsQuery.window}
+              showLibraryBadges
+              scrollMemoryKey={`global-search:${queryHash}`}
+            />
+          </FilmSource.Provider>
         )}
       </ListSurface>}
     </ListPage>

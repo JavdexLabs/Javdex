@@ -10,11 +10,16 @@
 .grid {
   position: relative;
   min-width: 0;
+
+  /* Restore scroll offsets against the new height in the same layout pass,
+     even when reduced motion sets a global nonzero transition duration. */
+  transition-property: none;
 }
 
 .cell {
   position: absolute;
   min-width: 0;
+  transition-property: none;
 }
 
 .cell > :first-child {

@@ -1,4 +1,7 @@
+import { useRangeSelection } from '../hooks/useRangeSelection'
 import PageHeader from '../components/PageHeader'
+import { FilmPlayButtons, FilmSelectionBar, FilmSource } from '../filmQueue/FilmPlayButtons'
+import type { FilmQueueSource } from '@shared/desktop/filmQueue'
 import ListPage from '../components/ListPage'
 import PageContent from '../components/PageContent'
 import ResultCount, { CountLabel } from '../components/ResultCount'
@@ -70,6 +73,10 @@ function HomePosterSection({
   const [columns, setColumns] = useState(1)
   const loading = videos === undefined
   const showGrid = loading || videos.length > 0
+  const source = useMemo<FilmQueueSource>(() => id === 'home-recent'
+    ? { kind: 'recentAdded', limit: HOME_SECTION_LIMIT }
+    : { kind: 'snapshot', entries: (videos ?? []).map(item => ({ videoId: item.id, libraryId: item.preferredLibraryId })) },
+  [id, videos])
 
   useLayoutEffect(() => {
     const grid = gridRef.current
@@ -87,6 +94,7 @@ function HomePosterSection({
       <div className={styles.sectionHeader}>
         <h2 className={styles.sectionTitle} id={`${id}-title`}>{title}</h2>
         <div className={styles.sectionActions}>
+          {videos?.length ? <FilmPlayButtons selection={{ source }} /> : null}
           {videos && videos.length > columns && (
             <Button size="sm" variant="ghost" aria-expanded={expanded} aria-controls={id} onClick={onToggle}>
               {expanded ? '收起' : '展开全部'}
@@ -96,14 +104,16 @@ function HomePosterSection({
         </div>
       </div>
       {showGrid ? (
+        <FilmSource.Provider value={source}>
         <div id={id} ref={gridRef} className={styles.posterGrid} data-cover-mode={mode} data-cover-size={coverSize}
           role={loading ? 'status' : undefined} aria-label={loading ? `正在加载${title}…` : undefined}>
           {loading
             ? Array.from({ length: Math.min(columns, HOME_SECTION_LIMIT) }, (_, i) => <PosterCardSkeleton key={i} />)
             : videos.slice(0, expanded ? undefined : columns).map(video => (
-              <PosterCard builtinActions="watch" key={video.id} video={video} detailLibraryId={video.preferredLibraryId} />
+              <PosterCard builtinActions="next" key={video.id} video={video} detailLibraryId={video.preferredLibraryId} />
             ))}
         </div>
+        </FilmSource.Provider>
       ) : empty}
     </section>
   )
@@ -174,6 +184,10 @@ export default function HomePage(): JSX.Element {
   )
   const searchVideos = searchQuery.items
   const searchTotal = searchQuery.total
+  const source = useMemo<FilmQueueSource>(() => ({
+    kind: 'catalog', scope: { kind: 'all' }, query: { search: settledSearch, sortBy: 'add_time', sortDir: 'desc' }
+  }), [settledSearch])
+  const selection = useRangeSelection(searchVideos, settledSearch, { window: searchQuery.window })
   const detailLibraryIds = useMemo(
     () => new Map(searchVideos.map((video) => [video.id, video.preferredLibraryId])),
     [searchVideos]
@@ -210,6 +224,9 @@ export default function HomePage(): JSX.Element {
     <ListPage >
       <PageHeader className={styles.header} role="group" aria-label="首页工具栏">
         <ListToolbar
+          selection={selection.selectionMode && <FilmSelectionBar source={source} values={selection.selectedIds}
+            clear={selection.clearSelection} reading={selection.selectingRange} />}
+          actions={hasSearch && searchTotal > 0 && <FilmPlayButtons selection={{ source }} filtered disabled={!searchSettled} />}
           leading={
             <div className={styles.heading}>
               <h1 className={styles.pageTitle}>首页</h1>
@@ -273,13 +290,16 @@ export default function HomePage(): JSX.Element {
               />
             </PageContent>
           ) : (
-            <VirtualPosterGrid
-              builtinActions="watch"
-              videos={searchVideos}
-              detailLibraryIds={detailLibraryIds}
-              catalogWindow={searchQuery.window}
-              scrollMemoryKey={`home-search:${settledSearch}`}
-            />
+            <FilmSource.Provider value={source}>
+              <VirtualPosterGrid
+                selectedIds={selection.selectedIds} selectionMode={selection.selectionMode} onToggleSelect={selection.toggleSelection}
+                builtinActions="next"
+                videos={searchVideos}
+                detailLibraryIds={detailLibraryIds}
+                catalogWindow={searchQuery.window}
+                scrollMemoryKey={`home-search:${settledSearch}`}
+              />
+            </FilmSource.Provider>
           )}
         </ListSurface>
       ) : (

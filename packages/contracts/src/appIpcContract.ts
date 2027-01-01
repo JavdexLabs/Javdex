@@ -445,15 +445,20 @@ export interface AppIpcContract {
   }
 
   [IPC.PLAYER_PLAY]: {
-    args: [libraryId: number, videoId: number, source?: 'card']
+    args: [libraryId: number, videoId: number, source?: 'card', origin?: import('./desktop/filmQueue').FilmQueueSource]
     result: PlayResult
   }
   [IPC.PLAYBACK_AVAILABILITY]: { args: []; result: import('./desktop/playback').PlaybackAvailability }
+  [IPC.FILM_QUEUE_COMMAND]: { args: [command: import('./desktop/filmQueue').FilmQueueCommand]; result: PlayResult }
+  [IPC.FILM_QUEUE_PAGE]: { args: [query: import('./desktop/filmQueue').FilmQueuePageQuery & { catalogId: string }]; result: import('./desktop/filmQueue').FilmQueuePage }
+  [IPC.FILM_QUEUE_SAVE]: { args: [input: import('./desktop/filmQueue').FilmQueueSave]; result: import('./desktop/filmQueue').FilmQueueSaveResult }
+  [IPC.FILM_QUEUE_RANGE]: { args: [input: import('./desktop/filmQueue').FilmRange]; result: number[] }
+  [IPC.FILM_QUEUE_STATE]: { args: []; result: import('./desktop/filmQueue').FilmQueueState }
   [IPC.RECENT_PLAYBACK_METADATA]: { args: []; result: import('./desktop/recentPlayback').RecentPlaybackMetadata }
   [IPC.RECENT_PLAYBACK_PAGE]: { args: [query: import('./desktop/recentPlayback').RecentPlaybackPageQuery]; result: PlaylistVideosPage }
   [IPC.RECENT_PLAYBACK_REMOVE]: { args: [videoId: number]; result: void }
   [IPC.RECENT_PLAYBACK_CLEAR]: { args: []; result: void }
-  [IPC.PLAYBACK_OPEN]: { args: [target: import('./desktop/playback').PlaybackTarget]; result: PlayResult }
+  [IPC.PLAYBACK_OPEN]: { args: [target: import('./desktop/playback').PlaybackTarget, origin?: import('./desktop/filmQueue').FilmQueueSource]; result: PlayResult }
   [IPC.PLAYBACK_SNAPSHOT]: { args: []; result: import('./desktop/playback').PlaybackObservation }
   [IPC.PLAYBACK_PROBE_RESOLUTION]: {
     args: [command: import('./desktop/playback').ResolutionProbeCommand]
@@ -495,7 +500,7 @@ export interface AppIpcContract {
     result: PlayResult
   }
   [IPC.PLAYER_OPEN_RESOURCE]: {
-    args: [libraryId: number, resourceId: number, videoId?: number, player?: 'external']
+    args: [libraryId: number, resourceId: number, videoId?: number, player?: 'external', origin?: import('./desktop/filmQueue').FilmQueueSource]
     result: PlayResult
   }
   [IPC.PLAYER_REVEAL_RESOURCE]: {
@@ -519,8 +524,8 @@ export interface AppIpcContract {
 export interface AppIpcEventContract {
   [IPC.PLAYBACK_CHANGED]: import('./desktop/playback').PlaybackObservation
   [IPC.PLAYBACK_QUALITY_CHANGED]: number
+  [IPC.FILM_QUEUE_CHANGED]: import('./desktop/filmQueue').FilmQueueState
   [IPC.RECENT_PLAYBACK_CHANGED]: null
-  [IPC.WATCH_LATER_REMOVED]: { playlistId: number; videoId: number }
   [IPC.METADATA_TRANSLATION_APPLIED]: null
   [IPC.PLAYBACK_AI_SUBTITLE_CHANGED]: import('./desktop/aiSubtitles').AiSubtitleSnapshot
   [IPC.LOCAL_MODELS_CHANGED]: import('./desktop/localModels').LocalModelSnapshot

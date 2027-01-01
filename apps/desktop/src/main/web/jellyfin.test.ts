@@ -19,6 +19,7 @@ import { JellyfinCatalogQueryReader, makeJellyfinId, readJellyfinSource } from '
 import { WebCatalog } from '@http/catalog'
 import { WebServer } from '@http/server'
 import { startFetchServer } from '../../../../../scripts/test-http'
+import { FilmQueueStore } from '../player/filmQueueStore'
 
 const password = 'fixture web password'
 const browser = 'MediaBrowser Client="Fixture", Device="Test Apple TV", DeviceId="fixture", Version="1"'
@@ -1128,6 +1129,35 @@ test('gateway whitelist is limited to exact methods, IDs and player routes', () 
     ['GET', `/Items/${id}/File/Backdrop`], ['GET', `/Items/invalid/File`],
     ['POST', '/Persons/An%20Actor/Images/Primary'], ['GET', '/Persons/invalid%2Fname/Images/Primary']
   ]) assert.equal(isBrowserRequest(method, url), false, url)
+})
+
+test('device queue order, pins and cursor never change the read-only Web or Jellyfin catalog', async t => {
+  const f = await fixture(t)
+  const web = new WebCatalog(f.db)
+  const { request, login } = await f.launch()
+  const { authorization } = await login()
+  const movie = makeJellyfinId('catalog-test', 'movie', 1, f.first.videoId)
+  const publicData = async () => {
+    const item = await request('/Items/' + movie, authorization)
+    const movies = await request('/Items?IncludeItemTypes=Movie', authorization)
+    assert.equal(item.status, 200)
+    assert.equal(movies.status, 200)
+    return [web.collections(), web.browse(new URLSearchParams()), web.detail(f.first.videoId), await item.json(), await movies.json()]
+  }
+  const before = await publicData()
+  const identity = { mode: 'local' as const, catalogId: 'catalog-test' }
+  const file = path.join(path.dirname(f.libraryPath), 'film-queues.json')
+  const store = new FilmQueueStore(file)
+  store.get(identity).replace([f.offline, f.first].map(row => ({
+    libraryId: 1, videoId: row.videoId, resourceId: row.fileId
+  })), f.first.videoId)
+  store.save(identity)
+  assert.equal(new FilmQueueStore(file).get(identity).index, 1)
+  assert.deepEqual(await publicData(), before)
+  assert.doesNotMatch(JSON.stringify(before), /正在播放|filmQueue|queuePosition|queueCount|is_watch_later/i)
+  for (const route of ['/manage/v1/videos.selectionPage', '/manage/v1/videos.selectionCards', '/manage/v1/playlists.saveSelection']) {
+    assert.equal(isBrowserRequest('POST', route), false)
+  }
 })
 
 test('read-only Web and Jellyfin expose no note content, marker counts or note-only labels', async t => {

@@ -6,12 +6,23 @@
   height: 100%;
 }
 
+.notice {
+  color: var(--text-warning);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 .toolbar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
   flex: 0 0 auto;
+}
+
+.next {
+  align-self: flex-start;
+  flex-shrink: 0;
 }
 
 .search {

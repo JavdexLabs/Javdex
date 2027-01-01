@@ -1,4 +1,8 @@
 import { useMemo } from 'react'
+import type { FilmQueueSource } from '@shared/desktop/filmQueue'
+import { FilmPlayButtons, FilmSelectionBar, FilmSource } from '../filmQueue/FilmPlayButtons'
+import { useFilmSelection } from '../filmQueue/useFilmSelection'
+import styles from '../filmQueue/FilmPlayButtons.module.css'
 import { createPortal } from 'react-dom'
 import type { VideoCard } from '@shared/videoTypes'
 import type { ListPageSize } from '@shared/settingsTypes'
@@ -15,12 +19,15 @@ import {
   POSTER_META_HEIGHT
 } from '../coverAspect'
 
-export default function ContinuousPosterGrid<T extends VideoCard>({ window, scope, onOpen, onRemove, removeDisabled, initialIndex, onAnchor }: {
+export default function ContinuousPosterGrid<T extends VideoCard>({ window, scope, source, renderPoster, onOpen, onRemove, removeDisabled, initialIndex, onAnchor }: {
+  source?: FilmQueueSource
+  renderPoster?: (video: T) => JSX.Element
   window: ContinuousWindow<T>; scope: string; onRemove?: (video: T) => void; removeDisabled?: boolean; initialIndex: number; onAnchor: (index: number) => void
   onOpen?: (video: T) => void
 }): JSX.Element {
   const { mode, coverSize, listLoadMode, listPageSize, persistListPageSize } = useDisplayMode()
   const footerHost = useDetailFooterHost()
+  const selection = useFilmSelection(scope, source)
   const isPaged = listLoadMode === 'paged'
   const totalPages = Math.max(1, Math.ceil(window.total / listPageSize))
   const rawPage = Math.floor(initialIndex / listPageSize) + 1
@@ -76,7 +83,11 @@ export default function ContinuousPosterGrid<T extends VideoCard>({ window, scop
   ) : null
 
   return (
-    <>
+    <FilmSource.Provider value={source}>
+      {source && <div className={styles.toolbar}>
+        {selection.values.size ? <FilmSelectionBar source={source} {...selection} />
+          : <FilmPlayButtons selection={{ source }} filtered={source.kind === 'playlist' && !!source.resourceKinds?.length} />}
+      </div>}
       <ContinuousGrid
         window={effectiveWindow}
         scope={isPaged ? `${scope}:paged:${activePage}:${listPageSize}` : scope}
@@ -87,9 +98,11 @@ export default function ContinuousPosterGrid<T extends VideoCard>({ window, scop
         itemKey={video => video.id}
         minWidth={minWidth}
         itemHeight={width => width * (mode === 'portrait' ? PORTRAIT_HEIGHT_PER_WIDTH : LANDSCAPE_HEIGHT_PER_WIDTH) + POSTER_META_HEIGHT}
-        renderItem={video => <PosterCard video={video} onOpen={onOpen} onRemove={onRemove ? () => onRemove(video) : undefined} removeDisabled={removeDisabled} />}
+        renderItem={renderPoster ?? (video => <PosterCard video={video} onOpen={onOpen} onRemove={onRemove ? () => onRemove(video) : undefined}
+          builtinActions={source ? 'next' : undefined} onToggleSelect={source ? selection.toggle : undefined}
+          selected={selection.values.has(video.id)} selectionMode={selection.values.size > 0} removeDisabled={removeDisabled} />)}
       />
       {pagination ? (footerHost ? createPortal(pagination, footerHost) : pagination) : null}
-    </>
+    </FilmSource.Provider>
   )
 }

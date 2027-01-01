@@ -62,13 +62,15 @@ export function createServerConnectionStore(root: string, cipher: ConnectionCiph
       writeSecret(file, { pairing: parsed, remoteBaseUrl: new URL(parsed.url).origin, credentialKind: 'device' })
       if (fs.existsSync(legacyFile)) fs.unlinkSync(legacyFile)
     },
-    async forget(credentials: Pick<DesktopCredentialStore, 'deleteWriterSecret'>): Promise<void> {
+    async forget(credentials: Pick<DesktopCredentialStore, 'deleteWriterSecret'>,
+      onForgotten?: (identity: import('@shared/protocol/identity').CatalogIdentity) => void): Promise<void> {
       const saved = read()
       if (saved?.credentialKind === 'device') await credentials.deleteWriterSecret(saved.pairing.catalogId)
       if (fs.existsSync(file)) fs.unlinkSync(file)
       if (fs.existsSync(legacyFile)) fs.unlinkSync(legacyFile)
       const pending = path.join(root, 'server-connection-pending.bin')
       if (fs.existsSync(pending)) fs.unlinkSync(pending)
+      if (saved) onForgotten?.({ mode: 'remote', serverId: saved.pairing.serverId, catalogId: saved.pairing.catalogId })
     }
   }
 }

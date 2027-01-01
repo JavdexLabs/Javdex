@@ -18,7 +18,6 @@ export function toVideoCard(video: VideoCard): VideoCard {
     id: video.id, code: video.code, title: video.title, cover_path: video.cover_path, release_date: video.release_date ?? null,
     scraped_status: video.scraped_status, has_pending_scrape: video.has_pending_scrape,
     ...(video.is_favorite === undefined ? {} : { is_favorite: video.is_favorite }),
-    ...(video.is_watch_later === undefined ? {} : { is_watch_later: video.is_watch_later }),
     ...(video.personal === undefined ? {} : { personal: video.personal }),
     ...(video.original_censorship ? {original_censorship: video.original_censorship} : {}),
     ...(video.note_count == null ? {} : { note_count: video.note_count }),

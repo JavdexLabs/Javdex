@@ -1,0 +1,103 @@
+.card, .progress {
+  box-sizing: border-box;
+  position: absolute;
+  bottom: var(--form-section-gap);
+  right: var(--form-section-gap);
+  z-index: var(--layer-step);
+  max-width: calc(100% - var(--form-section-gap) * 2);
+  width: max-content;
+  display: flex;
+  flex-direction: column;
+  gap: var(--form-field-gap);
+  padding: var(--form-field-gap);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface-popover, var(--surface-panel));
+  box-shadow: var(--shadow-elevated);
+  backdrop-filter: var(--material-filter, none);
+  color: var(--text-primary);
+}
+
+.preview, .actions {
+  display: flex;
+  gap: var(--form-label-gap);
+  align-items: center;
+  min-width: 0;
+}
+
+.preview {
+  width: calc(var(--control-h-md) * 8);
+  max-width: 100%;
+}
+.actions { justify-content: flex-end; }
+.actions > button { gap: var(--form-label-gap); }
+
+.card[data-playback-overlay-surface] {
+  position: relative;
+  grid-area: 2 / 1;
+  place-self: end;
+}
+.card[data-panel] { right: calc(var(--film-panel-width) + var(--form-section-gap)); }
+
+.card[data-docked] {
+  position: fixed;
+  bottom: calc(var(--control-h-md) * 3 + var(--form-label-gap));
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  z-index: var(--layer-overlay);
+  padding: var(--form-label-gap) var(--form-field-gap);
+}
+.card[data-docked] > .preview { width: calc(var(--control-h-md) * 5); }
+
+@media (width < 1120px) {
+  .card[data-docked] {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+.progress {
+  position: fixed;
+  flex-direction: row;
+  align-items: center;
+  z-index: calc(var(--layer-overlay) + var(--layer-step));
+}
+
+.progress > div {
+  display: grid;
+  gap: var(--form-label-gap);
+}
+
+.progress > div > progress {
+  width: 100%;
+  height: var(--form-label-gap);
+  accent-color: var(--text-accent);
+}
+
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--form-label-gap);
+  max-width: calc(var(--control-h-md) * 10);
+}
+
+.notice > div {
+  display: grid;
+  gap: var(--form-label-gap);
+}
+
+.summary {
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.skipped {
+  max-height: 28vh;
+  overflow: auto;
+  padding-left: var(--form-section-gap);
+  margin-bottom: 0;
+}
+.skipped > li { padding-block: var(--focus-ring-space); }

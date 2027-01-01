@@ -168,3 +168,59 @@ it('destination picker closes and stops exposing candidates when disabled', asyn
   assert.equal(trigger.props.disabled, true)
   assert.equal(trigger.props['aria-expanded'], false)
 })
+
+it('schedules the entire selection in source order independently of the playlist search and never edits a membership', async () => {
+  const commands: unknown[] = []
+  let changed = 0
+  Object.assign(fakeApi, { filmQueue: {
+    state: async () => ({ catalogId: 'c' }),
+    command: async (command: unknown) => { commands.push(command); return { ok: true } }
+  } })
+  const source = { kind: 'catalog', scope: { kind: 'library', libraryId: 9 }, query: { sortDir: 'desc' } } as const
+  await act(async () => { renderer = TestRenderer.create(<Picker videoIds={[7, 2]} source={source}
+    onChanged={() => { changed++ }} onCancel={() => {}} />, { createNodeMock: viewport.createNodeMock }) })
+  await click('下一部播放')
+  assert.equal(changed, 1)
+  assert.deepEqual(commands, [{ action: 'schedule', catalogId: 'c', selection: { source, selection: [7, 2] } }])
+  assert.equal(added.length, 0)
+  assert.equal(created.length, 0)
+})
+
+it('keeps the queue selection after a partial save, refreshes the destination and allows a deduplicated retry', async () => {
+  const Save = (await import('./PlaylistVideoPicker')).default
+  const saves: unknown[] = []
+  let completed = 0
+  Object.assign(fakeApi, { filmQueue: {
+    save: async (input: unknown) => {
+      saves.push(input)
+      return { playlistId: 1, added: 200, incomplete: saves.length === 1 }
+    }
+  } })
+  const videoIds = Array.from({ length: 400 }, (_, i) => i + 1)
+  await act(async () => { renderer = TestRenderer.create(<Save videoIds={videoIds} queueCatalogId="device"
+    subtitle="400 部影片" onChanged={() => { completed++ }} onCancel={() => {}} />, { createNodeMock: viewport.createNodeMock }) })
+  await resolve(0, 0, 1)
+  await click('追加')
+  assert.equal(completed, 0)
+  assert.equal(requests.length, 2)
+  await resolve(1, 0, 1)
+  assert.match(text(renderer!.root), /已确认新增 200 部/)
+  await click('追加')
+  assert.equal(completed, 1)
+  assert.equal(saves.length, 2)
+  assert.deepEqual(saves[1], { catalogId: 'device', destination: { playlistId: 1, generation: 1, revision: 1 }, videoIds })
+})
+
+it('reloads playlist revisions before retrying a conflicting queue save', async () => {
+  const Save = (await import('./PlaylistVideoPicker')).default
+  let completed = 0
+  Object.assign(fakeApi, { filmQueue: { save: async () => { throw new Error('清单已变化') } } })
+  await act(async () => { renderer = TestRenderer.create(<Save videoIds={[7]} queueCatalogId="device"
+    subtitle="1 部影片" onChanged={() => { completed++ }} onCancel={() => {}} />, { createNodeMock: viewport.createNodeMock }) })
+  await resolve(0, 0, 1)
+  await click('追加')
+  assert.equal(completed, 0)
+  assert.equal(requests.length, 2)
+  await resolve(1, 0, 1)
+  assert.match(text(renderer!.root), /清单已变化/)
+})

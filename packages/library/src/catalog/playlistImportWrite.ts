@@ -56,6 +56,9 @@ export function writePlaylistImport(input: PlaylistImportWriteInput, database: D
       return { videoId, created, membershipAdded, relatedLinksAdded, addedToPlaylist,
         alreadyInPlaylist: !addedToPlaylist && initialMembers.has(videoId) }
     })
+    if (input.destination.kind === 'append' && (playlistRelatedLinksAdded || entries.some(entry => entry.addedToPlaylist))) {
+      database.prepare('UPDATE playlists SET revision=revision+1,updated_at=? WHERE id=?').run(at, playlistId)
+    }
     return { playlistId, playlistRelatedLinksAdded, entries }
   })()
 }

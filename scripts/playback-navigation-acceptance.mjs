@@ -12,7 +12,7 @@ const native = process.argv.includes('--native')
 if (native) assert.equal(process.platform, 'win32', '--native covers Win32 messages only')
 await build({ entryPoints: ['scripts/ui-regression/playback-history.jsx'], bundle: true, format: 'esm',
   outfile: path.join(directory, 'fixture.js'), tsconfig: 'tsconfig.web.json',
-  define: { 'process.env.NODE_ENV': '"production"' }, loader: { '.svg': 'dataurl' } })
+  define: { 'process.env.NODE_ENV': '"production"' }, loader: { '.svg': 'dataurl', '.png': 'dataurl' } })
 await build({ entryPoints: ['apps/desktop/src/main/desktop/windowNavigation.ts'], bundle: true,
   platform: 'node', format: 'cjs', outfile: path.join(directory, 'navigation.cjs') })
 fs.writeFileSync(path.join(directory, 'index.html'), '<!doctype html><meta charset="UTF-8"><link rel="stylesheet" href="fixture.css"><div id="root"></div><script type="module" src="fixture.js"></script>')

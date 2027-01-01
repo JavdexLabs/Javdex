@@ -10,7 +10,6 @@ import { renderedText } from '../test/renderedText'
 const requests: Array<{ resolve: (value: typeof memberships) => void; reject: (error: Error) => void }> = []
 const writes: unknown[][] = []
 const memberships = [
-  { id: 12, system_kind: 'watch_later', contains_video: false, generation: 1, revision: 4 },
   { id: 27, system_kind: 'favorites', contains_video: false, generation: 2, revision: 9 }
 ]
 let finishWrite: () => Promise<boolean> = async () => true
@@ -40,10 +39,10 @@ afterEach(() => {
   reads = []
 })
 
-const video: VideoCard = { id: 7, code: 'TEST-007', title: '测试影片', cover_path: null, scraped_status: 1, is_favorite: 0, is_watch_later: 0 }
-async function mount(kind: 'favorites' | 'watch_later', selected = false): Promise<void> {
+const video: VideoCard = { id: 7, code: 'TEST-007', title: '测试影片', cover_path: null, scraped_status: 1, is_favorite: 0 }
+async function mount(kind: 'favorites' | 'next', selected = false): Promise<void> {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const item = { ...video, is_favorite: Number(selected), is_watch_later: Number(selected) }
+  const item = { ...video, is_favorite: Number(selected) }
   const page = { items: [item, { ...item, id: 8 }], total: 2 }
   client.setQueryData(pageKey, page)
   client.setQueryData(['media-libraries', 'detail', 1], { id: 1, videoCount: 2 })
@@ -53,8 +52,8 @@ async function mount(kind: 'favorites' | 'watch_later', selected = false): Promi
     subscriptions.push(observer.subscribe(() => {}))
   }
   await act(async () => { renderer = TestRenderer.create(<QueryClientProvider client={client}><ToastProvider>
-    <PlaylistButton video={item} kind={kind} />
-    <PlaylistButton video={item} kind={kind} />
+    <PlaylistButton video={item} kind={kind} libraryId={1} />
+    <PlaylistButton video={item} kind={kind} libraryId={1} />
   </ToastProvider></QueryClientProvider>) })
 }
 function buttons(): TestRenderer.ReactTestInstance[] {
@@ -65,7 +64,8 @@ function messages(): string[] {
   return renderer!.root.findByProps({ role: 'status' }).children.map(renderedText)
 }
 
-for (const kind of ['favorites', 'watch_later'] as const) {
+{
+  const kind = 'favorites'
   it(`${kind} keeps its icon stable and blocks duplicate clicks until the write succeeds`, async () => {
     await mount(kind)
     const original = buttons()[0]
@@ -98,12 +98,12 @@ for (const kind of ['favorites', 'watch_later'] as const) {
     assert.equal(buttons()[0], original, 'keep the same button mounted')
     assert.ok(buttons().every(button => button.props['aria-pressed'] === true), 'synchronize other copies after success')
     assert.equal(buttons()[0].props['aria-busy'], false)
-    const name = kind === 'favorites' ? '收藏' : '稍后观看'
+    const name = '收藏'
     assert.deepEqual(messages(), [`TEST-007 已加入${name}`], 'only the initiating card announces the result')
     assert.deepEqual(reads, [], 'membership must not refetch the wall or unrelated library metadata')
     const page = client.getQueryData<{ items: VideoCard[]; total: number }>(pageKey)!
-    assert.equal(page.items[0][kind === 'favorites' ? 'is_favorite' : 'is_watch_later'], 1)
-    assert.equal(page.items[1][kind === 'favorites' ? 'is_favorite' : 'is_watch_later'], 0)
+    assert.equal(page.items[0].is_favorite, 1)
+    assert.equal(page.items[1].is_favorite, 0)
     assert.equal(page.total, 2, 'the library count must stay stable')
 
     finishWrite = async () => true
@@ -113,7 +113,7 @@ for (const kind of ['favorites', 'watch_later'] as const) {
     assert.equal(writes[1][1], target.id)
     assert.ok(buttons().every(button => button.props['aria-pressed'] === false))
     assert.deepEqual(messages(), [`TEST-007 已移出${name}`], 'replace the previous confirmation for this film')
-    assert.equal(client.getQueryData<{ items: VideoCard[] }>(pageKey)!.items[0][kind === 'favorites' ? 'is_favorite' : 'is_watch_later'], 0)
+    assert.equal(client.getQueryData<{ items: VideoCard[] }>(pageKey)!.items[0].is_favorite, 0)
     assert.deepEqual(reads, [])
   })
 }
@@ -154,3 +154,25 @@ for (const selected of [false, true]) {
     assert.deepEqual(messages(), [`TEST-007 已${selected ? '移出' : '加入'}收藏`])
   })
 }
+
+it('下一部播放 schedules every intentional click, without a selected state, playlist write or persistent toast', async () => {
+  const calls: unknown[] = []
+  Object.assign(window.api, { filmQueue: {
+    state: async () => ({ catalogId: 'device-a' }),
+    command: async (command: unknown) => { calls.push(command); return { ok: true } }
+  } })
+  await mount('next')
+  const button = () => renderer!.root.findAllByProps({ 'aria-label': '下一部播放' }).find(node => node.type === 'button')!
+  const icon = button().findByType('svg')
+  for (let n = 1; n <= 2; n++) {
+    await act(async () => { await button().props.onClick({ stopPropagation() {} }) })
+    assert.equal(button().props['aria-pressed'], undefined)
+    assert.equal(button().findByType('svg'), icon)
+    assert.equal(calls.length, n)
+  }
+  assert.deepEqual(calls[0], { catalogId: 'device-a', action: 'schedule',
+    selection: { source: { kind: 'snapshot', entries: [{ libraryId: 1, videoId: 7 }] } } })
+  assert.deepEqual(messages(), [])
+  assert.deepEqual(writes, [])
+  assert.equal(requests.length, 0)
+})

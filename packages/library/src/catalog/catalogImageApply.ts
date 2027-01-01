@@ -28,7 +28,6 @@ import {
   assertExpectedClassificationVersion,
   assertExpectedPlaylistVersion,
   assertExpectedVideoVersion,
-  bumpRowRevision,
   readActressAggregateVersion,
   readClassificationAggregateVersion,
   readPlaylistAggregateVersion,
@@ -522,7 +521,7 @@ export function applyClassificationImageRef(
 export function applyPlaylistCoverRef(
   playlistId: number | null,
   image: CatalogImageRef | undefined,
-  fields: { name: string; description?: string | null; removeAfterPlay?: boolean },
+  fields: { name: string; description?: string | null },
   expected: ExpectedVersions,
   operationId: string,
   database: Database.Database = getDb()
@@ -559,12 +558,10 @@ export function applyPlaylistCoverRef(
     {
       name: fields.name,
       description: fields.description ?? null,
-      removeCover: image?.kind === 'clear',
-      removeAfterPlay: fields.removeAfterPlay
+      removeCover: image?.kind === 'clear'
     },
     coverRel
   )
-  bumpRowRevision('playlists', playlistId, database)
   return { playlistId, versions: { P: readPlaylistAggregateVersion(playlistId, database)! } }
 }
 

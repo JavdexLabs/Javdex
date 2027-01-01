@@ -29,9 +29,31 @@
   box-shadow: var(--shadow-elevated);
 }
 
+.root[aria-current='true'],
 .root[data-selected='true'] {
   border-color: var(--border-accent);
   box-shadow: var(--focus-ring);
+}
+
+.order {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  bottom: 6px;
+  left: 6px;
+  padding: 3px 6px;
+  border-radius: var(--radius-sm);
+  color: var(--text-on-media);
+  background: var(--surface-media-action-hover);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  opacity: calc(1 - var(--card-action-opacity, 0));
+}
+
+.root[aria-current='true'] > :where(.thumb) > .order {
+  background: var(--accent);
+  color: var(--text-on-accent);
 }
 
 .root:hover,

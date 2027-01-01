@@ -5,7 +5,6 @@ import { useBatchScrapeActivity } from '../contexts/BatchScrapeContext'
 import { api } from '../api'
 import { useBatchProgressRefresh } from './useOverviewStatsBatchRefresh'
 import { shouldRefetchLibraryOnRouteChange } from '../lib/librarySurfacePaths'
-import { publishBuiltinPlaylistMembership } from '../query/updateBuiltinPlaylistMembership'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
 import { homeKeys, mediaLibraryKeys, scanKeys, videoKeys } from '../query/queryKeys'
 import {
@@ -135,10 +134,6 @@ export function useLibraryDataSync(): void {
     const changed = [...revisions].filter(([id, revision]) => revision > (previous.revisions.get(id) ?? 0))
     if (changed.length) refreshScans(changed.map(([id]) => id))
   }, [catalogReadsEnabled, refreshScans, remoteLibraries.data, session.catalogId, session.mode])
-
-  useEffect(() => api.playlists?.onWatchLaterRemoved?.(({ playlistId, videoId }) => {
-    void publishBuiltinPlaylistMembership(queryClient, videoId, 'watch_later', false, playlistId)
-  }), [queryClient])
 
   useEffect(() => {
     const previousPathname = previousPathnameRef.current

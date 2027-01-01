@@ -9,6 +9,7 @@ export interface SortSwitchOption<T extends string> {
   value: T
   label: string
   title?: string
+  fixed?: boolean
 }
 
 interface Props<T extends string> {
@@ -68,13 +69,13 @@ export default function SortSwitch<T extends string>({
           ))}
         </SelectControl>
       )}
-      <IconButton
+      {!active?.fixed && <IconButton
         className={styles.direction}
         icon={dir === 'asc' ? <ArrowUp {...UI_ICON} /> : <ArrowDown {...UI_ICON} />}
         label={`${active?.title ?? active?.label ?? label}${dir === 'asc' ? '升序' : '降序'}`}
         title={dir === 'asc' ? '升序' : '降序'}
         onClick={() => onChange(value, nextDir)}
-      />
+      />}
     </div>
   )
 }

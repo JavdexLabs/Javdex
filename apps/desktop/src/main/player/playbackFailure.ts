@@ -3,6 +3,8 @@ import type { PlayResult } from '@shared/libraryTypes'
 
 // Only these controlled messages can cross IPC. Native/HTTP/OS errors may contain locators.
 const messages = {
+  pinnedVersion: '指定版本已失效，请重新选择播放版本',
+  firstDisc: '缺少可播放的首盘，请重新选择播放版本',
   connection: '资料库当前不可用，请检查连接后重试',
   authorization: '远程播放授权已失效，请在资料库连接设置恢复授权后重试',
   version: '桌面与服务器版本不一致，请更新到同一版本后重试',

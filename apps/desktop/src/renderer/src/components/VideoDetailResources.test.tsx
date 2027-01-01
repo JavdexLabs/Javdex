@@ -126,6 +126,7 @@ describe('video detail resource actions', () => {
     const { default: PlaybackVersions } = await import('./PlaybackVersions')
     const played: number[] = []
     const defaults: number[] = []
+    const scheduled: number[] = []
     const movie = video([
       resource({ id: 20, kind: 'local' }),
       resource({ id: 21, kind: 'local', is_primary: 0 }),
@@ -133,11 +134,17 @@ describe('video detail resource actions', () => {
     ])
     act(() => {
       renderer = TestRenderer.create(<PlaybackVersions video={movie} libraryId={1}
-        onChange={() => undefined} onPlay={id => played.push(id)} onDefault={id => defaults.push(id)} />)
+        onChange={() => undefined} onPlay={id => played.push(id)} onDefault={id => defaults.push(id)} onNext={id => scheduled.push(id)} />)
     })
     const buttons = (name: string) => renderer!.root.findAllByType('button').filter(b => b.props['aria-label'] === name)
     const play = buttons('播放此版本')
     const pin = buttons('设为默认版本')
+    const next = buttons('下一部播放')
+    assert.equal(next.length, 3)
+    assert.equal(next[2].props.disabled, true)
+    act(() => next[1].props.onClick())
+    assert.deepEqual(scheduled, [21])
+    assert.deepEqual(played, [])
     assert.equal(play.length, 3)
     assert.equal(pin.length, 2)
     assert.ok(play[2].props.disabled && pin[1].props.disabled)
@@ -460,6 +467,7 @@ describe('video detail resource actions', () => {
     act(() => {
       renderer = TestRenderer.create(<VideoDetailSecondaryMeta video={video([target])}
         onAddResource={() => undefined}
+        onNextResource={id => played.push({ id, next: true })}
         onBuiltinResource={id => played.push({ id, builtin: true })}
         onOpenResource={(id, player) => played.push({ id, player })} />)
     })
@@ -471,7 +479,10 @@ describe('video detail resource actions', () => {
     click('使用内置播放器打开')
     click('更多')
     click('使用外部播放器打开')
-    assert.deepEqual(played, [{ id: target.id, player: undefined }, { id: target.id, builtin: true }, { id: target.id, player: 'external' }])
+    click('更多')
+    click('下一部播放')
+    assert.deepEqual(played, [{ id: target.id, player: undefined }, { id: target.id, builtin: true },
+      { id: target.id, player: 'external' }, { id: target.id, next: true }])
   })
 
   for (const target of [

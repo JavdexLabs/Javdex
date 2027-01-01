@@ -1,0 +1,186 @@
+.panel {
+  --queue-inset: var(--form-field-gap);
+
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  width: var(--film-panel-width);
+  min-height: 0;
+  padding: var(--queue-inset) var(--form-label-gap) var(--focus-ring-space);
+  gap: var(--form-label-gap);
+  background: var(--surface-panel);
+  border-left: 1px solid var(--border-subtle);
+}
+
+.panel[data-playback-overlay-surface] {
+  grid-area: 2 / 1;
+  justify-self: end;
+  z-index: var(--layer-step);
+  box-shadow: var(--shadow-sheet, none);
+}
+
+.panel[data-docked] {
+  position: fixed;
+  bottom: calc(var(--control-h-md) * 3 + var(--form-label-gap));
+  right: var(--form-field-gap);
+  height: min(68vh, 620px);
+  z-index: var(--layer-overlay);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-elevated);
+  background: var(--surface-popover, var(--surface-panel));
+  backdrop-filter: var(--material-filter, none);
+}
+
+.header,
+.tools {
+  margin-inline: var(--form-label-gap);
+}
+
+.header {
+  display: flex;
+  gap: var(--form-label-gap);
+  align-items: center;
+  font-size: 13px;
+}
+
+.header > span,
+.number,
+.subtitle {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.header > span { flex: 1; }
+
+.tools {
+  display: grid;
+  gap: var(--form-label-gap);
+}
+.tools > div { justify-content: space-between; }
+
+.row, .play {
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+
+.row { padding: var(--focus-ring-space); }
+.row:hover, .row:focus-within { background: var(--surface-control-hover); }
+
+.row[aria-current] {
+  --current-film-color: var(--text-accent);
+
+  background: var(--surface-selected);
+}
+
+.number, .title > strong { color: var(--current-film-color, inherit); }
+
+.play {
+  flex: 1;
+  gap: var(--form-label-gap);
+  background: transparent;
+  border: 0;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  padding: var(--focus-ring-space);
+  cursor: pointer;
+}
+
+.play:focus-visible { outline: var(--focus-outline); }
+
+.number {
+  width: 3.5ch;
+  flex: none;
+  text-align: center;
+}
+
+.cover {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  height: 42px;
+  aspect-ratio: 1.45;
+  color: var(--text-muted);
+  background: var(--surface-control);
+  border-radius: var(--radius-sm);
+}
+
+.cover > img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+}
+
+:where(:root[data-privacy-mode='true'][data-privacy-covers='true']) .cover > img {
+  filter: var(--privacy-image-filter);
+  scale: var(--privacy-image-scale-compact);
+}
+
+:where(:root[data-privacy-mode='true'][data-privacy-covers='true']) .cover:has(img)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--privacy-glass-background);
+}
+
+.info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--focus-ring-space);
+}
+
+.title, .subtitle > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title { font-size: 12px; }
+.title > strong { margin-right: var(--form-label-gap); }
+
+.subtitle {
+  display: flex;
+  align-items: center;
+  gap: var(--form-label-gap);
+}
+.warning { color: var(--danger); }
+
+.warning > svg {
+  vertical-align: middle;
+  margin-right: var(--focus-ring-space);
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--focus-ring-space);
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.handle {
+  display: grid;
+  align-self: stretch;
+  align-items: center;
+  color: var(--text-muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+.handle, .row > .check { opacity: 0; }
+.handle:active { cursor: grabbing; }
+.row:is(:hover, :focus-within, [data-selected]) > :is(.handle, .check) { opacity: 1; }
+.row[data-selected] { background: var(--surface-selected); }
+.row[data-drop='before'] { box-shadow: 0 -2px 0 var(--text-accent); }
+.row[data-drop='after'] { box-shadow: 0 2px 0 var(--text-accent); }

@@ -26,21 +26,20 @@ async function mount(initial='/playlists'){
   client=new QueryClient({defaultOptions:{queries:{retry:false}}})
   await act(async()=>{renderer=TestRenderer.create(<QueryClientProvider client={client}><MemoryRouter initialEntries={[initial]}><Provider><Location/><Routes><Route path="/playlists" element={<Shell/>}><Route path=":playlistId" element={<div>Detail</div>}/></Route></Routes></Provider></MemoryRouter></QueryClientProvider>,{createNodeMock:viewport.createNodeMock})})
 }
-afterEach(async()=>{await act(async()=>renderer?.unmount());renderer=undefined;viewport=continuousViewport();position=0;client?.clear();requests.length=0;full=0;builtinItems=[];delete (api as typeof api & { recentPlayback?: ElectronApi['recentPlayback'] }).recentPlayback})
+afterEach(async()=>{await act(async()=>renderer?.unmount());renderer=undefined;viewport=continuousViewport();position=0;client?.clear();requests.length=0;full=0;builtinItems=[];delete (api as typeof api & { filmQueue?: unknown }).filmQueue;delete (api as typeof api & { recentPlayback?: ElectronApi['recentPlayback'] }).recentPlayback})
 function text(node:TestRenderer.ReactTestInstance):string{return node.children.map(child=>typeof child==='string'?child:text(child)).join('')}
 async function resolve(index:number,offset=0,total=125){await act(async()=>requests[index].resolve({offset,total,limit:60,hasExactName:false,items:Array.from({length:Math.min(60,total-offset)},(_,i)=>({id:offset+i+1,name:`List ${offset+i+1}`,description:null,preview_cover_path:null,video_count:0,contains_video:false}))}))}
 async function click(label:string){if(label==='下一页'){position+=60;await viewport.scroll(renderer!,position);return}const button=renderer!.root.findAllByType('button').find(node=>text(node)===label)!;assert.ok(button,label);assert.ok(!button.props.disabled);await act(async()=>button.props.onClick())}
 function cards(){return renderer!.root.findAllByType('button').filter(node=>node.props['data-playlist-card'])}
 it('groups builtins by identity in fixed order and keeps a same-name user list in the paged grid', async () => {
   builtinItems = [
-    {id:202,name:'稍后观看',system_kind:'watch_later',description:null,preview_cover_path:null,video_count:3,contains_video:false},
     {id:201,name:'收藏',system_kind:'favorites',description:null,preview_cover_path:null,video_count:1,contains_video:false}
   ]
-  Object.assign(api,{recentPlayback:{metadata:async()=>({id:0,name:'最近播放',local_kind:'recently_played',description:'仅此设备',links:[],cover_path:null,preview_cover_path:null,created_at:'',updated_at:null,video_count:0,contains_video:false}),onChanged:()=>()=>{}}})
+  Object.assign(api,{filmQueue:{state:async()=>({total:3}),onChanged:()=>()=>{}},recentPlayback:{metadata:async()=>({id:0,name:'最近播放',local_kind:'recently_played',description:'仅此设备',links:[],cover_path:null,preview_cover_path:null,created_at:'',updated_at:null,video_count:0,contains_video:false}),onChanged:()=>()=>{}}})
   await mount()
   await act(async()=>requests[0].resolve({offset:0,total:1,limit:60,hasExactName:false,items:[{id:7,name:'稍后观看',system_kind:null,description:null,preview_cover_path:null,video_count:11,contains_video:false}]}))
   const builtin=renderer!.root.findByProps({'aria-label':'内置清单'})
-  assert.deepEqual(builtin.findAllByProps({'data-playlist-card':true}).map(card=>card.props.onClick && text(card).split(/\d/)[0]),['收藏','稍后观看','最近播放'])
+  assert.deepEqual(builtin.findAllByProps({'data-playlist-card':true}).map(card=>card.props.onClick && text(card).split(/\d/)[0]),['收藏','正在播放','最近播放'])
   const custom=renderer!.root.findByProps({'aria-label':'我的清单'})
   assert.equal(custom.findAllByProps({'data-playlist-card':true}).length,1)
   assert.match(text(custom),/稍后观看/)

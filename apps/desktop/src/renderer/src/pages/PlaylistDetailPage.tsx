@@ -2,11 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation, useMatch, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Filter, Import, Inbox, Pencil, SearchX, Trash2 } from 'lucide-react'
 import { RECENT_PLAYBACK_LIST_ID } from '@shared/desktop/recentPlayback'
+import { NOW_PLAYING_ID } from '../filmQueue/useFilmQueue'
+import NowPlayingPage from '../filmQueue/NowPlayingPage'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
 import type { SortDir } from '@shared/commonTypes'
 import type { PlaylistMetadata, PlaylistUpdateInput, PlaylistVideoSortBy } from '@shared/playlistTypes'
 import type { VideoCard } from '@shared/videoTypes'
 import { api } from '../api'
+import { filmSourcesChanged } from '../query/filmSourceChanges'
 import { expectedPlaylistVersion } from '@shared/protocol/versions'
 import { navigateToPlaylistList } from '../listView/listNavigation'
 import { ROUTE_MATCH } from '../listView/routePaths'
@@ -19,7 +22,6 @@ import { useContinuousPage } from '../hooks/useContinuousPage'
 import { useRelatedVideoOffset } from '../hooks/useRelatedVideoOffset'
 import DetailScrollBody from '../components/DetailScrollBody'
 import SortSwitch, { type SortSwitchOption } from '../components/SortSwitch'
-import Switch from '../components/Switch'
 import DetailActionBar from '../components/DetailActionBar'
 import EmptyState from '../components/EmptyState'
 import NoticeBanner, { NoticeBannerActions, NoticeBannerCopy } from '../components/NoticeBanner'
@@ -45,10 +47,16 @@ import { onPlaylistImportCompleted } from '../components/playlistImport/events'
 
 const PLAYLIST_VIDEO_SORT_OPTIONS: SortSwitchOption<PlaylistVideoSortBy>[] = [
   { value: 'added_at', label: '加入', title: '加入时间' },
-  { value: 'release_date', label: '发行', title: '发行日期' }
+  { value: 'release_date', label: '发行', title: '发行日期' },
+  { value: 'manual', label: '手动', title: '手动排序', fixed: true }
 ]
 
 export default function PlaylistDetailPage(): JSX.Element {
+  const { playlistId } = useParams()
+  return Number(playlistId) === NOW_PLAYING_ID ? <NowPlayingPage /> : <PlaylistContents />
+}
+
+function PlaylistContents(): JSX.Element {
   const glass = useTheme().appearance.appearanceMode === 'glass'
   const { playlistId: playlistIdParam } = useParams()
   const playlistId = Number(playlistIdParam)
@@ -70,17 +78,18 @@ export default function PlaylistDetailPage(): JSX.Element {
   const metadataCache = useRef<{ key: string; value: PlaylistMetadata | null } | null>(null)
   const displayedMetadataKey = useRef<string | null>(null)
   const [showEdit, setShowEdit] = useState(false)
-  const [savingPlayback, setSavingPlayback] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [clearing, setClearing] = useState(false)
   const [videoRemoveTarget, setVideoRemoveTarget] = useState<VideoCard | null>(null)
   const [removingVideoId, setRemovingVideoId] = useState<number | null>(null)
-  const [videoSortBy, setVideoSortBy] = useState<PlaylistVideoSortBy>('added_at')
-  const [videoSortDir, setVideoSortDir] = useState<SortDir>('desc')
+  const [sort, setSort] = useState<{ id: number; by: PlaylistVideoSortBy; dir: SortDir }>()
+  const videoSortBy = sort?.id === playlistId ? sort.by : undefined
+  const videoSortDir = sort?.id === playlistId ? sort.dir : 'desc'
+  const activeSort = videoSortBy ?? (detail?.id === playlistId ? detail.default_sort : undefined) ?? 'added_at'
   const [resourceFilterOpen, setResourceFilterOpen] = useState(false)
   const resourceFilterButtonRef = useRef<HTMLButtonElement>(null)
   const previousVideoStackOpenRef = useRef(videoStackOpen)
-  const resourceFilteringAllowed = !recent && !(detail?.id === playlistId && detail.system_kind === 'watch_later')
+  const resourceFilteringAllowed = !recent
   const rawResourceFilters = searchParams.get(LIST_PARAM.resources)
   const resourceFilters = useMemo(() => resourceFilteringAllowed ? parseVideoResourceFilters(rawResourceFilters) : [],
     [resourceFilteringAllowed, rawResourceFilters])
@@ -181,7 +190,7 @@ export default function PlaylistDetailPage(): JSX.Element {
   const videos = useContinuousPage(JSON.stringify(['playlist-videos', playlistId, videoSortBy, videoSortDir, resourceFilterKey, recentScope]), 60, async offset => {
     const query = { resourceKinds: parseVideoResourceFilters(resourceFilterKey), limit: 60, offset }
     const result = recent ? await api.recentPlayback.page(query)
-      : await api.playlists.videoPage(playlistId, { ...query, sortBy: videoSortBy, sortDir: videoSortDir })
+      : await api.playlists.videoPage(playlistId, { ...query, sortBy: activeSort, sortDir: videoSortDir })
     return result ? { ...result, unfilteredTotal: result.total, items: result.videos, total: result.filteredTotal } : null
   }, displayedMetadataKey.current === metadataKey, relatedOffset)
   usePlaybackQualityRefresh(videos.items, videos.reload)
@@ -212,6 +221,7 @@ export default function PlaylistDetailPage(): JSX.Element {
     }
     try {
       await api.playlists.remove(detail.id, expectedPlaylistVersion(detail))
+      filmSourcesChanged()
       setConfirmDelete(false)
       toast.show('播放清单已删除', 'success')
       navigateToPlaylistList(navigate, location)
@@ -225,7 +235,10 @@ export default function PlaylistDetailPage(): JSX.Element {
     setRemovingVideoId(video.id)
     try {
       if (recent) await api.recentPlayback.remove(video.id)
-      else await api.playlists.removeVideo(detail.id, video.id, expectedPlaylistVersion(detail))
+      else {
+        await api.playlists.removeVideo(detail.id, video.id, expectedPlaylistVersion(detail))
+        filmSourcesChanged()
+      }
       await loadDetail()
       setVideoRemoveTarget(null)
       toast.show(`已从清单移出 ${video.code}`, 'success')
@@ -297,15 +310,14 @@ export default function PlaylistDetailPage(): JSX.Element {
             <Filter {...UI_ICON} aria-hidden />
             <span className={styles.filterLabel}>{filterLabel}</span>
           </Button>}
-          {recent ? <span>按最近播放 · 最新在前</span> : detail.system_kind === 'watch_later' ? <span>按加入时间 · 最早在前</span> : <SortSwitch
+          {recent ? <span>按最近播放 · 最新在前</span> : <SortSwitch
             label="清单影片排序"
             options={PLAYLIST_VIDEO_SORT_OPTIONS}
-            value={videoSortBy}
+            value={activeSort}
             dir={videoSortDir}
             compact
             onChange={(nextSortBy, nextSortDir) => {
-              setVideoSortBy(nextSortBy)
-              setVideoSortDir(nextSortDir)
+              setSort({ id: playlistId, by: nextSortBy, dir: nextSortDir })
             }}
           />}
         </DetailTitleInfo>
@@ -353,25 +365,7 @@ export default function PlaylistDetailPage(): JSX.Element {
                     ]}
                   />
                 </div>
-                <div className={styles.metaRow}>
-                  {recent && <span className={styles.metaBadge}>仅此设备</span>}
-                  {detail.system_kind === 'watch_later' && <label className={styles.playbackToggle}>
-                    播放后移除
-                    <Switch aria-label="播放后移除" checked={detail.remove_after_play === 1} disabled={savingPlayback}
-                      onChange={async event => {
-                        const removeAfterPlay = event.target.checked
-                        setSavingPlayback(true)
-                        try {
-                          await api.playlists.update(detail.id, { name: detail.name, description: detail.description, removeAfterPlay }, expectedPlaylistVersion(detail))
-                          const metadata = await api.playlists.metadata(detail.id, videoSortBy, videoSortDir)
-                          if (activeLoadKey.current !== loadKey) return
-                          metadataCache.current = { key: metadataKey, value: metadata }
-                          setDetail(metadata)
-                        } catch (error) { toast.show((error as Error).message, 'error') }
-                        finally { setSavingPlayback(false) }
-                      }} />
-                  </label>}
-                </div>
+                {recent && <div className={styles.metaRow}><span className={styles.metaBadge}>仅此设备</span></div>}
                 {!recent && detail.description && <p className={styles.description}>{detail.description}</p>}
                 <RelatedLinksList links={detail.links ?? []} />
               </div>
@@ -394,7 +388,9 @@ export default function PlaylistDetailPage(): JSX.Element {
                 <Button size="sm" onClick={() => setResourceFilters([])}>清除筛选</Button>
               </EmptyState>
             ) : (
-              <ContinuousPosterGrid window={videos.window} initialIndex={relatedOffset} onAnchor={moveRelated} scope={`playlist-videos:${playlistId}:${videoSortBy}:${videoSortDir}:${resourceFilterKey}`} onRemove={setVideoRemoveTarget} removeDisabled={removingVideoId !== null} />
+              <ContinuousPosterGrid window={videos.window} initialIndex={relatedOffset} onAnchor={moveRelated} scope={videoSession}
+                source={recent ? { kind: 'recent' } : { kind: 'playlist', playlistId, sortBy: activeSort, sortDir: videoSortDir, resourceKinds: resourceFilters }}
+                onRemove={setVideoRemoveTarget} removeDisabled={removingVideoId !== null} />
             )}
             {recent && loadError && <NoticeBanner tone="warning" role="alert">
               <NoticeBannerCopy title="最近播放更新失败" body={`正在显示上次读取的记录。${loadError}`} />

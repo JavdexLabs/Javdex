@@ -29,7 +29,7 @@ it('separates built-in identities from same-name user lists without changing ref
   const db=initDatabaseAtPath(path.join(root,'catalog.db'))
   db.exec("INSERT INTO playlists(name,created_at) VALUES ('我喜欢','2026-10-12'),('稍后观看','2026-10-12')")
   const builtin=listPlaylistBrowsePage({kind:'builtin',limit:2})
-  assert.equal(builtin.total,2)
+  assert.equal(builtin.total,1)
   const favorite=builtin.items.find(item=>item.system_kind==='favorites')!
   assert.equal(favorite.name,'收藏')
   assert.equal(getPlaylistById(favorite.id)!.name,'收藏')
@@ -40,7 +40,7 @@ it('separates built-in identities from same-name user lists without changing ref
   assert.equal(custom.items.length,1)
   assert.ok(custom.items.every(item=>item.system_kind===null))
   assert.equal(listPlaylistBrowsePage({kind:'custom',search:'稍后观看'}).total,1)
-  assert.equal(listPlaylistBrowsePage().total,4)
+  assert.equal(listPlaylistBrowsePage().total,3)
   assert.equal((db.prepare('SELECT name FROM playlists WHERE id=?').get(favorite.id) as {name:string}).name,'我喜欢')
   assert.ok(appIpcSchemas[IPC.PLAYLIST_LIST_PAGE].safeParse([{kind:'builtin'}]).success)
   assert.ok(!appIpcSchemas[IPC.PLAYLIST_LIST_PAGE].safeParse([{kind:'invalid'}]).success)

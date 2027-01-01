@@ -1,3 +1,4 @@
+import { useDesktopSession } from '../desktop/DesktopSessionContext'
 import Button from '../components/Button'
 import { useActressVideoPage } from '../hooks/useActressVideoPage'
 import { useRelatedVideoOffset } from '../hooks/useRelatedVideoOffset'
@@ -55,6 +56,7 @@ import styles from './ActressDetailPage.module.css'
 export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: boolean }): JSX.Element {
   const { id, actressId: actressIdParam } = useParams()
   const navigate = useNavigate()
+  const { session } = useDesktopSession()
   const location = useLocation()
   const actressVideoStack = useMatch({ path: ROUTE_MATCH.actressVideoStack, end: false })
   const videoStackOpen = !fromVideo && Boolean(actressVideoStack)
@@ -483,10 +485,10 @@ export default function ActressDetailPage({ fromVideo = false }: { fromVideo?: b
             />
           ) : (
             <ContinuousPosterGrid
-              window={works.window}
+              window={works.window} source={{ kind: 'actress', actressId }}
               initialIndex={relatedOffset}
               onAnchor={moveRelated}
-              onOpen={video => navigateToActressWork(navigate, location, actressId, video.id, relatedOffset)}
+              onOpen={video => navigateToActressWork(navigate, location, actressId, video.id, relatedOffset, session.catalogId)}
               scope={`actress-works:${actressId}`}
             />
           )

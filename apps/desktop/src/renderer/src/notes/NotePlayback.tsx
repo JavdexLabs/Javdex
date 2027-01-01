@@ -25,7 +25,8 @@ export function usePlayNotes() {
   }
 }
 
-export default function NotePlayback({ catalogId, note, close, discContext, grid }: {
+export default function NotePlayback({ catalogId, note, close, discContext, grid, markerSessionId }: {
+  markerSessionId?: string
   grid?: boolean
   discContext?: boolean
   catalogId: string; note: VideoNote; close?(): void
@@ -57,7 +58,7 @@ export default function NotePlayback({ catalogId, note, close, discContext, grid
     } catch (error) { toast.show((error as Error).message, 'error') }
   }
   async function start(mode: 'jump' | 'once' | 'loop') {
-    if (await play({ catalogId, mode, notes: [noteVersion(note)] })) close?.()
+    if (await play({ catalogId, mode, ...(mode === 'jump' && markerSessionId && { markerSessionId }), notes: [noteVersion(note)] })) close?.()
   }
   return <>
     {grid && version}

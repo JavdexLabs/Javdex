@@ -5,6 +5,8 @@ description: Javdex 各平台真实存储路径、userData 与 /program 文件�
 
 本手册基于 Javdex `0.10.2` 源码整理，汇总了各操作系统的真实数据路径、目录文件拓扑、`/config/server.json` 字段合同、全部 `process.env` 环境变量以及 SQLite Schema v26 数据表结构。
 
+> 开发版 Schema 27 的「正在播放」保存在桌面配置目录的 `film-queues.json` 中，不进入整库备份。内置「收藏」保留，旧「稍后观看」按[清单升级规则](/Javdex/guides/playlists-and-ai-curation/)处理。下列数据表和文件仍以 0.10.2 为准。
+
 ---
 
 ## 各操作系统与容器默认路径总表

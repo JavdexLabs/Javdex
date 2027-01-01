@@ -14,7 +14,7 @@ execFileSync('/usr/bin/python3', ['-c', 'import dbus'], { stdio: 'inherit' })
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'javdex-pointer-native-'))
 await build({ entryPoints: ['scripts/ui-regression/playback-settings.jsx'], bundle: true, format: 'esm',
   outfile: path.join(directory, 'fixture.js'), tsconfig: 'tsconfig.web.json',
-  define: { 'process.env.NODE_ENV': '"production"' }, loader: { '.svg': 'dataurl' } })
+  define: { 'process.env.NODE_ENV': '"production"' }, loader: { '.svg': 'dataurl', '.png': 'dataurl' } })
 await build({ entryPoints: ['apps/desktop/src/main/desktop/pointerTiming.ts'], bundle: true,
   platform: 'node', format: 'cjs', tsconfig: 'tsconfig.node.json', outfile: path.join(directory, 'pointer-timing.cjs') })
 fs.writeFileSync(path.join(directory, 'index.html'), '<!doctype html><meta charset="UTF-8"><link rel="stylesheet" href="fixture.css"><div id="root"></div><script type="module" src="fixture.js"></script>')

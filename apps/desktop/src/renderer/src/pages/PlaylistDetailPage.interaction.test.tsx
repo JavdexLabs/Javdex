@@ -115,6 +115,7 @@ afterEach(async () => {
   delete (fakeApi.playlists as Partial<ElectronApi['playlists']>).update
   removal = deferred<boolean>()
   url = ''
+  delete (fakeApi as Partial<ElectronApi>).filmQueue
   delete (fakeApi as Partial<ElectronApi>).recentPlayback
 })
 
@@ -172,31 +173,20 @@ it('keeps import and resource filtering for custom lists but only filtering for 
   assert.match(url, /resources=none/)
 })
 
-it('drops stale watch-later resource filters and saves its playback preference', async () => {
-  let removeAfterPlay = false
-  let updates = 0
-  metadataResponse = async id => ({ ...page(id), system_kind: 'watch_later', name: '稍后观看',
-    remove_after_play: removeAfterPlay ? 1 : 0, revision: updates + 1 })
-  Object.assign(fakeApi.playlists, { update: async (id: number, input: { removeAfterPlay: boolean }) => {
-    assert.equal(id, 2)
-    removeAfterPlay = input.removeAfterPlay
-    updates++
-    return true
-  } })
+it('a saved manual playlist opens in its arranged order and can switch sort fields like any custom list', async () => {
+  metadataResponse = async id => ({ ...page(id), name: '稍后观看', default_sort: 'manual' })
   await mount('/playlists/2?resources=none')
-  assert.ok(requests.length > 0)
-  assert.ok(requests.every(request => request.query.resourceKinds?.length === 0))
+  assert.deepEqual(requests[0].query.resourceKinds, ['none'])
+  assert.equal(requests[0].query.sortBy, 'manual')
+  await resolveRequest(0, page(2))
+  assert.doesNotMatch(text(renderer!.root), /播放后移除/)
+  assert.equal(renderer!.root.findByProps({ title: '手动排序' }).props['aria-pressed'], true)
+  assert.ok(renderer!.root.findAllByProps({ 'aria-label': '从网页导入' }).length)
+  await click('加入')
+  assert.equal(requests.at(-1)?.query.sortBy, 'added_at')
   await resolveRequest(requests.length - 1, page(2))
-  assert.doesNotMatch(url, /resources=/)
-  assert.doesNotMatch(text(renderer!.root), /从网页导入|资源筛选/)
-  assert.equal(renderer!.root.findAllByProps({ 'aria-label': '从网页导入' }).length, 0)
-  const Switch = (await import('../components/Switch')).default
-  const toggle = renderer!.root.findByType(Switch)
-  assert.equal(toggle.props.checked, false)
-  await act(async () => toggle.props.onChange({ target: { checked: true } }))
-  assert.equal(updates, 1)
-  assert.equal(renderer!.root.findByType(Switch).props.checked, true)
-  assert.equal(renderer!.root.findByType(Switch).props.disabled, false)
+  await click('手动')
+  assert.equal(requests.at(-1)?.query.sortBy, 'manual')
 })
 
 it('shows a retryable recent-history read error instead of an endless loading state', async () => {
@@ -372,7 +362,7 @@ it('shows not found when a refreshed metadata read reports a deleted playlist', 
 
 
 it('refreshes the fallback cover with the new sort instead of reusing the old metadata', async () => {
-  metadataResponse = async (id, sortBy, sortDir) => ({
+  metadataResponse = async (id, sortBy = 'added_at', sortDir) => ({
     ...page(id), preview_cover_path: `covers/${sortBy}-${sortDir}.jpg`
   })
   await mount()
@@ -395,4 +385,115 @@ it('distinguishes a playlist read error from a missing record and retries the sa
   assert.equal(url, '/playlists/1?q=keep')
   assert.match(text(renderer!.root), /Playlist 1/)
   assert.doesNotMatch(text(renderer!.root), /playlist timeout/)
+})
+
+it('plays the filtered list in its displayed sort and retains a failed multi-selection until it succeeds', async () => {
+  const commands: unknown[] = []
+  let success = true
+  Object.assign(fakeApi, { filmQueue: {
+    state: async () => ({ catalogId: 'a' }),
+    command: async (command: unknown) => { commands.push(command); return { ok: success } }
+  } })
+  await mount('/playlists/1?resources=local')
+  await resolveRequest(0, { ...page(1), filteredTotal: 12 })
+  await click('播放结果')
+  const source = { kind: 'playlist', playlistId: 1, resourceKinds: ['local'], sortBy: 'added_at', sortDir: 'desc' }
+  assert.deepEqual(commands.at(-1), { action: 'start', catalogId: 'a', selection: { source } })
+  const button = (name: string) => renderer!.root.findAllByType('button').find(node => node.props['aria-label'] === name)
+  await act(async () => { button('选择 VIDEO-1-0')!.props.onClick({ stopPropagation() {} }) })
+  assert.equal(button('播放 VIDEO-1-0'), undefined)
+  success = false
+  await click('播放所选')
+  assert.deepEqual(commands.at(-1), { action: 'start', catalogId: 'a', selection: { source, selection: [1000] } })
+  success = true
+  await click('播放所选')
+  assert.ok(button('播放 VIDEO-1-0'))
+})
+
+function deviceQueue(total: number) {
+  const commands: Array<{ action: string; videoId?: number }> = []
+  const state = { catalogId: 'test', revision: 1, total, index: total ? 0 : -1, current: total ? { videoId: 11, libraryId: 2 } : null,
+    ended: false, shuffle: false, repeat: 'off', failures: [], blocked: false }
+  Object.assign(fakeApi, { filmQueue: {
+    state: async () => state, onChanged: () => () => {},
+    page: async ({ offset }: { offset: number }) => ({ total, offset,
+      items: Array.from({ length: total }, (_, i) => ({ libraryId: 2, id: 11 + i, videoId: 11 + i, code: 'QUE-' + (11 + i),
+        title: '短片', cover_path: null, position: i + 1, scraped_status: 1, versionName: '原版', durationSeconds: 80 })) }),
+    command: async (command: typeof commands[number]) => { commands.push(command); return { ok: true } }
+  } })
+  return { state, commands }
+}
+
+it('opens an empty device queue without requesting a shared playlist or offering metadata and history actions', async () => {
+  const { commands } = deviceQueue(0)
+  await mount('/playlists/-1')
+  assert.match(text(renderer!.root), /正在播放/)
+  assert.match(text(renderer!.root), /暂无待播放影片/)
+  assert.match(text(renderer!.root), /下一部播放/)
+  assert.doesNotMatch(text(renderer!.root), /清空历史|编辑|删除播放清单|从网页导入/)
+  assert.deepEqual(metadataRequests, [])
+  assert.equal(requests.length, 0)
+  assert.deepEqual(commands.map(item => item.action), ['refresh'])
+})
+
+it('the now playing grid highlights the current film and issues in-queue actions, with an explicit clear confirmation', async () => {
+  const { commands } = deviceQueue(2)
+  await mount('/playlists/-1')
+  assert.match(text(renderer!.root), /第 1 部.*共 2 部/)
+  const cards = renderer!.root.findAllByProps({ 'data-video-card': true })
+  assert.equal(cards.length, 2)
+  assert.equal(cards[0].props['aria-current'], 'true')
+  await act(async () => cards[1].props.onClick())
+  assert.deepEqual(commands.at(-1), { action: 'pick', catalogId: 'test', videoId: 12 })
+  await click('清空队列')
+  const Modal = (await import('../components/Modal')).default
+  const dialog = () => renderer!.root.findByType(Modal)
+  assert.equal(dialog().props.title, '清空播放队列并停止播放？')
+  await act(async () => dialog().props.onCancel())
+  assert.equal(commands.at(-1)?.action, 'pick')
+  await click('清空队列')
+  await act(async () => dialog().props.onConfirm())
+  assert.equal(commands.at(-1)?.action, 'clear')
+  assert.deepEqual(metadataRequests, [])
+  assert.equal(requests.length, 0)
+})
+
+it('now playing offers continue, shuffle, repeat and group editing without marking played items', async () => {
+  const { commands } = deviceQueue(2)
+  await mount('/playlists/-1')
+  await click('继续播放')
+  assert.deepEqual(commands.at(-1), { action: 'pick', catalogId: 'test', videoId: 11 })
+  await click('随机播放')
+  assert.deepEqual(commands.at(-1), { action: 'mode', catalogId: 'test', shuffle: true })
+  await click('循环播放')
+  assert.deepEqual(commands.at(-1), { action: 'mode', catalogId: 'test', repeat: 'all' })
+  for (const id of [12, 11]) {
+    const button = renderer!.root.findAllByType('button').find(node => node.props['aria-label'] === '选择 QUE-' + id)
+    assert.ok(button)
+    await act(async () => { button.props.onClick({ stopPropagation() {} }) })
+  }
+  await click('移至队尾')
+  assert.deepEqual(commands.at(-1), { action: 'move', catalogId: 'test', videoIds: [12, 11], beforeId: null })
+  assert.doesNotMatch(text(renderer!.root), /已选择|已播放|从这里连播/)
+})
+
+it('saves the chosen films only to a custom playlist with its observed revision, never a system destination', async () => {
+  deviceQueue(2)
+  const saves: unknown[] = []
+  Object.assign(fakeApi.filmQueue, { save: async (input: unknown) => {
+    saves.push(input)
+    return { added: 1, playlistId: 21, versions: { P: { generation: 3, revision: 8 } } }
+  } })
+  Object.assign(fakeApi.playlists, { listPage: async ({ kind }: { kind: string }) => {
+    assert.equal(kind, 'custom')
+    return { items: [{ id: 21, name: '周末', revision: 7, generation: 3, video_count: 2 }], offset: 0, total: 1 }
+  } })
+  await mount('/playlists/-1')
+  const select = renderer!.root.findAllByType('button').find(node => node.props['aria-label'] === '选择 QUE-12')!
+  await act(async () => select.props.onClick({ stopPropagation() {} }))
+  await click('保存为清单')
+  assert.doesNotMatch(text(renderer!.root), /收藏|最近播放/)
+  await click('追加')
+  assert.deepEqual(saves, [{ catalogId: 'test', destination: { playlistId: 21, generation: 3, revision: 7 }, videoIds: [12] }])
+  assert.doesNotMatch(text(renderer!.root), /已选择|追加/)
 })

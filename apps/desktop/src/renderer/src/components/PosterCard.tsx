@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useDesktopSession } from '../desktop/DesktopSessionContext'
+import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
+import { FilmSource } from '../filmQueue/FilmPlayButtons'
+import { usePlayNext } from '../filmQueue/useFilmCommand'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { navigateToVideoDetail } from '../listView/listNavigation'
 import { moveMenuItemFocus } from '../lib/menuNavigation'
@@ -56,6 +59,7 @@ function formatCardReleaseDate(value: string | null | undefined): string | undef
 export interface PosterCardProps<TVideo extends VideoCard = Video> {
   video: TVideo
   className?: string
+  queueItem?: { position: number; current: boolean; unavailable: string | null; actions: import('../filmQueue/QueueItemActions').QueueMenuItem[] }
   /** Active library for a card on home/search/global surfaces. */
   detailLibraryId?: number
   onOpen?: (video: TVideo) => void
@@ -72,12 +76,13 @@ export interface PosterCardProps<TVideo extends VideoCard = Video> {
   deleteLabel?: string
   onRemove?: (video: TVideo) => void
   removeDisabled?: boolean
-  builtinActions?: 'all' | 'watch'
+  builtinActions?: 'all' | 'next'
 }
 
 export default function PosterCard<TVideo extends VideoCard = Video>({
   video,
   className = '',
+  queueItem,
   detailLibraryId,
   onOpen,
   thumbHeight,
@@ -95,6 +100,9 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
   builtinActions
 }: PosterCardProps<TVideo>): JSX.Element {
   const navigate = useNavigate()
+  const source = useContext(FilmSource)
+  const { session } = useDesktopSession()
+  const playNext = usePlayNext()
   const toast = useToast()
   const [opening, setOpening] = useState(false)
   const playRequest = useRef<symbol | null>(null)
@@ -113,8 +121,10 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
   const moreRef = useRef<HTMLButtonElement>(null)
   const firstItemRef = useRef<HTMLButtonElement>(null)
   const menuId = useId()
-  const menuItems = [
+  const menuItems = queueItem?.actions ?? [
     { label: '编辑元数据', run: builtinActions === 'all' ? onEdit : undefined },
+    { label: '播放', run: () => { void quickPlay() } },
+    { label: '下一部播放', run: () => { void playNext(video.id, detailLibraryId) } },
     { label: '加入清单', run: onAddToPlaylist },
     { label: '刮削元数据', run: !video.personal ? onScrape : undefined },
     { label: '标记为刮削成功', run: !video.personal && video.scraped_status !== 1 ? onMarkScrapeSuccess : undefined },
@@ -155,7 +165,9 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
       return
     }
     if (onOpen) onOpen(video)
-    else navigateToVideoDetail(navigate, location, video.id, { libraryId: detailLibraryId })
+    else navigateToVideoDetail(navigate, location, video.id, {
+      libraryId: detailLibraryId, origin: source ? { catalogId: session.catalogId, source } : undefined
+    })
   }
 
   useEffect(() => {
@@ -163,8 +175,9 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
     return () => { playRequest.current = null }
   }, [video.id, detailLibraryId, location.pathname, selectionMode])
 
-  const quickPlay = async (event: React.MouseEvent): Promise<void> => {
-    event.stopPropagation()
+  const quickPlay = async (event?: React.MouseEvent): Promise<void> => {
+    event?.stopPropagation()
+    if (queueItem) { onOpen?.(video); return }
     if (playRequest.current) return
     dismissMenu()
     const request = Symbol()
@@ -179,7 +192,8 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
         openVideo()
         return
       }
-      const result = await api.player.play(libraryId, video.id, 'card')
+      const result = source ? await api.player.play(libraryId, video.id, 'card', source)
+        : await api.player.play(libraryId, video.id, 'card')
       if (request !== playRequest.current || result.ok) return
       const choose = result.chooseResource || result.fileMissing
       toast.show(result.error ?? '播放失败', choose ? 'info' : 'error')
@@ -196,6 +210,11 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
     if (e.defaultPrevented || e.target !== e.currentTarget) return
+    if (!selectionMode && (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) {
+      e.preventDefault()
+      setMenuOpen(true)
+      return
+    }
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
       openVideo()
@@ -234,6 +253,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
       className={`${styles.root}${className ? ` ${className}` : ''}`}
       data-video-card
       data-selected={selected || undefined}
+      aria-current={queueItem?.current ? 'true' : undefined}
       data-menu-open={menuOpen || undefined}
       role="button"
       aria-label={[video.personal ? '个人拍摄' : video.code, video.title || (video.code ? undefined : identity), summary].filter(Boolean).join(' · ')}
@@ -242,6 +262,11 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
       tabIndex={0}
       onClick={openVideo}
       onKeyDown={onKeyDown}
+      onContextMenu={event => {
+        if (selectionMode || !event.currentTarget.contains(event.target as Node)) return
+        event.preventDefault()
+        setMenuOpen(true)
+      }}
     >
       <div
         className={styles.thumb}
@@ -264,7 +289,11 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
         ) : (
           <CoverPlaceholder><Film size={26} aria-hidden /></CoverPlaceholder>
         )}
-        {status && (
+        {queueItem && <span className={styles.order} title={queueItem.unavailable ?? undefined} data-unavailable={!!queueItem.unavailable || undefined}>
+          {queueItem.current && <Play size={11} fill="currentColor" aria-label="当前影片" />}
+          {queueItem.position}{queueItem.unavailable && ' · 不可用'}
+        </span>}
+        {status && !queueItem && (
           <span aria-hidden className={styles.status} data-status={status.kind}>{status.label}</span>
         )}
         {(hasPlayback || hasExtras) && (
@@ -328,7 +357,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
               <PosterActionButton icon={<Pencil {...UI_ICON} />} label={`编辑 ${identity} 元数据`}
                 onClick={e => stopAndRun(e, onEdit)} />
             )}
-            {builtinActions && <BuiltinPlaylistButton video={video} kind="watch_later" />}
+            {builtinActions && <BuiltinPlaylistButton video={video} kind="next" libraryId={detailLibraryId} />}
             {hasMenu && (
               <PosterActionButton ref={moreRef} icon={<Ellipsis {...UI_ICON} />} label={`${identity} 功能菜单`}
                 aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuOpen ? menuId : undefined}

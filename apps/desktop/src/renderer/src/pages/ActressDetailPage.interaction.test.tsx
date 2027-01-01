@@ -337,3 +337,26 @@ it('expands each actor profile by default and keeps the gallery selected while t
   assert.match(text(renderer!.root), /Actor-2/)
   assert.match(text(renderer!.root), /基本资料/)
 })
+
+it('plays all works for the displayed actress from a later window and spans unloaded films with Shift', async () => {
+  const commands: unknown[] = []
+  Object.assign(fake, { filmQueue: {
+    state: async () => ({ catalogId: 'library' }),
+    command: async (command: unknown) => { commands.push(command); return { ok: true } },
+    range: async (query: unknown) => { commands.push(query); return Array.from({ length: 61 }, (_, i) => 1000 + i) }
+  } })
+  await mount('/actresses/1')
+  const choose = async (code: string, shiftKey = false) => {
+    const button = renderer!.root.findAllByType('button').find(item => item.props['aria-label'] === '选择 ' + code)
+    assert.ok(button, code)
+    await act(async () => button.props.onClick({ shiftKey, stopPropagation() {}, preventDefault() {} }))
+  }
+  await click('全部播放')
+  const source = { kind: 'actress', actressId: 1 }
+  assert.deepEqual(commands[0], { catalogId: 'library', action: 'start', selection: { source } })
+  await choose('WORK-1-0')
+  await viewport.scroll(renderer!, 60)
+  await choose('WORK-1-60', true)
+  assert.deepEqual(commands[1], { catalogId: 'library', source, anchor: 1000, end: 1060 })
+  assert.match(text(renderer!.root), /已选择 61 部影片/)
+})

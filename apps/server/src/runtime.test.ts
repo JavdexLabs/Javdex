@@ -4062,6 +4062,42 @@ describe('server runtime lifecycle', () => {
     }
   })
 
+  it('shares only ordered film IDs from a device selection, deduplicates retries and rejects stale writers', async () => {
+    const { base, config } = await boot(path.join(root, 'playlist-selection'))
+    const writer = await claimInitialWriter(base, config)
+    getDb().exec("INSERT INTO videos(id,code) VALUES(31,'PL-31'),(32,'PL-32'),(33,'PL-33')")
+    const remote = createRemoteCatalogBackend({ baseUrl: base, appVersion: SERVER_APP_VERSION,
+      credentials: memoryCredentials(new Map([[writer.catalogId, writer.secret]])) })
+    const local = createLocalCatalogBackend({ identity: { mode: 'local', catalogId: writer.catalogId } })
+    try {
+      const context = { operationId: randomUUID(), expectedVersions: {} }
+      const input = { name: '夜间', videoIds: [32, 31] }
+      const created = await remote.playlists.saveSelection(input, context)
+      assert.deepEqual(await remote.playlists.saveSelection(input, context), created)
+      const query = { playlistId: created.playlistId, sortBy: 'manual' as const, limit: 2 }
+      const first = await local.playlists.videoPage(query)
+      assert.deepEqual(first?.videos.map(video => video.id), [32, 31])
+      assert.deepEqual(await remote.playlists.videoPage(query), first)
+      const source = { kind: 'playlist' as const, playlistId: created.playlistId, sortBy: 'manual' as const }
+      const identities = await remote.queries.videoSelectionPage({ source, offset: 0, limit: 1 })
+      assert.deepEqual(identities?.items, [{ videoId: 32, libraryId: null }])
+      const labelQuery = { source: { kind: 'ids' as const, videoIds: [31, 32], withLabels: true }, limit: 2, offset: 0 }
+      const labels = await remote.queries.videoSelectionPage(labelQuery)
+      assert.deepEqual(labels?.items, (await local.queries.videoSelectionPage(labelQuery))?.items)
+      assert.deepEqual(labels?.items.map(item => item.label), ['PL-31\n', 'PL-32\n'])
+      const cards = await remote.queries.videoSelectionCards({ entries: identities!.items })
+      assert.deepEqual(cards, await local.queries.videoSelectionCards({ entries: identities!.items }))
+      assert.equal(cards[0].unavailable, '媒体库不可用')
+      assert.equal((await remote.queries.videoSelectionPage({ source, offset: 1, limit: 1 }))?.readRevision, identities?.readRevision)
+      const append = { playlistId: created.playlistId, videoIds: [31, 33] }
+      const updated = await remote.playlists.saveSelection(append, { operationId: randomUUID(), expectedVersions: created.versions })
+      assert.equal(updated.added, 1)
+      await assert.rejects(remote.playlists.saveSelection(append, { operationId: randomUUID(), expectedVersions: created.versions }),
+        (error: unknown) => isStructuredError(error) && error.code === 'VERSION_CONFLICT')
+      assert.deepEqual((await remote.playlists.get({ playlistId: created.playlistId }))?.videos.map(video => video.id), [32, 31, 33])
+    } finally { await remote.dispose(); await local.dispose() }
+  })
+
   it('round-trips playlist detail and filtered pages through the same contracts as local reads', async () => {
     const { base, config } = await boot(path.join(root, 'playlist-detail-contract'))
     const writer = await claimInitialWriter(base, config)

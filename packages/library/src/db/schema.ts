@@ -1429,6 +1429,31 @@ CREATE UNIQUE INDEX idx_playlists_system_kind ON playlists(system_kind) WHERE sy
 ${BUILTIN_PLAYLIST_SEEDS_SQL}
 `
 
+/** Both a new catalog and an upgrade pass through the released playlist layout. */
+export const PLAYLIST_ORDER_MIGRATION_SQL = `
+DELETE FROM playlists WHERE system_kind='watch_later'
+  AND COALESCE(trim(description),'')='' AND COALESCE(trim(cover_path),'')=''
+  AND NOT EXISTS (SELECT 1 FROM playlist_video WHERE playlist_id=playlists.id)
+  AND NOT EXISTS (SELECT 1 FROM playlist_links WHERE playlist_id=playlists.id);
+CREATE TEMP TABLE previous_builtins AS SELECT id,system_kind FROM playlists WHERE system_kind IS NOT NULL;
+WITH positions AS MATERIALIZED (
+  SELECT playlist_id,video_id,row_number() OVER (ORDER BY added_at,position,video_id)-1 AS ordinal
+  FROM playlist_video WHERE playlist_id=(SELECT id FROM previous_builtins WHERE system_kind='watch_later')
+)
+UPDATE playlist_video SET position=positions.ordinal FROM positions
+WHERE playlist_video.playlist_id=positions.playlist_id AND playlist_video.video_id=positions.video_id;
+
+DROP INDEX idx_playlists_system_kind;
+ALTER TABLE playlists DROP COLUMN remove_after_play;
+ALTER TABLE playlists DROP COLUMN system_kind;
+ALTER TABLE playlists ADD COLUMN system_kind TEXT CHECK(system_kind='favorites');
+ALTER TABLE playlists ADD COLUMN default_sort TEXT NOT NULL DEFAULT 'added_at' CHECK(default_sort IN ('added_at','manual'));
+UPDATE playlists SET system_kind='favorites' WHERE id=(SELECT id FROM previous_builtins WHERE system_kind='favorites');
+UPDATE playlists SET default_sort='manual' WHERE id=(SELECT id FROM previous_builtins WHERE system_kind='watch_later');
+CREATE UNIQUE INDEX idx_playlists_system_kind ON playlists(system_kind) WHERE system_kind IS NOT NULL;
+DROP TABLE previous_builtins;
+`
+
 export const SCHEMA_SQL = `
 PRAGMA foreign_keys = ON;
 

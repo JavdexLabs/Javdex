@@ -59,7 +59,7 @@ export function listPlaylistBrowsePage(query: PlaylistListQuery = {}, database: 
       CASE WHEN length(CAST(custom_cover AS BLOB))<=4096 THEN custom_cover ELSE NULL END AS cover_path,
       CASE WHEN length(CAST(cover AS BLOB))<=4096 THEN cover ELSE NULL END AS preview_cover_path
       FROM projected ORDER BY created_at DESC,id DESC`).all(...params, input.limit, offset, input.videoId ?? null) as Array<{
-        id: number; generation: number; revision: number; system_kind: 'favorites' | 'watch_later' | null; cover_path: string | null; name_prefix: Buffer; description_prefix: Buffer | null; video_count: number; contains_video: number; preview_cover_path: string | null
+        id: number; generation: number; revision: number; system_kind: 'favorites' | null; cover_path: string | null; name_prefix: Buffer; description_prefix: Buffer | null; video_count: number; contains_video: number; preview_cover_path: string | null
       }>
     return { total, offset, limit: input.limit, hasExactName, items: rows.map(row => ({
       id: row.id, generation: row.generation, revision: row.revision, system_kind: row.system_kind, cover_path: row.cover_path,

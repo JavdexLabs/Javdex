@@ -29,7 +29,7 @@ function deferred() {
   return { promise, resolve }
 }
 
-function fixture(t: TestContext, pause: 'recent' | 'playlist', renderPolling = true, platform: NodeJS.Platform = process.platform,
+function fixture(t: TestContext, renderPolling = true, platform: NodeJS.Platform = process.platform,
   startup: { args?: readonly string[]; gpuAvailable?: boolean; window?: BrowserWindow;
     retireSurface?: (contents: WebContents, surface: string) => Promise<void> } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'javdex-playback-start-'))
@@ -45,6 +45,14 @@ function fixture(t: TestContext, pause: 'recent' | 'playlist', renderPolling = t
   let note: VideoNote | null = null, recent = 0
   const invoke = new Map<string, (command: unknown) => Promise<PlayResult>>()
   const backend = {
+    queries: {
+      getVideo: async ({ videoId }: { videoId: number }) => ({
+        id: videoId, resources: [{ video_id: videoId, library_id: 1, id: videoId + 20,
+          kind: 'local', locator: '/fixture.mp4', is_primary: 1, is_missing: 0 }]
+      }),
+      videoSelectionCards: async ({ entries }: { entries: Array<{ videoId: number }> }) =>
+        entries.map(({ videoId }) => ({ id: videoId, title: 'Film ' + videoId }))
+    },
     notes: { get: async ({ id }: { id: string }) => note?.id === id ? note : null },
     identity, mode: 'remote', get generation() { return generation },
     session: () => ({ state: 'available', writerEpoch: 1 }),
@@ -53,10 +61,6 @@ function fixture(t: TestContext, pause: 'recent' | 'playlist', renderPolling = t
       return () => { sessionEvents.off('changed', listener) }
     },
     playlists: {
-      listForVideo: async () => {
-        if (pause === 'playlist') { entered.resolve(); await release.promise }
-        return [{ id: 2, system_kind: 'watch_later', remove_after_play: 1, contains_video: true, generation: 1, revision: 1 }]
-      },
       removeVideo: async ({ videoId }: { videoId: number }) => { removals.push({ catalog: identity.catalogId, videoId }) }
     }
   } as unknown as CatalogBackend
@@ -99,10 +103,10 @@ function fixture(t: TestContext, pause: 'recent' | 'playlist', renderPolling = t
     setInterval: (callback: () => void, ms: number) => { timers.set(ms, callback); return { unref() {} } }, clearInterval() {},
     require: (name: string) => Object.hasOwn(mocks, name) ? mocks[name] : requireDependency(name)
   }, { filename: 'desktopPlayback.ts' })
-  const open = exports.registerBuiltinPlayback(backend, () => startup.window ?? null, { read: async () => ({ resumePlayback: false, playbackVolume: 50 }) } as never,
-    async () => { recent++; if (pause === 'recent') { entered.resolve(); await release.promise } })
+  const { open, forgetQueue, beginOpen } = exports.registerBuiltinPlayback(backend, () => startup.window ?? null, { read: async () => ({ resumePlayback: false, playbackVolume: 50 }) } as never,
+    async () => { recent++; entered.resolve(); await release.promise })
   t.after(async () => { release.resolve(); await exports.disposeBuiltinPlayback(); rmSync(root, { recursive: true, force: true }) })
-  return { invoke, setNote: (value: VideoNote) => { note = value }, recentCount: () => recent,
+  return { invoke, forgetQueue, beginOpen, backend, setNote: (value: VideoNote) => { note = value }, recentCount: () => recent,
     advance: (seconds: number) => {
       raw = { ...raw, 'time-pos': seconds, presentedFrames: (raw.presentedFrames ?? 0) + 1 }
       session.tick()
@@ -126,7 +130,7 @@ function fixture(t: TestContext, pause: 'recent' | 'playlist', renderPolling = t
 }
 
 test('window close stops expanded and fullscreen playback, but leaves docked playback and idle windows alone', async t => {
-  const f = fixture(t, 'recent')
+  const f = fixture(t)
   const passThrough = { preventDefault: () => assert.fail('ordinary close must reach window policy') }
   assert.equal(f.windowClose(passThrough), false)
   for (const presentation of ['expanded', 'fullscreen'] as const) {
@@ -154,7 +158,7 @@ test('catalog notifications restore playback focus only for an active player in 
     isDestroyed: () => false, isFocused: () => focused, isFullScreen: () => fullscreen,
     setFullScreen: (value: boolean) => { fullscreen = value }, getContentSize: () => [1280, 720]
   }) as unknown as BrowserWindow
-  const f = fixture(t, 'recent', false, 'darwin', { window })
+  const f = fixture(t, false, 'darwin', { window })
   focused = true
   f.notifySessionChange()
   assert.equal(focusRequests, 0, 'an idle player has no focus to restore')
@@ -177,7 +181,7 @@ test('macOS CPU shutdown stops playback and waits for the current renderer surfa
   const contents = Object.assign(new EventEmitter(), { isDestroyed: () => false, focus() {}, getZoomFactor: () => 1 }) as unknown as WebContents
   const window = Object.assign(new EventEmitter(), { webContents: contents, isDestroyed: () => false,
     isFocused: () => true, isFullScreen: () => false, setFullScreen() {}, getContentSize: () => [1280, 720] }) as unknown as BrowserWindow
-  const f = fixture(t, 'recent', false, 'darwin', { args: ['--javdex-cpu'], window,
+  const f = fixture(t, false, 'darwin', { args: ['--javdex-cpu'], window,
     retireSurface: (received, surface) => { calls.push({ contents: received, surface }); return retire.promise } })
   assert.equal((await f.open(f.source.target)).ok, true)
   const surface = 'cpu:11111111-1111-4111-8111-111111111111'
@@ -201,7 +205,7 @@ for (const [platform, args, surface] of [
   const contents = Object.assign(new EventEmitter(), { isDestroyed: () => false, focus() {}, getZoomFactor: () => 1 }) as unknown as WebContents
   const window = Object.assign(new EventEmitter(), { webContents: contents, isDestroyed: () => false,
     isFocused: () => true, isFullScreen: () => false, setFullScreen() {}, getContentSize: () => [1280, 720], focusOnWebView() {} }) as unknown as BrowserWindow
-  const f = fixture(t, 'recent', false, platform, { args, window, retireSurface: async (_contents, token) => { calls.push(token) } })
+  const f = fixture(t, false, platform, { args, window, retireSurface: async (_contents, token) => { calls.push(token) } })
   assert.equal((await f.open(f.source.target)).ok, true)
   f.setSurface(surface); f.timers.get(200)!()
   assert.equal(f.snapshot()?.sharedTextureSurface, surface)
@@ -219,7 +223,7 @@ for (const [name, startup, expected] of [
   ['disabled acceleration', { gpuAvailable: false }, 'cpu'],
   ['argument after --', { args: ['--', '--javdex-cpu'] }, 'gpu']
 ] as const) test(`macOS ${name} selects the correct backend through the production registration`, async t => {
-  const f = fixture(t, 'recent', false, 'darwin', startup)
+  const f = fixture(t, false, 'darwin', startup)
   assert.equal((await f.open(f.source.target)).ok, true)
   f.timers.get(200)!()
   assert.equal(f.snapshot()!.info.playbackMode, expected)
@@ -229,7 +233,7 @@ for (const [name, startup, expected] of [
 for (const platform of ['darwin', 'win32', 'linux'] as const)
   for (const flag of ['--javdex-software', '--javdex-startup-recovery=1'])
     test(`${platform}: ${flag} forces CPU through production playback registration`, async t => {
-      const f = fixture(t, 'recent', false, platform, { args: [flag] })
+      const f = fixture(t, false, platform, { args: [flag] })
       assert.equal((await f.open(f.source.target)).ok, true)
       f.timers.get(200)!()
       assert.deepEqual(f.creates(), { gpu: 0, cpu: 1 })
@@ -237,7 +241,7 @@ for (const platform of ['darwin', 'win32', 'linux'] as const)
     })
 
 test('macOS graphics failure recovers in CPU without requesting another authorization', async t => {
-  const f = fixture(t, 'recent', false, 'darwin')
+  const f = fixture(t, false, 'darwin')
   assert.equal((await f.open(f.source.target)).ok, true)
   f.timers.get(200)!()
   f.native.read = () => { throw Object.assign(new Error('macOS 共享视频帧消费失败'), { playbackFailureKind: 'graphics' }) }
@@ -253,7 +257,7 @@ test('macOS shutdown retires the CPU surface after automatic GPU recovery', asyn
   const contents = Object.assign(new EventEmitter(), { isDestroyed: () => false, focus() {}, getZoomFactor: () => 1 }) as unknown as WebContents
   const window = Object.assign(new EventEmitter(), { webContents: contents, isDestroyed: () => false,
     isFocused: () => true, isFullScreen: () => false, setFullScreen() {}, getContentSize: () => [1280, 720] }) as unknown as BrowserWindow
-  const f = fixture(t, 'recent', false, 'darwin', { window, retireSurface: async (_contents, surface) => { calls.push(surface) } })
+  const f = fixture(t, false, 'darwin', { window, retireSurface: async (_contents, surface) => { calls.push(surface) } })
   assert.equal((await f.open(f.source.target)).ok, true)
   f.timers.get(200)!()
   const surface = 'cpu:11111111-1111-4111-8111-111111111111'
@@ -273,7 +277,7 @@ test('macOS shutdown finds a CPU surface when recovery outruns the state sample'
   const contents = Object.assign(new EventEmitter(), { isDestroyed: () => false, focus() {}, getZoomFactor: () => 1 }) as unknown as WebContents
   const window = Object.assign(new EventEmitter(), { webContents: contents, isDestroyed: () => false,
     isFocused: () => true, isFullScreen: () => false, setFullScreen() {}, getContentSize: () => [1280, 720] }) as unknown as BrowserWindow
-  const f = fixture(t, 'recent', false, 'darwin', { window, retireSurface: async (_contents, surface) => { calls.push(surface) } })
+  const f = fixture(t, false, 'darwin', { window, retireSurface: async (_contents, surface) => { calls.push(surface) } })
   assert.equal((await f.open(f.source.target)).ok, true)
   f.setSurface('11111111-1111-4111-8111-111111111111'); f.timers.get(200)!()
   const cpuSurface = 'cpu:22222222-2222-4222-8222-222222222222'
@@ -288,7 +292,7 @@ test('macOS shutdown finds a CPU surface when recovery outruns the state sample'
 test('self-driven native hosts omit the render poll but still publish controlled failures through state observation', async t => {
   // The self-driven host is macOS; Linux deliberately wraps its native hosts
   // in a polling fallback controller, independently of the test runner's OS.
-  const f = fixture(t, 'recent', false, 'darwin')
+  const f = fixture(t, false, 'darwin')
   assert.equal((await f.open(f.source.target)).ok, true)
   assert.equal(f.timers.has(16), false)
   assert.ok(f.timers.has(200))
@@ -300,7 +304,7 @@ test('self-driven native hosts omit the render poll but still publish controlled
 for (const interval of [16, 200]) {
   for (const restart of [false, true]) {
     test(`${interval}ms playback observer preserves restart-required failures without exposing native details: ${restart}`, async t => {
-      const f = fixture(t, 'recent')
+      const f = fixture(t)
       assert.equal((await f.open(f.source.target)).ok, true)
       const error = Object.assign(new Error('/private/movie.mp4?token=secret'), restart ? { code: 'PLAYBACK_RESTART_REQUIRED' } : {})
       if (interval === 16) f.native.render = () => { throw error }
@@ -315,27 +319,26 @@ for (const interval of [16, 200]) {
   }
 }
 
-for (const pause of ['recent', 'playlist'] as const) {
-  test(`a restore during ${pause} lookup cannot remove watch-later from another catalog`, { timeout: 5000 }, async t => {
-    const f = fixture(t, pause)
-    await f.start()
-    f.restore()
-    f.release.resolve()
-    await f.finished.promise
-    assert.deepEqual(f.removals, [])
-  })
-}
+test('a restore during the recent history update cannot edit another catalog', { timeout: 5000 }, async t => {
+  const f = fixture(t)
+  await f.start()
+  f.restore()
+  f.release.resolve()
+  await f.finished.promise
+  assert.deepEqual(f.removals, [])
+})
 
-test('confirmed playback still removes its original watch-later item', { timeout: 5000 }, async t => {
-  const f = fixture(t, 'recent')
+test('confirmed playback records recent history without editing shared playlists', { timeout: 5000 }, async t => {
+  const f = fixture(t)
   await f.start()
   f.release.resolve()
   await f.finished.promise
-  assert.deepEqual(f.removals, [{ catalog: 'catalog-A', videoId: 7 }])
+  assert.equal(f.recentCount(), 1)
+  assert.deepEqual(f.removals, [])
 })
 
 test('more than 128 subtitle chunks share the decoder grant and switching ends old subtitle ownership', async t => {
-  const f = fixture(t, 'recent')
+  const f = fixture(t)
   assert.equal((await f.open(f.source.target)).ok, true)
   for (let index = 0; index < 260; index++) {
     const resolved = await f.subtitles().resolve(f.source as PlaybackSource)
@@ -350,8 +353,8 @@ test('more than 128 subtitle chunks share the decoder grant and switching ends o
   assert.equal(f.released[0].target.resourceId, 9)
 })
 
-test('playback note IPC reads the original target from this catalog and never records a temporary view or removes watch later', async t => {
-  const f = fixture(t, 'recent')
+test('playback note IPC reads the original target from this catalog and never records a temporary view or edits shared lists', async t => {
+  const f = fixture(t)
   const ref = { id: 'f612f873-c23b-47d8-8611-bcd8476bb641', revision: 3, generation: 4 }
   f.setNote({ ...ref, libraryId: 2, videoId: 8, resourceId: 12, startMs: 1000, endMs: 10000,
     status: 'available', deletedAt: null } as VideoNote)
@@ -372,14 +375,14 @@ test('playback note IPC reads the original target from this catalog and never re
   assert.equal(f.recentCount(), 1)
   f.release.resolve()
   await f.finished.promise
-  assert.deepEqual(f.removals, [{ catalog: 'catalog-A', videoId: 8 }])
+  assert.deepEqual(f.removals, [])
   f.restore()
   assert.equal((await play(command)).ok, false)
   assert.equal(f.snapshot(), null)
 })
 
 test('stopping the player while a note request loads preferences cannot start another session', async t => {
-  const f = fixture(t, 'recent')
+  const f = fixture(t)
   const ref = { id: 'f612f873-c23b-47d8-8611-bcd8476bb641', revision: 3, generation: 4 }
   f.setNote({ ...ref, libraryId: 2, videoId: 8, resourceId: 12, startMs: 1000, endMs: 10000,
     status: 'available', deletedAt: null } as VideoNote)
@@ -388,4 +391,146 @@ test('stopping the player while a note request loads preferences cannot start an
   f.control({ kind: 'stop' })
   assert.equal((await opening).ok, false)
   assert.equal(f.snapshot(), null)
+})
+
+test('the desktop reports only a compact local queue after confirmed start, without locators or a repeated array', async t => {
+  const f = fixture(t)
+  const read = f.invoke.get(IPC.FILM_QUEUE_STATE) as unknown as () => Promise<import('@shared/desktop/filmQueue').FilmQueueState>
+  assert.equal((await read()).total, 0)
+  await f.start()
+  const state = await read()
+  assert.equal(state.total, 1)
+  assert.equal(state.current?.videoId, 7)
+  assert.equal(state.catalogId, 'catalog-A')
+  assert.doesNotMatch(JSON.stringify(state), /locator|token|private|entries|server\.invalid/)
+  f.advance(2)
+  assert.equal((await read()).revision, state.revision)
+})
+
+test('next from desktop schedules once on this device and rejects a different catalog', async t => {
+  const f = fixture(t)
+  const enqueue = f.invoke.get(IPC.FILM_QUEUE_COMMAND)!
+  const read = f.invoke.get(IPC.FILM_QUEUE_STATE) as unknown as () => Promise<import('@shared/desktop/filmQueue').FilmQueueState>
+  const source = { kind: 'snapshot', entries: [{ videoId: 9, libraryId: 1 }] }
+  const command = { action: 'schedule', selection: { source }, catalogId: 'catalog-A' }
+  assert.equal((await enqueue({ ...command, catalogId: 'catalog-B' })).ok, false)
+  assert.equal((await read()).total, 0)
+  assert.ok((await enqueue(command)).ok)
+  assert.ok((await enqueue(command)).ok)
+  assert.equal((await read()).total, 1)
+  assert.equal(f.snapshot(), null)
+  assert.equal(f.recentCount(), 0)
+})
+
+test('queue commands expose the same ordered page, selected version and modes without interrupting playback', async t => {
+  const f = fixture(t)
+  const invoke = f.invoke.get(IPC.FILM_QUEUE_COMMAND)!
+  const read = f.invoke.get(IPC.FILM_QUEUE_STATE) as unknown as () => Promise<import('@shared/desktop/filmQueue').FilmQueueState>
+  const catalogId = 'catalog-A'
+  const run = (command: object) => invoke({ catalogId, ...command })
+  const page = f.invoke.get(IPC.FILM_QUEUE_PAGE) as unknown as (q: object) => Promise<import('@shared/desktop/filmQueue').FilmQueuePage>
+  await f.start()
+  const entries = [8, 9, 10].map(videoId => ({ videoId, libraryId: 1 }))
+  await run({ action: 'schedule', selection: { source: { kind: 'snapshot', entries } } })
+  assert.ok((await run({ action: 'mode', repeat: 'all' })).ok)
+  assert.equal((await read()).repeat, 'all')
+  await run({ action: 'move', videoIds: [10], beforeId: 8 })
+  await run({ action: 'version', entry: { ...entries[1], resourceId: 100 } })
+  await run({ action: 'remove', videoIds: [8] })
+  const rows = await page({ catalogId, offset: 1 })
+  assert.deepEqual(rows.items.map(item => [item.videoId, item.position, item.resourceId]), [[10, 2, undefined], [9, 3, 100]])
+  assert.equal(rows.total, 3)
+  assert.equal(f.snapshot()?.target.videoId, 7)
+  await run({ action: 'clear' })
+  assert.equal(f.snapshot(), null)
+  assert.equal((await read()).total, 0)
+})
+
+test('explicit group, next, previous and picking an item address the same built-in session', async t => {
+  const f = fixture(t)
+  const invoke = f.invoke.get(IPC.FILM_QUEUE_COMMAND)!
+  const run = async (action: string, extra = {}) => {
+    const result = await invoke({ catalogId: 'catalog-A', action, ...extra })
+    assert.ok(result.ok, JSON.stringify(result))
+    f.advance(1)
+    f.advance(1.3)
+    return f.snapshot()?.target.videoId
+  }
+  const entries = [9, 7, 10].map(videoId => ({ videoId, libraryId: 1 }))
+  assert.equal(await run('start', { selection: { source: { kind: 'snapshot', entries } } }), 9)
+  assert.equal(await run('next'), 7)
+  assert.equal(await run('previous'), 9)
+  assert.equal(await run('pick', { videoId: 10 }), 10)
+  assert.equal(await run('restart'), 9)
+})
+
+test('forgetting this remote identity stops playback and blocks queue edits until the required reconnect', async t => {
+  const f = fixture(t)
+  await f.start()
+  const read = f.invoke.get(IPC.FILM_QUEUE_STATE) as unknown as () => Promise<import('@shared/desktop/filmQueue').FilmQueueState>
+  f.forgetQueue({ mode: 'remote', serverId: 'server-2', catalogId: 'catalog-A' })
+  assert.equal((await read()).total, 1)
+  const catalogId = 'catalog-A'
+  f.forgetQueue({ mode: 'remote', serverId: 'server-1', catalogId })
+  assert.equal(f.snapshot(), null)
+  const command = { action: 'schedule', selection: { source: { kind: 'snapshot', entries: [f.source.target] } }, catalogId }
+  assert.equal((await f.invoke.get(IPC.FILM_QUEUE_COMMAND)!(command)).ok, false)
+  assert.equal((await f.open(f.source.target)).ok, false)
+  assert.equal((await read()).total, 0)
+})
+
+test('multi-select editing inside the queue follows visible order and can move a group including the first item to the front', async t => {
+  const f = fixture(t)
+  const invoke = f.invoke.get(IPC.FILM_QUEUE_COMMAND)!
+  const run = async (command: object) => {
+    assert.equal((await invoke({ catalogId: 'catalog-A', ...command })).ok, true)
+    const page = f.invoke.get(IPC.FILM_QUEUE_PAGE) as unknown as (q: object) => Promise<import('@shared/desktop/filmQueue').FilmQueuePage>
+    return (await page({ catalogId: 'catalog-A' })).items.map(item => item.videoId)
+  }
+  await f.start()
+  const entries = [8, 9, 10].map(videoId => ({ videoId, libraryId: 1 }))
+  await run({ action: 'schedule', selection: { source: { kind: 'snapshot', entries } } })
+  await run({ action: 'move', videoIds: [8], beforeId: null })
+  assert.deepEqual(await run({ action: 'playNext', videoIds: [8, 10] }), [7, 10, 8, 9])
+  assert.deepEqual(await run({ action: 'move', videoIds: [9, 7], beforeId: 'start' }), [7, 9, 10, 8])
+  assert.equal(f.snapshot()?.target.videoId, 7)
+})
+
+test('explicit queue playback supersedes a slow earlier card request before the card reaches the decoder', async t => {
+  const f = fixture(t)
+  const { createPlayerService } = await import('../services/playerService')
+  const started = deferred(), pending = deferred()
+  const service = createPlayerService({
+    catalog: { ...f.backend, queries: { ...f.backend.queries, getResource: async () =>
+      ({ id: 22, video_id: 2, library_id: 1, kind: 'local', locator: 'a.mp4' }) } } as unknown as CatalogBackend,
+    beginOpen: f.beginOpen, openBuiltin: f.open,
+    readPlayerPreference: async () => { started.resolve(); await pending.promise; return 'builtin' }
+  })
+  const slow = service.openResource(1, 22, 2)
+  await started.promise
+  const entries = [{ libraryId: 1, videoId: 9 }]
+  const actual = await f.invoke.get(IPC.FILM_QUEUE_COMMAND)!({ catalogId: 'catalog-A', action: 'start',
+    selection: { source: { kind: 'snapshot', entries } } })
+  assert.equal(actual.ok, true)
+  pending.resolve()
+  assert.equal((await slow).ok, false)
+  assert.equal(f.snapshot()?.target.videoId, 9)
+})
+
+test('Play Selected reports success only after real playback and cancellation leaves the selection available', async t => {
+  const f = fixture(t)
+  const invoke = f.invoke.get(IPC.FILM_QUEUE_COMMAND)!
+  const entries = [9, 7, 10].map(videoId => ({ videoId, libraryId: 1 }))
+  for (const outcome of ['cancel', 'start']) {
+    let replied = false
+    const pending = invoke({ action: 'start', catalogId: 'catalog-A',
+      selection: { source: { kind: 'snapshot', entries }, selection: [10, 7] } })
+      .then(result => { replied = true; return result })
+    await new Promise<void>(done => setImmediate(done))
+    assert.equal(f.snapshot()?.target.videoId, 7)
+    assert.equal(replied, false, 'a successful native load is not proof of playback')
+    if (outcome === 'cancel') f.control({ kind: 'stop' })
+    else { f.advance(1); f.advance(1.25) }
+    assert.equal((await pending).ok, outcome === 'start')
+  }
 })

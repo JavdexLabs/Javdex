@@ -1,6 +1,6 @@
 # 服务端实现与合同
 
-已发布的 0.10.2 使用资料库 Schema 26。视频笔记增强开发版使用 Schema 27，桌面云端模型文档格式仍为 4。本页集中维护架构、功能接线及合同导航；部署步骤见 [操作说明](SERVER_MODE.md)，功能与验收边界见 [当前状态](SERVER_MODE_NEXT_STEPS.md)，原始发行及一次整套替换见[发布记录](reviews/README.md)。合同描述不自动构成任何新增 GUI 或硬件验收结论。
+已发布的 0.10.2 使用资料库 Schema 26。视频笔记增强与影片清单手动排序共用开发版 Schema 27，桌面云端模型文档格式仍为 4。本页集中维护架构、功能接线及合同导航；部署步骤见 [操作说明](SERVER_MODE.md)，功能与验收边界见 [当前状态](SERVER_MODE_NEXT_STEPS.md)，原始发行及一次整套替换见[发布记录](reviews/README.md)。合同描述不自动构成任何新增 GUI 或硬件验收结论。
 
 0.9.0 的维护改动包括影片来源分页及生命周期预览／提交结果运行时校验，以及桌面/服务端共用 `videoQueryService`；既有输入、授权、事务与本地/远程路径策略继续有效。单容器托管更新采用独立协议，不扩大普通管理接口的跨版本兼容范围。
 
@@ -82,6 +82,8 @@
 [管理操作](../packages/contracts/src/manage/operations.ts)中的 `notes.*` 只对可信桌面设备开放。影片笔记归属影片，片段笔记额外绑定一条资源和盘内毫秒位置。标签词库与影片共用，关联与计数分开。浏览 Web 与 Jellyfin 不提供笔记、笔记计数或仅用于笔记的标签。
 
 - [读写服务](../packages/library/src/catalog/videoNoteService.ts)由本机与远程后端共用。单条更新、删除、恢复与永久删除用 `expectedVersions.N` 校验代次和修订。批量操作逐条检查选中时的版本，最多 200 条。[操作回执](../packages/library/src/catalog/catalogVideoNotes.ts)只保留标识和版本或操作结果，避免留存笔记正文。
+- [影片队列选片](../packages/library/src/db/videoSelectionPage.ts)通过 `videos.selectionPage` 按同一读取修订分页取得影片和所属库，队列搜索可按 ID 读取番号和片名。`videos.selectionCards` 按当前窗口返回卡片、版本和可用性。两项均需要管理读取权限。队列、当前位置和播放模式留在桌面，Web 与 Jellyfin 无对应查询。
+- [保存为清单](../apps/desktop/src/main/player/saveFilmQueue.ts)使用 `playlists.saveSelection`，仅提交按编排顺序选择的影片 ID。每批最多 200 部，追加时核对清单的代次与修订。已收录影片不重复追加，过期写入停止，已提交批次保留。整库备份仅包含资料库清单。
 - [片段清单](../packages/library/src/catalog/clipPlaylistService.ts)按清单修订号检查写入。手动清单保存去重的有序成员，智能清单与笔记中心共用[筛选查询](../packages/library/src/catalog/videoNoteQuery.ts)。播放只取固定队列所需的标识和位置。`notes.source` 返回不含文件路径的来源身份，时间引用由桌面校验后播放。
 - [正式截图](../packages/library/src/catalog/videoNoteScreenshots.ts)通过 `noteScreenshot` 上传，提交时与笔记及清单变更一起校验并写入。同一份上传只能绑定一次。保存原图时记录明文 SHA-256，导出笔记和校验整库备份时再次核对，避免把已损坏的原图当成完整副本。`note_screenshots/` 中的文件和使用它们的封面仅供可信桌面端读取。设备切换、撤权或恢复后需重新核对权限。笔记截图草稿不通过管理 API 共享。
 - 校时和 ZIP 导入按预览摘要复核，导入不会覆盖冲突项。移除资源和删除影片均在提交前校验笔记影响范围。导出文件和选择文件的对话框由[桌面主进程](../apps/desktop/src/main/ipc/videoNoteFiles.ts)管理。大文件分批传输，导入前重新核对所有批次，每批独立提交。[ZIP 读写](../apps/desktop/src/main/ipc/videoNoteArchive.ts)仅处理清单与笔记数据和附件，写入前复核清单文件和图片内容。

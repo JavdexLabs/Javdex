@@ -1,0 +1,19 @@
+.group {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: calc(var(--form-label-gap) / 2);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: var(--toolbar-control-h, var(--control-h));
+  margin-block-end: var(--form-label-gap);
+}
+
+.toolbar > [role="toolbar"] {
+  flex: 1;
+  min-width: 0;
+}

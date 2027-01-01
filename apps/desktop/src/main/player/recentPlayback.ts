@@ -113,6 +113,15 @@ export function createRecentPlayback(backend: Pick<CatalogBackend, 'identity' | 
       write([...entries, entry])
       lastStartedAt = playedAt
     },
+    async snapshot(resourceKinds: RecentPlaybackPageQuery['resourceKinds'] = []): Promise<number[]> {
+      const { entries, cards } = await current()
+      if (!cards) throw new Error('暂时无法读取资料库中的影片，请连接后重试')
+      return entries.flatMap(({ videoId }) => {
+        const video = cards.get(videoId)
+        return video && (!resourceKinds.length || resourceKinds.some(kind =>
+          kind === 'none' ? !video.resource_kinds?.length : video.resource_kinds?.includes(kind))) ? [videoId] : []
+      })
+    },
     async metadata(): Promise<RecentPlaybackMetadata> {
       const { entries } = await current()
       return { id: RECENT_PLAYBACK_LIST_ID, name: '最近播放', description: '仅此设备 · 按最近一次播放倒序',

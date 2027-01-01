@@ -1,3 +1,4 @@
+import type { FilmQueueSource } from '@shared/desktop/filmQueue'
 import { parseNoteVideoPath, noteVideoPath } from './noteRoutes'
 import type { NavigateFunction, Location } from 'react-router-dom'
 import { matchPath } from 'react-router-dom'
@@ -64,7 +65,25 @@ import {
   stripVideoDetailSearchParams
 } from './videoDetailContext'
 
+interface FilmOrigin { catalogId: string | null; source: FilmQueueSource }
+
+// History carries an opaque handle only. A reload or an expired handle safely falls back to the film.
+const filmOrigins = new Map<string, FilmOrigin & { videoId: number }>()
+function rememberOrigin(videoId: number, origin: FilmOrigin) {
+  const filmOrigin = crypto.randomUUID()
+  filmOrigins.set(filmOrigin, { videoId, ...structuredClone(origin) })
+  if (filmOrigins.size > 128) filmOrigins.delete(filmOrigins.keys().next().value!)
+  return { filmOrigin }
+}
+
+export function detailFilmSource(state: unknown, catalogId: string | null, videoId: number) {
+  const key = (state as { filmOrigin?: unknown } | null)?.filmOrigin
+  const origin = typeof key === 'string' ? filmOrigins.get(key) : undefined
+  if (origin && origin.catalogId === catalogId && origin.videoId === videoId) return origin.source
+}
+
 interface VideoDetailNavigationOptions {
+  origin?: FilmOrigin
   replace?: boolean
   /** Required for cards on cross-library surfaces so detail resource scope survives reload. */
   libraryId?: number
@@ -82,11 +101,12 @@ export function navigateToVideoDetail(
   videoId: number,
   options?: VideoDetailNavigationOptions
 ): void {
+  const navigation = { replace: options?.replace, ...(options?.origin && { state: rememberOrigin(videoId, options.origin) }) }
   const scanLibrary = location.pathname === ROUTE_PATH.tasks
     ? parseScanTaskLibrary(location.search)
     : parseScanTaskVideoPath(location.pathname)?.libraryId
   if (scanLibrary) {
-    navigate(scanTaskVideoPath(scanLibrary, videoId), { replace: options?.replace })
+    navigate(scanTaskVideoPath(scanLibrary, videoId), navigation)
     return
   }
   const pending = parsePendingVideoPath(location.pathname)
@@ -96,7 +116,7 @@ export function navigateToVideoDetail(
         pathname: pendingVideoDetailPath(videoId),
         search: location.search
       },
-      { replace: options?.replace }
+      navigation
     )
     return
   }
@@ -107,7 +127,7 @@ export function navigateToVideoDetail(
         pathname: seriesVideoDetailPath(series.seriesId, videoId),
         search: location.search
       },
-      { replace: options?.replace }
+      navigation
     )
     return
   }
@@ -118,7 +138,7 @@ export function navigateToVideoDetail(
         pathname: directorVideoDetailPath(director.directorId, videoId),
         search: location.search
       },
-      { replace: options?.replace }
+      navigation
     )
     return
   }
@@ -133,7 +153,7 @@ export function navigateToVideoDetail(
         ),
         search: location.search
       },
-      { replace: options?.replace }
+      navigation
     )
     return
   }
@@ -144,7 +164,7 @@ export function navigateToVideoDetail(
         pathname: playlistVideoDetailPath(playlist.playlistId, videoId),
         search: location.search
       },
-      { replace: options?.replace }
+      navigation
     )
     return
   }
@@ -155,7 +175,7 @@ export function navigateToVideoDetail(
         pathname: actressVideoDetailPath(actress.actressId, videoId),
         search: location.search
       },
-      { replace: options?.replace, state: options?.replace ? location.state : undefined }
+      { ...navigation, ...(options?.replace && !options.origin && { state: location.state }) }
     )
     return
   }
@@ -167,20 +187,20 @@ export function navigateToVideoDetail(
         pathname: mediaLibraryVideoDetailPath(mediaLibrary.libraryId, videoId),
         search: stripVideoDetailSearchParams(new URLSearchParams(location.search)).toString()
       },
-      { replace: options?.replace }
+      navigation
     )
     return
   }
 
   if (location.pathname === ROUTE_PATH.notes || parseNoteVideoPath(location.pathname)) {
     navigate({ pathname: noteVideoPath(videoId), search: detailSearch(location, options?.libraryId) },
-      { replace: options?.replace })
+      navigation)
     return
   }
   if (location.pathname === ROUTE_PATH.search || parseSearchVideoPath(location.pathname)) {
     navigate(
       { pathname: searchVideoDetailPath(videoId), search: detailSearch(location, options?.libraryId) },
-      { replace: options?.replace }
+      navigation
     )
     return
   }
@@ -188,7 +208,7 @@ export function navigateToVideoDetail(
   if (location.pathname === ROUTE_PATH.home || parseHomeVideoPath(location.pathname)) {
     navigate(
       { pathname: homeVideoDetailPath(videoId), search: detailSearch(location, options?.libraryId) },
-      { replace: options?.replace }
+      navigation
     )
     return
   }
@@ -197,7 +217,7 @@ export function navigateToVideoDetail(
       pathname: libraryVideoDetailPath(videoId),
       search: location.search
     },
-    { replace: options?.replace }
+    navigation
   )
 }
 
@@ -207,7 +227,8 @@ export function navigateToActressWork(
   location: Location,
   actressId: number,
   videoId: number,
-  offset: number
+  offset: number,
+  catalogId?: string | null
 ): void {
   const search = parseActressVideoPath(location.pathname)
     ? stripVideoDetailSearchParams(new URLSearchParams(location.search))
@@ -217,7 +238,8 @@ export function navigateToActressWork(
   navigate(
     { pathname: actressVideoDetailPath(actressId, videoId), search: nextSearch.toString() },
     // The previous history entry owns the actress page's original route and filters.
-    { state: { actressWorkBack: true } }
+    { state: { actressWorkBack: true, ...(catalogId !== undefined &&
+      rememberOrigin(videoId, { catalogId, source: { kind: 'actress', actressId } })) } }
   )
 }
 

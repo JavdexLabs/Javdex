@@ -4,7 +4,14 @@ export const DEFAULT_NETWORK_SEEK_PREVIEW = true
 
 export type DesktopSettingsScope = 'thisComputer' | 'currentCatalog'
 
-export interface ThisComputerSettings {
+export interface FilmQueueSettings {
+  filmAutoQueue?: boolean
+  rememberFilmQueue?: boolean
+  filmAutomaticStart?: import('./filmQueue').FilmAutomaticStart
+  filmCountdown?: boolean
+}
+
+export interface ThisComputerSettings extends FilmQueueSettings {
   mode: 'local' | 'remote'
   remoteBaseUrl: string | null
   closeToTray: boolean
@@ -26,7 +33,7 @@ export interface ThisComputerSettings {
   llmProxyUrlEnabled: boolean
 }
 
-export interface ThisComputerSettingsPatch {
+export interface ThisComputerSettingsPatch extends FilmQueueSettings {
   mode?: 'local' | 'remote'
   remoteBaseUrl?: string | null
   playerPath?: string | null

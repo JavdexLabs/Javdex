@@ -15,8 +15,9 @@ export function registerRecentPlaybackHandlers(ctx: IpcContext, backend: Catalog
   appCommandAdapter.register(IPC.RECENT_PLAYBACK_PAGE, history.page)
   appCommandAdapter.register(IPC.RECENT_PLAYBACK_REMOVE, history.remove)
   appCommandAdapter.register(IPC.RECENT_PLAYBACK_CLEAR, history.clear)
-  return async (videoId: number): Promise<void> => {
+  const started = async (videoId: number): Promise<void> => {
     try { history.started(videoId) }
     catch { console.warn('[playback] unable to save device recent-playback history') }
   }
+  return { history, started }
 }

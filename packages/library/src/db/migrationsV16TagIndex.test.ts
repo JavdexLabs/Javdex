@@ -27,7 +27,7 @@ function snapshot(db: Database.Database) {
       if (name === 'video_resources') {
         for (const key of ['version_key','version_label','edition','projection','part_number','quality','grouping_locked','is_missing']) extra.add(key)
       }
-      if (name === 'playlists') { extra.add('system_kind'); extra.add('remove_after_play') }
+      if (name === 'playlists') { extra.add('system_kind'); extra.add('default_sort') }
       if (name === 'video_external_stats') extra.add('is_default')
       if (name === 'media_library_configs') extra.add('use_filename_as_code')
       if (name === 'actresses') extra.add('generation')

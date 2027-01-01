@@ -86,7 +86,7 @@ export interface NativePlayback {
   /** False only for a self-driven host; normal state/fault observation remains. */
   renderPolling?: boolean
   create(): void
-  load(locator: string, options?: { paused: boolean }): void
+  load(locator: string, options?: { paused: boolean; startMs?: number }): void
   captureCover?(note?: (seconds: number) => void): Promise<Buffer>
   command(command: PlaybackControl): void
   read(): NativePlaybackState

@@ -36,6 +36,16 @@ describe('shared playback recovery', () => {
     return { gpu, cpu, p: createPlaybackEngine(gpu.player, cpu.player, { mode: () => options.forceCpu() ? 'cpu' : 'auto', gpuAvailable: options.gpuAvailable }, 'linux') }
   }
 
+  test('a GPU fault before the first clip clock restores its start before revealing CPU output', async t => {
+    const { gpu, cpu, p } = pair()
+    t.after(p.destroy)
+    p.create()
+    p.load('/clip.mkv', { paused: true, startMs: 7125 })
+    gpu.break()
+    p.read()
+    assert.deepEqual(cpu.calls.at(-1), ['command', { kind: 'seek', seconds: 7.125 }])
+  })
+
   test('CPU cold initialization does not exhaust the recovery budget', async t => {
     let time = Date.now()
     t.mock.method(Date, 'now', () => time)

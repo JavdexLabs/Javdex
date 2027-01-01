@@ -120,7 +120,8 @@ export function createPlaybackEngine(gpu: NativePlayback, cpu: NativePlayback,
       controls.clear(); if (volume) controls.set('volume', volume)
       subtitles.length = 0
       source = { locator, paused: options?.paused ?? false }; last = { alive: true, pause: source.paused }
-      pauseIntent = source.paused; seekIntent = undefined
+      pauseIntent = source.paused
+      seekIntent = options?.startMs == null ? undefined : options.startMs / 1000
       perform(() => current.load(locator, options))
     },
     async captureCover(note) {

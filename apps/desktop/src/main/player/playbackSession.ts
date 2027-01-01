@@ -560,7 +560,11 @@ export function createPlaybackSession(deps: Dependencies) {
       try {
         deps.native.create()
         deps.native.command({ kind: 'volume', value: volume })
-        deps.native.load(resolved.locator, { paused: paused || muted || speed !== 1 })
+        // A paused decoder can present a frame before the first session tick.
+        deps.native.load(resolved.locator, {
+          paused: paused || muted || speed !== 1,
+          ...(clip && { startMs: clip.startMs })
+        })
         if (snapshot.vrView && snapshot.vrView.mode !== 'flat') deps.native.command({ kind: 'vr-view', view: snapshot.vrView })
         if (muted) deps.native.command({ kind: 'mute', muted })
         if (speed !== 1) deps.native.command({ kind: 'speed', value: speed })
@@ -721,16 +725,17 @@ export function createPlaybackSession(deps: Dependencies) {
       state.seeking = raw.seeking === true || pendingSeek != null
       state.seekable = raw.seekable === true
       if (noteSeek != null && raw.loadedFiles) {
-        const seconds = noteSeek.startMs / 1000
-        if (noteSeek.restore) restoreTracks(noteSeek.restore.tracks, tracks(parsedList(raw['track-list'])))
-        const paused = noteSeek.paused
+        const { startMs, paused, restore } = noteSeek
+        const seconds = startMs / 1000
+        if (restore) restoreTracks(restore.tracks, tracks(parsedList(raw['track-list'])))
         noteSeek = undefined
         if (!state.seekable || (state.duration != null && (seconds >= state.duration ||
           state.clip && !state.clip.point && state.clip.endMs > state.duration * 1000))) {
           fail(new PlaybackFailure('notePosition').message)
           return
         }
-        seek(seconds)
+        // Compare at note precision so a rounded mpv clock cannot trigger a second seek.
+        if (!state.clip || state.position == null || Math.round(state.position * 1000) !== startMs) seek(seconds)
         if (!paused) commandNative({ kind: 'pause', paused: false })
       }
       if (discSeek && raw.loadedFiles) {

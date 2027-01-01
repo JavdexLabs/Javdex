@@ -143,6 +143,21 @@ function fixture(platform: 'darwin' | 'win32' | 'linux', software = false,
     release: (): void => { held = false; for (const value of waiting.splice(0)) complete(value.args, value.generated) } }
 }
 
+test('clip starts are per-file options, preserve TLS and do not carry over to ordinary loads', t => {
+  const { native, commands } = fixture('darwin')
+  t.after(() => native.destroy())
+  native.load('/first.mp4', { paused: true, startMs: 4260 })
+  native.load('https://fixture.invalid/next', { paused: true, startMs: 7125 })
+  native.load('/intro.mp4', { paused: true, startMs: 0 })
+  native.load('/ordinary.mp4')
+  assert.deepEqual(commands.filter(args => args[0] === 'loadfile'), [
+    ['loadfile', '/first.mp4', 'replace', '-1', 'start=4.26'],
+    ['loadfile', 'https://fixture.invalid/next', 'replace', '-1', 'tls-verify=yes,start=7.125'],
+    ['loadfile', '/intro.mp4', 'replace'],
+    ['loadfile', '/ordinary.mp4', 'replace']
+  ])
+})
+
 test('verifies TLS for network streams, including HTTP redirects, and leaves local loads unchanged', t => {
   const { native, commands } = fixture('win32', true)
   t.after(() => native.destroy())

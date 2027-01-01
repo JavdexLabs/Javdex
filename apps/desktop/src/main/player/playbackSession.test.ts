@@ -17,7 +17,7 @@ function fixture(volume?: { read(): Promise<number>; remember(value: number): vo
   qualityDetected?: Parameters<typeof createPlaybackSession>[0]['qualityDetected']) {
   const events: Array<PlaybackSnapshot | null> = []
   const loads: string[] = []
-  const loadOptions: Array<{ paused: boolean } | undefined> = []
+  const loadOptions: Array<Parameters<NativePlayback['load']>[1]> = []
   const commands: PlaybackControl[] = []
   const viewports: Array<{ visible: boolean; width: number }> = []
   const presentations: string[] = []
@@ -1191,6 +1191,25 @@ const queueNote = (index: number, overrides = {}) => playingNote({
   ...queueRefs[index], videoId: 11 + index, resourceId: 21 + index, startMs: 2000, endMs: 10000, ...overrides
 })
 
+test('cross-video clips load at their own start before the first tick and only seek again to correct a mismatch', async () => {
+  const f = fixture()
+  const rows = [queueNote(0, { startMs: 4260 }), queueNote(1, { startMs: 7140 })]
+  f.notes(async (_catalog, id) => rows.find(row => row.id === id) ?? null)
+  await f.session.playNotes({ ...jump, mode: 'queue', notes: queueRefs.slice(0, 2) })
+  assert.deepEqual(f.loadOptions, [{ paused: true, startMs: 4260 }])
+  f.raw({ 'time-pos': 4.260000000000001 })
+  f.session.tick()
+  assert.equal(f.commands.some(command => command.kind === 'seek'), false)
+  assert.deepEqual(f.commands.at(-1), { kind: 'pause', paused: false })
+  f.raw({ 'time-pos': 10, pause: false })
+  f.session.tick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(f.loadOptions[1], { paused: true, startMs: 7140 })
+  f.raw({ 'time-pos': 6 })
+  f.session.tick()
+  assert.deepEqual(f.commands.slice(-2), [{ kind: 'seek', seconds: 7.14 }, { kind: 'pause', paused: false }])
+})
+
 test('a temporary queue freezes selection order and skips a missing middle film, summarizing it at the end', async () => {
   const f = progressFixture()
   const selected = [...queueRefs]
@@ -1616,7 +1635,8 @@ test('a fixed interval replays without a note, rejecting a foreign or superseded
   assert.ok(await f.session.playNotes(command))
   f.start(5.123)
   assert.equal(f.session.snapshot()?.target.resourceId, 8)
-  assert.ok(f.commands.some(c => c.kind === 'seek' && c.seconds === 5.123))
+  assert.deepEqual(f.loadOptions, [{ paused: true, startMs: 5123 }])
+  assert.equal(f.commands.some(c => c.kind === 'seek'), false)
   f.raw({ 'time-pos': 13 })
   f.session.tick()
   assert.equal(f.session.snapshot()?.position, 12.945)

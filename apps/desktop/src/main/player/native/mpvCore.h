@@ -430,9 +430,9 @@ public:
         // Never synchronously wait on the mpv client from the platform GL thread.
         int error = mpv_command_async(handle, optionalSubtitleCommand(values) ? (generatedSubtitle ? 2 : 1) : 0, args.data());
         // Older development libmpv accepts the per-file options immediately after "replace".
-        // Retry only a rejected command signature, keeping the same TLS policy.
+        // Retry only a rejected signature, preserving all file options (TLS and clip start).
         if (error == MPV_ERROR_INVALID_PARAMETER && values.size() == 5 && values[0] == "loadfile" &&
-            values[2] == "replace" && values[3] == "-1" && values[4] == "tls-verify=yes") {
+            values[2] == "replace" && values[3] == "-1") {
             const char *legacy[] = {"loadfile", values[1].c_str(), "replace", values[4].c_str(), nullptr};
             error = mpv_command_async(handle, 0, legacy);
         }

@@ -2000,6 +2000,43 @@ const cases = {
     await button('片段清单').click()
     await button('打开片段清单 夜车剪影').waitFor()
   },
+  async clipStart({ app, page, catalogId, second, city }) {
+    const result = await page.evaluate(async ({ catalogId, second, city }) => {
+      const notes = []
+      for (const { videoId, resourceId } of [second, city]) {
+        const startMs = notes.length ? 7140 : 4260
+        notes.push(await window.api.notes.create(catalogId, {
+          videoId, resourceId, startMs, endMs: startMs + 1800, title: '片段 ' + videoId
+        }))
+      }
+      return window.api.playback.playNotes({ catalogId, mode: 'queue', notes })
+    }, { catalogId, second, city })
+    assert.ok(result.ok, result.error)
+    // Sample the composited window, since the session clock can miss a visible paused frame.
+    const win = await app.browserWindow(page)
+    const samples = await win.evaluate(async window => {
+      const [width, height] = window.getContentSize()
+      const rect = { x: Math.floor(width / 2), y: Math.floor(height / 2), width: 8, height: 8 }
+      const counts = { opening: 0, transition: 0, green: 0, blue: 0 }
+      const deadline = Date.now() + 20000
+      while (Date.now() < deadline && counts.blue < 3) {
+        const [b, g, r] = (await window.webContents.capturePage(rect)).toBitmap()
+        if (r > 180 && g < 80 && b < 80) counts[counts.green ? 'transition' : 'opening']++
+        if (g > 180 && r < 80 && b < 80) counts.green++
+        if (b > 180 && r < 80 && g < 80) counts.blue++
+        await new Promise(resolve => setTimeout(resolve, 10))
+      }
+      return counts
+    })
+    console.log('Clip compositor samples', samples)
+    assert.ok(samples.green && samples.blue, 'both requested clips should be visible')
+    assert.equal(samples.transition, 0, 'the next file head must not appear between clips')
+    assert.equal(samples.opening, 0, 'the first clip should also open at its marked position')
+    const end = await waitForState(page, s => s?.clip?.index === 1 && s.clip.ended && !s.seeking, 'second clip end')
+    console.log('Second clip output', end.info.playbackMode, end.info.hardwareDecoder)
+    assert.equal(end.position, 8.94)
+    assert.equal(end.recordingProgress, false)
+  },
   async queue({ page, catalogId, second, control }) {
     const result = await page.evaluate(async ({ catalogId, second }) => {
       const ids = []

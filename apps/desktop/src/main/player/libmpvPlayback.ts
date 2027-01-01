@@ -24,8 +24,10 @@ export function createLibmpvPlayback(getWindow: () => BrowserWindow | null, back
       command(['set', 'pause', 'yes'])
       command(['set', 'speed', '1'])
       // Older bundled libmpv builds need an explicit TLS policy, including for HTTP redirects.
-      const networkOptions = /^https?:\/\//i.test(locator) ? ['-1', 'tls-verify=yes'] : []
-      command(['loadfile', locator, 'replace', ...networkOptions])
+      const fileOptions = /^https?:\/\//i.test(locator) ? ['tls-verify=yes'] : []
+      const startMs = options?.startMs
+      if (startMs != null && Number.isSafeInteger(startMs) && startMs > 0) fileOptions.push('start=' + startMs / 1000)
+      command(['loadfile', locator, 'replace', ...(fileOptions.length ? ['-1', fileOptions.join(',')] : [])])
       command(['set', 'pause', options?.paused ? 'yes' : 'no'])
     },
     async captureCover(note) {

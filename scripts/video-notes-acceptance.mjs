@@ -74,6 +74,14 @@ acceptance: try {
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25:duration=30',
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', files[0]])
   for (const file of files.slice(1)) fs.copyFileSync(files[0], file)
+  if (process.argv.includes('--case=clipStart')) {
+    // Red is confined to the lead-in. Keep the clip starts between keyframes.
+    for (const [file, color, firstFrame] of [[files[1], 'lime', 106], [files[2], 'blue', 178]]) {
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i',
+        `color=${color}:s=640x360:r=25:d=30,drawbox=color=red:t=fill:enable='lt(n,${firstFrame})'`,
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '250', '-sc_threshold', '0', '-preset', 'ultrafast', file])
+    }
+  }
   if (process.argv.includes('--case=pureFrame')) {
     const subtitle = path.join(host, 'overlay.srt')
     fs.writeFileSync(subtitle, '1\n00:00:01,000 --> 00:00:09,000\nSoft subtitle 123 ABC\n\n')
@@ -407,8 +415,8 @@ acceptance: try {
     const press = name => clickFullscreenControl(page, button(name))
     await press('笔记面板')
     await button('关闭笔记面板').waitFor()
-    await track.getByRole('button', { name: /构图/ }).waitFor()
     await reveal()
+    await track.getByRole('button', { name: /构图/ }).waitFor()
     await shot('fullscreen')
     await press('播放设置')
     await button('关闭播放设置').waitFor()

@@ -1,5 +1,6 @@
 // Only used with synthetic media and isolated desktop profiles.
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { closeAcceptance, launchAcceptance } from './playback-acceptance-support.mjs'
@@ -16,12 +17,14 @@ export async function startNoteServer(host, media) {
 }
 
 export async function launchNoteDesktop({ profile, oneTimeToken, log, cpu, errors, server }) {
+  // Keep this synthetic pairing readable across the isolated desktop restart.
+  const fixtureKey = server ? randomBytes(32).toString('hex') : undefined
   fs.writeFileSync(path.join(profile, 'this-computer.json'), JSON.stringify({
     mode: server ? 'remote' : 'local', remoteBaseUrl: server?.origin, playbackVolume: 0, networkSeekPreview: true
   }))
   let instance
   async function launch() {
-    instance = await launchAcceptance(profile, log, cpu ? ['--javdex-cpu'] : [])
+    instance = await launchAcceptance(profile, log, cpu ? ['--javdex-cpu'] : [], fixtureKey)
     const window = await instance.firstWindow()
     window.on('pageerror', error => errors.push(error.message))
     await window.waitForFunction(() => window.api?.desktop && window.api?.notes)

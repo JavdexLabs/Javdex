@@ -11,6 +11,8 @@ import { setPathAlias } from '../packages/library/src/assetPathAliases'
 import { insertTestVideoWithFile } from '../packages/library/src/db/testVideoFixtures'
 import { backupControl, writeBackupChunk } from '../packages/library/src/catalog/catalogBackup'
 import { sha256File } from '../packages/library/src/catalog/catalogBackupArchive'
+import { readVideoNotes, videoNoteService } from '../packages/library/src/catalog/videoNoteService'
+import { initDatabaseAtPath, closeDatabase } from '../packages/library/src/db/database'
 
 // Invoked by backup-docker-smoke with a freshly generated fixture directory.
 async function main(): Promise<void> {
@@ -47,6 +49,14 @@ async function main(): Promise<void> {
         LEFT JOIN playlist_video pv ON pv.playlist_id=p.id WHERE p.system_kind IS NOT NULL
         GROUP BY p.id ORDER BY p.system_kind`).all()
       assert.deepEqual(builtins, [{ system_kind: 'favorites', video_count: 1 }, { system_kind: 'watch_later', video_count: 1 }])
+      const expected = JSON.parse(fs.readFileSync(path.join(dir, 'note-ids.json'), 'utf8'))
+      const [range] = readVideoNotes(db, { favorite: true }).items
+      assert.equal(range.id, expected.range)
+      assert.equal(range.resourceId, expected.disc)
+      assert.equal(range.status, 'available')
+      assert.deepEqual([range.startMs, range.endMs, range.tags], [1105, 4950, ['站台']])
+      assert.equal(readVideoNotes(db, { kind: 'film' }).items[0].id, expected.film)
+      assert.equal(readVideoNotes(db, { section: 'trash' }).items[0].id, expected.trashed)
     } finally { db.close() }
     return
   }
@@ -70,6 +80,15 @@ async function main(): Promise<void> {
   fs.writeFileSync(path.join(images, 'covers/opaque.avpk'), encrypted)
   setPathAlias('covers/opaque.avpk', 'covers/中文 封面.png')
   db.close()
+  initDatabaseAtPath(path.join(dir, 'data/library.db'))
+  try {
+    const film = videoNoteService.create({ videoId: video.videoId, body: '跨设备手记' })
+    const range = videoNoteService.create({ videoId: video.videoId, resourceId: video.fileId, startMs: 1105, endMs: 4950, tags: ['站台'] })
+    const trashed = videoNoteService.trash(videoNoteService.create({ videoId: video.videoId, title: '已移入回收站' }))
+    fs.writeFileSync(path.join(dir, 'note-ids.json'), JSON.stringify({
+      film: film.id, range: range.id, disc: video.fileId, trashed: trashed.id
+    }))
+  } finally { closeDatabase() }
   const worker = new Worker(path.resolve('out/main/backupSourceWorker.js'), {
     execArgv: [], workerData: { id: randomUUID(), userDataPath: dir, imagesDir: images, appVersion: JSON.parse(fs.readFileSync('package.json', 'utf8')).version }
   })

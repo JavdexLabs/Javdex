@@ -57,6 +57,7 @@ export const actressGalleryAssetSchema = z.object({
 export const videoSchema = z.object({
   original_censorship: z.enum(['censored', 'uncensored']).nullable().optional(),
   version_count: z.number().optional(),
+  note_count: z.number().int().nonnegative().optional(),
   default_edition: z.string().nullable().optional(),
   default_projection: z.string().nullable().optional(),
   default_quality: z.string().nullable().optional(),
@@ -98,7 +99,7 @@ export const videoSchema = z.object({
 
 export const videoCardSchema = videoSchema.pick({
   personal: true,
-  original_censorship: true, version_count: true, default_edition: true, default_projection: true,
+  original_censorship: true, note_count: true, version_count: true, default_edition: true, default_projection: true,
   default_quality: true, has_other_decensored: true, primary_resource_kind: true,
   id: true, code: true, title: true, cover_path: true, scraped_status: true,
   has_pending_scrape: true, resource_kinds: true, is_favorite: true, is_watch_later: true

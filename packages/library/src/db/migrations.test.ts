@@ -82,10 +82,10 @@ it('rolls back the entire V25 upgrade on a late batch failure and can retry', ()
     assert.equal(db.prepare("SELECT count(*) FROM pragma_table_info('video_external_stats') WHERE name='source_url'").pluck().get(), 0)
     db.exec('DROP TRIGGER fail_seed')
     migrateDatabase(db)
-    assert.equal(db.pragma('user_version', { simple: true }), 26)
+    assert.equal(db.pragma('user_version', { simple: true }), CURRENT_SCHEMA_VERSION)
     assert.equal(db.prepare('SELECT count(source_url) FROM video_external_stats').pluck().get(), 501)
     db.exec('ALTER TABLE video_external_stats DROP COLUMN source_url')
-    assert.throws(() => migrateDatabase(db), /incomplete schema 26/)
+    assert.throws(() => migrateDatabase(db), new RegExp(`incomplete schema ${CURRENT_SCHEMA_VERSION}`))
   } finally { db.close() }
 })
 
@@ -157,7 +157,8 @@ it('upgrades V23 through V24, preserving resource identities, locks, indexes and
     migrateDatabase(db)
     assert.equal(db.pragma('user_version', { simple: true }), CURRENT_SCHEMA_VERSION)
     assert.deepEqual(rows(), before)
-    assert.deepEqual(rules(), beforeRules)
+    assert.deepEqual(rules(), [...beforeRules, { type: 'trigger', name: 'video_note_detach_clip' },
+      { type: 'trigger', name: 'video_note_review_position' }])
     assert.deepEqual(db.pragma('foreign_key_check'), [])
     assert.equal(db.pragma('user_version', { simple: true }), CURRENT_SCHEMA_VERSION)
     db.exec("UPDATE video_resources SET projection='vr180' WHERE id=7")
@@ -1022,7 +1023,12 @@ describe('database schema', () => {
         DROP INDEX idx_playlists_system_kind;
         ALTER TABLE playlists DROP COLUMN system_kind;
         ALTER TABLE playlists DROP COLUMN remove_after_play;`)
-      db.exec(`DROP TRIGGER personal_single_library;
+      db.exec(`DROP TRIGGER video_note_review_position;
+        DROP TRIGGER video_note_detach_clip;
+        DROP TRIGGER video_note_detach_film;
+        DROP TABLE video_note_tag;
+        DROP TABLE video_notes;
+        DROP TRIGGER personal_single_library;
         DROP TRIGGER personal_forbid_code;
         DROP TRIGGER personal_no_transfer;
         DROP TRIGGER personal_cleanup_after_detach;

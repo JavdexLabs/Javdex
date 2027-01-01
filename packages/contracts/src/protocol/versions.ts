@@ -3,7 +3,7 @@
  * `generation` changes when an id is deleted and later reused; `revision`
  * increments on each semantic change of that generation.
  */
-export const VERSION_SCOPES = ['V', 'R', 'A', 'F', 'P', 'L', 'C', 'G', 'Q'] as const
+export const VERSION_SCOPES = ['V', 'R', 'A', 'F', 'P', 'L', 'C', 'G', 'Q', 'N'] as const
 export type VersionScope = (typeof VERSION_SCOPES)[number]
 
 export interface AggregateVersion {
@@ -21,6 +21,7 @@ export interface ExpectedVersions {
   C?: AggregateVersion
   G?: AggregateVersion
   Q?: AggregateVersion
+  N?: AggregateVersion
 }
 
 export const VERSION_SCOPE_MEANING: Record<VersionScope, string> = {
@@ -32,7 +33,8 @@ export const VERSION_SCOPE_MEANING: Record<VersionScope, string> = {
   L: 'One media-library row (name, archive, position)',
   C: 'One independently saved config record (library config or catalog settings snapshot)',
   G: 'One root-binding config; live file guard is checked separately',
-  Q: 'One pending record or atomic confirmation group'
+  Q: 'One pending record or atomic confirmation group',
+  N: 'One video note, including labels, favorite, binding and trash state'
 }
 
 export function expectedVideoVersion(video: {

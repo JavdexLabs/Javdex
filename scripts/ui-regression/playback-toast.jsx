@@ -1,4 +1,5 @@
 import React from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router-dom'
 import '../../apps/desktop/src/renderer/src/styles/global.css'
@@ -44,7 +45,7 @@ const [{ default: PlaybackPanel }, { ToastProvider }, { OverlayHistoryProvider }
 document.addEventListener('pointerdown', event => {
   if (event.target.closest('[data-playback-session]')) window.fixturePlaybackPointerDowns++
 })
-createRoot(document.getElementById('root')).render(<MemoryRouter><ToastProvider><OverlayHistoryProvider>
+createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><ToastProvider><OverlayHistoryProvider>
   <button id="fixture-background">Background control</button>
   <PlaybackPanel />
-</OverlayHistoryProvider></ToastProvider></MemoryRouter>)
+</OverlayHistoryProvider></ToastProvider></MemoryRouter></QueryClientProvider>)

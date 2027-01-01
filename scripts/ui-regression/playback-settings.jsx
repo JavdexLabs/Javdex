@@ -1,4 +1,5 @@
 import React from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router-dom'
 import '../../apps/desktop/src/renderer/src/styles/global.css'
@@ -103,6 +104,6 @@ const [{ default: PlaybackPanel }, { ToastProvider }, { OverlayHistoryProvider }
   import('../../apps/desktop/src/renderer/src/components/Toast'),
   import('../../apps/desktop/src/renderer/src/interaction/OverlayHistoryContext')
 ])
-createRoot(document.getElementById('root')).render(<MemoryRouter><ToastProvider><OverlayHistoryProvider>
+createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><ToastProvider><OverlayHistoryProvider>
   <PlaybackPanel />
-</OverlayHistoryProvider></ToastProvider></MemoryRouter>)
+</OverlayHistoryProvider></ToastProvider></MemoryRouter></QueryClientProvider>)

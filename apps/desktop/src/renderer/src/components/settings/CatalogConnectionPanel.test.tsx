@@ -517,7 +517,7 @@ it('shows built-in playback as the default and saves an external selection only 
     assert.equal(settings.playerPreference, 'builtin', 'selecting external is still a draft')
     assert.equal(patches.length, 0)
     assert.equal(recordingSwitch().props.disabled, true)
-    assert.equal(previewSwitch().props.disabled, true)
+    assert.equal(previewSwitch().props.disabled, false, 'notes use this setting even with a manual external player')
     assert.match(recordingSwitch().props.description, /外部播放器自行管理续播进度/)
     const saveButton = () => tree!.root.findAllByType('button').find(node => textOf(node) === '保存')!
     const pathInput = () => tree!.root.findByProps({ placeholder: '选择程序或输入绝对路径' })
@@ -710,5 +710,38 @@ it('saves remote-to-local mode without leaving a dirty draft or losing the serve
     router?.dispose()
     Object.defineProperty(globalThis, 'window', { configurable: true, value: previousWindow })
     Object.defineProperty(globalThis, 'document', { configurable: true, value: previousDocument })
+  }
+})
+
+it('clears the local note thumbnails independently of playback history and keeps their network switch accessible', async () => {
+  const previousWindow = globalThis.window
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    addEventListener() {}, removeEventListener() {}, api: {}
+  } })
+  const { api } = await import('../../api')
+  const { default: Panel } = await import('./PlayerSettingsPanel')
+  const { default: SettingsSwitchRow } = await import('../SettingsSwitchRow')
+  const previous = { playback: api.playback, thisComputer: api.thisComputer }
+  const commands: unknown[] = []
+  api.playback = { ...api.playback, notePreview: async command => { commands.push(command); return null } }
+  api.thisComputer = { ...api.thisComputer, get: async () => ({
+    mode: 'local', playerPreference: 'external', useSystemPlayer: false, playerPath: '/test'
+  } as ThisComputerSettings) }
+  const router = createMemoryRouter([{ path: '*', element: <SettingsLeaveGuard><Panel /></SettingsLeaveGuard> }])
+  let tree: TestRenderer.ReactTestRenderer | undefined
+  try {
+    await act(async () => { tree = TestRenderer.create(<RouterProvider router={router} />) })
+    const clear = tree!.root.findAllByType('button').find(node => node.props['aria-label'] === '清除笔记缩略图缓存')
+    assert.ok(clear)
+    await act(async () => { await clear.props.onClick() })
+    assert.deepEqual(commands, [{ action: 'clear' }])
+    const preview = tree!.root.findAllByType(SettingsSwitchRow).find(node => node.props.title === '网络视频进度条预览')!
+    assert.equal(preview.props.disabled, false)
+    assert.match(preview.props.description, /笔记/)
+  } finally {
+    act(() => tree?.unmount())
+    Object.assign(api, previous)
+    router.dispose()
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: previousWindow })
   }
 })

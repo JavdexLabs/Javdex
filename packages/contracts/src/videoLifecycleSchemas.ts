@@ -24,6 +24,7 @@ export const videoLifecycleImpactSchema = z.object({
   revision: z.string().min(1), videoId: id,
   sourceLibraryId: id.nullable(), targetLibraryId: id.nullable(),
   resourceIds: z.array(id), sourcePaths: z.array(z.string()), remainingLibraryIds: z.array(id),
+  noteCount: count.optional(),
   removesCanonicalVideo: z.boolean(), playlistCount: count, assetCount: count,
   libraries: z.array(videoLifecycleLibraryImpactSchema),
   resources: z.array(videoLifecycleResourceImpactSchema),

@@ -149,6 +149,7 @@ export function removeResourceLessMembershipPage(
       AND (${allowLastMembership ? '1' : '0'} OR EXISTS (SELECT 1 FROM library_video_memberships other
         WHERE other.video_id=m.video_id AND other.library_id<>m.library_id))
       AND NOT EXISTS (SELECT 1 FROM playlist_video p WHERE p.video_id=m.video_id)
+      AND NOT EXISTS (SELECT 1 FROM video_notes n WHERE n.video_id=m.video_id AND n.start_ms IS NULL AND n.deleted_at IS NULL)
       AND NOT EXISTS (SELECT 1 FROM video_resources r WHERE r.library_id=m.library_id AND r.video_id=m.video_id)`)
   const remove = database.prepare('DELETE FROM library_video_memberships WHERE library_id=? AND video_id=?')
   let count = 0
@@ -205,6 +206,7 @@ export function removeResourceLessMembershipsWithAudit(
         AND (${allowLastMembership ? '1' : '0'} OR EXISTS (SELECT 1 FROM library_video_memberships other
           WHERE other.video_id=membership.video_id AND other.library_id<>membership.library_id))
         AND NOT EXISTS (SELECT 1 FROM playlist_video playlist_item WHERE playlist_item.video_id=membership.video_id)
+        AND NOT EXISTS (SELECT 1 FROM video_notes n WHERE n.video_id=membership.video_id AND n.start_ms IS NULL AND n.deleted_at IS NULL)
         AND NOT EXISTS (SELECT 1 FROM video_resources resource
           WHERE resource.library_id=membership.library_id AND resource.video_id=membership.video_id)`)
       .run(scopedLibraryId)
@@ -216,6 +218,8 @@ export function removeResourceLessMembershipsWithAudit(
           AND (${allowLastMembership ? '1' : '0'} OR EXISTS (SELECT 1 FROM library_video_memberships other
             WHERE other.video_id=library_video_memberships.video_id
               AND other.library_id<>library_video_memberships.library_id))
+          AND NOT EXISTS (SELECT 1 FROM video_notes n WHERE n.video_id=library_video_memberships.video_id
+            AND n.start_ms IS NULL AND n.deleted_at IS NULL)
           AND NOT EXISTS (
             SELECT 1 FROM playlist_video playlist_item
              WHERE playlist_item.video_id = library_video_memberships.video_id

@@ -1,3 +1,4 @@
+import type { NoteRemovalPlan } from '@shared/videoNotes'
 import fs from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { notifyPersonalImports } from '@library/scan/personalFiles'
@@ -99,7 +100,8 @@ export interface VideoMaintenanceService {
     libraryId: number,
     videoId: number,
     resourceId: number,
-    lastResourceMode?: LastVideoResourceRemovalMode
+    lastResourceMode?: LastVideoResourceRemovalMode,
+    notePlan?: NoteRemovalPlan
   ): VideoResourceRemovalResult
   mergeVideos(input: VideoMergeInput): VideoMergeResult
   splitResource(libraryId: number, videoId: number, resourceId: number): VideoResourceSplitResult
@@ -451,7 +453,8 @@ export function createVideoMaintenanceService(
     libraryId: number,
     videoId: number,
     resourceId: number,
-    lastResourceMode?: LastVideoResourceRemovalMode
+    lastResourceMode?: LastVideoResourceRemovalMode,
+    notePlan?: NoteRemovalPlan
   ): VideoResourceRemovalResult => {
     requireActiveMediaLibrary(libraryId)
     if (!readVideoById(videoId)) throw new Error('影片不存在')
@@ -489,7 +492,7 @@ export function createVideoMaintenanceService(
         assertMediaLibraryRootDeletionTarget(filePath, root)
       }
       withStagedLocalFileDeletion(sourcePaths, assertDeletionAllowed, () => {
-        removeResourceRecord(libraryId, resourceId)
+        removeResourceRecord(libraryId, resourceId, { videoId, notePlan })
         if (resource.is_primary) {
           const candidate = selectPrimaryVideoResourceCandidate(
             resources.filter((item) => item.id !== resourceId),
@@ -784,9 +787,9 @@ export function createVideoMaintenanceService(
         return true
       })
     },
-    removeResource(libraryId, videoId, resourceId, lastResourceMode): VideoResourceRemovalResult {
+    removeResource(libraryId, videoId, resourceId, lastResourceMode, notePlan): VideoResourceRemovalResult {
       return withResourceMaintenance(() =>
-        removeResource(libraryId, videoId, resourceId, lastResourceMode)
+        removeResource(libraryId, videoId, resourceId, lastResourceMode, notePlan)
       )
     },
     mergeVideos(input): VideoMergeResult {

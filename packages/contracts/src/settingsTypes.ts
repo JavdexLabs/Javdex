@@ -89,6 +89,7 @@ export const DEFAULT_VIDEO_BADGES = {
   showVideoUnscrapedBadge: true,
   showVideoScrapeIssues: true,
   showVideoEditionBadges: true,
+  showVideoNoteCount: true,
   showVideoQualityBadge: true,
   showVideoVrBadge: true,
   showVideoVersionCount: false,

@@ -9,7 +9,7 @@ import { useToast } from './Toast'
 import { useDisplayMode } from './DisplayModeContext'
 import GridImage from './GridImage'
 import { useDismissOverlaysOnNavigate } from '../hooks/useDismissOverlaysOnNavigate'
-import { Camera, Ellipsis, Film, ListMinus, Pencil, Play } from 'lucide-react'
+import { Camera, Ellipsis, Film, ListMinus, NotebookPen, Pencil, Play } from 'lucide-react'
 import FloatingLayer from './FloatingLayer'
 import { PosterActionButton, PosterActions } from './PosterActions'
 import { prepareMediaTileAction } from './MediaTileActionButton'
@@ -104,9 +104,9 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
   const releaseDate = formatCardReleaseDate(video.release_date)
   const releaseDescription = releaseDate && `${video.personal ? '拍摄日期' : '发行日期'} ${releaseDate}`
   const identity = video.code || video.title || '影片 #' + video.id
-  const { status, edition, quality, vr, count, resource, summary } = videoCardBadges(video, videoBadges)
+  const { status, edition, quality, vr, count, resource, notes, summary } = videoCardBadges(video, videoBadges)
   const hasPlayback = Boolean(edition || quality || vr)
-  const hasExtras = Boolean(count || resource)
+  const hasExtras = Boolean(count || resource || notes)
   const [tallCover, setTallCover] = useState<string | null>(null)
   const [failedCover, setFailedCover] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -285,6 +285,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
             {hasExtras && (
               <span className={styles.group}>
                 <span className={`${styles.band} ${styles.extras}`}>
+                  {notes && <span><NotebookPen size={11} aria-hidden /> {notes}</span>}
                   {count && <span>{count} 版</span>}
                   {resource && <span>{resource}</span>}
                 </span>

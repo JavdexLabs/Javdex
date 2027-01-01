@@ -1843,3 +1843,96 @@ ALTER TABLE video_resources_new RENAME TO video_resources;
 ${VIDEO_RESOURCES_INDEXES_SQL}
 ${PLAYBACK_RESOURCE_RULES_SQL}
 `
+
+export const VIDEO_NOTES_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS video_notes (
+    generation INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT UNIQUE NOT NULL,
+    video_id INTEGER REFERENCES videos(id) ON DELETE SET NULL,
+    resource_id INTEGER REFERENCES video_resources(id) ON DELETE SET NULL,
+    original_title TEXT,
+    original_code TEXT,
+    original_version TEXT,
+    original_part INTEGER,
+    needs_review INTEGER NOT NULL DEFAULT 0 CHECK(needs_review IN (0,1)),
+    start_ms INTEGER CHECK(start_ms >= 0),
+    end_ms INTEGER CHECK(end_ms IS NULL OR (start_ms IS NOT NULL AND end_ms > start_ms)),
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    favorite INTEGER NOT NULL DEFAULT 0 CHECK(favorite IN (0,1)),
+    revision INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_video_notes_deleted ON video_notes(deleted_at, created_at DESC, generation DESC);
+CREATE INDEX IF NOT EXISTS idx_video_notes_video ON video_notes(video_id);
+CREATE INDEX IF NOT EXISTS idx_video_notes_resource ON video_notes(resource_id, start_ms);
+
+CREATE TABLE IF NOT EXISTS video_note_tag (
+    note_id TEXT NOT NULL REFERENCES video_notes(id) ON DELETE CASCADE,
+    tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE RESTRICT,
+    PRIMARY KEY (note_id, tag_id)
+);
+CREATE INDEX IF NOT EXISTS idx_video_note_tag_tag ON video_note_tag(tag_id, note_id);
+
+CREATE TRIGGER IF NOT EXISTS prune_unused_note_tag AFTER DELETE ON video_note_tag
+BEGIN
+  DELETE FROM tags WHERE id = OLD.tag_id
+    AND NOT EXISTS (SELECT 1 FROM video_tag WHERE tag_id = OLD.tag_id)
+    AND NOT EXISTS (SELECT 1 FROM video_note_tag WHERE tag_id = OLD.tag_id);
+END;
+`
+
+// Rank complete versions before any disc is removed, matching groupPlayback and playbackTitle.
+function originalNoteVersions(videoId: string) {
+  return `SELECT id, part_number,
+      COALESCE(NULLIF(trim(label), ''), '版本 ' || dense_rank() OVER (
+        PARTITION BY library_id ORDER BY preferred DESC, first_disc
+      )) AS display_label
+    FROM (
+      SELECT id, library_id, part_number, max(is_primary) OVER edition AS preferred,
+        first_value(id) OVER discs AS first_disc, first_value(version_label) OVER discs AS label
+      FROM video_resources WHERE video_id = ${videoId}
+      WINDOW edition AS (PARTITION BY library_id, coalesce(version_key, id)),
+             discs AS (edition ORDER BY coalesce(part_number, 1), id)
+    )`
+}
+
+// Preserve display context on every deletion path, including FK cascades and recovery transforms.
+// Snapshot media labels only, never source paths or URLs.
+export const VIDEO_NOTE_BINDINGS_SQL = `
+CREATE TRIGGER IF NOT EXISTS video_note_review_position
+AFTER UPDATE OF size_bytes, file_mtime_ms, kind, locator, duration_seconds ON video_resources
+BEGIN
+  UPDATE video_notes SET needs_review = 1, revision = revision + 1
+   WHERE resource_id = NEW.id AND (
+     OLD.kind <> NEW.kind OR (OLD.kind <> 'local' AND OLD.locator <> NEW.locator)
+     OR (OLD.kind = 'local' AND (
+       (OLD.size_bytes IS NOT NULL AND OLD.size_bytes <> NEW.size_bytes)
+       OR (OLD.file_mtime_ms IS NOT NULL AND OLD.file_mtime_ms <> NEW.file_mtime_ms)))
+     OR (NEW.duration_seconds > 0 AND OLD.duration_seconds IS NOT NEW.duration_seconds
+       AND (start_ms >= NEW.duration_seconds * 1000 OR end_ms > NEW.duration_seconds * 1000))
+   );
+END;
+CREATE TRIGGER IF NOT EXISTS video_note_detach_film BEFORE DELETE ON videos
+WHEN EXISTS (SELECT 1 FROM video_notes WHERE video_id = OLD.id)
+BEGIN
+  UPDATE video_notes SET original_version = versions.display_label, original_part = versions.part_number,
+    resource_id = NULL
+  FROM (${originalNoteVersions('OLD.id')}) AS versions
+  WHERE video_notes.resource_id = versions.id;
+  UPDATE video_notes SET video_id = NULL, original_title = OLD.title, original_code = OLD.code,
+    revision = revision + 1 WHERE video_id = OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS video_note_detach_clip BEFORE DELETE ON video_resources
+BEGIN
+  UPDATE video_notes SET original_version = (
+      SELECT display_label FROM (${originalNoteVersions('OLD.video_id')}) WHERE id = OLD.id
+    ), original_part = OLD.part_number,
+    original_title = COALESCE((SELECT title FROM videos WHERE id = OLD.video_id), original_title),
+    original_code = COALESCE((SELECT code FROM videos WHERE id = OLD.video_id), original_code),
+    video_id = NULL, resource_id = NULL, revision = revision + 1
+    WHERE resource_id = OLD.id;
+END;
+`

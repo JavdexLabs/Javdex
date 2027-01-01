@@ -1,3 +1,6 @@
+import { DIRECT_ID_BATCH_MAX } from '@shared/protocol/limits'
+import { videoNoteVersionSchema } from '@shared/videoNotes'
+import { noteIpcSchemas } from './videoNoteHandlers'
 import { playbackPlanSchema } from '@shared/playbackVersions'
 import { APPEARANCE_MODES, CLASSIC_THEMES, GLASS_TONES } from '@shared/desktop/appearance'
 import { backupRequestSchema, desktopBackupFileSchema } from '@shared/protocol/backup'
@@ -262,6 +265,7 @@ const settingsPatch = z
     showVideoUnscrapedBadge: z.boolean().optional(),
     showVideoScrapeIssues: z.boolean().optional(),
     showVideoEditionBadges: z.boolean().optional(),
+    showVideoNoteCount: z.boolean().optional(),
     showVideoQualityBadge: z.boolean().optional(),
     showVideoVrBadge: z.boolean().optional(),
     showVideoVersionCount: z.boolean().optional(),
@@ -456,6 +460,7 @@ const classificationPageQuery = z.object({
 }).strict()
 
 export const videoIpcSchemas = {
+  ...noteIpcSchemas,
   [IPC.VIDEO_LIST]: z.tuple([catalogScope, videoQueryIpcSchema.optional()]),
   [IPC.VIDEO_GET]: z.tuple([catalogScope, positiveSafeInteger]),
   [IPC.VIDEO_UPDATE]: z.tuple([id, object]),
@@ -486,7 +491,8 @@ export const videoIpcSchemas = {
     id,
     id,
     id,
-    z.literal('retain-video').optional()
+    z.literal('retain-video').optional(),
+    z.strictObject({ token: z.string().length(64), action: z.enum(['keep', 'trash', 'export']) }).optional()
   ]),
   [IPC.VIDEO_REMOVE_FROM_LIBRARY_PREVIEW]: z.tuple([id, id]),
   [IPC.VIDEO_REMOVE_FROM_LIBRARY]: z.tuple([
@@ -509,6 +515,7 @@ export const videoIpcSchemas = {
   [IPC.VIDEO_DELETE_GLOBAL]: z.tuple([
     z.object({
       ...lifecycleCommit,
+      noteAction: z.enum(['keep', 'trash', 'export']).optional(),
       videoId: id
     }).strict()
   ]),
@@ -1068,6 +1075,15 @@ export const appIpcSchemas = {
     z.object({ id: z.string().uuid(), action: z.enum(['play', 'pause', 'read', 'previous', 'next', 'pin', 'close', 'discard']) }).strict()
   ])]),
   [IPC.PLAYBACK_CONTROL]: z.tuple([playbackSessionIdSchema, playbackControlSchema]),
+  [IPC.PLAYBACK_NOTE_PREVIEW]: z.tuple([z.discriminatedUnion('action', [
+    z.strictObject({ action: z.literal('read'), requestId: z.uuid(), catalogId: z.string().min(1), ref: videoNoteVersionSchema, regenerate: z.boolean().optional() }),
+    z.strictObject({ action: z.literal('cancel'), requestId: z.uuid() }),
+    z.strictObject({ action: z.literal('clear') })
+  ])]),
+  [IPC.PLAYBACK_NOTES]: z.tuple([z.strictObject({
+    mode: z.enum(['jump', 'once', 'loop', 'queue']), catalogId: z.string().min(1),
+    notes: z.array(videoNoteVersionSchema).min(1).max(DIRECT_ID_BATCH_MAX)
+  }).refine(command => command.mode === 'queue' || command.notes.length === 1)]),
   [IPC.PLAYBACK_SEEK_PREVIEW]: z.tuple([playbackSessionIdSchema, z.number().finite().nonnegative().max(1e8).nullable(), z.boolean()]),
   [IPC.PLAYBACK_VIEWPORT]: z.tuple([playbackViewportSchema]),
   [IPC.PLAYBACK_SUBTITLE]: z.tuple([playbackSessionIdSchema]),

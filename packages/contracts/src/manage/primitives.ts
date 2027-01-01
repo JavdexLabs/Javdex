@@ -46,7 +46,8 @@ export const expectedVersionsSchema = z
     L: aggregateVersionSchema.optional(),
     C: aggregateVersionSchema.optional(),
     G: aggregateVersionSchema.optional(),
-    Q: aggregateVersionSchema.optional()
+    Q: aggregateVersionSchema.optional(),
+    N: aggregateVersionSchema.optional()
   })
   .strict()
 

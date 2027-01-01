@@ -1,3 +1,5 @@
+import { registerNoteHandlers } from './videoNoteHandlers'
+import { exportBeforeDeletion, noteFileDialogs } from './videoNoteFiles'
 import { IPC } from '@shared/ipc-channels'
 import type { VideoIpcContract } from '@shared/videoIpcContract'
 import type { CatalogBackend } from '../application/catalogBackend'
@@ -18,8 +20,10 @@ export interface VideoHandlerDesktopPorts {
 export function registerVideoHandlers(
   backend: CatalogBackend,
   desktop: VideoHandlerDesktopPorts | undefined = undefined,
-  adapter: typeof commandAdapter = commandAdapter
+  adapter: typeof commandAdapter = commandAdapter,
+  dialogs = noteFileDialogs
 ): void {
+  registerNoteHandlers(backend, adapter, dialogs)
   adapter.register(IPC.VIDEO_LIST, (scope, query) =>
     backend.queries.listVideos({ scope, query })
   )
@@ -167,11 +171,14 @@ export function registerVideoHandlers(
   )
   adapter.register(
     IPC.VIDEO_RESOURCE_REMOVE,
-    async (libraryId, videoId, resourceId, lastResourceMode) =>
-      backend.videos.removeResource(
-        { libraryId, videoId, resourceId, lastResourceMode },
+    async (libraryId, videoId, resourceId, lastResourceMode, plan) => {
+      if (plan?.action === 'export') await exportBeforeDeletion(backend, dialogs, [{ videoId, resourceId }])
+      return backend.videos.removeResource(
+        { libraryId, videoId, resourceId, lastResourceMode,
+          notePlan: plan && { token: plan.token, action: plan.action === 'export' ? 'trash' : plan.action } },
         await ipcVideoMutation(backend, videoId)
       )
+    }
   )
   adapter.register(IPC.VIDEO_REMOVE_FROM_LIBRARY_PREVIEW, (libraryId, videoId) =>
     backend.videos.previewRemoveFromLibrary({ libraryId, videoId })
@@ -194,9 +201,12 @@ export function registerVideoHandlers(
   adapter.register(IPC.VIDEO_DELETE_GLOBAL_PREVIEW, (videoId) =>
     backend.videos.previewDeleteGlobal({ videoId })
   )
-  adapter.register(IPC.VIDEO_DELETE_GLOBAL, (input) =>
-    backend.videos.deleteGlobal(input, ipcMutation(input.operationId))
-  )
+  adapter.register(IPC.VIDEO_DELETE_GLOBAL, async input => {
+    if (input.noteAction === 'export') await exportBeforeDeletion(backend, dialogs, [{ videoId: input.videoId }])
+    return backend.videos.deleteGlobal({
+      ...input, noteAction: input.noteAction === 'export' ? 'trash' : input.noteAction
+    }, ipcMutation(input.operationId))
+  })
   adapter.register(IPC.VIDEO_MERGE, async (input) =>
     backend.videos.merge(input, await ipcVideoMutation(backend, input.retainedVideoId))
   )

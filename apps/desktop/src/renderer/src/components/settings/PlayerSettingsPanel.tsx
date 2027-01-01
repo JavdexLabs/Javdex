@@ -6,6 +6,7 @@ import { useLocation } from 'react-router-dom'
 import { FolderOpen, Info } from 'lucide-react'
 import { api } from '../../api'
 import Button from '../Button'
+import { useToast } from '../Toast'
 import SettingsSwitchRow from '../SettingsSwitchRow'
 import Modal from '../Modal'
 import { UI_ICON_SM } from '../iconDefaults'
@@ -43,6 +44,7 @@ export default function PlayerSettingsPanel(): JSX.Element {
   const useSystemPlayer = playerForm.draft.useSystemPlayer && !remoteCatalog
   const manualExternal = externalPlayer && !useSystemPlayer
   const missingPlayerPath = externalPlayer && !playerForm.draft.playerPath.trim() && !useSystemPlayer
+  const toast = useToast()
   const [clearProgress, setClearProgress] = useState(false)
   const [savingPlayer, setSavingPlayer] = useState(false)
   const [pickingPlayer, setPickingPlayer] = useState(false)
@@ -209,9 +211,21 @@ export default function PlayerSettingsPanel(): JSX.Element {
           </div>
           <div className={styles.playerResumeRow}>
             <SettingsSwitchRow title="网络视频进度条预览"
-              description="展开或全屏时，停留在进度条上可预览远程资料库、STRM 和视频直链的画面。会额外消耗流量。"
-              checked={playerForm.draft.networkSeekPreview} disabled={manualExternal || savingPlayer || !savedSettings}
+              description="允许为远程资料库、STRM 和视频直链读取进度条预览及笔记起点缩略图，会额外消耗流量。"
+              checked={playerForm.draft.networkSeekPreview} disabled={savingPlayer || !savedSettings}
               onChange={networkSeekPreview => playerForm.setDraft(current => ({ ...current, networkSeekPreview }))} />
+          </div>
+          <div className={styles.playerMaintenanceRow}>
+            <div className={styles.playerMaintenanceCopy}>
+              <span className={styles.playerRowTitle}>笔记缩略图</span>
+              <p className={styles.playerNote}>起点画面仅缓存在此电脑的内存中，退出应用后自动清除。</p>
+            </div>
+            <Button size="sm" className={styles.playerClearButton} aria-label="清除笔记缩略图缓存" onClick={async () => {
+              try {
+                await api.playback.notePreview({ action: 'clear' })
+                toast.show('已清除笔记缩略图缓存', 'success')
+              } catch (error) { toast.show((error as Error).message, 'error') }
+            }}>清除缓存</Button>
           </div>
           <div className={styles.playerMaintenanceRow}>
             <div className={styles.playerMaintenanceCopy}>

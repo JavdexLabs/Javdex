@@ -28,7 +28,7 @@ function eligible(state: PlaybackSnapshot | null): state is PlaybackSnapshot & {
     && (state.source === 'local' || state.networkSeekPreview === true && !state.seeking)
 }
 
-function validSource(source: PlaybackSource): boolean {
+export function validPreviewSource(source: PlaybackSource): boolean {
   if (isVrProjection(source.projection)) return false
   if (source.mode === 'local') return path.isAbsolute(source.locator)
   if (source.mode === 'remote') return isCoverPlaybackHandle(source.locator)
@@ -95,7 +95,7 @@ export function createSeekPreview(
       const signal = network ? AbortSignal.any([task.signal, AbortSignal.timeout(4000)]) : task.signal
       if (!current.decoder) {
         const source = session.currentSource(sessionId)
-        if (source.mode !== state.source || !validSource(source)) {
+        if (source.mode !== state.source || !validPreviewSource(source)) {
           current.nextRead = Infinity
           return null
         }

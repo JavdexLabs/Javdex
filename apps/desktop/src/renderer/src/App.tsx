@@ -1,3 +1,4 @@
+import { NotesShell } from './notes/NotesPage'
 import { useDesktopSession } from './desktop/DesktopSessionContext'
 import { lazy, Suspense, useEffect } from 'react'
 import { Routes, Route, Navigate, useParams } from 'react-router-dom'
@@ -81,6 +82,12 @@ function AppContent(): JSX.Element {
                     <Route path={ROUTE_PATH.home} element={<HomeShell />}>
                       <Route index element={null} />
                       <Route path={ROUTE_SEGMENT.homeVideo} element={<DetailPage />}>
+                        <Route path={ROUTE_SEGMENT.detailActress} element={<ActressDetailPage fromVideo />} />
+                      </Route>
+                    </Route>
+                    <Route path={ROUTE_PATH.notes} element={<NotesShell />}>
+                      <Route index element={null} />
+                      <Route path={ROUTE_SEGMENT.notesVideo} element={<DetailPage />}>
                         <Route path={ROUTE_SEGMENT.detailActress} element={<ActressDetailPage fromVideo />} />
                       </Route>
                     </Route>

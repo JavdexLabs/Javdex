@@ -1,3 +1,4 @@
+import { parseNoteVideoPath } from './noteRoutes'
 import { LIST_PARAM } from './listQueryParams'
 import { matchPath } from 'react-router-dom'
 import { ROUTE_PATH } from './routePaths'
@@ -24,12 +25,16 @@ const LIBRARY_SEARCH_KEYS = [
     LIST_PARAM.censorship,
     LIST_PARAM.edition,
     LIST_PARAM.playback,
-    LIST_PARAM.pending
+    LIST_PARAM.pending,
+    LIST_PARAM.notes
 ] as const
 
 const SEARCH_KEYS_BY_ROOT: Record<string, readonly string[]> = {
   '/': [],
-  '/search': [LIST_PARAM.q, GLOBAL_SEARCH_LIBRARY_PARAM],
+  '/notes': [LIST_PARAM.q, LIST_PARAM.noteKind, LIST_PARAM.noteOffset, LIST_PARAM.noteFavorite, LIST_PARAM.tags,
+    LIST_PARAM.noteLibraries, LIST_PARAM.status, LIST_PARAM.sort, LIST_PARAM.noteView, LIST_PARAM.noteVideo,
+    LIST_PARAM.noteFrom, LIST_PARAM.noteUntil, LIST_PARAM.noteText, LIST_PARAM.noteSection],
+  '/search': [LIST_PARAM.q, GLOBAL_SEARCH_LIBRARY_PARAM, LIST_PARAM.searchCategory, LIST_PARAM.noteOffset],
   '/actresses': [
     LIST_PARAM.q,
     LIST_PARAM.gender,
@@ -56,6 +61,7 @@ export function primaryListRoot(pathname: string): string | null {
     return ROUTE_PATH.tasks
   }
   if (pathname === ROUTE_PATH.home || parseHomeVideoPath(pathname)) return ROUTE_PATH.home
+  if (pathname === ROUTE_PATH.notes || parseNoteVideoPath(pathname)) return ROUTE_PATH.notes
   if (pathname === ROUTE_PATH.search || parseSearchVideoPath(pathname)) return ROUTE_PATH.search
   const mediaLibrary = parseMediaLibraryRoute(pathname)
   if (mediaLibrary) return mediaLibraryPath(mediaLibrary.libraryId)

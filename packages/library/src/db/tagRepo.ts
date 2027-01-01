@@ -16,6 +16,11 @@ export function ensureTag(name: string): number {
 
 export type { TagListItem }
 
+// Keep pre-existing unused vocabulary, but never suggest a note-only word on the film surface.
+const filmWord = (table: 'tags' | 't') => `(NOT EXISTS (
+    SELECT 1 FROM video_note_tag nt WHERE nt.tag_id = ${table}.id
+  ) OR EXISTS (SELECT 1 FROM video_tag vt WHERE vt.tag_id = ${table}.id))`
+
 /** Visible-library membership counts; shared members must not multiply relationships. */
 function tagVisibleCountCte(manualOnly: boolean): string {
   return `WITH members AS MATERIALIZED (
@@ -41,7 +46,7 @@ function queryTags(manualOnly: boolean): TagListItem[] {
      ${manualOnly ? `WHERE t.id IN (
        SELECT manual_link.tag_id FROM video_tag manual_link
        WHERE manual_link.origin = 'manual'
-     )` : ''}
+     )` : 'WHERE ' + filmWord('t')}
      ORDER BY video_count DESC, t.name`
   ).all() as TagListItem[]
 }
@@ -114,6 +119,7 @@ export function listTagFilterOptions(query: TagOptionsQuery, connection?: Databa
     )`
     const conditions: string[] = []
     if (search) conditions.push('tag_name_contains_folded(name, ?)')
+    if (!scope.length) conditions.push(filmWord('tags'))
     // Only the library picker excludes unused tags. Check existence before LIMIT,
     // then count just the bounded page using the same membership predicate.
     if (scope.length) conditions.push(`EXISTS (
@@ -138,23 +144,29 @@ export function listTagFilterOptions(query: TagOptionsQuery, connection?: Databa
   })()
 }
 
-/** Drop tag row when it has no video associations left (e.g. last manual link removed). */
+// Recoverable notes keep their labels even when the last film association is removed.
+const unusedTag = `NOT EXISTS (SELECT 1 FROM video_tag WHERE video_tag.tag_id = tags.id)
+  AND NOT EXISTS (SELECT 1 FROM video_note_tag WHERE video_note_tag.tag_id = tags.id)`
+
 export function pruneTagIfUnused(tagId: number): void {
-  const db = getDb()
-  const row = db
-    .prepare('SELECT COUNT(*) AS n FROM video_tag WHERE tag_id = ?')
-    .get(tagId) as { n: number }
-  if (row.n === 0) {
-    db.prepare('DELETE FROM tags WHERE id = ?').run(tagId)
-  }
+  getDb().prepare(`DELETE FROM tags WHERE id = ? AND ${unusedTag}`).run(tagId)
 }
 
-/** Remove every tag that is no longer linked to any video. */
 export function pruneUnusedTags(): number {
-  return getDb()
-    .prepare(
-      `DELETE FROM tags
-       WHERE NOT EXISTS (SELECT 1 FROM video_tag WHERE video_tag.tag_id = tags.id)`
-    )
-    .run().changes
+  return getDb().prepare(`DELETE FROM tags WHERE ${unusedTag}`).run().changes
+}
+
+export function listNoteTagOptions(query: Omit<TagOptionsQuery, 'libraryId'>, db = getDb()) {
+  const { limit, offset, search } = normalizeTagOptionsQuery(query)
+  const rows = db.prepare<unknown[], { id: number; name: string; videoCount: number; noteCount: number }>(
+    `SELECT t.id, t.name,
+       (SELECT count(*) FROM video_tag vt WHERE vt.tag_id = t.id AND EXISTS (
+          SELECT 1 FROM library_video_memberships m JOIN media_libraries l ON l.id = m.library_id
+          WHERE m.video_id = vt.video_id AND m.is_hidden = 0 AND l.status = 'active')) AS videoCount,
+       (SELECT count(*) FROM video_note_tag nt JOIN video_notes n ON n.id = nt.note_id
+          WHERE nt.tag_id = t.id AND n.deleted_at IS NULL) AS noteCount
+     FROM tags t ${search ? 'WHERE tag_name_contains_folded(t.name, ?)' : ''}
+     ORDER BY t.name, t.id LIMIT ? OFFSET ?`
+  ).all(...(search ? [search] : []), limit + 1, offset)
+  return { items: rows.slice(0, limit), hasMore: rows.length > limit }
 }

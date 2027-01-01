@@ -117,10 +117,12 @@ export async function startPlaybackRemoteServer(directory: string, serverEntry: 
       assert.ok(Date.now() < deadline, `Node host startup timed out: ${output}`)
       await delay(100)
     }
-    const issued = JSON.parse(execFileSync(process.execPath, [serverEntry, 'token', '--config', configFile], {
-      cwd: process.cwd(), env, encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'pipe']
-    }))
-    const grant = pairing.issue(issued)
-    return { origin: gatewayConfig.origin, oneTimeToken: grant.code, certificateSha256, stop }
+    function issuePairingCode() {
+      const issued = JSON.parse(execFileSync(process.execPath, [serverEntry, 'token', '--config', configFile], {
+        cwd: process.cwd(), env, encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'pipe']
+      }))
+      return pairing.issue(issued).code
+    }
+    return { origin: gatewayConfig.origin, oneTimeToken: issuePairingCode(), issuePairingCode, certificateSha256, stop }
   } catch (error) { await stop().catch(() => {}); throw error }
 }

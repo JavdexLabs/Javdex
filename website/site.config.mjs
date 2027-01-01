@@ -29,6 +29,7 @@ export const sections = [
       'guides/actresses-and-facets',
       'guides/playlists-and-ai-curation',
       'guides/playback',
+      'guides/video-notes',
       'guides/ai-subtitles-and-models',
       'guides/lan-web-access',
       'guides/privacy-and-storage',

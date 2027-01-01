@@ -1,3 +1,5 @@
+import { listNoteTagOptions } from '@library/db/tagRepo'
+import { readVideoNotes } from '@library/catalog/videoNoteService'
 import { createScopedVideoCatalogRepo } from '@library/db/scopedVideoCatalogRepo'
 import { createHomeDiscoveryRepo } from '@library/db/homeDiscoveryRepo'
 import { WebCatalogQueryReader } from '../web/catalogQueryReader'
@@ -43,6 +45,14 @@ port.on('message', (message: CatalogReadCommand | {type:'close'}) => {
   }
   try {
     if (!message.query) throw new Error('Missing catalog query')
+    if (message.operation === 'note-tags') {
+      port.postMessage({ type: 'result', id: message.id, result: listNoteTagOptions(message.query, connection) })
+      return
+    }
+    if (message.operation === 'video-notes') {
+      port.postMessage({ type: 'result', id: message.id, result: readVideoNotes(connection, message.query) })
+      return
+    }
     if (message.operation === 'scoped-video-list') {
       const [scope,query]=videoIpcSchemas[IPC.VIDEO_LIST].parse([message.scope,message.query])
       port.postMessage({type:'result',id:message.id,result:catalog.list(scope,query)})

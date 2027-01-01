@@ -28,12 +28,16 @@ export type VideoCardProjectionRow = ProjectionRow<VideoCard>
 
 // Unscoped cards open the most recently added visible membership, just like
 // scopeSql('all'). A version key only identifies a group inside that membership.
-export function cardPlaybackSelect(videoAlias: string, libraryId = `(
+function preferredLibrary(videoAlias: string): string {
+  return `(
   SELECT m.library_id FROM library_video_memberships m
   JOIN media_libraries l ON l.id = m.library_id
   WHERE m.video_id = ${videoAlias}.id AND m.is_hidden = 0 AND l.status = 'active'
   ORDER BY m.added_at DESC, m.library_id ASC LIMIT 1
-)`): string {
+)`
+}
+
+export function cardPlaybackSelect(videoAlias: string, libraryId = preferredLibrary(videoAlias)): string {
   return `(SELECT json_object(
       'version_count', COUNT(*),
       'default_edition', MAX(edition),
@@ -99,6 +103,9 @@ export function videoListSelectExtras(videoAlias = 'v'): string {
 function cardSourceSelect(videoAlias: string): string {
   return `${personalVideoSql(videoAlias)} AS is_personal,
     ${cardPlaybackSelect(videoAlias)},
+    (SELECT COUNT(*) FROM video_notes n LEFT JOIN video_resources r ON n.resource_id = r.id
+      WHERE n.video_id = ${videoAlias}.id AND n.deleted_at IS NULL
+        AND (n.start_ms IS NULL OR r.library_id = ${preferredLibrary(videoAlias)})) AS note_count,
     (SELECT group_concat(resource_kind, ',')
      FROM (
        SELECT vr.kind AS resource_kind,

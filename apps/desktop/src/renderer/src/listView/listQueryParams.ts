@@ -26,6 +26,18 @@ export const LIST_PARAM = {
   gender: 'gender',
   resources: 'resources',
   pending: 'pending',
+  notes: 'notes',
+  searchCategory: 'category',
+  noteOffset: 'noteOffset',
+  noteKind: 'kind',
+  noteSection: 'section',
+  noteFavorite: 'favorite',
+  noteLibraries: 'libraries',
+  noteView: 'view',
+  noteVideo: 'film',
+  noteFrom: 'from',
+  noteUntil: 'until',
+  noteText: 'text',
   censorship: 'censorship',
   edition: 'edition',
   playback: 'playback',
@@ -271,10 +283,12 @@ export function libraryVideoQueryFromSearchParams(
   const codePrefix = (params.get(LIST_PARAM.prefix) ?? '').trim().toUpperCase()
   const q = (params.get(LIST_PARAM.q) ?? '').trim()
   const resourceKinds = parseVideoResourceFilters(params.get(LIST_PARAM.resources))
+  const notes = params.get(LIST_PARAM.notes)
 
   return {
     ...libraryPlaybackFromParams(params),
     search: q || undefined,
+    ...(notes === 'yes' || notes === 'no' ? { hasNotes: notes === 'yes' } : {}),
     scrapedStatus: parseScrapedStatus(params.get(LIST_PARAM.status)),
     pendingScrape: parseVideoPendingScrape(params.get(LIST_PARAM.pending)),
     year: parseYear(params.get(LIST_PARAM.year)),
@@ -304,6 +318,7 @@ export function libraryQueryHash(
     edition: q.edition,
     playback: q.playback,
     pending: q.pendingScrape ?? 'all',
+    ...(q.hasNotes === undefined ? {} : { notes: String(q.hasNotes) }),
     year: q.year === 'all' ? 'all' : q.year,
     sort: q.sortBy ?? '',
     dir: q.sortDir ?? '',

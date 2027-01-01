@@ -1,0 +1,131 @@
+import NotePager, { notePageSize as limit } from './NotePager'
+import ImportNotes from './ImportNotes'
+import { SegmentedControl, SegmentedOption } from '../components/SegmentedControl'
+import { useNoteSelection } from './NoteSelection'
+import { useQuery } from '@tanstack/react-query'
+import { mediaLibraryKeys } from '../query/queryKeys'
+import { api } from '../api'
+import FilterTrigger from '../components/FilterTrigger'
+import NoteFilterDialog from './NoteFilterDialog'
+import { LayoutGrid, List } from 'lucide-react'
+import AppliedFilterBar from '../components/AppliedFilterBar'
+import { SegmentedActions, SegmentedAction } from '../components/SegmentedActions'
+import SelectControl from '../components/SelectControl'
+import { filters, noteFilters, noteSorts, preferenceParams } from './noteFilters'
+import { useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import type { VideoNote } from '@shared/videoNotes'
+import ListDetailShell from '../components/ListDetailShell'
+import ListPage from '../components/ListPage'
+import PageHeader from '../components/PageHeader'
+import ListToolbar from '../components/ListToolbar'
+import Button from '../components/Button'
+import { useDesktopSession } from '../desktop/DesktopSessionContext'
+import { useListSurfaceRefetch } from '../hooks/useListSurfaceRefetch'
+import { useScrollContainerMemory } from '../hooks/useScrollContainerMemory'
+import { ROUTE_MATCH, ROUTE_PATH } from '../listView/routePaths'
+import { LIST_PARAM, patchSearchParams } from '../listView/listQueryParams'
+import { navigateToVideoDetail } from '../listView/listNavigation'
+import { useNotePage } from './noteQueries'
+import NoteList from './NoteList'
+import styles from './NotesPage.module.css'
+
+export function NotesShell() {
+  const { session, catalogReadsEnabled } = useDesktopSession()
+  if (!session.catalogId || !catalogReadsEnabled) return null
+  return <ListDetailShell detailMatchPath={ROUTE_MATCH.notesVideoOpen} detailMatchEnd={false}
+    list={<NotesPage key={session.catalogId} catalogId={session.catalogId} />} />
+}
+
+export default function NotesPage({ catalogId }: { catalogId: string }) {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const [url, setParams] = useSearchParams()
+  const key = 'video-note-preferences:' + catalogId
+  const [initial, setInitial] = useState(() => {
+    if (location.search) return ''
+    try { return preferenceParams(new URLSearchParams(localStorage.getItem(key) ?? '')) }
+    catch { return '' }
+  })
+  const params = initial ? new URLSearchParams(initial) : url
+  const preferred = preferenceParams(params)
+  useEffect(() => {
+    if (initial) { setParams(initial, { replace: true }); setInitial('') }
+    try { localStorage.setItem(key, preferred) } catch { /* Library access is independent of local storage. */ }
+  }, [initial, key, preferred, setParams])
+
+  function setFilter(field: string, next: string | null) {
+    setParams(prev => patchSearchParams(prev, {
+      [field]: next, ...(field === LIST_PARAM.noteView ? {} : { [LIST_PARAM.noteOffset]: null })
+    }), { replace: true })
+  }
+  function reset() {
+    setParams(prev => patchSearchParams(prev,
+      Object.fromEntries([...filters, LIST_PARAM.noteOffset].map(field => [field, null]))), { replace: true })
+  }
+  const search = params.get(LIST_PARAM.q) ?? ''
+  const [draft, setDraft] = useState<{ key: string; text: string }>()
+  const value = draft?.key === location.key ? draft.text : search
+  const offset = Math.max(0, Math.trunc(Number(params.get(LIST_PARAM.noteOffset))) || 0)
+  const [filterOpen, setFilterOpen] = useState(false)
+  const filterButton = useRef<HTMLButtonElement>(null)
+  const libraries = useQuery({ queryKey: mediaLibraryKeys.activeList(), queryFn: () => api.mediaLibraries.list() })
+  const { query: criteria, grid, chips } = noteFilters(params, setFilter, libraries.data)
+  const section = params.get(LIST_PARAM.noteSection)
+  criteria.section = section === 'trash' || section === 'detached' ? section : 'active'
+  const selection = useNoteSelection(catalogId, JSON.stringify([catalogId, search, criteria]), offset, criteria.section === 'detached')
+  const query = useNotePage(catalogId, { ...criteria, search, offset, limit })
+  const total = query.data?.total ?? 0
+  const { ref } = useScrollContainerMemory('notes:' + catalogId + ':' + JSON.stringify([search, criteria, grid, offset]))
+  const detail = location.pathname !== ROUTE_PATH.notes
+  useListSurfaceRefetch(detail, () => { void query.refetch() })
+
+  useEffect(() => {
+    if (detail || value.trim() === search) return
+    const timer = setTimeout(() => setParams(prev => patchSearchParams(prev,
+      { [LIST_PARAM.q]: value.trim() || null, [LIST_PARAM.noteOffset]: null }), { replace: true }), 250)
+    return () => clearTimeout(timer)
+  }, [detail, search, value, setParams])
+
+  function move(next: number) {
+    setParams(prev => patchSearchParams(prev, { [LIST_PARAM.noteOffset]: next > 0 ? String(next) : null }), { replace: true })
+  }
+  function openFilm(note: VideoNote) {
+    if (note.videoId) navigateToVideoDetail(navigate, location, note.videoId, { libraryId: note.libraryId ?? undefined })
+  }
+  return <ListPage>
+    <PageHeader role="group" aria-label="笔记工具栏">
+      <ListToolbar actions={<ImportNotes catalogId={catalogId} />} selection={selection.toolbar} filter={<FilterTrigger ref={filterButton} open={filterOpen} active={!!chips.length}
+        onClick={() => setFilterOpen(true)} />} controls={<>
+        <SelectControl className={styles.sort} aria-label="笔记排序" value={criteria.sort ?? 'created'} onChange={e => setFilter(LIST_PARAM.sort, e.target.value)}>
+          {Object.entries(noteSorts).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </SelectControl>
+        <SegmentedActions aria-label="笔记视图">
+          <SegmentedAction aria-label="紧凑列表" title="紧凑列表" aria-pressed={!grid} onClick={() => setFilter(LIST_PARAM.noteView, null)}><List size={15} /></SegmentedAction>
+          <SegmentedAction aria-label="缩略图网格" title="缩略图网格" aria-pressed={grid} onClick={() => setFilter(LIST_PARAM.noteView, 'grid')}><LayoutGrid size={15} /></SegmentedAction>
+        </SegmentedActions>
+      </>} search={{ ariaLabel: '搜索笔记', placeholder: '搜索标题、正文、片名或番号…', value,
+        onChange: text => setDraft({ key: location.key, text }) }} resultCount={`${total} 条笔记`} />
+      <div className={styles.sections}>
+        <SegmentedControl aria-label="笔记分类" variant="subtle">
+          {([['active', '全部笔记'], ['detached', '失去关联'], ['trash', '回收站']] as const).map(([key, label]) =>
+            <SegmentedOption key={key} selected={criteria.section === key}
+              onClick={() => setFilter(LIST_PARAM.noteSection, key === 'active' ? null : key)}>{label}</SegmentedOption>)}
+        </SegmentedControl>
+        {section === 'trash' && <span>保留 30 天，所有可信设备共享</span>}
+      </div>
+      <AppliedFilterBar items={chips} onClear={reset} />
+    </PageHeader>
+    {selection.modal}
+    {filterOpen && <NoteFilterDialog params={params} setFilter={setFilter} anchorRef={filterButton}
+      close={() => setFilterOpen(false)} reset={reset} total={query.data?.total} libraries={libraries.data ?? []} />}
+    <div ref={ref} className={styles.scroll}>
+      {query.error && <div role="alert">{query.error.message}<Button onClick={() => query.refetch()}>重试</Button></div>}
+      {query.isLoading && <div role="status">正在读取笔记…</div>}
+      {query.data && !total && <p>{search || chips.length ? '没有匹配的笔记' : section === 'trash' ? '回收站为空'
+        : section === 'detached' ? '没有失去关联的笔记' : '还没有笔记。可从影片详情或内置播放器添加。'}</p>}
+      {query.data && <NoteList catalogId={catalogId} selection={section === 'trash' ? undefined : selection} items={query.data.items} onFilm={openFilm} grid={grid} grouped={criteria.sort === 'video'} />}
+    </div>
+    {query.data && !detail && <NotePager total={total} offset={offset} move={move} />}
+  </ListPage>
+}

@@ -623,6 +623,23 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
       imageCandidates: q('classificationImages.candidates'),
       setImage: m('classificationImages.set')
     },
+    notes: {
+      tags: q('notes.tags'),
+      previewShift: q('notes.previewShift'),
+      shift: m('notes.shift'),
+      exportNotes: q('notes.exportNotes'),
+      previewImport: q('notes.previewImport'),
+      importNotes: m('notes.importNotes'),
+      bulk: m('notes.bulk'),
+      previewRemoval: q('notes.previewRemoval'),
+      get: q('notes.get'),
+      list: q('notes.list'),
+      create: m('notes.create'),
+      update: m('notes.update'),
+      trash: m('notes.trash'),
+      restore: m('notes.restore'),
+      purge: m('notes.purge')
+    },
     playlists: {
       list: q('playlists.list'),
       listPage: q('playlists.listPage'),

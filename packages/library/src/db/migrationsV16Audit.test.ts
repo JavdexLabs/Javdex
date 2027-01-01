@@ -137,6 +137,8 @@ it('adds combined V16 to the released V15 schema without rewriting any legacy da
       'catalog_writer_credentials',
       'library_scan_audit_entries',
       'library_scan_audit_manifests',
+      'video_note_tag',
+      'video_notes'
     ])
     for (const table of added.filter(row => row.type === 'table')) {
       assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM ${quote(table.name)}`).get() as { n: number }).n, 0)

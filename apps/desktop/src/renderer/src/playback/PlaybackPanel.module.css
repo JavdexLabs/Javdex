@@ -116,6 +116,7 @@
 }
 
 .middle {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -313,7 +314,15 @@
   background: var(--surface-popover, var(--surface-panel));
 }
 
-.progress > input {
+.timeline {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.timeline > input {
   flex: 1;
   min-width: 0;
   width: 100%;
@@ -583,4 +592,35 @@
   border-radius: var(--radius-lg);
   background: var(--surface-popover, var(--surface-panel));
   box-shadow: var(--shadow-elevated);
+}
+
+@media (width > 1120px) {
+  .root[data-renderer-fullscreen][data-notes-open] {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .root:where([data-renderer-fullscreen])[data-notes-open] > :where(.middle) > .video {
+    grid-column: 1;
+  }
+
+  .root:where([data-renderer-fullscreen])[data-notes-open] > :is(.header, .controls) {
+    grid-column: 1 / -1;
+  }
+}
+
+.clipBounds {
+  position: absolute;
+  inset-inline: calc(var(--playback-thumb) / 2);
+  height: var(--control-h-sm);
+  bottom: 0;
+  pointer-events: none;
+}
+
+.clipRange {
+  position: absolute;
+  inset-block: 2px;
+  background: var(--surface-selected);
+  border-inline: 2px solid var(--text-accent);
+  border-radius: var(--radius-sm);
+  box-sizing: border-box;
 }

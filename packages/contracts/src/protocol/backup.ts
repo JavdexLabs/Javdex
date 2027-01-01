@@ -47,6 +47,7 @@ export interface BackupPreview {
   targetCounts: BackupSummary['counts']
   missingResources: number
   removedResources: number
+  detachedNotes?: number
   blockers: string[]
   automaticBackupPath: string
 }

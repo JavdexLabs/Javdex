@@ -1,3 +1,4 @@
+import { protectsMissingSource } from '@library/db/videoNoteProtection'
 import { resolveCanonicalMediaPath } from '@library/mediaLibraryRootPath'
 import fs from 'node:fs'
 import { inspectBackupArtifacts, removeBackupArtifacts } from './catalogBackupCleanup'
@@ -307,12 +308,30 @@ async function inspect(host: BackupHost, job: StoredJob, target: Database.Databa
 }
 function staged(host: BackupHost, id: string): string { return fs.readFileSync(path.join(jobDir(host, id), 'staged-path'), 'utf8') }
 
+function missingInsideMappedRoot(root: string, file: string): boolean {
+  const relative = path.relative(root, file)
+  if (!relative || path.isAbsolute(relative) || relative === '..' || relative.startsWith('..' + path.sep)) return false
+  let current = root
+  try {
+    if (!fs.statSync(root).isDirectory() || resolveCanonicalMediaPath(root).realPath !== root) return false
+    for (const segment of relative.split(path.sep)) {
+      current = path.join(current, segment)
+      const stat = fs.lstatSync(current, { throwIfNoEntry: false })
+      if (!stat) return true
+      if (!stat.isDirectory() || stat.isSymbolicLink()) return false
+    }
+  } catch { return false }
+  return false
+}
+
 function validatePersonalFiles(copy: Database.Database): void {
-  const personalFiles = copy.prepare(`SELECT coalesce(v.strm_source_path,v.locator) AS file, r.path AS root
+  const personalFiles = copy.prepare(`SELECT v.id, v.video_id, v.is_missing, coalesce(v.strm_source_path,v.locator) AS file, r.path AS root
     FROM video_resources v JOIN media_libraries l ON l.id=v.library_id
     LEFT JOIN media_library_roots r ON r.id=v.root_id AND r.library_id=v.library_id
     WHERE l.production_type='personal' AND (v.kind='local' OR v.strm_source_path IS NOT NULL)`)
-  for (const { file, root } of personalFiles.iterate() as Iterable<{ file: string; root: string | null }>) {
+  type Source = { id: number; video_id: number; is_missing: number; file: string; root: string | null }
+  for (const source of personalFiles.iterate() as Iterable<Source>) {
+    const { file, root } = source
     if (!root) invalid('个人拍摄影片缺少来源目录映射')
     let relative: string
     try {
@@ -320,7 +339,10 @@ function validatePersonalFiles(copy: Database.Database): void {
       relative = path.relative(resolveCanonicalMediaPath(root).realPath, resolved)
       fs.accessSync(resolved, fs.constants.R_OK)
       if (!fs.statSync(resolved).isFile()) invalid('个人拍摄影片的文件不可读')
-    } catch {
+    } catch (error) {
+      if (source.is_missing && (error as NodeJS.ErrnoException).code === 'ENOENT'
+        && protectsMissingSource(copy, source.video_id, source.id, true)
+        && missingInsideMappedRoot(root, file)) continue
       invalid('个人拍摄影片的文件未找到或不可读，请检查来源目录映射')
     }
     if (path.isAbsolute(relative) || relative === '..' || relative.startsWith('..' + path.sep)) {
@@ -364,12 +386,16 @@ function prepareRestore(host: BackupHost, job: StoredJob, db: Database.Database,
   const copy = new Database(readyDb)
   let missing = 0
   let removed = 0
+  let detachedNotes = 0
   try {
+    const detached = copy.prepare("SELECT count(*) FROM video_notes WHERE video_id IS NULL AND deleted_at IS NULL").pluck()
+    const alreadyDetached = Number(detached.get())
     const before = (copy.prepare("SELECT count(*) AS n FROM video_resources WHERE kind = 'local'").get() as { n: number }).n
     const disabled = new Set(roots.filter(r => mappings.some(m => m.sourceRootId === r.id && m.target.kind === 'omit')).map(r => r.libraryId))
     const unrooted = copy.prepare("SELECT DISTINCT library_id AS id FROM video_resources WHERE kind = 'local' AND root_id IS NULL").all() as Array<{ id: number }>
     for (const row of unrooted) disabled.add(row.id)
     applyBackupTransforms(copy, mapped, mounts, job.summary.sourcePlatform, [...disabled])
+    detachedNotes = Number(detached.get()) - alreadyDetached
     validatePersonalFiles(copy)
     const resources = copy.prepare("SELECT v.library_id AS libraryId, v.locator, r.path AS rootPath FROM video_resources v JOIN media_library_roots r ON r.id = v.root_id WHERE v.kind = 'local'").all() as Array<{ libraryId: number; locator: string; rootPath: string }>
     removed = before - resources.length
@@ -387,7 +413,7 @@ function prepareRestore(host: BackupHost, job: StoredJob, db: Database.Database,
   job.mappings = mappings; job.targetStamp = stamp(db)
   job.preview = {
     digest: digestRequest([job.sha256, mappings, job.targetStamp]), targetCounts: counts(db), missingResources: missing,
-    removedResources: removed, blockers: countPendingBlockers(db), automaticBackupPath: root(host)
+    removedResources: removed, detachedNotes, blockers: countPendingBlockers(db), automaticBackupPath: root(host)
   }
   writeJob(host, job)
 }

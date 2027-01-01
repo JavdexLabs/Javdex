@@ -1,3 +1,4 @@
+import { toVideoCard } from '@shared/cardProjection'
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { DEFAULT_VIDEO_BADGES } from '@shared/settingsTypes'
@@ -113,4 +114,11 @@ describe('poster badge policy', () => {
     assert.equal(VIDEO_RESOURCE_FILTER_LABELS.web, '网页链接')
     assert.equal(VIDEO_RESOURCE_FILTER_LABELS.none, '无资源')
   })
+})
+
+it('shows the scoped note count on cards only if the user enables the badge and there are notes', () => {
+  const card = toVideoCard({ id: 1, title: '夜车', code: 'TEST-001', cover_path: null, scraped_status: 1, note_count: 3 })
+  assert.equal(videoCardBadges(card, DEFAULT_VIDEO_BADGES).summary, '3 条笔记')
+  assert.equal(videoCardBadges(card, { ...DEFAULT_VIDEO_BADGES, showVideoNoteCount: false }).summary, '')
+  assert.equal(videoCardBadges({ ...card, note_count: 0 }, DEFAULT_VIDEO_BADGES).summary, '')
 })

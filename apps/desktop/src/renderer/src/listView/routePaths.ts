@@ -3,6 +3,9 @@ export const ROUTE_PATH = {
   home: '/',
   homeVideoStack: '/home/video/:videoId',
   homeActressStack: '/home/video/:videoId/actress/:actressId',
+  notes: '/notes',
+  notesVideoStack: '/notes/video/:videoId',
+  notesActressStack: '/notes/video/:videoId/actress/:actressId',
   search: '/search',
   searchTree: '/search/*',
   searchVideoStack: '/search/video/:videoId',
@@ -64,6 +67,7 @@ export const ROUTE_PATH = {
 
 export const ROUTE_SEGMENT = {
   homeVideo: 'home/video/:videoId',
+  notesVideo: 'video/:videoId',
   searchVideo: 'video/:videoId',
   mediaLibraryVideo: 'video/:videoId',
   /** Legacy media-library settings segment. */
@@ -90,6 +94,8 @@ export const ROUTE_MATCH = {
   homeVideoOpen: '/home/video/*',
   homeVideoStack: ROUTE_PATH.homeVideoStack,
   homeActressStack: ROUTE_PATH.homeActressStack,
+  notesVideoOpen: '/notes/video/*',
+  notesActressStack: ROUTE_PATH.notesActressStack,
   searchVideoOpen: '/search/video/*',
   searchVideoStack: ROUTE_PATH.searchVideoStack,
   searchActressStack: ROUTE_PATH.searchActressStack,

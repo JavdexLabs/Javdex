@@ -1,3 +1,4 @@
+import { videoNoteQuerySchema, type VideoNotePage, type VideoNoteQuery, type VideoNoteTags } from '@shared/videoNotes'
 import type { CatalogScope } from '@shared/mediaLibraryTypes'
 import type { VideoQuery } from '@shared/videoTypes'
 import type { ScopedVideoListResult, HomeDiscoveryInput, HomeSnapshot, GlobalSearchInput, GlobalSearchResult } from '@shared/catalogTypes'
@@ -14,8 +15,10 @@ import { normalizeScanAuditReadRequest, normalizeScanAuditViewRequest } from './
 import type { ClassificationEntityRef, ClassificationImageCandidate, ClassificationListPage, ClassificationPageQuery } from '@shared/classificationTypes'
 import type { TagFilterOptionsPage, TagOptionsQuery } from '@shared/commonTypes'
 
-export type CatalogReadPage = JellyfinCatalogResult | ScopedVideoListResult | HomeSnapshot | number[] | WebBrowse | WebHome | WebCollections | boolean | ScanAuditViewPage | ScanAuditReadHeader | ScanAuditIndexPage | TagFilterOptionsPage | ClassificationListPage<ClassificationImageCandidate>
+export type CatalogReadPage = VideoNoteTags | VideoNotePage | JellyfinCatalogResult | ScopedVideoListResult | HomeSnapshot | number[] | WebBrowse | WebHome | WebCollections | boolean | ScanAuditViewPage | ScanAuditReadHeader | ScanAuditIndexPage | TagFilterOptionsPage | ClassificationListPage<ClassificationImageCandidate>
 type CatalogReadRequest =
+  | { operation: 'video-notes'; query: VideoNoteQuery }
+  | { operation: 'note-tags'; query: Omit<TagOptionsQuery, 'libraryId'> }
   | { operation: 'scoped-video-list'; scope: CatalogScope; query: VideoQuery }
   | { operation: 'scoped-video-years'; query: CatalogScope }
   | { operation: 'home-load'; query: HomeDiscoveryInput }
@@ -123,6 +126,16 @@ export class CatalogReadWorkerClient {
         throw new Error('Invalid catalog worker deadline')
       }
     }
+  }
+
+  async readNoteTags(input: Omit<TagOptionsQuery, 'libraryId'>, signal?: AbortSignal): Promise<VideoNoteTags> {
+    const [query] = videoIpcSchemas[IPC.NOTE_TAGS].parse([input])
+    return this.enqueue({ operation: 'note-tags', query }, ['note-tags', query], signal) as Promise<VideoNoteTags>
+  }
+
+  async readVideoNotes(input: VideoNoteQuery, signal?: AbortSignal): Promise<VideoNotePage> {
+    const query = videoNoteQuerySchema.parse(input)
+    return this.enqueue({ operation: 'video-notes', query }, ['video-notes', query], signal) as Promise<VideoNotePage>
   }
 
   readVideos(scope: CatalogScope, query: VideoQuery = {}, signal?: AbortSignal): Promise<ScopedVideoListResult> {

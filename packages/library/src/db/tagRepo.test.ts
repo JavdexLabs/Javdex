@@ -267,7 +267,7 @@ describe('tagRepo filter candidates', () => {
     })
     const page = listTagFilterOptions({ search: 'école_%', limit: 1 })
     assert.deepEqual(page.items, [{ id:3, label: Array.from(name).slice(0,128).join('') + '…', video_count:0 }])
-    assert.deepEqual(trace.find(entry => entry.sql.includes('FROM video_tag'))?.params, [3])
+    assert.deepEqual(trace.find(entry => entry.sql.includes('GROUP BY vt.tag_id'))?.params, [3])
     assert.equal(listTagFilterOptions({ search: 'Needle' }).items[0]?.id, 3)
     trace.length = 0
     assert.deepEqual(listTagFilterOptions({ search: 'absent' }), { items: [], hasMore: false })
@@ -281,7 +281,7 @@ describe('tagRepo filter candidates', () => {
       maintain()
       trace.length = 0
       listTagFilterOptions({ search: 'école_%', limit: 1 })
-      const countQuery = trace.find(entry => entry.sql.includes('FROM video_tag'))!
+      const countQuery = trace.find(entry => entry.sql.includes('GROUP BY vt.tag_id'))!
       const plan = prepare(`EXPLAIN QUERY PLAN ${countQuery.sql}`).all(...countQuery.params) as { detail: string }[]
       assert.ok(plan.some(row => /SEARCH vt USING INDEX idx_video_tag_tag_id \(tag_id=\?\)/.test(row.detail)), JSON.stringify(plan))
       assert.ok(!plan.some(row => /SCAN vt/.test(row.detail)))

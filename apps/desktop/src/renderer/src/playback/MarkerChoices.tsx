@@ -1,0 +1,25 @@
+import { useState } from 'react'
+import type { VideoNote } from '@shared/videoNotes'
+import { noteTimes } from '@shared/videoNoteTime'
+import TextInput from '../components/TextInput'
+import Button from '../components/Button'
+import NotePager, { notePageSize } from '../notes/NotePager'
+import styles from './PlaybackNotes.module.css'
+
+export default function MarkerChoices({ items, select }: { items: VideoNote[]; select(item: VideoNote): void }) {
+  const [text, setText] = useState('')
+  const [offset, move] = useState(0)
+  const term = text.trim().toLowerCase()
+  const filtered = term ? items.filter(item => [item.title, item.body, ...item.tags, noteTimes(item)]
+    .some(field => field.toLowerCase().includes(term))) : items
+  return <div className={styles.choices}>
+    {items.length > 8 && <TextInput aria-label="查找重叠笔记" placeholder={`在 ${items.length} 条笔记中查找…`}
+      value={text} onChange={event => { setText(event.target.value); move(0) }} />}
+    {filtered.slice(offset, offset + notePageSize).map(item => <Button key={item.id}
+      aria-label={'选择 ' + (item.title || noteTimes(item))} onClick={() => select(item)}>
+      {noteTimes(item)} · {item.title || item.tags.join(' · ') || item.body.slice(0, 48) || '标记'}
+    </Button>)}
+    {!filtered.length && <small>没有匹配的笔记</small>}
+    <NotePager total={filtered.length} offset={offset} move={move} />
+  </div>
+}

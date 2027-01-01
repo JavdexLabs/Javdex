@@ -13,7 +13,10 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: s
 Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: storage })
 Object.defineProperty(globalThis, 'document', { configurable: true, value: { documentElement: {}, body: { style: {}, appendChild() {} }, activeElement: null, createElement: () => ({ style: {}, offsetWidth: 100, appendChild() {}, remove() {} }) } })
 Object.defineProperty(globalThis, 'getComputedStyle', { configurable: true, value: () => ({ getPropertyValue: () => '' }) })
-const commits: { videoId: number; expectedRevision: string }[] = []
+let affectedNotes = 0
+let failNoteExport = false
+let exported: number[] = []
+const commits: { noteAction?: string; videoId: number; expectedRevision: string }[] = []
 const previews: number[] = []
 let failList = false
 let holdPreview: Promise<void> | undefined
@@ -23,11 +26,16 @@ const preview = async (id: number) => {
   previews.push(id)
   await holdPreview
   if (previewFailure) throw new Error('preview failed')
-  return { videoId: id, revision: `revision-${id}`, sourcePaths: ['path'], resourceIds: [id], libraries: [], resources: [], playlists: [], mediaAssets: [] }
+  return { videoId: id, noteCount: affectedNotes, revision: `revision-${id}`, sourcePaths: ['path'], resourceIds: [id], libraries: [], resources: [], playlists: [], mediaAssets: [] }
 }
 Object.defineProperty(globalThis, 'window', { configurable: true, value: {
   addEventListener() {}, removeEventListener() {}, localStorage: storage,
   api: {
+    notes: { async exportAffected(_id: string, ids: number[]) {
+      exported = ids
+      if (failNoteExport) throw new Error('取消导出')
+      return affectedNotes * ids.length
+    } },
     mediaLibraries: { get: async () => ({ id: 1, name: 'test', status: 'active', icon: 'folder', color: null, config: {}, rootCount: 1 }) },
     videos: {
       years: async () => [],
@@ -65,11 +73,11 @@ async function wait(check: () => boolean): Promise<void> {
   for (let i = 0; i < 100 && !check(); i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)) })
   assert.ok(check(), 'UI condition did not settle')
 }
-async function mount(): Promise<void> {
+async function mount(initial = '/'): Promise<void> {
   commits.length = 0; previews.length = 0; holdPreview = undefined; previewFailure = false
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   await act(async () => {
-    renderer = TestRenderer.create(<QueryClientProvider client={client}><MemoryRouter><BatchScrapeProvider><LibraryPage libraryId={1} /></BatchScrapeProvider></MemoryRouter></QueryClientProvider>)
+    renderer = TestRenderer.create(<QueryClientProvider client={client}><MemoryRouter initialEntries={[initial]}><BatchScrapeProvider><LibraryPage libraryId={1} /></BatchScrapeProvider></MemoryRouter></QueryClientProvider>)
   })
 }
 const grid = () => renderer!.root.findByType(Grid)
@@ -162,4 +170,39 @@ test('unscraped count query caches only total, never its wide candidate DTO', as
     query.queryKey.includes('unscraped-count'))
   await wait(() => countQuery()?.state.status === 'success')
   assert.deepEqual(countQuery()!.state.data, { total: 700 })
+})
+
+test('shows the note filter from a link and clears it without changing the note badge preference', async () => {
+  await mount('/libraries/1?notes=no')
+  await wait(() => renderer!.root.findAllByType(Grid).length === 1)
+  assert.match(renderedText(renderer!.root), /无笔记/)
+  const filters = (await import('../components/LibraryFilterPopover')).default
+  await act(async () => renderer!.root.findByType(filters).props.onChange({ notes: 'yes' }))
+  await wait(() => renderedText(renderer!.root).includes('有笔记'))
+  const bar = (await import('../components/AppliedFilterBar')).default
+  await act(async () => renderer!.root.findByType(bar).props.items.find((item: { label: string }) => item.label === '有笔记').onRemove())
+  assert.doesNotMatch(renderedText(renderer!.root), /有笔记|无笔记/)
+})
+
+test('requires a successful single export for the whole batch before deleting either film', async () => {
+  affectedNotes = 2
+  try {
+    await mount()
+    await wait(() => renderer!.root.findAllByType(Grid).length === 1)
+    for (const i of [0, 1]) act(() => grid().props.onToggleSelect(rows[i], i))
+    act(() => bulk('delete'))
+    await wait(() => !modal().props.confirmDisabled)
+    assert.match(renderedText(modal()), /4 条笔记/)
+    const selectAction = () => modal().findAll(node => node.props['aria-label'] === '笔记处理' && !!node.props.onChange)[0]
+    assert.equal(selectAction().props.value, 'keep')
+    act(() => selectAction().props.onChange({ target: { value: 'export' } }))
+    failNoteExport = true
+    await act(async () => modal().props.onConfirm())
+    assert.equal(commits.length, 0)
+    assert.deepEqual(exported, [1, 2])
+    failNoteExport = false
+    await act(async () => modal().props.onConfirm())
+    await wait(() => commits.length === 2)
+    assert.deepEqual(commits.map(row => row.noteAction), ['trash', 'trash'])
+  } finally { affectedNotes = 0; failNoteExport = false }
 })

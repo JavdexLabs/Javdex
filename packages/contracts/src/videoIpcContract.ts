@@ -1,3 +1,4 @@
+import type { VideoNoteIpcContract } from './videoNoteIpcContract'
 import { IPC } from './ipc-channels'
 import type { ExpectedVersions } from './protocol/versions'
 import type {
@@ -34,7 +35,11 @@ import type {
   IpcContractResult
 } from './typedIpcContract'
 
-export interface VideoIpcContract {
+export type DesktopNoteRemoval = { token: string; action: 'keep' | 'trash' | 'export' }
+
+export type DesktopDeleteVideo = Omit<DeleteVideoGloballyInput, 'noteAction'> & { noteAction?: DesktopNoteRemoval['action'] }
+
+export interface VideoIpcContract extends VideoNoteIpcContract {
   [IPC.VIDEO_LIST]: {
     args: [scope: CatalogScope, query?: VideoQuery]
     result: ScopedVideoListResult
@@ -124,7 +129,8 @@ export interface VideoIpcContract {
       libraryId: number,
       videoId: number,
       resourceId: number,
-      lastResourceMode?: LastVideoResourceRemovalMode
+      lastResourceMode?: LastVideoResourceRemovalMode,
+      notePlan?: DesktopNoteRemoval
     ]
     result: VideoResourceRemovalResult
   }
@@ -149,7 +155,7 @@ export interface VideoIpcContract {
     result: VideoLifecycleImpact
   }
   [IPC.VIDEO_DELETE_GLOBAL]: {
-    args: [input: DeleteVideoGloballyInput]
+    args: [input: DesktopDeleteVideo]
     result: VideoLifecycleResult
   }
   [IPC.VIDEO_MERGE]: {

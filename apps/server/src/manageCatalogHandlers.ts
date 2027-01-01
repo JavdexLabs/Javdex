@@ -1,3 +1,6 @@
+import { videoNoteTransfer } from '@library/catalog/videoNoteTransfer'
+import { videoNoteService } from '@library/catalog/videoNoteService'
+import { shiftCatalogNotes, importCatalogNotes, bulkCatalogNotes, createCatalogNote, moveCatalogNote, purgeCatalogNote, updateCatalogNote } from '@library/catalog/catalogVideoNotes'
 import { networkStatus } from '@library/scan/networkMount'
 import { coverTargets, fillRemoteCover } from '@library/catalog/remotePersonalCovers'
 import { remoteCoverDetail } from '@library/db/personalCoverSettings'
@@ -692,6 +695,55 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
   'classificationImages.candidates'(args) {
     const input = args.envelope.input as { entity: ClassificationEntityRef }
     return classificationQueryService.listImageCandidates(input.entity)
+  },
+  'notes.tags'({ envelope }) {
+    return videoNoteService.tags(envelope.input as Parameters<typeof videoNoteService.tags>[0])
+  },
+  'notes.previewShift'({ envelope }) {
+    return videoNoteService.previewShift(envelope.input as Parameters<typeof videoNoteService.previewShift>[0])
+  },
+  'notes.shift'({ envelope, auth, database }) {
+    return shiftCatalogNotes(envelope.input as Parameters<typeof shiftCatalogNotes>[0], { ...requireMutation(envelope), writerEpoch: auth.epoch, database })
+  },
+  'notes.exportNotes'({ envelope }) {
+    return videoNoteTransfer.exportNotes(envelope.input as Parameters<typeof videoNoteTransfer.exportNotes>[0])
+  },
+  'notes.previewImport'({ envelope }) {
+    return videoNoteTransfer.previewImport(envelope.input as Parameters<typeof videoNoteTransfer.previewImport>[0])
+  },
+  'notes.importNotes'({ envelope, auth, database }) {
+    return importCatalogNotes(envelope.input as Parameters<typeof importCatalogNotes>[0], { ...requireMutation(envelope), writerEpoch: auth.epoch, database })
+  },
+  'notes.bulk'({ envelope, auth, database }) {
+    return bulkCatalogNotes(envelope.input as Parameters<typeof bulkCatalogNotes>[0], { ...requireMutation(envelope), writerEpoch: auth.epoch, database })
+  },
+  'notes.previewRemoval'({ envelope }) {
+    return videoNoteService.previewRemoval(envelope.input as Parameters<typeof videoNoteService.previewRemoval>[0])
+  },
+  'notes.get'({ envelope }) {
+    return videoNoteService.get((envelope.input as { id: string }).id)
+  },
+  'notes.list'({ envelope }) {
+    return videoNoteService.list(envelope.input as Parameters<typeof videoNoteService.list>[0])
+  },
+  'notes.trash'({ envelope, auth, database }) {
+    return moveCatalogNote('trash', envelope.input as { id: string }, { ...requireMutation(envelope), writerEpoch: auth.epoch, database })
+  },
+  'notes.restore'({ envelope, auth, database }) {
+    return moveCatalogNote('restore', envelope.input as { id: string }, { ...requireMutation(envelope), writerEpoch: auth.epoch, database })
+  },
+  'notes.purge'({ envelope, auth, database }) {
+    return purgeCatalogNote(envelope.input as { id: string }, { ...requireMutation(envelope), writerEpoch: auth.epoch, database })
+  },
+  'notes.update'({ envelope, auth, database }) {
+    const result = updateCatalogNote(envelope.input as Parameters<typeof updateCatalogNote>[0],
+      { ...requireMutation(envelope), writerEpoch: auth.epoch, database })
+    return { receipt: result.receipt, data: result.data }
+  },
+  'notes.create'({ envelope, auth, database }) {
+    const result = createCatalogNote(envelope.input as Parameters<typeof createCatalogNote>[0],
+      { ...requireMutation(envelope), writerEpoch: auth.epoch, database })
+    return { receipt: result.receipt, data: result.data }
   },
   'playlists.list'() {
     return listPlaylists()

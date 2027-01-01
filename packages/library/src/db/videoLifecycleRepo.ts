@@ -77,6 +77,7 @@ interface VideoDeleteRow {
 }
 
 interface GlobalDeleteSnapshot {
+  notes: { id: string; generation: number; revision: number }[]
   video: VideoDeleteRow
   memberships: MembershipRow[]
   resources: VideoResource[]
@@ -337,6 +338,9 @@ function readGlobalDeleteSnapshot(
 
   return {
     video,
+    notes: database.prepare<[number], GlobalDeleteSnapshot['notes'][number]>(
+      'SELECT id, generation, revision FROM video_notes WHERE video_id = ? AND deleted_at IS NULL ORDER BY generation'
+    ).all(videoId),
     memberships: listMemberships(database, videoId),
     resources: listResources(database, videoId),
     playlists,
@@ -380,6 +384,7 @@ function buildGlobalDeleteImpact(snapshot: GlobalDeleteSnapshot): VideoLifecycle
   return {
     kind: 'delete-globally',
     revision: globalDeleteRevision(snapshot),
+    noteCount: snapshot.notes.length,
     videoId: snapshot.video.id,
     sourceLibraryId: null,
     targetLibraryId: null,
@@ -652,6 +657,7 @@ export function createVideoLifecycleRepo(
     deleteGlobally(input): DeleteVideoGloballyRepoResult {
       const operationId = requireOperationId(input.operationId)
       const inputHash = operationInputHash('delete-globally', {
+        ...(input.noteAction === 'trash' ? { noteAction: input.noteAction } : {}),
         videoId: input.videoId,
         expectedRevision: input.expectedRevision
       })
@@ -675,6 +681,11 @@ export function createVideoLifecycleRepo(
             { kind: 'video', id: videoId },
             { drafts: snapshot.agentDrafts, staging: snapshot.agentDraftStaging }
           )
+        }
+        if (input.noteAction === 'trash') {
+          const now = new Date().toISOString()
+          database.prepare(`UPDATE video_notes SET deleted_at = ?, updated_at = ?
+            WHERE video_id = ? AND deleted_at IS NULL`).run(now, now, videoId)
         }
         const deleted = database.prepare('DELETE FROM videos WHERE id = ?').run(videoId)
         if (deleted.changes !== 1) throw new Error('影片不存在')

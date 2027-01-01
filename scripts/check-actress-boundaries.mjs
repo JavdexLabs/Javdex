@@ -55,6 +55,7 @@ const channelSource = readFileSync('packages/contracts/src/ipc-channels.ts', 'ut
 const contractFiles = [
   'packages/contracts/src/actressIpcContract.ts',
   'packages/contracts/src/videoIpcContract.ts',
+  'packages/contracts/src/videoNoteIpcContract.ts',
   'packages/contracts/src/scrapeIpcContract.ts',
   'packages/contracts/src/mediaLibraryIpcContract.ts',
   'packages/contracts/src/nfoExportIpcContract.ts',

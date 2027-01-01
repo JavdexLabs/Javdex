@@ -1,4 +1,5 @@
 import React from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRoot } from 'react-dom/client'
 import { createHashRouter, RouterProvider, useLocation, useNavigate } from 'react-router-dom'
 import '../../apps/desktop/src/renderer/src/styles/global.css'
@@ -114,6 +115,6 @@ window.playbackHistoryFixture = {
   detail: () => router.navigate('/libraries/1/video/2')
 }
 const root = createRoot(document.getElementById('root'))
-root.render(<RouterProvider router={router} />)
+root.render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>)
 // Hot updates must not leave duplicate React roots or router listeners behind.
 if (import.meta.hot) import.meta.hot.dispose(() => { root.unmount(); router.dispose() })

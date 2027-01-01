@@ -75,7 +75,6 @@ import type {
   VideoSampleImportInput
 } from '../../../../packages/contracts/src/videoTypes'
 import type {
-  DeleteVideoGloballyInput,
   MoveVideoResourceInput,
   RemoveVideoFromLibraryInput
 } from '../../../../packages/contracts/src/videoLifecycleTypes'
@@ -147,6 +146,10 @@ import type {
 async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
   const res = (await ipcRenderer.invoke(channel, ...args)) as IpcResponse<T>
   if (!res.ok) {
+    // Electron clones Error across contextBridge without our custom fields. These
+    // editors need the structured version code to recover without losing a draft.
+    if ((channel === IPC.NOTE_UPDATE || channel === IPC.VIDEO_RESOURCE_REMOVE)
+      && res.error?.code === 'VERSION_CONFLICT') throw res.error
     throw new DesktopIpcError(res.error ?? structuredError('INVALID_INPUT', 'IPC 调用失败'))
   }
   return res.data as T
@@ -427,6 +430,24 @@ const api = {
     onStateChanged: (cb: (event: LibraryScanEvent) => void) =>
       onAppEvent(IPC.SCAN_STATE_CHANGED, cb)
   },
+  notes: {
+    exportAffected: (...args: VideoIpcArgs<typeof IPC.NOTE_EXPORT_AFFECTED>) => invokeVideo(IPC.NOTE_EXPORT_AFFECTED, ...args),
+    previewRemoval: (...args: VideoIpcArgs<typeof IPC.NOTE_PREVIEW_REMOVAL>) => invokeVideo(IPC.NOTE_PREVIEW_REMOVAL, ...args),
+    previewShift: (...args: VideoIpcArgs<typeof IPC.NOTE_PREVIEW_SHIFT>) => invokeVideo(IPC.NOTE_PREVIEW_SHIFT, ...args),
+    bulk: (...args: VideoIpcArgs<typeof IPC.NOTE_BULK>) => invokeVideo(IPC.NOTE_BULK, ...args),
+    shift: (...args: VideoIpcArgs<typeof IPC.NOTE_SHIFT>) => invokeVideo(IPC.NOTE_SHIFT, ...args),
+    previewImport: (...args: VideoIpcArgs<typeof IPC.NOTE_PREVIEW_IMPORT>) => invokeVideo(IPC.NOTE_PREVIEW_IMPORT, ...args),
+    import: (...args: VideoIpcArgs<typeof IPC.NOTE_IMPORT>) => invokeVideo(IPC.NOTE_IMPORT, ...args),
+    export: (...args: VideoIpcArgs<typeof IPC.NOTE_EXPORT>) => invokeVideo(IPC.NOTE_EXPORT, ...args),
+    tags: (...args: VideoIpcArgs<typeof IPC.NOTE_TAGS>) => invokeVideo(IPC.NOTE_TAGS, ...args),
+    update: (...args: VideoIpcArgs<typeof IPC.NOTE_UPDATE>) => invokeVideo(IPC.NOTE_UPDATE, ...args),
+    trash: (...args: VideoIpcArgs<typeof IPC.NOTE_TRASH>) => invokeVideo(IPC.NOTE_TRASH, ...args),
+    restore: (...args: VideoIpcArgs<typeof IPC.NOTE_RESTORE>) => invokeVideo(IPC.NOTE_RESTORE, ...args),
+    purge: (...args: VideoIpcArgs<typeof IPC.NOTE_PURGE>) => invokeVideo(IPC.NOTE_PURGE, ...args),
+    create: (...args: VideoIpcArgs<typeof IPC.NOTE_CREATE>) => invokeVideo(IPC.NOTE_CREATE, ...args),
+    list: (...args: VideoIpcArgs<typeof IPC.NOTE_LIST>) => invokeVideo(IPC.NOTE_LIST, ...args),
+    get: (...args: VideoIpcArgs<typeof IPC.NOTE_GET>) => invokeVideo(IPC.NOTE_GET, ...args),
+  },
   videos: {
     list: (scope: CatalogScope, q?: VideoQuery) => invokeVideo(IPC.VIDEO_LIST, scope, q),
     get: (scope: CatalogScope, id: number) => invokeVideo(IPC.VIDEO_GET, scope, id),
@@ -486,14 +507,15 @@ const api = {
       libraryId: number,
       videoId: number,
       resourceId: number,
-      lastResourceMode?: LastVideoResourceRemovalMode
+      lastResourceMode?: LastVideoResourceRemovalMode,
+      notePlan?: import('@shared/videoIpcContract').DesktopNoteRemoval
     ) =>
       invokeVideo(
         IPC.VIDEO_RESOURCE_REMOVE,
         libraryId,
         videoId,
         resourceId,
-        lastResourceMode
+        lastResourceMode, notePlan
       ),
     previewRemoveFromLibrary: (libraryId: number, videoId: number) =>
       invokeVideo(IPC.VIDEO_REMOVE_FROM_LIBRARY_PREVIEW, libraryId, videoId),
@@ -514,7 +536,7 @@ const api = {
       invokeVideo(IPC.VIDEO_RESOURCE_MOVE, input),
     previewDeleteGlobally: (videoId: number) =>
       invokeVideo(IPC.VIDEO_DELETE_GLOBAL_PREVIEW, videoId),
-    deleteGlobally: (input: DeleteVideoGloballyInput) =>
+    deleteGlobally: (input: import('@shared/videoIpcContract').DesktopDeleteVideo) =>
       invokeVideo(IPC.VIDEO_DELETE_GLOBAL, input),
     merge: (input: VideoMergeInput) => invokeVideo(IPC.VIDEO_MERGE, input),
     splitResource: (libraryId: number, videoId: number, resourceId: number) =>
@@ -884,6 +906,8 @@ const api = {
       invokeApp(IPC.PLAYBACK_PROBE_RESOLUTION, command),
     coverFrame: (command: import('@shared/desktop/playback').CoverFrameCommand) => invokeApp(IPC.PLAYBACK_COVER_FRAME, command),
     control: (sessionId: string, command: import('@shared/desktop/playback').PlaybackControl) => invokeApp(IPC.PLAYBACK_CONTROL, sessionId, command),
+    notePreview: (command: import('@shared/desktop/playback').NotePreviewCommand) => invokeApp(IPC.PLAYBACK_NOTE_PREVIEW, command),
+    playNotes: (command: import('@shared/desktop/playback').NotePlaybackCommand) => invokeApp(IPC.PLAYBACK_NOTES, command),
     seekPreview: (sessionId: string, seconds: number | null, exact: boolean) => invokeApp(IPC.PLAYBACK_SEEK_PREVIEW, sessionId, seconds, exact),
     viewport: (viewport: import('@shared/desktop/playback').PlaybackViewport) => invokeApp(IPC.PLAYBACK_VIEWPORT, viewport),
     subtitle: (sessionId: string) => invokeApp(IPC.PLAYBACK_SUBTITLE, sessionId),

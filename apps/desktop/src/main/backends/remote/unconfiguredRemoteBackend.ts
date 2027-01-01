@@ -54,6 +54,7 @@ export function createUnconfiguredRemoteBackend(
     videos: rejectingCatalogSlice('videos', rejectUnconfigured),
     actresses: rejectingCatalogSlice('actresses', rejectUnconfigured),
     classifications: rejectingCatalogSlice('classifications', rejectUnconfigured),
+    notes: rejectingCatalogSlice('notes', rejectUnconfigured),
     playlists: rejectingCatalogSlice('playlists', rejectUnconfigured),
     libraries: rejectingCatalogSlice('libraries', rejectUnconfigured),
     nfo: rejectingCatalogSlice('nfo', rejectUnconfigured),

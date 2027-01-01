@@ -1,3 +1,5 @@
+import type { NoteRemovalPreview } from '@shared/videoNotes'
+import type { NoteDeletionAction } from '../notes/NoteDeletionChoice'
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import type { LastVideoResourceRemovalMode, VideoResource, VideoResourceDetail } from '@shared/videoTypes'
 import type { VideoLifecycleResult } from '@shared/videoLifecycleTypes'
@@ -20,7 +22,10 @@ type ResourceRemovalReason = 'manual' | 'playback-missing' | 'reveal-missing'
 export function useVideoResourceController({ scopeKey, videoId, libraryId, notify, invalidateVideos, refresh, leave }: Options) {
   const [editResourceTarget, setEditResourceTarget] = useState<VideoResource | null>(null)
   const [moveResourceTarget, setMoveResourceTarget] = useState<VideoResourceDetail | null>(null)
-  const [removal, setRemoval] = useState<{ resource: VideoResourceDetail; reason: ResourceRemovalReason } | null>(null)
+  const [removal, setRemoval] = useState<{
+    resource: VideoResourceDetail; reason: ResourceRemovalReason; notes?: NoteRemovalPreview; error?: string
+  } | null>(null)
+  const [removalAction, setRemovalAction] = useState<NoteDeletionAction>('keep')
   const removeResourceTarget = removal?.resource
   const [removingResource, setRemovingResource] = useState(false)
   const [localResourceLabel, setLocalResourceLabel] = useState('')
@@ -53,8 +58,14 @@ export function useVideoResourceController({ scopeKey, videoId, libraryId, notif
     if (!removalInFlight.current) setRemoval(null)
   }, [])
   const openResourceRemoval = useCallback((resource: VideoResourceDetail, reason: ResourceRemovalReason = 'manual') => {
-    if (!removalInFlight.current) setRemoval({ resource, reason })
-  }, [])
+    if (removalInFlight.current) return
+    const pending = { resource, reason }
+    setRemoval(pending)
+    setRemovalAction('keep')
+    void api.notes.previewRemoval({ videoId, resourceId: resource.id }).then(notes => {
+      setRemoval(current => current === pending ? { ...current, notes } : current)
+    }, (error: Error) => setRemoval(current => current === pending ? { ...current, error: error.message } : current))
+  }, [videoId])
 
   const handleSetPrimaryResource = async (resourceId: number): Promise<void> => {
     if (libraryId == null) return
@@ -72,9 +83,10 @@ export function useVideoResourceController({ scopeKey, videoId, libraryId, notif
   }
 
   const doRemoveResource = async (
-    lastResourceMode?: LastVideoResourceRemovalMode
+    lastResourceMode?: LastVideoResourceRemovalMode,
+    action: NoteDeletionAction = removalAction
   ): Promise<void> => {
-    if (libraryId == null || !removeResourceTarget || removalInFlight.current) return
+    if (libraryId == null || !removeResourceTarget || !removal?.notes || removalInFlight.current) return
     const request = generation.current
     removalInFlight.current = true
     setRemovingResource(true)
@@ -83,7 +95,8 @@ export function useVideoResourceController({ scopeKey, videoId, libraryId, notif
         libraryId,
         videoId,
         removeResourceTarget.id,
-        lastResourceMode
+        lastResourceMode,
+        { token: removal.notes.token, action: removal.notes.count ? action : 'keep' }
       )
       invalidateVideos()
       if (request !== generation.current) return
@@ -111,6 +124,7 @@ export function useVideoResourceController({ scopeKey, videoId, libraryId, notif
     } catch (e) {
       if (request !== generation.current) return
       notify(String((e as Error).message), 'error')
+      if ((e as { code?: string }).code === 'VERSION_CONFLICT') setRemoval(null)
     } finally {
       if (request === generation.current) {
         removalInFlight.current = false
@@ -213,7 +227,7 @@ export function useVideoResourceController({ scopeKey, videoId, libraryId, notif
   return {
     editResourceTarget, closeResourceEditor, savingResource, resourceUpdated,
     moveResourceTarget, closeResourceMove, resourceMoved,
-    removal, openResourceRemoval, closeResourceRemoval, removingResource,
+    removal, removalAction, setRemovalAction, openResourceRemoval, closeResourceRemoval, removingResource,
     localResourceLabel, setLocalResourceLabel, handleSetPrimaryResource, doRemoveResource,
     readResourceLocator, openResourceEditor, openResourceMove, saveLocalResourceLabel
   }

@@ -3,6 +3,7 @@ import type { VideoLifecycleImpact } from '@shared/videoLifecycleTypes'
 export interface BulkPreviewImpact {
   videoId: number
   revision: string
+  noteCount?: number
   sourcePathCount: number
   resourceCount: number
   /** Only single-item dialogs retain the full impact tree. */
@@ -13,6 +14,7 @@ export function compactPreview(impact: VideoLifecycleImpact, detail: boolean): B
   return {
     videoId: impact.videoId,
     revision: impact.revision,
+    ...(impact.noteCount ? { noteCount: impact.noteCount } : {}),
     sourcePathCount: impact.sourcePaths.length,
     resourceCount: impact.resourceIds.length,
     ...(detail ? { detail: impact } : {})

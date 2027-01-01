@@ -1,0 +1,55 @@
+import { unfinishedClips } from './VideoNoteEditor'
+import NotePager, { notePageSize } from './NotePager'
+import { Plus } from 'lucide-react'
+import Button from '../components/Button'
+import NoteEditorModal from './NoteEditorModal'
+import { useState } from 'react'
+import type { VideoResourceDetail } from '@shared/videoTypes'
+import { DetailSection, DetailSectionActions, DetailSectionHead } from '../components/DetailSection'
+import DetailSectionTitle from '../components/DetailSectionTitle'
+import { SegmentedControl, SegmentedOption } from '../components/SegmentedControl'
+import { useNotePage } from './noteQueries'
+import NoteList from './NoteList'
+
+interface Props {
+  catalogId: string
+  videoId: number
+  libraryId: number
+  resources: VideoResourceDetail[]
+}
+
+export default function VideoNotes({ catalogId, videoId, libraryId, resources }: Props) {
+  const [writing, setWriting] = useState<true | ReturnType<typeof unfinishedClips>[number] | null>(null)
+  const [clips, setClips] = useState(false)
+  const [filmOffset, setFilmOffset] = useState(0)
+  const [clipOffset, setClipOffset] = useState(0)
+  const scope = { videoId, libraryIds: [libraryId], limit: notePageSize }
+  const film = useNotePage(catalogId, { ...scope, kind: 'film', offset: filmOffset })
+  const markers = useNotePage(catalogId, { ...scope, kind: 'clip', sort: 'position', offset: clipOffset })
+  const current = clips ? markers : film
+  return <DetailSection>
+    <DetailSectionHead>
+      <DetailSectionTitle>笔记</DetailSectionTitle>
+      <SegmentedControl aria-label="笔记类型">
+        <SegmentedOption aria-label="影片笔记" selected={!clips} onClick={() => setClips(false)}>影片笔记 {film.data?.total ?? '…'}</SegmentedOption>
+        <SegmentedOption aria-label="片段笔记" selected={clips} onClick={() => setClips(true)}>片段笔记 {markers.data?.total ?? '…'}</SegmentedOption>
+      </SegmentedControl>
+      <DetailSectionActions>
+        <Button size="sm" disabled={clips && !resources.length} onClick={() => setWriting(true)}>
+          <Plus size={14} aria-hidden />{clips ? '写片段笔记' : '写影片笔记'}
+        </Button>
+      </DetailSectionActions>
+    </DetailSectionHead>
+    {clips && !writing && unfinishedClips(catalogId, videoId, resources).map(clip =>
+      <Button size="sm" variant="ghost" key={clip.key} onClick={() => setWriting(clip)}>{clip.label}</Button>)}
+    {writing && <NoteEditorModal catalogId={catalogId} videoId={videoId}
+      initialRange={writing === true ? undefined : writing.initialRange}
+      resourceId={writing !== true ? writing.resourceId : clips ? (resources.find(resource => resource.is_primary) ?? resources[0])?.id : undefined}
+      resources={clips ? resources : undefined} onCancel={() => setWriting(null)} />}
+    {current.data?.total === 0 && <small>{clips ? '暂无片段笔记' : '暂无影片笔记'}</small>}
+    {current.error && <div role="alert">{current.error.message}</div>}
+    {current.data && <NoteList catalogId={catalogId} items={current.data.items} />}
+    {current.data && <NotePager total={current.data.total} offset={clips ? clipOffset : filmOffset}
+      move={clips ? setClipOffset : setFilmOffset} />}
+  </DetailSection>
+}

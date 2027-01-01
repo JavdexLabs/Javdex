@@ -100,6 +100,37 @@ export async function waitForValue(read, predicate, description, timeout = 20000
   throw new Error(`${description}: ${JSON.stringify(value)}`)
 }
 
+// A native fullscreen transition or screenshot can restore the system pointer and hide
+// the toolbar between visibility and click. Reveal it again only if it actually disappeared.
+export async function revealFullscreenControls(page) {
+  await page.mouse.move(120, 120)
+  await page.waitForFunction(() => Math.abs(innerWidth - screen.width) < 4 && Math.abs(innerHeight - screen.height) < 48)
+  await page.waitForFunction(() => document.hasFocus() && document.visibilityState === 'visible')
+  const bottom = await page.evaluate(() => innerHeight)
+  await waitForValue(async () => {
+    await page.mouse.move(270, bottom - 42)
+    await page.mouse.move(220, bottom - 35, { steps: 3 })
+    return page.getByRole('slider', { name: '播放进度', exact: true }).isVisible()
+  }, visible => visible, 'show fullscreen playback controls', 5000)
+}
+
+export async function clickFullscreenControl(page, target) {
+  await waitForValue(async () => {
+    await revealFullscreenControls(page)
+    const rect = await target.boundingBox({ timeout: 1000 }).catch(() => null)
+    if (!rect) return false
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
+    if (!await target.isVisible()) return false
+    try {
+      await target.click({ timeout: 650 })
+      return true
+    } catch (error) {
+      if (error.name !== 'TimeoutError' || await target.isVisible()) throw error
+      return false
+    }
+  }, value => value, 'fullscreen toolbar target', 5000)
+}
+
 // An isolated host stops publishing after its final lease is returned. Keep an
 // observed high-water mark separately; absence after teardown is not a zero or
 // an over-budget sample, and a live producer must still report its real value.

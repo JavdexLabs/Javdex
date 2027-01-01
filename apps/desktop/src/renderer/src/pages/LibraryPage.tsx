@@ -1,3 +1,4 @@
+import NoteDeletionChoice, { type NoteDeletionAction } from '../notes/NoteDeletionChoice'
 import FilterTrigger from '../components/FilterTrigger'
 import { useTheme } from '../components/ThemeProvider'
 import PageHeader from '../components/PageHeader'
@@ -169,6 +170,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
   const [directorChoiceBusy, setDirectorChoiceBusy] = useState(false)
   const [showBulkScrape, setShowBulkScrape] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<VideoCard | null>(null)
+  const [noteAction, setNoteAction] = useState<NoteDeletionAction>('keep')
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [removalPreviewLoading, setRemovalPreviewLoading] = useState(false)
@@ -306,6 +308,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
   }, [effectiveDefaultScraper])
 
   const filterState: LibraryFilterState = {
+    notes: query.hasNotes === undefined ? 'all' : query.hasNotes ? 'yes' : 'no',
     censorship: query.censorship,
     edition: query.edition,
     playback: query.playback,
@@ -328,6 +331,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
     if (patch.status !== undefined) {
       updates[LIST_PARAM.status] = patch.status === 'all' ? null : String(patch.status)
     }
+    if (patch.notes !== undefined) updates[LIST_PARAM.notes] = patch.notes === 'all' ? null : patch.notes
     if (patch.pendingScrape !== undefined) {
       updates[LIST_PARAM.pending] = patch.pendingScrape === 'all' ? null : patch.pendingScrape
     }
@@ -358,6 +362,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
           [LIST_PARAM.playback]: null,
           [LIST_PARAM.status]: null,
           [LIST_PARAM.pending]: null,
+          [LIST_PARAM.notes]: null,
           [LIST_PARAM.year]: null,
           [LIST_PARAM.prefix]: null,
           [LIST_PARAM.tags]: null,
@@ -607,12 +612,16 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
     }
   }
 
+  const affectedNoteCount = [...removalImpacts.values()].reduce((sum, item) => sum + (item.noteCount ?? 0), 0)
+
   const openSingleRemoval = (video: VideoCard): void => {
+    setNoteAction('keep')
     setDeleteTarget(video)
     void loadDeletePreviews([video], true)
   }
 
   const openBulkRemoval = (): void => {
+    setNoteAction('keep')
     setConfirmBulkDelete(true)
     void loadDeletePreviews(selectedVideos)
   }
@@ -624,6 +633,17 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
       return
     }
     setDeleting(true)
+    if (affectedNoteCount && noteAction === 'export') {
+      try {
+        const ids = targets.filter(video => removalImpacts.get(video.id)?.noteCount).map(video => video.id)
+        const exported = await api.notes.exportAffected(session.catalogId ?? '', ids)
+        if (exported !== affectedNoteCount) throw new Error('笔记数量有变化，请关闭对话框并重新预览')
+      } catch (error) {
+        setDeleting(false)
+        toast.show((error as Error).message, 'error')
+        return
+      }
+    }
     let deleted = 0
     let failed = 0
     for (const video of targets) {
@@ -636,6 +656,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
             typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
               ? crypto.randomUUID()
               : `delete-${video.id}-${Date.now()}`,
+          ...(impact.noteCount && noteAction !== 'keep' ? { noteAction: 'trash' as const } : {}),
           expectedRevision: impact.revision
         })
         deleted += 1
@@ -676,6 +697,11 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
       key: 'status',
       label: STATUS_LABELS[String(status)],
       onRemove: () => patchFilters({ status: 'all' })
+    })
+  }
+  if (query.hasNotes !== undefined) {
+    appliedFilters.push({
+      key: 'notes', label: query.hasNotes ? '有笔记' : '无笔记', onRemove: () => patchFilters({ notes: 'all' })
     })
   }
   if (pendingScrape !== 'all') {
@@ -1126,6 +1152,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
           {removalPreviewLoading && !removalImpacts.get(deleteTarget.id) ? (
             <p>正在读取完整影响范围…</p>
           ) : null}
+          <NoteDeletionChoice count={affectedNoteCount} value={noteAction} onChange={setNoteAction} disabled={deleting} />
           {removalImpacts.get(deleteTarget.id) ? (
             <VideoDeleteImpact impact={removalImpacts.get(deleteTarget.id)!.detail!} />
           ) : null}
@@ -1140,7 +1167,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
         <Modal
           title="批量删除影片"
           size="md"
-          layout="short-form"
+          layout={affectedNoteCount ? "picker" : "short-form"}
           danger
           confirmText="永久删除"
           confirmDisabled={
@@ -1160,6 +1187,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
           }}
         >
           确定要永久删除已选择的 {selectedCount} 部影片吗？会删除全局影片资料、各媒体库中的成员关系，以及本地视频 / STRM 源文件。
+          <NoteDeletionChoice count={affectedNoteCount} value={noteAction} onChange={setNoteAction} disabled={deleting} />
           {removalImpacts.size > 0 ? (
             <div>
               将删除{' '}

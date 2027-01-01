@@ -17,6 +17,7 @@
 - `/`: 首页，展示跨媒体库即时搜索、随机推荐与近期添加；存在 `q` 时原地切换为搜索结果列表。
 - `/home/video/:videoId`: 从首页打开影片详情。
 - `/home/video/:videoId/actress/:actressId`: 从首页影片详情继续打开演员详情。
+- `/notes` 打开笔记中心，`/notes/video/:videoId` 打开对应的影片详情，继续进入演员详情时追加 `/actress/:actressId`。
 - `/search`: 跨媒体库搜索结果列表。
 - `/search/video/:videoId`: 从全局搜索打开影片详情。
 - `/search/video/:videoId/actress/:actressId`: 从全局搜索影片详情继续打开演员详情。
@@ -65,9 +66,16 @@
 
 演员页通过 `listView/actressFilters.ts` 读写演员资料筛选。范围使用 `min-max`，允许单侧为空，保留零值。多选使用逗号分隔的字段值。规范化后的条件参与查询和滚动位置标识。切换到男性时移除罩杯、三围及对应的缺失项。
 
-首页和全局搜索的影片详情路径不含媒体库 ID，因此用 detail-only `lib` query 保存本次打开时选中的资源作用域。`lib` 不改变列表结果，返回列表前必须移除；`/libraries/:libraryId/...` 由 pathname 持有作用域，不应保留冗余 `lib`。全局搜索的 `libraries` query 则是可共享的结果集筛选。
+首页、笔记中心和全局搜索的影片详情路径不含媒体库 ID，因此用 detail-only `lib` query 保存本次打开时选中的资源作用域。`lib` 不改变列表结果，返回列表前必须移除；`/libraries/:libraryId/...` 由 pathname 持有作用域，不应保留冗余 `lib`。全局搜索的 `libraries` query 则是可共享的结果集筛选。
 
 待确认收件箱把队列筛选和当前选中项也放在 URL：`type` 是领域筛选（`all`/`scan`/`scrape`/`actress`），`item` 是 `domain:id` 形式的选中项。两者由 `pendingRoutes.ts` 统一构造与解析，页面不拼接 key。
+
+### 视频笔记
+
+- 媒体库影片列表使用 `notes=yes|no` 筛选有无笔记。关闭卡片上的数量显示时，列表筛选仍生效。
+- 笔记中心用 `section` 切换全部、失去关联和回收站。搜索词写入 `q`，筛选用 `kind`、`film`、`libraries`、`tags`、`from`、`until`、`favorite`、`text` 和 `status`。日期按本地日界线换算，失去关联时跳过影片、媒体库和资源状态条件。名称含逗号的标签通过 [noteFilters.ts](../apps/desktop/src/renderer/src/notes/noteFilters.ts) 编解码。
+- `sort` 控制排序或影片分组，`view=grid` 切换网格。无查询参数首次进入时读取当前资料库在本机的筛选、排序和视图偏好。编辑内容和多选状态不写入 URL。
+- 全局搜索通过 `category=notes` 逐条显示笔记结果。两个入口都用 `noteOffset` 保存页首偏移，搜索或筛选变化回到首页，打开影片再返回保留原页和滚动位置。
 
 ### Query Scope
 

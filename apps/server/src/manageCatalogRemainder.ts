@@ -348,6 +348,7 @@ export const remainderHandlers: Partial<Record<ManageOperationId, CatalogHandler
       videoId: number
       resourceId: number
       lastResourceMode?: LastVideoResourceRemovalMode
+      notePlan?: import('@shared/videoNotes').NoteRemovalPlan
     }
     const mutation = requireMutation(args.envelope)
     return commit(args, () => {
@@ -357,7 +358,7 @@ export const remainderHandlers: Partial<Record<ManageOperationId, CatalogHandler
           input.libraryId,
           input.videoId,
           input.resourceId,
-          input.lastResourceMode
+          input.lastResourceMode, input.notePlan
         )
       )
       const versions = result.videoDeleted
@@ -429,11 +430,12 @@ export const remainderHandlers: Partial<Record<ManageOperationId, CatalogHandler
     return runDomain(() => videoLifecycleService.previewDeleteGlobally(input.videoId))
   },
   'videos.deleteGlobal'(args) {
-    const input = args.envelope.input as { videoId: number; planId: string; planDigest: string }
+    const input = args.envelope.input as import('@shared/manage/inputs').ManageOperationInput<'videos.deleteGlobal'>
     const mutation = requireMutation(args.envelope)
     return commit(args, () =>
       runDomain(() =>
         videoLifecycleService.deleteGlobally({
+          noteAction: input.noteAction,
           videoId: input.videoId,
           operationId: mutation.operationId,
           expectedRevision: input.planDigest

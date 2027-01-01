@@ -1,6 +1,6 @@
 # 服务端实现与合同
 
-当前对应已发布的 0.9.0（资料库 schema 21、桌面云端模型文档格式 4）。本页集中维护架构、功能接线及合同导航；部署步骤见 [操作说明](SERVER_MODE.md)，功能与验收边界见 [当前状态](SERVER_MODE_NEXT_STEPS.md)，原始发行及一次整套替换见[发布记录](reviews/README.md)。合同描述不自动构成任何新增 GUI 或硬件验收结论。
+已发布的 0.10.2 使用资料库 Schema 26。视频笔记开发版使用 Schema 27，桌面云端模型文档格式仍为 4。本页集中维护架构、功能接线及合同导航；部署步骤见 [操作说明](SERVER_MODE.md)，功能与验收边界见 [当前状态](SERVER_MODE_NEXT_STEPS.md)，原始发行及一次整套替换见[发布记录](reviews/README.md)。合同描述不自动构成任何新增 GUI 或硬件验收结论。
 
 0.9.0 的维护改动包括影片来源分页及生命周期预览／提交结果运行时校验，以及桌面/服务端共用 `videoQueryService`；既有输入、授权、事务与本地/远程路径策略继续有效。单容器托管更新采用独立协议，不扩大普通管理接口的跨版本兼容范围。
 
@@ -15,9 +15,9 @@
 
 ## 版本与升级合同
 
-| 对象 | 0.9.0 约定与权威入口 |
+| 对象 | 约定与权威入口 |
 |---|---|
-| 资料库 | [migrations.ts](../packages/library/src/db/migrations.ts) 的 `CURRENT_SCHEMA_VERSION = 21`；正式 0.8.0/schema 19 原子升级至 21，不接受更高版本或不完整开发快照，不允许手降 `user_version` |
+| 资料库 | [migrations.ts](../packages/library/src/db/migrations.ts) 的 `CURRENT_SCHEMA_VERSION = 27`。历史升级见[开发指南](DEVELOPMENT.md#数据格式与数据库迁移)。不接受更高版本或不完整开发快照，不允许手降 `user_version` |
 | 模型配置 | [modelManagementTypes.ts](../packages/contracts/src/modelManagementTypes.ts) 的 `MODEL_MANAGEMENT_SCHEMA_VERSION = 4`；属于桌面配置，不是服务端 schema，也不包含在资料库备份中 |
 | 普通业务会话 | 桌面与当前服务端业务/网页包同源码版本；不匹配时不打开本机权威库、不自动回退连接 |
 | 独立更新协议 | 协议 1，`node22-bookworm-v1`，Linux amd64/arm64；可跨业务版本使用；与业务共用统一 HTTPS 入口，按可信设备授权 |
@@ -77,6 +77,14 @@
 - 新建个人拍摄库或将空库切换为个人拍摄时，省略 `autoPersonalCover` 会默认开启自动补图并绑定当前可信设备。显式传入 `false` 可关闭。其他编辑保留原设置和执行设备。
 - `libraries.coverTargets` 不指定库时只读取分配给当前可信设备的待补影片，指定库时供手动补图使用。`libraries.fillCover` 使用影片版本 V，支持准备、跳过和提交上传结果。桌面通过授权流取帧，服务器复核来源、封面和自动任务归属。手动清空封面沿用 `videos.edit` 的 `cover.kind = 'clear'`。详见[首版操作与验收](MEDIA_LIBRARY_FIRST_RELEASE.md)。
 
+## 视频笔记（开发版）
+
+[管理操作](../packages/contracts/src/manage/operations.ts)中的 `notes.*` 只对可信桌面设备开放。影片笔记归属影片，片段笔记额外绑定一条资源和盘内毫秒位置。标签词库与影片共用，关联与计数分开。浏览 Web 与 Jellyfin 不提供笔记、笔记计数或仅用于笔记的标签。
+
+- [读写服务](../packages/library/src/catalog/videoNoteService.ts)由本机与远程后端共用。单条更新、删除、恢复与永久删除用 `expectedVersions.N` 校验代次和修订。批量操作逐条检查选中时的版本，最多 200 条。[操作回执](../packages/library/src/catalog/catalogVideoNotes.ts)只保留标识和版本或操作结果，避免留存笔记正文。
+- 校时和 JSON 导入按预览摘要复核，导入不会覆盖冲突项。移除资源和删除影片均在提交前校验笔记影响范围。导出文件和选择文件的对话框由[桌面主进程](../apps/desktop/src/main/ipc/videoNoteFiles.ts)管理。大文件分批传输，导入前重新核对所有批次，每批独立提交。
+- 整库备份保留正式笔记及回收站，不含本机草稿、偏好和缩略图。恢复生成新的资料库身份，已有草稿和导入预览与新库隔离。缺失文件和目录映射规则见 [ADR-0039](adr/0039-protect-video-notes-during-cleanup.md)。
+
 ## 共享用例与结果校验
 
 本地与服务端共用以下用例与结果合同：
@@ -108,7 +116,7 @@
 
 修改：`operationId`、`serverId`、`catalogId`、`writerEpoch`、`expectedVersions`、`input`。
 
-预览提交另加 `planId` + `planDigest`。版本键仅为 `V/R/A/F/P/L/C/G/Q`；未知键拒绝。
+预览提交另加 `planId` + `planDigest`。版本键仅为 `V/R/A/F/P/L/C/G/Q/N`；未知键拒绝。
 
 成功短写回执含 `operationId`、结果 ID/计数、变更后版本。任务受理回 `operationId + taskId`。错误为 `StructuredError`（code / message / 受控 details / recovery）。桌面 IPC 的兼容投影与 HTTP 错误包络分层处理，不能把旧 S01 的迁移步骤当成当前待办。
 

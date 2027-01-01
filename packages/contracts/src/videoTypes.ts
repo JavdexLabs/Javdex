@@ -165,6 +165,7 @@ export interface VideoQuery {
   playback?: PlaybackFilter
   search?: string
   exactCode?: string
+  hasNotes?: boolean
   scrapedStatus?: ScrapedStatus | 'all'
   minRating?: number
   year?: number | 'all'

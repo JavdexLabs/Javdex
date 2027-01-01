@@ -265,6 +265,8 @@ if (gotSingleInstanceLock && startupGraphics.canContinue()) {
         actresses: actressQueryService,
         libraries: mediaLibraryService,
         reads: {
+          videoNotes: (input) => catalogReadService.readVideoNotes(input),
+          noteTags: (input) => catalogReadService.readNoteTags(input),
           homeLoad: (input) => catalogReadService.readHome(input),
           homeSearch: (input) => catalogReadService.searchHome(input),
           tagFilterOptions: (query) => catalogReadService.read(query),

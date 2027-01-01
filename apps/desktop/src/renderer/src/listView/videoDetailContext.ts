@@ -1,3 +1,4 @@
+import { parseNoteVideoPath } from './noteRoutes'
 import { parseScanTaskVideoPath, scanTaskDetailPath } from '../tasks/taskCenterRoutes'
 import { parseHomeVideoPath } from './homeRoutes'
 import { parseLibraryVideoPath } from './libraryRoutes'
@@ -19,6 +20,7 @@ export const VIDEO_DETAIL_LIBRARY_PARAM = 'lib'
 export type VideoDetailRouteSource =
   | 'home'
   | 'search'
+  | 'notes'
   | 'media-library'
   | 'scan-task'
   | 'legacy-library'
@@ -125,6 +127,7 @@ export function canonicalizeVideoDetailLocationSearch(
   if (
     pathname === ROUTE_PATH.home ||
     pathname === ROUTE_PATH.search ||
+    pathname === ROUTE_PATH.notes ||
     parseMediaLibraryRoute(pathname)
   ) {
     return stripVideoDetailSearchParams(params)
@@ -133,7 +136,7 @@ export function canonicalizeVideoDetailLocationSearch(
 }
 
 function queryOwnedContext(
-  source: 'home' | 'search' | 'legacy-library',
+  source: 'home' | 'search' | 'notes' | 'legacy-library',
   listPath: string,
   route: { videoId: number; actressId?: number },
   params: URLSearchParams
@@ -173,6 +176,8 @@ export function parseVideoDetailRouteContext(
   const home = parseHomeVideoPath(pathname)
   if (home) return queryOwnedContext('home', ROUTE_PATH.home, home, params)
 
+  const notes = parseNoteVideoPath(pathname)
+  if (notes) return queryOwnedContext('notes', ROUTE_PATH.notes, notes, params)
   const search = parseSearchVideoPath(pathname)
   if (search) return queryOwnedContext('search', ROUTE_PATH.search, search, params)
 

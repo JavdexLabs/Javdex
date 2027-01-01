@@ -1,3 +1,4 @@
+import { createNotePreview } from './notePreview'
 import { streamAccess } from './streamAccess'
 import { createSubtitleInspections } from './aiSubtitles/subtitleInspections'
 import { createResolutionProbe } from './resolutionProbe'
@@ -14,12 +15,12 @@ import { createPlaybackSourceResolver, playbackCatalogKey, type PlaybackSource }
 import { builtinPlaybackAvailability, createLibmpvPlayback } from './libmpvPlayback'
 import { appCommandAdapter, appEventAdapter } from '../ipc/appContractAdapter'
 import { IPC } from '@shared/ipc-channels'
-import type { PlaybackRenderMode, PlaybackSnapshot, PlaybackTarget } from '@shared/desktop/playback'
+import type { NotePlaybackCommand, PlaybackRenderMode, PlaybackSnapshot, PlaybackTarget } from '@shared/desktop/playback'
 import type { PlayResult } from '@shared/libraryTypes'
 import type { DesktopSettingsStore } from '../application/desktopPorts'
 import { createPlaybackVolume } from './playbackVolume'
 import { createPlaybackResumeStore } from './playbackResumeStore'
-import { playbackFailure, playbackOpenError } from './playbackFailure'
+import { PlaybackFailure, playbackFailure, playbackOpenError } from './playbackFailure'
 import fs from 'node:fs/promises'
 import { localAiDirectories } from '../services/localModels/modelStorage'
 import { createAiSubtitleController } from './aiSubtitles/aiSubtitleController'
@@ -118,6 +119,12 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   let observationRevision = 0
   const session = createPlaybackSession({
     native, ...resolver,
+    readNote: async (catalogId, id) => {
+      if (catalogId !== backend.identity.catalogId) throw new PlaybackFailure('identity')
+      const note = await backend.notes.get({ id })
+      if (catalogId !== backend.identity.catalogId) throw new PlaybackFailure('identity')
+      return note
+    },
     ...(process.platform === 'linux' ? { prepareNative: async () => {
       if (renderMode !== 'cpu') await waitForLinuxPlaybackCompositing()
     } } : {}),
@@ -255,6 +262,10 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   const onSuspend = (): void => { runtimePreload.dispose(); session.pause() }
   powerMonitor.on('suspend', onSuspend)
   const covers = createManualCovers(backend, resolver, session, native)
+  const notePreview = createNotePreview(backend, async () => ({
+    networkSeekPreview: (await settings.read()).networkSeekPreview,
+    privacyModeEnabled: getSettings().privacyModeEnabled
+  }), createCoverPickerClient)
   const preview = createSeekPreview(session, (source, signal) => resolver.validate(source, 'media', signal), createCoverPickerClient)
   const resolution = createResolutionProbe(resolver)
   const inspections = createSubtitleInspections()
@@ -319,6 +330,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   appCommandAdapter.register(IPC.SUBTITLE_ONLINE_CLOSE, online.close)
   function disposeReaders(): void {
     online.dispose()
+    notePreview.dispose()
     preview.dispose()
     inspections.clear()
     resolution.dispose()
@@ -326,6 +338,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   }
   const unsubscribe = backend.onSessionChanged?.(() => { disposeReaders(); session.stop() })
   const unsubscribeSettings = settings.onChanged?.(value => {
+    if (!value.networkSeekPreview) notePreview.dispose()
     runtimePreload.settingsChanged(value)
     session.setNetworkSeekPreview(value.networkSeekPreview)
     recordingEnabled = value.resumePlayback === true
@@ -476,22 +489,30 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     await subtitleDiscovery.refresh()
     return subtitleDiscovery.notice()
   })
-  const open = async (target: PlaybackTarget): Promise<PlayResult> => {
+  let openRequest = 0
+  const open = async (target: PlaybackTarget | NotePlaybackCommand): Promise<PlayResult> => {
     runtimePreload.beginPlayback()
+    // Stop and newer playback requests also supersede the asynchronous settings read.
+    const request = ++openRequest
+    const prior = session.snapshot()?.sessionId
+    const catalog = playbackCatalogKey(backend)
     const preferences = await settings.read()
+    if (request !== openRequest || active !== session || prior !== session.snapshot()?.sessionId ||
+      catalog !== playbackCatalogKey(backend)) return { ok: false, error: '播放请求已更新或取消' }
     session.setNetworkSeekPreview(preferences.networkSeekPreview)
     renderMode = forceCpu ? 'cpu' : preferences.playbackRenderMode ?? 'auto'
     const available = availability()
     if (!available.available) return { ok: false, error: available.reason ?? '内置播放不可用' }
     try {
       bind()
-      if (!await session.open(target)) return { ok: false, error: '播放请求已更新或取消' }
+      const opened = 'notes' in target ? await session.playNotes(target) : await session.open(target)
+      if (!opened) return { ok: false, error: '播放请求已更新或取消' }
       return { ok: true }
     }
     catch (error) {
       const failure = playbackFailure(error)
       console.warn('[playback] open failed', failure.code)
-      return playbackOpenError(failure)
+      return 'notes' in target ? { ok: false, error: failure.message } : playbackOpenError(failure)
     }
   }
   appCommandAdapter.register(IPC.PLAYBACK_OPEN, open)
@@ -503,6 +524,8 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     bind()
     return covers.run(command)
   })
+  appCommandAdapter.register(IPC.PLAYBACK_NOTE_PREVIEW, notePreview.run)
+  appCommandAdapter.register(IPC.PLAYBACK_NOTES, open)
   appCommandAdapter.register(IPC.PLAYBACK_SEEK_PREVIEW, preview.read)
   appCommandAdapter.register(IPC.PLAYBACK_CONTROL, (id, command) => {
     if (command.kind === 'seek' || command.kind === 'restart') preview.cancel(id)

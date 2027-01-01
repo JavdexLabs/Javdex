@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { closeAcceptance, createAcceptanceDirectory, launchAcceptance, output, seedAcceptanceCatalog, waitForState } from './playback-acceptance-support.mjs'
+import { clickFullscreenControl, closeAcceptance, createAcceptanceDirectory, launchAcceptance, output, seedAcceptanceCatalog, waitForState } from './playback-acceptance-support.mjs'
 
 const directory = createAcceptanceDirectory('cover-')
 const cpu = process.argv.includes('--javdex-cpu')
@@ -68,13 +68,11 @@ try {
   }
   const confirm = page.getByRole('dialog', { name: '使用当前画面' })
   for (const action of ['取消', '设为封面']) {
+    const coverButton = button('将当前画面设为封面')
     if (cpu) {
-      const player = page.locator('[data-renderer-fullscreen]')
-      await player.waitFor()
-      await page.mouse.move(32, await page.evaluate(() => innerHeight - 24), { steps: 4 })
-      await player.locator('[aria-label="将当前画面设为封面"]').waitFor({ state: 'visible' })
-    }
-    await button('将当前画面设为封面').click()
+      await page.locator('[data-renderer-fullscreen]').waitFor()
+      await clickFullscreenControl(page, coverButton)
+    } else await coverButton.click()
     await confirm.getByRole('img', { name: '所选封面预览' }).waitFor()
     await confirm.screenshot({ path: path.join(output, 'cover-player-' + mode + '.png') })
     await confirm.getByRole('button', { name: action }).click()

@@ -1,3 +1,5 @@
+import type { VideoNote } from '@shared/videoNotes'
+import { QueryClientProvider, QueryClient } from '@tanstack/react-query'
 import assert from 'node:assert/strict'
 import { getEventListeners } from 'node:events'
 import { afterEach, test } from 'node:test'
@@ -102,7 +104,16 @@ let Select: typeof import('../components/SelectControl').default
 async function mount(options?: TestRenderer.TestRendererOptions, entry = '/'): Promise<void> {
   const Panel = (await import('./PlaybackPanel')).default
   Select = (await import('../components/SelectControl')).default
-  await act(async () => { renderer = TestRenderer.create(<MemoryRouter initialEntries={[entry]}><LocationProbe /><OverlayHistoryProvider><Panel /></OverlayHistoryProvider></MemoryRouter>, options) })
+  const { DesktopSessionContext, useDesktopSession } = await import('../desktop/DesktopSessionContext')
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } })
+  function Player() {
+    const value = useDesktopSession()
+    return <DesktopSessionContext.Provider value={{ ...value, session: { ...value.session, catalogId: fake.notes ? 'catalog' : null } }}>
+      <Panel />
+    </DesktopSessionContext.Provider>
+  }
+  await act(async () => { renderer = TestRenderer.create(<QueryClientProvider client={client}><MemoryRouter initialEntries={[entry]}>
+    <LocationProbe /><OverlayHistoryProvider><Player /></OverlayHistoryProvider></MemoryRouter></QueryClientProvider>, options) })
 }
 function button(label: string) {
   const result = renderer!.root.findAllByType('button').find(node => node.props['aria-label'] === label || renderedText(node) === label)
@@ -125,6 +136,7 @@ afterEach(async () => {
   getDetail = async () => detail(); open = openExternal = async () => ({ ok: true }); history.state = null
   aiState = aiSnapshot(); aiCommand = async () => aiState
   sendControl = async () => {}; currentLocation = ''
+  Reflect.deleteProperty(fake, 'notes')
   playbackRevision = 0
   boundSurfaces.length = releasedSurfaces.length = 0
 })
@@ -308,7 +320,9 @@ test('remounting the playback panel releases the old history callback and docks 
   const marker = history.state
   context.mock.method(fake.playback, 'snapshot', async () => snapshot('replacement'))
   const Panel = (await import('./PlaybackPanel')).default
-  await act(async () => renderer!.update(<MemoryRouter><LocationProbe /><OverlayHistoryProvider><Panel key="replacement" /></OverlayHistoryProvider></MemoryRouter>))
+  await act(async () => renderer!.update(<QueryClientProvider client={new QueryClient()}>
+    <MemoryRouter><LocationProbe /><OverlayHistoryProvider><Panel key="replacement" /></OverlayHistoryProvider></MemoryRouter>
+  </QueryClientProvider>))
   assert.equal(history.state, marker, 'lifecycle cleanup must not navigate or create a new viewing entry')
   await act(async () => history.go())
   assert.deepEqual(controls, [{ id: 'replacement', command: { kind: 'presentation', value: 'docked' } }])
@@ -1619,4 +1633,452 @@ for (const presentation of ['expanded', 'fullscreen'] as const) test(`disc menu 
     previousDiscSessionId: 'first', resumePosition: 41, paused: true, phase: 'paused' }))
   assert.ok(button('从头播放'))
   assert.ok(button('继续 00:00:41'))
+})
+
+const markerRef = { id: '91e16605-0df7-43c1-ac4c-6a6bd8e4bcf5', revision: 1, generation: 1 }
+function noteKey(key: string, props = {}) {
+  return act(async () => {
+    window.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key, ...props }))
+  })
+}
+function noteClick(label: string) {
+  return act(async () => { await button(label).props.onClick({}) })
+}
+function setupNotes(overrides: Partial<ElectronApi['notes']> = {}) {
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null, setItem() {}, removeItem() {} } })
+  fake.notes = { list: async () => ({ items: [], total: 0 }), ...overrides } as ElectronApi['notes']
+  getDetail = async () => {
+    const video = detail()
+    Object.assign(video.resources[0], { version_key: 'edition', part_number: 2, version_label: '原版' })
+    return video
+  }
+}
+
+test('playback notes mark the actual current disc and position without interrupting playback and allow undo', async () => {
+  const writes: unknown[] = []
+  setupNotes({
+    async create(catalog, input) { writes.push([catalog, input]); return markerRef },
+    async trash(catalog, ref) { writes.push([catalog, ref]); return { ...ref, revision: 2 } }
+  })
+  await mount()
+  await act(async () => changed({ ...snapshot(), position: 756.123, duration: 1800 }))
+  const slider = renderer!.root.findByProps({ 'aria-label': '播放进度' })
+  await act(async () => slider.props.onChange({ target: { value: '1200' } }))
+  await noteKey('n')
+  assert.deepEqual(writes, [['catalog', { videoId: 2, resourceId: 3, startMs: 756123 }]])
+  assert.match(renderedText(renderer!.root), /CD2.*12:36\.123/)
+  assert.ok(button('补写笔记'))
+  await noteClick('撤销')
+  assert.deepEqual(writes[1], ['catalog', markerRef])
+  assert.deepEqual(controls, [])
+})
+
+const savedMarker = (overrides: Partial<VideoNote> = {}): VideoNote => ({
+  ...markerRef, ...target, title: '', body: '', tags: [], startMs: 756000, endMs: null, partNumber: 2,
+  versionKey: 'edition', versionLabel: '原版', videoTitle: '夜车', code: 'TEST-001', status: 'available',
+  favorite: false, deletedAt: null, createdAt: '2026-12-30T12:00:00Z', updatedAt: '2026-12-30T12:00:00Z', ...overrides
+})
+
+test('playback notes pause for a delayed comment at the saved time and resume on save', async () => {
+  const writes: unknown[] = []
+  setupNotes({ async create() { return markerRef }, async get() { return savedMarker() },
+    async update(catalog, ref, patch) { writes.push([catalog, ref, patch]); return { ...ref, revision: 2 } } })
+  await mount()
+  await act(async () => changed({ ...snapshot(), position: 756, duration: 1800 }))
+  await noteClick('快速标记')
+  await act(async () => changed({ ...snapshot(), position: 760, duration: 1800 }))
+  await noteClick('补写笔记')
+  assert.deepEqual(controls.map(entry => entry.command), [{ kind: 'pause', paused: true }])
+  assert.equal(renderer!.root.findByProps({ 'aria-label': '起点' }).props.value, '12:36')
+  await act(async () => renderer!.root.findByType('textarea').props.onChange({ target: { value: '此刻' } }))
+  await noteClick('保存笔记')
+  assert.deepEqual(writes, [['catalog', markerRef, { title: '', body: '此刻', tags: [] }]])
+  assert.deepEqual(controls.at(-1)?.command, { kind: 'pause', paused: false })
+})
+
+test('playback notes I and O create an interval on the same disc, preserving the original play state', async () => {
+  const writes: unknown[] = []
+  setupNotes({ async create(catalog, input) { writes.push([catalog, input]); return markerRef } })
+  await mount()
+  await noteKey('i')
+  assert.match(renderedText(renderer!.root), /已设起点.*00:01/)
+  assert.equal(controls.length, 0)
+  await act(async () => changed({ ...snapshot(), position: 7.080, paused: true, phase: 'paused' }))
+  await noteKey('o')
+  assert.equal(renderer!.root.findByProps({ 'aria-label': '终点' }).props.value, '00:07.08')
+  assert.equal(writes.length, 0)
+  await noteClick('保存笔记')
+  assert.deepEqual(writes, [['catalog', { videoId: 2, resourceId: 3, startMs: 1000, endMs: 7080, title: '', body: '', tags: [] }]])
+  assert.deepEqual(controls.map(entry => entry.command), [{ kind: 'pause', paused: false }])
+})
+
+test('playback notes keep an unfinished start once on its original disc at switch or stop, including a start at zero', async () => {
+  const writes: unknown[] = []
+  setupNotes({ async create(catalog, input) { writes.push([catalog, input]); return markerRef } })
+  await mount()
+  await act(async () => changed({ ...snapshot(), position: 0 }))
+  await noteKey('i')
+  await act(async () => changed({ ...snapshot(), position: 12, presentation: 'docked' }))
+  assert.deepEqual(writes, [])
+  await act(async () => changed({ ...snapshot('second'), target: { ...target, resourceId: 4 }, position: 2 }))
+  assert.deepEqual(writes, [['catalog', { videoId: 2, resourceId: 3, startMs: 0 }]])
+  await noteKey('i')
+  await act(async () => changed(null))
+  assert.deepEqual(writes[1], ['catalog', { videoId: 2, resourceId: 4, startMs: 2000 }])
+  assert.equal(writes.length, 2)
+})
+
+test('playback notes Escape cancels an unfinished selection without closing fullscreen or leaving a marker', async () => {
+  const writes: unknown[] = []
+  setupNotes({ async create(_catalog, input) { writes.push(input); return markerRef } })
+  await mount()
+  await act(async () => changed({ ...snapshot(), presentation: 'fullscreen' }))
+  await noteKey('i')
+  await noteKey('Escape')
+  assert.deepEqual(controls, [])
+  assert.doesNotMatch(renderedText(renderer!.root), /已设起点/)
+  await act(async () => changed(null))
+  assert.deepEqual(writes, [])
+})
+
+test('playback notes in and out buttons pause the player and the editor can substitute the latest time for either boundary', async () => {
+  setupNotes()
+  await mount()
+  assert.ok(button('设置终点').props.disabled)
+  await noteClick('设置起点')
+  await act(async () => changed({ ...snapshot(), position: 12.05 }))
+  await noteClick('设置终点')
+  assert.deepEqual(controls.map(item => item.command), [{ kind: 'pause', paused: true }])
+  await act(async () => changed({ ...snapshot(), phase: 'paused', paused: true, position: 2.091 }))
+  await noteClick('用当前位置作为起点')
+  assert.equal(renderer!.root.findByProps({ 'aria-label': '起点' }).props.value, '00:02.091')
+  await act(async () => changed({ ...snapshot(), phase: 'paused', paused: true, position: 23.5 }))
+  await noteClick('用当前位置作为终点')
+  assert.equal(renderer!.root.findByProps({ 'aria-label': '终点' }).props.value, '00:23.5')
+})
+
+function dragEvent(clientX: number, shiftKey = true) {
+  return { clientX, shiftKey, pointerId: 2, button: 0, preventDefault() {}, stopPropagation() {},
+    currentTarget: { setPointerCapture() {}, getBoundingClientRect: () => ({ left: 50, width: 400 }) } }
+}
+
+test('playback notes Shift drag in either direction selects a range, never seeking, while a normal drag still seeks', async () => {
+  setupNotes()
+  await mount()
+  const slider = () => renderer!.root.findByProps({ 'aria-label': '播放进度' }).props
+  await act(async () => slider().onPointerDown(dragEvent(350)))
+  await act(async () => slider().onPointerMove(dragEvent(150)))
+  await act(async () => slider().onPointerUp(dragEvent(150)))
+  assert.deepEqual(controls.map(item => item.command), [{ kind: 'pause', paused: true }])
+  assert.equal(renderer!.root.findByProps({ 'aria-label': '起点' }).props.value, '00:30')
+  assert.equal(renderer!.root.findByProps({ 'aria-label': '终点' }).props.value, '01:30')
+  await noteClick('取消')
+  await act(async () => slider().onPointerDown(dragEvent(250, false)))
+  await act(async () => slider().onChange({ target: { value: 60 } }))
+  await act(async () => slider().onPointerUp(dragEvent(250, false)))
+  assert.deepEqual(controls.at(-1)?.command, { kind: 'seek', seconds: 60 })
+})
+
+async function waitForPlayer(test: () => boolean) {
+  for (let attempt = 0; attempt < 50 && !test(); attempt++) {
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)) })
+  }
+  assert.ok(test(), renderedText(renderer!.root).slice(0, 280))
+}
+
+const overlapping = () => ['构图', '声音'].map(title => savedMarker({
+  id: crypto.randomUUID(), title, startMs: 2000, endMs: 6000
+}))
+
+test('playback notes show every overlapping marker for the playing disc and highlight both only while inside', async () => {
+  const items = overlapping()
+  setupNotes({ async list(query) { return query.resourceId === 3
+    ? { items, total: 2 } : { items: [savedMarker({ resourceId: 4, title: '其他盘' })], total: 1 } } })
+  await mount()
+  await act(async () => changed({ ...snapshot(), position: 3 }))
+  const track = () => renderer!.root.findAll(node => node.props['aria-label'] === '笔记标记轨')[0]
+  await waitForPlayer(() => !!track())
+  const markers = () => track().findAllByType('button')
+  assert.equal(markers().length, 2)
+  assert.match(markers()[0].props.title, /构图/)
+  assert.match(markers()[1].props.title, /声音/)
+  assert.ok(markers().every(item => item.props['aria-current'] === 'time'))
+  await act(async () => changed({ ...snapshot(), position: 6 }))
+  assert.ok(markers().every(item => !item.props['aria-current']))
+  await act(async () => changed({ ...snapshot('second'), target: { ...target, resourceId: 4 } }))
+  await waitForPlayer(() => !!track() && markers().length === 1)
+  assert.match(markers()[0].props.title, /其他盘/)
+})
+
+test('playback notes side panel defaults to all discs in the active version, highlights current ranges, and switches to other versions or film notes', async () => {
+  const items = overlapping()
+  const others = [savedMarker({ title: '第一盘', resourceId: 4, partNumber: 1 }), savedMarker({ title: '剪辑版笔记', resourceId: 8, versionKey: null })]
+  setupNotes({ async list(query) {
+    const rows = query.kind === 'film' ? [savedMarker({ title: '全片笔记', startMs: null, resourceId: null })] :
+      items.concat(others).filter(item => !query.resourceId || item.resourceId === query.resourceId)
+    return { total: rows.length, items: rows }
+  } })
+  getDetail = async () => {
+    const result = detail([3, 4, 8])
+    Object.assign(result.resources[0], { part_number: 2, version_key: 'edition', version_label: '原版' })
+    Object.assign(result.resources[1], { part_number: 1, version_key: 'edition', version_label: '原版' })
+    Object.assign(result.resources[2], { version_label: '剪辑版' })
+    return result
+  }
+  await mount()
+  await act(async () => changed({ ...snapshot(), position: 3 }))
+  await noteClick('笔记面板')
+  const body = () => renderedText(renderer!.root)
+  await waitForPlayer(() => body().includes('第一盘'))
+  assert.match(body(), /第一盘.*构图.*声音/)
+  assert.doesNotMatch(body(), /剪辑版笔记/)
+  assert.equal(renderer!.root.findAllByType('article').filter(row => row.props['aria-current'] === 'time').length, 2)
+  const versions = renderer!.root.findAllByType(Select).find(node => node.props['aria-label'] === '笔记播放版本')!
+  await act(async () => versions.props.onChange({ target: { value: '8' } }))
+  await waitForPlayer(() => body().includes('剪辑版笔记'))
+  assert.doesNotMatch(body(), /第一盘/)
+  await noteClick('影片笔记')
+  await waitForPlayer(() => body().includes('全片笔记'))
+})
+
+test('playback notes remember panel, marker track and opt-in summaries locally, hiding the body', async () => {
+  setupNotes({ async list() {
+    return { items: [savedMarker({ title: '入场', tags: ['光线'], body: '私下感想', startMs: 2000, endMs: 8000 })], total: 1 }
+  } })
+  const prefs = new Map<string, string>()
+  Object.assign(localStorage, { getItem: (key: string) => prefs.get(key) ?? null,
+    setItem: (key: string, value: string) => prefs.set(key, value) })
+  await mount()
+  const nodes = (label: string) => renderer!.root.findAll(node => node.props['aria-label'] === label)
+  await waitForPlayer(() => !!nodes('笔记标记轨').length)
+  assert.equal(nodes('笔记画面提示').length, 0)
+  await noteClick('笔记面板')
+  await noteClick('显示画面提示')
+  await noteClick('显示标记轨')
+  assert.equal(nodes('笔记标记轨').length, 0)
+  await act(async () => renderer?.unmount())
+  await mount()
+  await waitForPlayer(() => !!nodes('播放笔记').length && renderedText(renderer!.root).includes('入场'))
+  assert.equal(nodes('笔记标记轨').length, 0)
+  await act(async () => changed({ ...snapshot(), position: 3 }))
+  await waitForPlayer(() => !!nodes('笔记画面提示').length)
+  const osd = renderedText(nodes('笔记画面提示')[0])
+  assert.match(osd, /入场.*光线/)
+  assert.doesNotMatch(osd, /私下感想/)
+})
+
+async function markerMenu(index = 0) {
+  const markers = () => renderer!.root.findAll(node => node.props['aria-label'] === '笔记标记轨')[0]?.findAllByType('button')
+  await waitForPlayer(() => !!markers()?.length)
+  await act(async () => markers()[index].props.onContextMenu({ preventDefault() {}, clientX: 0 }))
+}
+
+test('playback notes ask which overlapping interval to edit before pausing and save only that note', async () => {
+  const items = overlapping()
+  const updated: string[] = []
+  setupNotes({ async list() { return { items, total: 2 } },
+    async update(_id, ref) { updated.push(ref.id); return { ...ref, revision: 2 } } })
+  await mount()
+  await markerMenu()
+  assert.equal(controls.length, 0)
+  assert.ok(button('选择 构图'))
+  await noteClick('选择 声音')
+  await noteClick('编辑笔记')
+  assert.equal(renderer!.root.findByProps({ 'aria-label': '笔记标题' }).props.value, '声音')
+  assert.deepEqual(controls[0].command, { kind: 'pause', paused: true })
+  await noteClick('保存笔记')
+  assert.deepEqual(updated, [items[1].id])
+})
+
+test('playback notes require explicit confirmation before moving a marker to shared trash', async () => {
+  const removed: unknown[] = []
+  setupNotes({ async list() { return { items: [savedMarker({ startMs: 200 })], total: 1 } },
+    async trash(catalog, ref) { removed.push([catalog, ref]); return { ...ref, revision: 2 } } })
+  await mount()
+  await markerMenu()
+  await noteClick('删除笔记')
+  assert.equal(removed.length, 0)
+  await noteClick('移入回收站')
+  assert.deepEqual(removed, [['catalog', markerRef]])
+})
+
+test('playback notes drag handles only appear in the editor and adjust the selected boundary without seeking', async () => {
+  const edits: unknown[] = []
+  setupNotes({ async list() { return { items: [savedMarker({ startMs: 2000, endMs: 80000 })], total: 1 } },
+    async update(_catalog, _ref, patch) { edits.push(patch); return { ...markerRef, revision: 2 } } })
+  await mount({ createNodeMock: node => node.props['aria-label'] === '播放进度'
+    ? { getBoundingClientRect: () => ({ left: 50, width: 400 }) } : null })
+  const handle = (name: string) => renderer!.root.findAllByType('button').find(node => node.props['aria-label'] === name)
+  await markerMenu()
+  assert.equal(handle('拖动起点'), undefined)
+  await noteClick('编辑笔记')
+  assert.ok(handle('拖动起点') && handle('拖动终点'))
+  await act(async () => handle('拖动起点')!.props.onPointerDown(dragEvent(60)))
+  await act(async () => handle('拖动起点')!.props.onPointerMove(dragEvent(150)))
+  await act(async () => handle('拖动起点')!.props.onPointerUp(dragEvent(150)))
+  assert.equal(renderer!.root.findByProps({ 'aria-label': '起点' }).props.value, '00:30')
+  await noteClick('保存笔记')
+  assert.deepEqual(edits, [{ title: '', body: '', tags: [], startMs: 30000 }])
+  assert.ok(!handle('拖动起点') && !controls.some(item => item.command.kind === 'seek'))
+})
+
+test('playback notes can pick the last of a thousand coincident marks without a thousand focus stops', async () => {
+  const all = Array.from({ length: 1000 }, (_, index) => savedMarker({
+    id: crypto.randomUUID(), title: '同点 ' + (index + 1), startMs: 5000
+  }))
+  setupNotes({ async list({ offset = 0, limit = 50 }) {
+    return { items: all.slice(offset, offset + limit), total: all.length }
+  } })
+  await mount()
+  await waitForPlayer(() => !!renderer!.root.findAll(node => node.props['aria-label'] === '笔记标记轨').length)
+  const track = renderer!.root.findByProps({ 'aria-label': '笔记标记轨' })
+  assert.ok(track.findAllByType('button').length <= 3)
+  await markerMenu()
+  const filter = renderer!.root.findByProps({ 'aria-label': '查找重叠笔记' })
+  await act(async () => filter.props.onChange({ target: { value: '1000' } }))
+  await noteClick('选择 同点 1000')
+  await noteClick('编辑笔记')
+  assert.equal(renderer!.root.findByProps({ 'aria-label': '笔记标题' }).props.value, '同点 1000')
+})
+
+test('playback notes single clicks jump by note identity, overlapping clicks ask first, and the context menu also offers a loop', async () => {
+  const items = overlapping().concat(savedMarker({ title: '末尾', startMs: 50000, endMs: 54000 }))
+  const sent: unknown[] = []
+  setupNotes({ async list() { return { items, total: items.length } } })
+  fake.playback.playNotes = async input => { sent.push(input); return { ok: true } }
+  await mount()
+  const buttons = () => renderer!.root.findAll(node => node.props['aria-label'] === '笔记标记轨')[0]?.findAllByType('button')
+  await waitForPlayer(() => buttons()?.length === 3)
+  await act(async () => buttons()[2].props.onClick({ preventDefault() {} }))
+  assert.deepEqual(sent[0], { catalogId: 'catalog', mode: 'jump', notes: [markerRef] })
+  await act(async () => buttons()[0].props.onClick({ preventDefault() {} }))
+  assert.equal(sent.length, 1)
+  await noteClick('选择 构图')
+  assert.deepEqual(sent[1], { catalogId: 'catalog', mode: 'jump', notes: [{ ...markerRef, id: items[0].id }] })
+  await markerMenu(2)
+  await noteClick('循环播放')
+  assert.deepEqual(sent[2], { catalogId: 'catalog', mode: 'loop', notes: [markerRef] })
+})
+
+test('playback notes at the end of a temporary queue show the range, failed item, and transport choices', async () => {
+  await mount()
+  const clip = { mode: 'queue' as const, startMs: 15000, endMs: 45000, index: 2, total: 3, canReturn: true,
+    failures: [{ index: 1, reason: '位置待确认' }], ended: true }
+  await act(async () => changed({ ...snapshot(), clip, paused: true, phase: 'paused', position: 45 }))
+  const body = renderedText(renderer!.root)
+  assert.match(body, /片段连播.*3.*3.*00:15.*00:45/)
+  assert.match(body, /第 2 段.*位置待确认/)
+  assert.ok(button('下一段').props.disabled)
+  for (const label of ['上一段', '重新播放此段', '继续播放影片', '返回原位置', '退出片段模式']) await noteClick(label)
+  assert.deepEqual(controls.map(call => call.command), [
+    { kind: 'clip', action: 'previous' }, { kind: 'restart' }, { kind: 'clip', action: 'continue' },
+    { kind: 'clip', action: 'return' }, { kind: 'clip', action: 'exit' }
+  ])
+})
+
+test('playback notes indicate the temporary range and clamp slider drafts, commits and keyboard skips to it', async () => {
+  await mount()
+  const clip = { mode: 'once' as const, startMs: 15000, endMs: 45125, canReturn: false, ended: false }
+  await act(async () => changed({ ...snapshot(), clip, position: 18 }))
+  const slider = () => renderer!.root.findByProps({ 'aria-label': '播放进度' }).props
+  await act(async () => slider().onChange({ target: { value: '90' } }))
+  assert.equal(slider().value, 45.125)
+  await act(async () => slider().onPointerUp())
+  assert.deepEqual(controls.at(-1)?.command, { kind: 'seek', seconds: 45.125 })
+  await act(async () => changed({ ...snapshot(), clip, position: 45.125 }))
+  await act(async () => slider().onKeyDown(seekKey('ArrowLeft', { shiftKey: true })))
+  await act(async () => slider().onKeyDown(seekKey('ArrowLeft')))
+  assert.deepEqual(controls.at(-1)?.command, { kind: 'seek', seconds: 15 })
+  assert.match(renderer!.root.findByProps({ 'aria-label': '当前片段区间' }).props.title, /00:15.*00:45.125/)
+})
+
+test('playback settings temporarily replace the note panel and give it back when closed', async () => {
+  setupNotes()
+  await mount()
+  await noteClick('笔记面板')
+  const shown = () => renderer!.root.findAllByType('aside').map(panel => panel.props['aria-label'])
+  assert.deepEqual(shown(), ['播放笔记'])
+  await options()
+  assert.deepEqual(shown(), ['播放设置'])
+  await noteKey('i')
+  assert.doesNotMatch(renderedText(renderer!.root), /已设起点/)
+  await noteClick('关闭播放设置')
+  assert.deepEqual(shown(), ['播放笔记'])
+})
+
+test('editing the current disc from the playback sidebar pauses and exposes adjustable in-player boundaries', async () => {
+  const marker = savedMarker({ title: '远景', startMs: 1000, endMs: 6000 })
+  setupNotes({ list: async () => ({ items: [marker], total: 1 }) })
+  await mount()
+  await noteClick('笔记面板')
+  await waitForPlayer(() => renderedText(renderer!.root).includes('远景'))
+  await noteClick('编辑笔记')
+  assert.deepEqual(controls.map(item => item.command), [{ kind: 'pause', paused: true }])
+  assert.equal(renderer!.root.findByProps({ 'aria-label': '笔记标题' }).props.value, '远景')
+  assert.ok(button('拖动起点'))
+  assert.ok(button('拖动终点'))
+  await noteClick('取消')
+  assert.equal(button('笔记面板').props['aria-pressed'], true)
+  assert.deepEqual(controls.at(-1)?.command, { kind: 'pause', paused: false })
+})
+
+test('unnamed editions in the playback note panel use the same default-first numbering as film detail', async () => {
+  setupNotes()
+  getDetail = async () => {
+    const video = detail([3, 4])
+    Object.assign(video.resources[0], { is_primary: 0 })
+    Object.assign(video.resources[1], { is_primary: 1 })
+    return video
+  }
+  await mount()
+  await noteClick('笔记面板')
+  await waitForPlayer(() => renderedText(renderer!.root).includes('当前盘'))
+  assert.match(renderedText(renderer!.root), /版本 2/)
+})
+
+test('a failed temporary queue shows the skipped intervals and a return option without starting normal playback', async () => {
+  setupNotes()
+  await mount()
+  await act(async () => changed({ ...snapshot(), phase: 'error', error: '当前片段无法打开', paused: true,
+    clip: { mode: 'queue', startMs: 3500, endMs: 5900, ended: true, canReturn: true, index: 1, total: 2,
+      failures: [{ index: 0, reason: '原资源缺失' }, { index: 1, reason: '格式错误' }] } }))
+  const text = renderedText(renderer!.root)
+  assert.match(text, /已跳过 2 段.*第 1 段 原资源缺失.*第 2 段 格式错误/)
+  assert.doesNotMatch(text, /重试所选资源|外部播放器/)
+  assert.ok(button('关闭播放器'))
+  await noteClick('返回原位置')
+  assert.deepEqual(controls.at(-1)?.command, { kind: 'clip', action: 'return' })
+})
+
+test('playback notes keyboard nudging a point stops at the last playable millisecond without seeking', async () => {
+  setupNotes({ async list() { return { items: [savedMarker({ startMs: 119850 })], total: 1 } } })
+  await mount()
+  await markerMenu()
+  await noteClick('编辑笔记')
+  const nudge = () => act(async () => button('拖动起点').props.onKeyDown({
+    key: 'ArrowRight', preventDefault() {}, stopPropagation() {}
+  }))
+  const start = () => renderer!.root.findByProps({ 'aria-label': '起点' }).props.value
+  await nudge()
+  assert.equal(start(), '01:59.95')
+  await nudge()
+  assert.equal(start(), '01:59.999')
+  assert.ok(!controls.some(item => item.command.kind === 'seek'))
+})
+
+test('playback notes wait for the save result before dismissing the selection or resuming playback', async () => {
+  let done!: (value: typeof markerRef) => void
+  setupNotes({ async create() { return new Promise<typeof markerRef>(resolve => { done = resolve }) } })
+  await mount()
+  await noteKey('i')
+  await act(async () => changed({ ...snapshot(), position: 4 }))
+  await noteKey('o')
+  await act(async () => { void button('保存笔记').props.onClick({}) })
+  await noteKey('Escape')
+  assert.ok(button('笔记面板').props.disabled)
+  assert.equal(renderer!.root.findAllByType('textarea').length, 1)
+  assert.deepEqual(controls.map(call => call.command), [{ kind: 'pause', paused: true }])
+  await act(async () => done(markerRef))
+  assert.equal(renderer!.root.findAllByType('textarea').length, 0)
+  assert.deepEqual(controls.map(call => call.command), [{ kind: 'pause', paused: true }, { kind: 'pause', paused: false }])
 })

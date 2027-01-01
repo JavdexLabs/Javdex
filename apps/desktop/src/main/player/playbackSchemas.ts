@@ -43,6 +43,7 @@ export const playbackControlSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('presentation'), value: presentation }).strict(),
   z.object({ kind: z.literal('disc'), resourceId: id }).strict(),
   z.object({ kind: z.literal('autoAdvance'), enabled: z.boolean() }).strict(),
+  z.strictObject({ kind: z.literal('clip'), action: z.enum(['continue', 'return', 'next', 'previous', 'exit']) }),
   z.object({ kind: z.literal('restart') }).strict(),
   z.object({ kind: z.literal('resume'), choice: z.enum(['continue', 'start']) }).strict(),
   z.object({ kind: z.literal('stop') }).strict()

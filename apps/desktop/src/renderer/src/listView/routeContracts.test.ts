@@ -921,3 +921,27 @@ describe('settings route contract', () => {
     })
   })
 })
+
+it('returns through an actress and a scoped film to the same filtered page of notes', () => {
+  const destinations: unknown[] = []
+  const navigate = ((to: unknown) => { destinations.push(to) }) as NavigateFunction
+  const root = { pathname: '/notes', search: '?q=cd2&kind=range&noteOffset=50', hash: '', state: null, key: 'a' }
+  const video = { ...root, pathname: '/notes/video/7', search: root.search + '&lib=4' }
+  const actress = { ...video, pathname: '/notes/video/7/actress/11' }
+  navigateToVideoDetail(navigate, root, 7, { libraryId: 4 })
+  navigateToActressFromVideoDetail(navigate, video, 7, 11)
+  getDetailBackFallback(navigate, actress, getDetailPosterScope(actress.pathname))?.()
+  getDetailBackFallback(navigate, video, getDetailPosterScope(video.pathname))?.()
+  assert.deepEqual(destinations, [
+    { pathname: video.pathname, search: video.search.slice(1) }, { pathname: actress.pathname, search: video.search },
+    { pathname: video.pathname, search: video.search }, { pathname: '/notes', search: root.search.slice(1) }
+  ])
+  rememberPrimaryListLocation(video.pathname, video.search)
+  assert.deepEqual(primaryNavigationTarget('/notes'), { pathname: '/notes', search: root.search })
+})
+
+it('remembers the notes category and page when leaving a global search via film detail', () => {
+  rememberPrimaryListLocation('/search/video/21', '?q=moon&libraries=2&category=notes&noteOffset=100&lib=2')
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(primaryNavigationTarget('/search').search)),
+    { q: 'moon', libraries: '2', category: 'notes', noteOffset: '100' })
+})

@@ -209,7 +209,7 @@ export default function BackupSettingsPanel(): JSX.Element {
         <div><strong>恢复资料</strong><SettingsFeedback error={feedback?.scope === 'restore'} detail={feedback?.scope === 'restore' ? feedback.message : null} message={busyScope === 'restore' ? '正在读取导入来源，请稍候…' : feedback?.scope === 'restore' ? feedback.message : '替换当前资料库；执行前自动备份目标，原始视频不受影响。'} /></div>
         <div className={styles.actions}><Button disabled={!allowed || busy || active} onClick={() => file({ action: 'open' })}><Upload {...UI_ICON_SM} />选择备份文件</Button>{session.mode === 'remote' && <Button disabled={!allowed || busy || active} onClick={() => file({ action: 'importLocal' })}>从本机资料库导入</Button>}</div>
       </div>
-      <SettingsDisclosure title="备份范围与恢复说明"><p className={styles.hint}>包含全部媒体库的正式资料、清单、个人评分和正式图片；不包含原始视频、插件与模型配置、工作记录、待确认事项、运行任务和登录凭据。加密图片只在备份副本中解密，源图片保持原状。</p><p className={styles.hint}>本机资料导入后仍可独立使用，两份资料不自动同步。自动备份保留在目标设备，可在任务详情中另存；本轮不自动清理。</p></SettingsDisclosure>
+      <SettingsDisclosure title="备份范围与恢复说明"><p className={styles.hint}>包含全部媒体库的正式资料、清单、个人评分、正式图片、视频笔记和笔记回收站。不包含本机草稿和缩略图缓存，也不包含原始视频、插件与模型配置、工作记录、待确认事项、运行任务和登录凭据。加密图片只在备份副本中解密，源图片保持原状。</p><p className={styles.hint}>本机资料导入后仍可独立使用，两份资料不自动同步。自动备份保留在目标设备，可在任务详情中另存；本轮不自动清理。</p></SettingsDisclosure>
       {!allowed && <p className={styles.hint}>请先连接资料库并完成写入授权。</p>}
     </SettingsCard>
     {job && <SettingsCard title={`${job.kind === 'backup' ? '资料库备份' : '恢复资料'} · ${phaseLabels[job.phase]}`}>
@@ -295,7 +295,8 @@ export default function BackupSettingsPanel(): JSX.Element {
             <p>恢复目标：{session.mode === 'remote' ? session.remoteBaseUrl ?? '当前服务端' : '这台电脑的本机资料库'}</p>
             {job.summary?.roots.map(root => <div className={styles.mapping} key={root.id}><strong>{root.name}</strong><span className={styles.path}>{root.path}</span><span className={styles.path}>恢复处理：{describeMapping(mappings.find(item => item.sourceRootId === root.id))}</span></div>)}
             <p>将替换当前资料库中的 {job.preview.targetCounts.videos} 部影片、{job.preview.targetCounts.actresses} 位演员和 {job.preview.targetCounts.playlists} 个清单。</p>
-            <p>移除 {job.preview.removedResources} 条本地资源关联；{job.preview.missingResources} 个资源文件当前无法找到。</p>
+            <p>移除 {job.preview.removedResources} 条本地资源关联。{job.preview.missingResources} 个资源文件当前无法找到。</p>
+            {!!job.preview.detachedNotes && <p>{job.preview.detachedNotes} 条片段笔记将移入「失去关联」，原时间和内容会保留。</p>}
             <p className={styles.hint}>这里只检查路径和文件是否存在，不代表视频可以解码播放。缺失或舍弃资源的媒体库将关闭自动清理无资源影片。</p>
             <p>恢复前自动备份目录：<span className={styles.path}>{job.preview.automaticBackupPath}</span></p>
             {job.preview.blockers.length > 0 && <div role="alert"><p>请先处理以下事项，再返回目录设置重新预览。</p><ul>{job.preview.blockers.map(reason => <li key={reason}>{reason}</li>)}</ul></div>}

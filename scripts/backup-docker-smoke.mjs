@@ -172,6 +172,18 @@ try {
   const restored = JSON.parse(docker('exec', name, 'node', '-e', 'const D=require("better-sqlite3"),fs=require("fs");const d=new D("/data/library.db",{readonly:true});const v=d.prepare("SELECT cover_path FROM videos").get();console.log(JSON.stringify({image:fs.readFileSync("/data/media_assets/"+v.cover_path,"utf8"),locator:d.prepare("SELECT locator FROM video_resources").get().locator}))'))
   assert.equal(restored.image, 'original-image-plaintext')
   assert.equal(restored.locator, `${targetDirectory}/电影 avi.avi`)
+  const expected = JSON.parse(fs.readFileSync(path.join(fixtureDir, 'note-ids.json'), 'utf8'))
+  const [film] = (await post('notes.list', { kind: 'film' })).items
+  const [range] = (await post('notes.list', { kind: 'range' })).items
+  const [deleted] = (await post('notes.list', { section: 'trash' })).items
+  assert.deepEqual([film.id, film.body, deleted.id], [expected.film, '跨设备手记', expected.trashed])
+  assert.equal(range.id, expected.range)
+  assert.equal(range.resourceId, expected.disc)
+  assert.equal(range.status, 'available')
+  assert.deepEqual([range.startMs, range.endMs, range.tags, range.favorite], [1105, 4950, ['站台'], false])
+  identity.writerEpoch = (await post('handshake.get', {}, null)).writerEpoch
+  const { id, revision, generation } = range
+  await post('notes.bulk', { action: 'favorite', favorite: true, notes: [{ id, revision, generation }] }, secret, true)
   const returnId = randomUUID()
   await post('backup.control', { action: 'create', id: returnId }); const returning = await wait(returnId, 'completed')
   const removal = (await post('backup.control', { action: 'previewRemoval', id: returnId })).removal
@@ -189,6 +201,7 @@ try {
     encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 45000
   })
   assert.equal(roundtrip.status, 0, roundtrip.stderr || roundtrip.error?.message)
+  console.log('PASS: desktop film note, tagged range and trash survived both restores, including the favorite set on the server.')
   // The server reserves 30 seconds after a download for chunk/resume requests.
   await delay(31_000)
   await post('backup.control', { action: 'removeRecord', id: returnId, deleteFiles: false })

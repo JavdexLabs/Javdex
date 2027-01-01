@@ -321,6 +321,23 @@ export interface CatalogBackend {
   videos: CatalogVideoCommands
   actresses: CatalogActressCommands
   classifications: CatalogClassificationCommands
+  notes: {
+    tags: Query<'notes.tags'>
+    previewShift: Query<'notes.previewShift'>
+    shift: Command<'notes.shift'>
+    exportNotes: Query<'notes.exportNotes'>
+    previewImport: Query<'notes.previewImport'>
+    importNotes: Command<'notes.importNotes'>
+    bulk: Command<'notes.bulk'>
+    previewRemoval: Query<'notes.previewRemoval'>
+    get: Query<'notes.get'>
+    list: Query<'notes.list'>
+    create: Command<'notes.create'>
+    update: Command<'notes.update'>
+    trash: Command<'notes.trash'>
+    restore: Command<'notes.restore'>
+    purge: Command<'notes.purge'>
+  }
   playlists: CatalogPlaylistCommands
   libraries: CatalogLibraryCommands
   nfo: CatalogNfoCommands

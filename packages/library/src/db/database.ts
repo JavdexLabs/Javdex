@@ -43,6 +43,10 @@ function openDatabase(dbPath: string): Database.Database {
     connection.pragma('foreign_keys = ON')
     registerReadFunctions(connection)
     migrateDatabase(connection)
+    const cutoff = noteTrashCutoff()
+    if (connection.prepare('SELECT 1 FROM video_notes WHERE deleted_at <= ? LIMIT 1').get(cutoff)) {
+      connection.prepare('DELETE FROM video_notes WHERE deleted_at <= ?').run(cutoff)
+    }
     // Publish only a completely initialized connection. Failure must allow retry.
     db = connection
     return connection
@@ -50,6 +54,10 @@ function openDatabase(dbPath: string): Database.Database {
     connection.close()
     throw error
   }
+}
+
+export function noteTrashCutoff(): string {
+  return new Date(Date.now() - 30 * 86_400_000).toISOString()
 }
 
 /** Caller-owned reader for an already migrated catalog; never initializes or migrates it. */

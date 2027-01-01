@@ -7,7 +7,14 @@ import { toScopedVideoCardPage, type ScopedVideoCard, type ScopedVideoCardPage }
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { LibraryBig, SearchX } from 'lucide-react'
-import { useSearchParams } from 'react-router-dom'
+import { useDesktopSession } from '../desktop/DesktopSessionContext'
+import { useScrollContainerMemory } from '../hooks/useScrollContainerMemory'
+import { navigateToVideoDetail } from '../listView/listNavigation'
+import { SegmentedControl, SegmentedOption } from '../components/SegmentedControl'
+import NoteList from '../notes/NoteList'
+import { useNotePage } from '../notes/noteQueries'
+import NotePager, { notePageSize } from '../notes/NotePager'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import Button from '../components/Button'
 import LibraryName from '../components/LibraryName'
@@ -34,6 +41,9 @@ const PAGE_SIZE = 120
 
 export default function GlobalSearchPage(): JSX.Element {
   const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const { session } = useDesktopSession()
   const urlQ = searchParams.get(LIST_PARAM.q) ?? ''
   const [searchInput, setSearchInput] = useState(urlQ)
   const debouncedSearch = useDebounce(searchInput, 250)
@@ -56,7 +66,7 @@ export default function GlobalSearchPage(): JSX.Element {
     const q = debouncedSearch.trim()
     if (q === urlQ.trim()) return
     setSearchParams(
-      (current) => patchSearchParams(current, { [LIST_PARAM.q]: q || null }),
+      (current) => patchSearchParams(current, { [LIST_PARAM.q]: q || null, [LIST_PARAM.noteOffset]: null }),
       { replace: true }
     )
   }, [debouncedSearch, setSearchParams, urlQ])
@@ -69,6 +79,16 @@ export default function GlobalSearchPage(): JSX.Element {
     homeKeys.search(queryHash), PAGE_SIZE,
     async offset => toScopedVideoCardPage(await api.home.search(globalSearchInputFromParams(searchParams, { limit: PAGE_SIZE, offset }))), Boolean(urlQ.trim())
   )
+  const showNotes = searchParams.get(LIST_PARAM.searchCategory) === 'notes'
+  const offset = Math.max(0, Number.parseInt(searchParams.get(LIST_PARAM.noteOffset) ?? '0', 10) || 0)
+  const catalogId = session.catalogId ?? ''
+  const notes = useNotePage(urlQ.trim() ? catalogId : '', {
+    search: urlQ.trim(), global: true, libraryIds: selectedLibraryIds, offset, limit: notePageSize
+  })
+  const { ref } = useScrollContainerMemory('global-search-notes:' + queryHash + ':' + offset)
+  function category(value: string | null) {
+    setSearchParams(prev => patchSearchParams(prev, { [LIST_PARAM.searchCategory]: value }), { replace: true })
+  }
   const videos = resultsQuery.items
   const total = resultsQuery.total
   const detailLibraryIds = useMemo(
@@ -83,7 +103,7 @@ export default function GlobalSearchPage(): JSX.Element {
     setSearchParams(
       (current) =>
         patchSearchParams(current, {
-          [GLOBAL_SEARCH_LIBRARY_PARAM]: globalSearchLibraryIdsParam(next)
+          [GLOBAL_SEARCH_LIBRARY_PARAM]: globalSearchLibraryIdsParam(next), [LIST_PARAM.noteOffset]: null
         }),
       { replace: true }
     )
@@ -99,12 +119,12 @@ export default function GlobalSearchPage(): JSX.Element {
         <ListToolbar
           search={{
             value: searchInput,
-            placeholder: '跨媒体库搜索番号、标题或演员（含别名）…',
+            placeholder: '搜索番号、标题、演员或笔记…',
             ariaLabel: '跨媒体库搜索',
             onChange: setSearchInput
           }}
           resultCount={
-            hasQuery ? (
+            hasQuery && !showNotes ? (
               <ResultCount width="media" aria-live="polite">
                 <CountLabel total={searchSettled ? resultsQuery.knownTotal : undefined} unit="部"
                   failed={searchSettled && Boolean(resultsQuery.error)} />
@@ -112,6 +132,14 @@ export default function GlobalSearchPage(): JSX.Element {
             ) : null
           }
         />
+        {hasQuery && catalogId && <SegmentedControl aria-label="搜索结果分类" variant="subtle">
+          <SegmentedOption aria-label="影片结果" selected={!showNotes} onClick={() => category(null)}>
+            影片 {resultsQuery.knownTotal ?? '…'}
+          </SegmentedOption>
+          <SegmentedOption aria-label="笔记结果" selected={showNotes} onClick={() => category('notes')}>
+            笔记 {notes.data?.total ?? '…'}
+          </SegmentedOption>
+        </SegmentedControl>}
         <div className={styles.filters} role="group" aria-label="按媒体库筛选">
           <span className={styles.filterLabel}>媒体库</span>
           <Button
@@ -122,7 +150,7 @@ export default function GlobalSearchPage(): JSX.Element {
             onClick={() =>
               setSearchParams(
                 (current) =>
-                  patchSearchParams(current, { [GLOBAL_SEARCH_LIBRARY_PARAM]: null }),
+                  patchSearchParams(current, { [GLOBAL_SEARCH_LIBRARY_PARAM]: null, [LIST_PARAM.noteOffset]: null }),
                 { replace: true }
               )
             }
@@ -157,13 +185,27 @@ export default function GlobalSearchPage(): JSX.Element {
         </div>
       </PageHeader>
 
-      <ListSurface variant="fill" withInner={false}>
+      {showNotes && hasQuery && catalogId ? <>
+        <ListSurface variant="scroll" scrollRef={ref}>
+          {notes.isLoading && <EmptyState loading title="正在搜索笔记…" />}
+          {notes.error && <EmptyState title="搜索笔记失败" description={notes.error.message}>
+            <Button size="sm" onClick={() => notes.refetch()}>重新搜索</Button>
+          </EmptyState>}
+          {notes.data?.total === 0 && <EmptyState title="没有匹配的笔记" description="可搜索笔记标题、正文和标签。" />}
+          {notes.data && <NoteList items={notes.data.items} catalogId={catalogId}
+            onFilm={note => note.videoId && navigateToVideoDetail(navigate, location, note.videoId, {
+              libraryId: note.libraryId ?? undefined
+            })} />}
+        </ListSurface>
+        {notes.data && <NotePager total={notes.data.total} offset={offset} move={next => setSearchParams(prev =>
+          patchSearchParams(prev, { [LIST_PARAM.noteOffset]: next ? String(next) : null }), { replace: true })} />}
+      </> : <ListSurface variant="fill" withInner={false}>
         {!hasQuery ? (
           <PageContent >
             <EmptyState
               icon={<LibraryBig {...UI_ICON_SM} aria-hidden />}
               title="跨媒体库搜索"
-              description="输入番号、标题或演员名称开始搜索。"
+              description="输入番号、标题、演员名称或笔记关键词开始搜索。"
             />
           </PageContent>
         ) : searching ? (
@@ -199,7 +241,7 @@ export default function GlobalSearchPage(): JSX.Element {
             scrollMemoryKey={`global-search:${queryHash}`}
           />
         )}
-      </ListSurface>
+      </ListSurface>}
     </ListPage>
   )
 }

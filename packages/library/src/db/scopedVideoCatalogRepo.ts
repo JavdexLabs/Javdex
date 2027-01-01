@@ -119,10 +119,16 @@ function scopeSql(scope: CatalogScope): ScopeSql {
 const memberVersions = `(SELECT COUNT(DISTINCT COALESCE(vr.version_key,vr.id))
   FROM video_resources vr WHERE vr.video_id=v.id AND vr.library_id=scope_m.preferred_library_id)`
 
+const scopedNotes = `FROM video_notes note
+  LEFT JOIN video_resources source ON source.id = note.resource_id
+  WHERE note.video_id = v.id AND note.deleted_at IS NULL
+    AND (note.start_ms IS NULL OR source.library_id = scope_m.preferred_library_id)`
+
 function listProjection(): string {
   return `${videoClassificationSelectExtras('v')},
     (SELECT production_type='personal' FROM media_libraries WHERE id=scope_m.preferred_library_id) AS is_personal,
     ${cardPlaybackSelect('v', 'scope_m.preferred_library_id')},
+    (SELECT COUNT(*) ${scopedNotes}) AS note_count,
     (SELECT COUNT(*)
      FROM video_resources resource
      WHERE resource.video_id = v.id
@@ -211,6 +217,9 @@ function buildWhere(
     )`)
   }
 
+  if (query.hasNotes !== undefined) {
+    conditions.push(`${query.hasNotes ? '' : 'NOT '}EXISTS (SELECT 1 ${scopedNotes})`)
+  }
   if (query.exactCode?.trim()) {
     conditions.push('upper(trim(v.code)) = ?')
     params.push(normalizeVideoCode(query.exactCode))

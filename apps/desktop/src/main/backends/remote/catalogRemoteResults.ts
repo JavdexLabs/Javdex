@@ -1,3 +1,8 @@
+import { noteImportPreviewSchema, videoNoteFileSchema } from '@shared/videoNoteTransfer'
+import {
+  noteBatchResultSchema, noteRemovalPreviewSchema, noteShiftPreviewSchema,
+  videoNotePageSchema, videoNoteSchema, videoNoteTagsSchema, videoNoteVersionSchema
+} from '@shared/videoNotes'
 import { personalCoverOutcomeSchema, personalCoverTargetSchema } from '@shared/manage/inputs'
 import { DIRECT_ID_BATCH_MAX, PAGE_SIZE_MAX } from '@shared/protocol/limits'
 import { MANAGE_SUBTITLE_MAX_BYTES, SUBTITLE_BASE64_MAX_CHARS } from '@shared/protocol/subtitles'
@@ -41,6 +46,7 @@ const booleanOperations = {
   'organizations.update': true,
   'directors.update': true,
   'series.update': true,
+  'notes.purge': true,
   'playlists.update': true,
   'playlists.delete': true,
   'playlists.addVideo': true,
@@ -79,6 +85,20 @@ const complexResultSchemas: CatalogResultSchemas = {
   'actresses.profile': actressProfileSchema.nullable(),
   'actresses.metadata': actressMetadataSchema.nullable(),
   'actresses.edit': actressEditResultSchema.transform(result => result.ok),
+  'notes.tags': videoNoteTagsSchema,
+  'notes.previewShift': noteShiftPreviewSchema,
+  'notes.shift': noteBatchResultSchema,
+  'notes.exportNotes': videoNoteFileSchema,
+  'notes.previewImport': noteImportPreviewSchema,
+  'notes.importNotes': noteBatchResultSchema,
+  'notes.bulk': noteBatchResultSchema,
+  'notes.previewRemoval': noteRemovalPreviewSchema,
+  'notes.get': videoNoteSchema.nullable(),
+  'notes.list': videoNotePageSchema,
+  'notes.create': videoNoteVersionSchema,
+  'notes.update': videoNoteVersionSchema,
+  'notes.trash': videoNoteVersionSchema,
+  'notes.restore': videoNoteVersionSchema,
   'playlists.get': playlistDetailSchema.nullable(),
   'playlists.metadata': playlistMetadataSchema.nullable(),
   'playlists.getPage': playlistPageSchema.nullable(),

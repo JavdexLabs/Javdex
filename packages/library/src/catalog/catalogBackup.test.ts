@@ -1,3 +1,5 @@
+import { closeDatabase, initDatabaseAtPath } from '@library/db/database'
+import { videoNoteService as notes } from './videoNoteService'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -104,6 +106,11 @@ async function historicalBackup(source: ReturnType<typeof fixture>, version: num
         for (const row of added.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>) db.exec(`DROP TABLE ${row.name}`)
       } finally { added.close() }
     }
+    if (version < 27) db.exec(`DROP TRIGGER video_note_review_position;
+      DROP TRIGGER video_note_detach_clip;
+      DROP TRIGGER video_note_detach_film;
+      DROP TABLE video_note_tag;
+      DROP TABLE video_notes;`)
     if (version < 25) removeTables(NETWORK_ROOT_SCHEMA_SQL)
     if (version < 23) {
       db.exec(`
@@ -215,7 +222,7 @@ test('restores the personal cleanup opt-out without carrying over runtime or unr
 })
 
 test('older format-1 backups upgrade isolated copies through existing migrations and restore locally and remotely', async t => {
-  for (const version of [17, 18, 21, 22, 23, 24, 25, CURRENT_SCHEMA_VERSION]) for (const mode of ['local', 'remote'] as const) await t.test(`${version} -> ${CURRENT_SCHEMA_VERSION}, ${mode}`, async () => {
+  for (const version of [17, 18, 21, 22, 23, 24, 25, 26, CURRENT_SCHEMA_VERSION]) for (const mode of ['local', 'remote'] as const) await t.test(`${version} -> ${CURRENT_SCHEMA_VERSION}, ${mode}`, async () => {
     const source = fixture(); const target = fixture(mode)
     target.host.appVersion = '0.8.0-beta.1'
     const video = insertTestVideoWithFile(source.db, { code: 'OLD-BACKUP', filePath: '/source/old.avi', libraryId: 1 })
@@ -392,6 +399,10 @@ test('personal restore rechecks the mapped file after preview before replacing t
   source.db.prepare("UPDATE media_libraries SET production_type='personal' WHERE id=1").run()
   source.db.prepare('INSERT INTO media_library_roots (id, library_id, path, normalized_path) VALUES (1,1,?,?)').run(root, root)
   source.db.prepare('UPDATE video_resources SET root_id=1 WHERE video_id=?').run(first.videoId)
+  const knownMissing = insertTestVideoWithFile(source.db, { code: '', filePath: path.join(root, 'previously-missing.mp4'), rootId: 1 })
+  source.db.prepare('UPDATE video_resources SET is_missing=1 WHERE id=?').run(knownMissing.fileId)
+  openNotes(source).create({ videoId: knownMissing.videoId, title: '保留此片' })
+  closeDatabase()
   const { file } = await exported(source)
   const id = await received(target, file)
   const mappings = [{ sourceRootId: 1, target: { kind: 'local' as const, path: root } }]
@@ -402,6 +413,7 @@ test('personal restore rechecks the mapped file after preview before replacing t
     }), { code: 'INVALID_INPUT', message: /本机目录/ })
   }
   const preview = target.request({ action: 'preview', id, mappings }).preview!
+  assert.equal(preview.missingResources, 1)
   fs.unlinkSync(filePath)
   target.request({ action: 'restore', id, digest: preview.digest })
   const result = await wait(target, id, 'failed')
@@ -709,4 +721,98 @@ test('cleanup never follows links out of the managed directory', async () => {
   assert.throws(() => f.request({ action: 'removeRecord', id: job.id, deleteFiles: true, digest: plan.digest }), /链接|越界/)
   assert.ok(fs.existsSync(file))
   assert.equal(fs.readFileSync(path.join(outside, 'keep.txt'), 'utf8'), 'keep')
+})
+
+function openNotes(host: ReturnType<typeof fixture>) {
+  closeDatabase()
+  initDatabaseAtPath(path.join(host.dir, 'library.db'))
+  cleanups.push(closeDatabase)
+  return notes
+}
+
+test('a protected personal file missing before backup can restore with its notes and trash intact', async () => {
+  const source = fixture()
+  const target = fixture()
+  const root = fs.realpathSync(source.dir)
+  source.db.exec("UPDATE media_libraries SET production_type='personal' WHERE id=1")
+  source.db.prepare('INSERT INTO media_library_roots (id, library_id, path, normalized_path) VALUES (1,1,?,?)').run(root, root)
+  const film = insertTestVideoWithFile(source.db, { code: '', rootId: 1, filePath: path.join(root, 'missing.mp4') })
+  source.db.prepare('UPDATE video_resources SET is_missing = 1 WHERE id = ?').run(film.fileId)
+  const service = openNotes(source)
+  const saved = service.create({ videoId: film.videoId, resourceId: film.fileId, startMs: 0, tags: ['旅行'] })
+  const deleted = service.trash(service.create({ videoId: film.videoId, body: '已删除' }))
+  closeDatabase()
+  const { file } = await exported(source)
+  const id = await received(target, file)
+  const mappings = [{ sourceRootId: 1, target: { kind: 'local' as const, path: root } }]
+  const preview = target.request({ action: 'preview', id, mappings }).preview!
+  assert.equal(preview.missingResources, 1)
+  target.request({ action: 'restore', id, digest: preview.digest })
+  await wait(target, id, 'completed')
+  const restored = openNotes(target)
+  assert.equal(restored.get(saved.id)?.status, 'missing')
+  assert.deepEqual(restored.get(saved.id)?.tags, ['旅行'])
+  assert.equal(restored.list({ section: 'trash' }).items[0].id, deleted.id)
+})
+
+test('restore previews only clips affected by an omitted studio root and preserves film and other disc notes', async () => {
+  const source = fixture()
+  const target = fixture()
+  const firstRoot = fs.realpathSync(source.dir)
+  const otherRoot = path.join(firstRoot, 'second')
+  fs.mkdirSync(otherRoot)
+  const root = source.db.prepare('INSERT INTO media_library_roots (id, library_id, path, normalized_path) VALUES (?,1,?,?)')
+  root.run(1, firstRoot, firstRoot)
+  root.run(2, otherRoot, otherRoot)
+  const first = insertTestVideoWithFile(source.db, { code: 'B-123', rootId: 1, filePath: path.join(firstRoot, 'first.mp4') })
+  const second = Number(source.db.prepare(`INSERT INTO video_resources
+    (library_id,video_id,root_id,kind,locator,resource_key,source_identity,part_number)
+    VALUES(1,?,2,'local',?,'two','two',2)`).run(first.videoId, path.join(otherRoot, 'second.mp4')).lastInsertRowid)
+  const service = openNotes(source)
+  service.create({ videoId: first.videoId, body: '整片' })
+  service.create({ videoId: first.videoId, resourceId: first.fileId, startMs: 150 })
+  const clip = service.create({ videoId: first.videoId, resourceId: second, startMs: 280 })
+  closeDatabase()
+  const { file } = await exported(source)
+  const id = await received(target, file)
+  const preview = target.request({ action: 'preview', id, mappings: [
+    { sourceRootId: 1, target: { kind: 'local', path: firstRoot } }, { sourceRootId: 2, target: { kind: 'omit' } }
+  ] }).preview!
+  assert.equal(preview.detachedNotes, 1)
+  target.request({ action: 'restore', id, digest: preview.digest })
+  await wait(target, id, 'completed')
+  const restored = openNotes(target)
+  assert.equal(restored.list({}).total, 2)
+  assert.equal(restored.list({ section: 'detached' }).items[0].id, clip.id)
+  assert.equal(restored.get(clip.id)?.partNumber, 2)
+})
+
+test('film notes, favorite disc ranges and trash round trip through server and desktop backups', async () => {
+  const source = fixture()
+  const server = fixture('remote')
+  const desktop = fixture()
+  const { videoId, fileId } = insertTestVideoWithFile(source.db, {
+    code: 'ROUND-001', title: '回程', filePath: 'https://example.test/disc2.mp4'
+  })
+  source.db.prepare("UPDATE video_resources SET kind='direct', source_identity=NULL, version_label='双盘', part_number=2 WHERE id=?").run(fileId)
+  const service = openNotes(source)
+  const film = service.create({ videoId, body: '**影片**', tags: ['手记'] })
+  const range = service.create({ videoId, resourceId: fileId, startMs: 1030, endMs: 4760, tags: ['取景'] })
+  const favorite = service.update({ id: range.id, revision: range.revision, patch: { favorite: true } })
+  const removed = service.trash(service.create({ videoId, title: '备忘', tags: ['待整理'] }))
+  closeDatabase()
+
+  for (const [from, to] of [[source, server], [server, desktop]]) {
+    const { file } = await exported(from)
+    const id = await received(to, file)
+    const preview = to.request({ action: 'preview', id, mappings: [] }).preview!
+    assert.equal(preview.detachedNotes, 0)
+    to.request({ action: 'restore', id, digest: preview.digest })
+    await wait(to, id, 'completed')
+    const restored = openNotes(to)
+    assert.deepEqual(restored.get(film.id), film)
+    assert.deepEqual(restored.list({ favorite: true }).items, [favorite])
+    assert.deepEqual(restored.list({ section: 'trash' }).items, [removed])
+    closeDatabase()
+  }
 })

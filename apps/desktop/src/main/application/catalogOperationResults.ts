@@ -1,3 +1,7 @@
+import type { NoteImportPreview, VideoNoteFile } from '@shared/videoNoteTransfer'
+import type {
+  NoteBatchResult, NoteRemovalPreview, NoteShiftPreview, VideoNote, VideoNotePage, VideoNoteTags, VideoNoteVersion
+} from '@shared/videoNotes'
 import type { PlaylistApplyImportResult } from '@shared/playlistImportCommit'
 import type {
   GlobalSearchResult,
@@ -299,6 +303,22 @@ export interface CatalogOperationResults {
   'classificationImages.page': ClassificationListPage<ClassificationImageCandidate>
   'classificationImages.candidates': ClassificationImageCandidate[]
   'classificationImages.set': ClassificationImageUpdateResult
+  'notes.tags': VideoNoteTags
+  'notes.previewShift': NoteShiftPreview
+  'notes.shift': NoteBatchResult
+  'notes.exportNotes': VideoNoteFile
+  'notes.previewImport': NoteImportPreview
+  'notes.importNotes': NoteBatchResult
+  'notes.bulk': NoteBatchResult
+  'notes.previewRemoval': NoteRemovalPreview
+  'notes.get': VideoNote | null
+  'notes.list': VideoNotePage
+  'notes.create': VideoNoteVersion
+  'notes.update': VideoNoteVersion
+  'notes.trash': VideoNoteVersion
+  'notes.restore': VideoNoteVersion
+  'notes.purge': boolean
+
   'playlists.list': PlaylistListItem[]
   'playlists.listPage': PlaylistListPage
   'playlists.get': PlaylistDetail | null

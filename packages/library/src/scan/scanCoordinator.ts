@@ -1,3 +1,4 @@
+import { protectsMissingSource } from '@library/db/videoNoteProtection'
 import { NetworkScan } from './networkScan'
 import { checkNetworkRoot, readNetworkBinding } from './networkMount'
 import { notifyPersonalImports } from './personalFiles'
@@ -129,6 +130,7 @@ export interface ScanCoordinatorDependencies {
   getResourceById: (libraryId: number, resourceId: number) => VideoResource | null
   getVideoById: (videoId: number) => Video | null
   listResources: (libraryId: number, videoId: number) => VideoResource[]
+  protectsMissingSource: (videoId: number, resourceId: number, personal: boolean) => boolean
   removeResourceRecord: (libraryId: number, resourceId: number) => void
   setPrimaryResource: (libraryId: number, videoId: number, resourceId: number) => void
   inspectPath: (filePath: string) => LocalPathState
@@ -1076,7 +1078,9 @@ export class ScanCoordinator {
       const keepFirstDisc = missingPolicy === 'studio' && resource.part_number === 1 && resource.version_key &&
         this.dependencies.listResources(libraryId, ref.video_id)
           .some(item => item.version_key === resource.version_key && (item.part_number ?? 1) > 1)
-      if (missingPolicy === 'keep' || keepFirstDisc) {
+      const keepForNote = missingPolicy !== 'keep' &&
+        this.dependencies.protectsMissingSource(ref.video_id, resource.id, missingPolicy === 'remove')
+      if (missingPolicy === 'keep' || keepFirstDisc || keepForNote) {
         getDb().prepare('UPDATE video_resources SET is_missing=1 WHERE id=? AND library_id=? AND is_missing=0').run(resource.id,libraryId)
         continue
       }
@@ -1175,6 +1179,8 @@ export function createScanCoordinator(
     getResourceById: dependencies.getResourceById ?? getVideoResourceInLibrary,
     getVideoById: dependencies.getVideoById ?? getVideoById,
     listResources: dependencies.listResources ?? listVideoResources,
+    protectsMissingSource: dependencies.protectsMissingSource ??
+      ((videoId, resourceId, personal) => protectsMissingSource(getDb(), videoId, resourceId, personal)),
     removeResourceRecord: dependencies.removeResourceRecord ?? removeVideoResourceRecord,
     setPrimaryResource: dependencies.setPrimaryResource ?? setPrimaryVideoResource,
     inspectPath: dependencies.inspectPath ?? inspectLocalPath,

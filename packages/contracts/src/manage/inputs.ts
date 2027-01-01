@@ -1,3 +1,8 @@
+import { exportNotesSchema, importNotesSchema, previewNoteImportSchema } from '../videoNoteTransfer'
+import {
+  noteRemovalPlanSchema, noteRemovalTargetSchema, noteShiftCommitSchema, noteShiftSchema,
+  videoNoteBulkSchema, videoNoteInputSchema, videoNoteQuerySchema, videoNoteUpdateSchema
+} from '../videoNotes'
 import { networkRootCommitSchema, networkRootPreviewRequestSchema } from '../networkRoot'
 import { CENSORSHIP_FILTERS, PLAYBACK_EDITIONS, PLAYBACK_FILTERS } from '../videoTypes'
 import { editionRecognitionSchema, uncensoredPrefixesSchema } from '../editionRecognition'
@@ -358,6 +363,7 @@ const videoQuerySchema = z
   .object({
     search: searchTextSchema.optional(),
     exactCode: codeSchema.optional(),
+    hasNotes: z.boolean().optional(),
     scrapedStatus: scrapedStatusSchema.optional(),
     minRating: z.number().min(0).max(5).optional(),
     year: z.union([z.number().int(), z.literal('all')]).optional(),
@@ -701,7 +707,8 @@ export const MANAGE_OPERATION_INPUTS = {
       libraryId: idSchema,
       videoId: idSchema,
       resourceId: idSchema,
-      lastResourceMode: lastResourceModeSchema.optional()
+      lastResourceMode: lastResourceModeSchema.optional(),
+      notePlan: noteRemovalPlanSchema.optional()
     })
     .strict(),
   'videos.previewRemoveFromLibrary': z.object({ libraryId: idSchema, videoId: idSchema }).strict(),
@@ -725,7 +732,7 @@ export const MANAGE_OPERATION_INPUTS = {
     .extend(planCommitSchema.shape)
     .strict(),
   'videos.previewDeleteGlobal': z.object({ videoId: idSchema }).strict(),
-  'videos.deleteGlobal': z.object({ videoId: idSchema }).extend(planCommitSchema.shape).strict(),
+  'videos.deleteGlobal': z.object({ videoId: idSchema, noteAction: z.enum(['keep', 'trash']).optional() }).extend(planCommitSchema.shape).strict(),
   'videos.merge': z
     .object({
       retainedVideoId: idSchema,
@@ -1107,6 +1114,21 @@ export const MANAGE_OPERATION_INPUTS = {
       ])
     })
     .strict(),
+  'notes.tags': z.strictObject({ search: searchTextSchema.optional(), limit: z.int().min(1).max(100).optional(), offset: z.int().nonnegative().optional() }),
+  'notes.previewShift': noteShiftSchema,
+  'notes.shift': noteShiftCommitSchema,
+  'notes.exportNotes': exportNotesSchema,
+  'notes.previewImport': previewNoteImportSchema,
+  'notes.importNotes': importNotesSchema,
+  'notes.bulk': videoNoteBulkSchema,
+  'notes.previewRemoval': noteRemovalTargetSchema,
+  'notes.get': z.strictObject({ id: z.uuid() }),
+  'notes.list': videoNoteQuerySchema,
+  'notes.trash': z.strictObject({ id: z.uuid() }),
+  'notes.restore': z.strictObject({ id: z.uuid() }),
+  'notes.purge': z.strictObject({ id: z.uuid() }),
+  'notes.update': videoNoteUpdateSchema.omit({ revision: true }),
+  'notes.create': videoNoteInputSchema,
   'playlists.list': emptyInput,
   'playlists.listPage': pageQuerySchema.extend({ kind: z.enum(['builtin', 'custom']).optional() })
     .extend({

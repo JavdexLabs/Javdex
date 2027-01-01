@@ -9,6 +9,7 @@ import sharp from 'sharp'
 import { closeDatabase, initDatabaseAtPath } from '@library/db/database'
 import { addMediaLibraryRoot } from '@library/db/mediaLibraryRepo'
 import { ensureVideoMembership } from '@library/db/libraryMembershipRepo'
+import { videoNoteService } from '@library/catalog/videoNoteService'
 import { insertTestVideoWithFile } from '@library/db/testVideoFixtures'
 import { mediaAssetStore } from '@library/mediaAssetStore'
 import { isBrowserRequest } from '@http/browserRoutes'
@@ -1127,4 +1128,24 @@ test('gateway whitelist is limited to exact methods, IDs and player routes', () 
     ['GET', `/Items/${id}/File/Backdrop`], ['GET', `/Items/invalid/File`],
     ['POST', '/Persons/An%20Actor/Images/Primary'], ['GET', '/Persons/invalid%2Fname/Images/Primary']
   ]) assert.equal(isBrowserRequest(method, url), false, url)
+})
+
+test('read-only Web and Jellyfin expose no note content, marker counts or note-only labels', async t => {
+  const f = await fixture(t)
+  const web = new WebCatalog(f.db)
+  const { request, login } = await f.launch()
+  const { authorization } = await login()
+  const movie = makeJellyfinId('catalog-test', 'movie', 1, f.first.videoId)
+  const get = async (path: string) => {
+    const res = await request(path, authorization)
+    assert.equal(res.status, 200)
+    return res.json()
+  }
+  const { videoId, fileId } = f.first
+  videoNoteService.create({ videoId, body: 'private-film-body' })
+  videoNoteService.create({ videoId, resourceId: fileId, startMs: 330, title: 'private-marker', tags: ['private-label'] })
+  const publicData = [web.browse(new URLSearchParams()), web.detail(videoId),
+    await get('/Items/' + movie), await get('/Items/Filters2')]
+  assert.match(JSON.stringify(publicData), /Alpha/)
+  assert.doesNotMatch(JSON.stringify(publicData), /private-film-body|private-marker|private-label|"(?:notes?|videoNotes|note_?count|noteTags)":/i)
 })

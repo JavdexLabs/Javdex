@@ -18,6 +18,7 @@ export interface LibraryFilterState {
   playback?: VideoQuery['playback'] | 'all'
   status: ScrapedStatus | 'all'
   pendingScrape: VideoPendingScrapeFilter
+  notes?: 'yes' | 'no' | 'all'
   year: number | 'all'
   codePrefix: string
   sortBy: NonNullable<VideoQuery['sortBy']>
@@ -62,6 +63,14 @@ export default function LibraryFilterPopover({
                 </FilterField>
               )
             })}
+            <FilterField label="笔记">
+              <SelectControl aria-label="笔记" variant="filter" value={state.notes ?? 'all'}
+                onChange={e => onChange({ notes: e.target.value as LibraryFilterState['notes'] })}>
+                <option value="all">全部</option>
+                <option value="yes">有笔记</option>
+                <option value="no">无笔记</option>
+              </SelectControl>
+            </FilterField>
             <FilterField label="年份">
               <SelectControl
                 variant="filter"

@@ -102,7 +102,7 @@ it('observes an external commit during a read and refreshes on the next call', (
   let reads = 0
   t.mock.method(db, 'prepare', (sql: string) => {
     if (sql.includes('FROM tags ')) reads++
-    if (commitDuringRead && sql.includes('FROM video_tag')) {
+    if (commitDuringRead && sql.includes('GROUP BY vt.tag_id')) {
       commitDuringRead = false
       // The tag page has already established the main connection's read snapshot.
       external.exec('UPDATE library_video_memberships SET is_hidden=1')

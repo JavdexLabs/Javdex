@@ -89,6 +89,7 @@ export type PlaybackControl =
   | { kind: 'presentation'; value: PlaybackPresentation }
   | { kind: 'disc'; resourceId: number }
   | { kind: 'autoAdvance'; enabled: boolean }
+  | { kind: 'clip'; action: 'continue' | 'return' | 'next' | 'previous' | 'exit' }
   | { kind: 'restart' }
   | { kind: 'resume'; choice: 'continue' | 'start' }
   | { kind: 'stop' }
@@ -102,7 +103,18 @@ export interface PlaybackTrack {
   channelCountHint: number | null
   selected: boolean
 }
+export interface PlaybackClip {
+  canReturn: boolean
+  index?: number
+  total?: number
+  failures?: { index: number; reason: string }[]
+  mode: Exclude<NotePlaybackCommand['mode'], 'jump'>
+  startMs: number
+  endMs: number
+  ended: boolean
+}
 export interface PlaybackSnapshot {
+  clip?: PlaybackClip
   sessionId: string
   target: PlaybackTarget
   title: string
@@ -159,3 +171,14 @@ export interface PlaybackSnapshot {
 /** Main-process publication order, including stopped/null states and replacement sessions. */
 export interface PlaybackObservation { revision: number; snapshot: PlaybackSnapshot | null }
 export interface PlaybackAvailability { available: boolean; reason: string | null }
+
+export type NotePreviewCommand =
+  | { action: 'read'; requestId: string; catalogId: string; ref: import('../videoNotes').VideoNoteVersion; regenerate?: boolean }
+  | { action: 'cancel'; requestId: string }
+  | { action: 'clear' }
+
+export interface NotePlaybackCommand {
+  catalogId: string
+  mode: 'jump' | 'once' | 'loop' | 'queue'
+  notes: import('../videoNotes').VideoNoteVersion[]
+}

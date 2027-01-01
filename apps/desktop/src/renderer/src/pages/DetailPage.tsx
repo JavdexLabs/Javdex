@@ -1,3 +1,5 @@
+import NoteDeletionChoice from '../notes/NoteDeletionChoice'
+import VideoNotes from '../notes/VideoNotes'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Outlet, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom'
@@ -132,6 +134,7 @@ export default function DetailPage(): JSX.Element {
   const scanTaskActressStack = useMatch(ROUTE_MATCH.scanTaskActressStack)
   const pendingActressStack = useMatch(ROUTE_MATCH.pendingActressStack)
   const homeActressStack = useMatch(ROUTE_MATCH.homeActressStack)
+  const notesActressStack = useMatch(ROUTE_MATCH.notesActressStack)
   const searchActressStack = useMatch(ROUTE_MATCH.searchActressStack)
   const mediaLibraryActressStack = useMatch(ROUTE_MATCH.mediaLibraryActressStack)
   const actressStackOpen = Boolean(
@@ -145,10 +148,11 @@ export default function DetailPage(): JSX.Element {
       pendingActressStack ??
       homeActressStack ??
       searchActressStack ??
+      notesActressStack ??
       mediaLibraryActressStack
   )
   const queryClient = useQueryClient()
-  const { capabilities } = useDesktopSession()
+  const { capabilities, session } = useDesktopSession()
   const { data: libraries } = useNavigationLibraries()
   const toast = useToast()
   const toastRef = useRef(toast)
@@ -215,7 +219,7 @@ export default function DetailPage(): JSX.Element {
 
   const {
     editResourceTarget, closeResourceEditor, savingResource, resourceUpdated, resourceMoved, moveResourceTarget, closeResourceMove,
-    removal, openResourceRemoval, closeResourceRemoval, removingResource,
+    removal, removalAction, setRemovalAction, openResourceRemoval, closeResourceRemoval, removingResource,
     localResourceLabel, setLocalResourceLabel, handleSetPrimaryResource, doRemoveResource,
     readResourceLocator, openResourceEditor, openResourceMove, saveLocalResourceLabel
   } = useVideoResourceController({
@@ -963,6 +967,9 @@ export default function DetailPage(): JSX.Element {
         onChange={() => { void load({ silent: true }); invalidateVideos() }}
       />
 
+      {session.catalogId && <VideoNotes key={`${session.catalogId}-${video.activeLibraryId}-${video.id}`}
+        catalogId={session.catalogId} videoId={video.id} libraryId={video.activeLibraryId} resources={video.resources} />}
+
       <VideoDetailSecondaryMeta
         video={video}
         onBuiltinResource={(resourceId) => { void handleBuiltinResource(resourceId) }}
@@ -1315,6 +1322,8 @@ export default function DetailPage(): JSX.Element {
           }}
         >
           {deletePreviewLoading && !deletePreview ? <p>正在读取完整影响范围…</p> : null}
+          <NoteDeletionChoice count={deletePreview?.noteCount} value={deletion.noteAction}
+            onChange={deletion.setNoteAction} disabled={deletingVideo} />
           {deletePreview ? <VideoDeleteImpact impact={deletePreview} /> : null}
         </Modal>
       )}
@@ -1329,6 +1338,7 @@ export default function DetailPage(): JSX.Element {
           size="md"
           busy={removingResource}
           confirmText={removalCopy.action}
+          confirmDisabled={!removal?.notes}
           onConfirm={() => void doRemoveResource()}
           onCancel={() => {
             if (!removingResource) closeResourceRemoval()
@@ -1347,7 +1357,7 @@ export default function DetailPage(): JSX.Element {
                   type="button"
                   variant="danger"
                   busy={removingResource}
-                  disabled={removingResource}
+                  disabled={removingResource || !removal?.notes}
                   onClick={() => void doRemoveResource('retain-video')}
                 >
                   {removalCopy.action}
@@ -1371,6 +1381,8 @@ export default function DetailPage(): JSX.Element {
               ? removeResourceTarget.display_locator : removeResourceTarget.display_name || '链接资源')}
           </p>
           <p>{removalCopy.impact}</p>
+          {!removal?.notes && <p role="status">{removal?.error || '正在读取受影响的笔记…'}</p>}
+          <NoteDeletionChoice count={removal?.notes?.count} value={removalAction} onChange={setRemovalAction} disabled={removingResource} />
           {video.resources.length === 1 && (
             <p>
               这是本片在当前媒体库中的最后一个资源。如要从所有媒体库永久删除整部影片，先选择「查看删除范围」，再确认删除。

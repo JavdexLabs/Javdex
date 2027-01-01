@@ -1,3 +1,6 @@
+import { videoNoteTransfer } from '@library/catalog/videoNoteTransfer'
+import { videoNoteService } from '@library/catalog/videoNoteService'
+import { shiftCatalogNotes, importCatalogNotes, bulkCatalogNotes, createCatalogNote, moveCatalogNote, purgeCatalogNote, updateCatalogNote } from '@library/catalog/catalogVideoNotes'
 import { fillMissingResourceQuality, organizeVideo } from '@library/catalog/playbackOrganization'
 import { createLocalBackup } from './localBackup'
 import { applyDesktopManagedDraft, findReadyDesktopManagedDraft, discardDesktopManagedDraft } from '../../services/agentMetadata/desktopDraftStore'
@@ -200,6 +203,8 @@ export function unsupportedSlice<T extends object>(keys: readonly (keyof T)[]): 
   return Object.fromEntries(keys.map((key) => [key, () => unsupportedCatalogUseCase(String(key))])) as T
 }
 export interface LocalCatalogReadPort {
+  videoNotes: CatalogBackend['notes']['list']
+  noteTags: CatalogBackend['notes']['tags']
   homeLoad(input: HomeDiscoveryInput): import('@shared/catalogTypes').HomeSnapshot | Promise<import('@shared/catalogTypes').HomeSnapshot>
   homeSearch(input: GlobalSearchInput): import('@shared/catalogTypes').GlobalSearchResult | Promise<import('@shared/catalogTypes').GlobalSearchResult>
   tagFilterOptions(query: TagOptionsQuery): ReturnType<typeof tagQueryService.filterOptions> | Promise<ReturnType<typeof tagQueryService.filterOptions>>
@@ -227,6 +232,8 @@ const defaultLibraries = (): ReturnType<typeof createMediaLibraryService> =>
   )
 
 const defaultReads: LocalCatalogReadPort = {
+  videoNotes: async input => videoNoteService.list(input),
+  noteTags: async input => videoNoteService.tags(input),
   homeLoad: (input) => homeDiscoveryRepo.load(input),
   homeSearch: (input) => homeDiscoveryRepo.search(input),
   tagFilterOptions: (query) => tagQueryService.filterOptions(query),
@@ -425,7 +432,8 @@ export function createLocalCatalogBackend(
         input.libraryId,
         input.videoId,
         input.resourceId,
-        input.lastResourceMode as LastVideoResourceRemovalMode | undefined
+        input.lastResourceMode as LastVideoResourceRemovalMode | undefined,
+        input.notePlan
       )
     },
     async previewRemoveFromLibrary(input) {
@@ -463,6 +471,7 @@ export function createLocalCatalogBackend(
     async deleteGlobal(input, ctx) {
       const local = input as DeleteVideoGloballyInput & { planDigest?: string }
       return lifecycle.deleteGlobally({
+        noteAction: local.noteAction,
         videoId: local.videoId,
         operationId: local.operationId ?? ctx.operationId,
         expectedRevision: local.expectedRevision ?? local.planDigest ?? ''
@@ -1142,6 +1151,23 @@ export function createLocalCatalogBackend(
     videos: videoCommands,
     actresses: actressCommands,
     classifications: classificationCommands,
+    notes: {
+      tags: input => reads.noteTags(input),
+      previewShift: async input => videoNoteService.previewShift(input),
+      shift: async (input, ctx) => shiftCatalogNotes(input, { ...ctx, writerEpoch: 0 }).data,
+      exportNotes: async input => videoNoteTransfer.exportNotes(input),
+      previewImport: async input => videoNoteTransfer.previewImport(input),
+      importNotes: async (input, ctx) => importCatalogNotes(input, { ...ctx, writerEpoch: 0 }).data,
+      bulk: async (input, ctx) => bulkCatalogNotes(input, { ...ctx, writerEpoch: 0 }).data,
+      previewRemoval: async input => videoNoteService.previewRemoval(input),
+      get: async input => videoNoteService.get(input.id),
+      list: input => reads.videoNotes(input),
+      trash: async (input, ctx) => moveCatalogNote('trash', input, { ...ctx, writerEpoch: 0 }).data,
+      restore: async (input, ctx) => moveCatalogNote('restore', input, { ...ctx, writerEpoch: 0 }).data,
+      purge: async (input, ctx) => purgeCatalogNote(input, { ...ctx, writerEpoch: 0 }).data,
+      update: async (input, ctx) => updateCatalogNote(input, { ...ctx, writerEpoch: 0 }).data,
+      create: async (input, ctx) => createCatalogNote(input, { ...ctx, writerEpoch: 0 }).data
+    },
     playlists: playlistCommands,
     libraries: libraryCommands,
     reconnect: async () => session(),

@@ -1,3 +1,4 @@
+import { prepareNoteRemoval } from './videoNoteProtection'
 import { editionForLibraryFile, insertVideoWithDefaults, isPersonalLibrary, isPersonalVideo, versionStart } from './playbackVersions'
 import { editionForLink } from '@library/scan/playbackClassification'
 import { readEditionRecognition } from './editionRecognitionSettings'
@@ -687,6 +688,7 @@ export function purgeResourceLessVideos(): { deleted: number; obsoletePaths: str
            AND NOT EXISTS (
              SELECT 1 FROM playlist_video pv WHERE pv.video_id = v.id
            )
+           AND NOT EXISTS (SELECT 1 FROM video_notes n WHERE n.video_id = v.id AND n.deleted_at IS NULL)
          ORDER BY id ASC`
       )
       .all() as Array<{ id: number; cover_path: string | null }>
@@ -697,7 +699,8 @@ export function purgeResourceLessVideos(): { deleted: number; obsoletePaths: str
       `DELETE FROM videos
        WHERE id = ?
          AND NOT EXISTS (SELECT 1 FROM video_resources WHERE video_id = videos.id)
-         AND NOT EXISTS (SELECT 1 FROM playlist_video WHERE video_id = videos.id)`
+         AND NOT EXISTS (SELECT 1 FROM playlist_video WHERE video_id = videos.id)
+         AND NOT EXISTS (SELECT 1 FROM video_notes WHERE video_id = videos.id AND deleted_at IS NULL)`
     )
     for (const candidate of candidates) {
       const stagedPaths = (
@@ -899,7 +902,11 @@ export function updateLocalVideoResourceLabel(
   return resource
 }
 
-export function removeVideoResourceRecord(libraryId: number, resourceId: number): void {
+export function removeVideoResourceRecord(
+  libraryId: number, resourceId: number,
+  removal?: { videoId: number; notePlan?: import('@shared/videoNotes').NoteRemovalPlan }
+): void {
+  if (removal) prepareNoteRemoval(getDb(), { videoId: removal.videoId, resourceId }, removal.notePlan)
   getDb().prepare('DELETE FROM video_resources WHERE id = ? AND library_id = ?').run(
     resourceId,
     libraryId
@@ -2081,6 +2088,8 @@ export function mergeVideoRecords(
       lastScrapedAt: newerTimestamp(retained.last_scraped_at, source.last_scraped_at),
       updatedAt: newerTimestamp(retained.updated_at, source.updated_at)
     })
+    db.prepare('UPDATE video_notes SET video_id = ?, revision = revision + 1 WHERE video_id = ?')
+      .run(retained.id, source.id)
     db.prepare('DELETE FROM videos WHERE id = ?').run(source.id)
   })()
   try {
@@ -2120,6 +2129,8 @@ export function splitVideoResourceRecord(
          version_key = NULL, part_number = NULL, grouping_locked = 1
        WHERE id = ? AND library_id = ?`
     ).run(createdVideoId, resourceId, libraryId)
+    db.prepare('UPDATE video_notes SET video_id = ?, revision = revision + 1 WHERE resource_id = ?')
+      .run(createdVideoId, resourceId)
     pruneEmptyVideoMembership(libraryId, videoId, db)
     return { videoId: createdVideoId, resourceId }
   })()
@@ -2149,6 +2160,8 @@ export function mergeVideoIntoExistingCode(sourceId: number, targetId: number): 
         ).run(targetId, isPrimary, resource.id, libraryId)
       }
     }
+    db.prepare('UPDATE video_notes SET video_id = ?, revision = revision + 1 WHERE video_id = ?')
+      .run(targetId, sourceId)
     deleteVideo(sourceId)
   })()
   runLibraryCleanup(cleanupHints)

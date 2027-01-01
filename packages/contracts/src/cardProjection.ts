@@ -21,6 +21,7 @@ export function toVideoCard(video: VideoCard): VideoCard {
     ...(video.is_watch_later === undefined ? {} : { is_watch_later: video.is_watch_later }),
     ...(video.personal === undefined ? {} : { personal: video.personal }),
     ...(video.original_censorship ? {original_censorship: video.original_censorship} : {}),
+    ...(video.note_count == null ? {} : { note_count: video.note_count }),
     ...(video.version_count == null ? {} : {version_count: video.version_count}),
     ...(video.default_projection ? {default_projection: video.default_projection} : {}),
     ...(video.default_edition ? {default_edition: video.default_edition} : {}),

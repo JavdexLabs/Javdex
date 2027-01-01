@@ -1,3 +1,4 @@
+import { isStructuredError } from '@shared/protocol/errors'
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { X } from 'lucide-react'
 import { InteractionLayerOwner, useInteractionLayer } from '../interaction/useInteractionLayer'
@@ -97,7 +98,7 @@ export default function Modal({
       }
       if (mounted.current) setSubmitError(null)
     } catch (error) {
-      if (mounted.current) setSubmitError(error instanceof Error ? error.message : String(error))
+      if (mounted.current) setSubmitError(error instanceof Error || isStructuredError(error) ? error.message : String(error))
     } finally {
       submissionLock.current = false
       if (mounted.current) setSubmitting(false)

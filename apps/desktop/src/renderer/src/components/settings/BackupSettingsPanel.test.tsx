@@ -207,6 +207,8 @@ test('missing image paths are shown before explicit confirmation and remain visi
   try {
     const { default: Panel } = await import('./BackupSettingsPanel')
     await act(async () => { renderer = TestRenderer.create(<Panel />) })
+    assert.match(text(renderer!.root), /视频笔记和笔记回收站/)
+    assert.match(text(renderer!.root), /不包含本机草稿和缩略图缓存/)
     assert.match(text(renderer!.root), /缺少 2 张图片/)
     assert.match(text(renderer!.root), /covers\/缺失图片.png/)
     assert.equal(calls.some(call => call.action === 'confirmMissingImages'), false)
@@ -238,7 +240,7 @@ test('restore requires explicit directory decisions and a separate destructive c
       calls.push(input)
       if (input.action === 'restore') job.phase = 'protecting'
       if (input.action === 'preview') job.preview = { digest: 'a'.repeat(64), targetCounts: job.summary!.counts,
-        missingResources: 1, removedResources: 2, blockers: [], automaticBackupPath: '/data/backups' }
+        missingResources: 1, removedResources: 2, detachedNotes: 3, blockers: [], automaticBackupPath: '/data/backups' }
       return { jobs: [{ ...job }, { ...job, id: 'history', phase: 'completed' }] }
     }, async file() { return { cancelled: true } }
   } } } })
@@ -268,6 +270,7 @@ test('restore requires explicit directory decisions and a separate destructive c
     const preview = calls.find(input => input.action === 'preview')
     assert.ok(preview?.action === 'preview' && preview.omitUnrooted)
     assert.match(text(renderer!.root), /移除 2 条本地资源关联/)
+    assert.match(text(renderer!.root), /3 条片段笔记将移入「失去关联」/)
     assert.equal(calls.filter(input => input.action === 'restore').length, 0)
     assert.equal(button('备份当前资料并恢复').props.disabled, true)
     await act(async () => { renderer!.root.findByType('input').props.onChange({ target: { checked: true } }) })

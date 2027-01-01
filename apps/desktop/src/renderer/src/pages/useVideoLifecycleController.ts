@@ -1,3 +1,4 @@
+import type { NoteDeletionAction } from '../notes/NoteDeletionChoice'
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import type { VideoLifecycleImpact } from '@shared/videoLifecycleTypes'
 import { api } from '../api'
@@ -18,6 +19,7 @@ interface Options {
 
 /** One preview/commit session owns its revision, operation ID and stale-response guard. */
 function useLifecycleAction(options: Options) {
+  const [noteAction, setNoteAction] = useState<NoteDeletionAction>('keep')
   const [state, setState] = useState<State>({ phase: 'closed' })
   const current = useRef(state)
   const generation = useRef(0)
@@ -44,6 +46,7 @@ function useLifecycleAction(options: Options) {
   const open = async (): Promise<void> => {
     if (current.current.phase === 'committing') return
     const target = latest.current
+    setNoteAction('keep')
     const request = ++generation.current
     update({ phase: 'loading' })
     try {
@@ -63,7 +66,7 @@ function useLifecycleAction(options: Options) {
     update({ ...ready, phase: 'committing' })
     try {
       const input = { videoId: target.videoId, operationId: ready.operationId, expectedRevision: ready.impact.revision }
-      await api.videos.deleteGlobally(input)
+      await api.videos.deleteGlobally(ready.impact.noteCount ? { ...input, noteAction } : input)
       target.onCommitted()
       if (request !== generation.current) return
       reset()
@@ -71,6 +74,7 @@ function useLifecycleAction(options: Options) {
     } catch (error) {
       if (request !== generation.current) return
       target.onError(String((error as Error).message ?? error))
+      setNoteAction('keep')
       update({ phase: 'loading' })
       try {
         const impact = await preview(target)
@@ -85,7 +89,7 @@ function useLifecycleAction(options: Options) {
     loading: state.phase === 'loading',
     busy: state.phase === 'committing',
     impact: state.phase === 'ready' || state.phase === 'committing' ? state.impact : null,
-    open, commit, reset,
+    noteAction, setNoteAction, open, commit, reset,
     close: () => { if (current.current.phase !== 'committing') reset() }
   }
 }

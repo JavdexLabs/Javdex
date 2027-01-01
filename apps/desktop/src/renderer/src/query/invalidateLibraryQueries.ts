@@ -12,6 +12,7 @@ import {
 
 /** Invalidate list queries and overview counters after library mutations (scrape, edit, scan). */
 export function invalidateVideoLibraryQueries(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: ['videoNotes'] })
   void queryClient.invalidateQueries({ queryKey: videoKeys.all })
   void queryClient.invalidateQueries({ queryKey: organizationKeys.all })
   void queryClient.invalidateQueries({ queryKey: directorKeys.all })
@@ -33,6 +34,7 @@ export async function invalidateActressLibraryQueries(queryClient: QueryClient):
 
 /** Full library resync after scan or mixed batch operations. */
 export function invalidateAllLibraryQueries(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: ['videoNotes'] })
   void queryClient.invalidateQueries({ queryKey: videoKeys.all })
   void queryClient.invalidateQueries({ queryKey: ['pending-scan-groups'] })
   void queryClient.resetQueries({ queryKey: actressKeys.faceScanManifest(), exact: true })

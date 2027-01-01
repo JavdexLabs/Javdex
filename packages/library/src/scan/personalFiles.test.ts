@@ -1,3 +1,4 @@
+import { videoNoteService } from '@library/catalog/videoNoteService'
 import { resourceLocatorRevision } from '@library/catalog/catalogPlay'
 import { fillMissingResourceQuality } from '@library/catalog/playbackOrganization'
 import { targets as coverTargets } from '@library/catalog/personalCovers'
@@ -966,4 +967,169 @@ it('does not attach a duplicate disc number or extend ambiguous personal identit
   await scan()
   assert.equal(videos().length, 3)
   for (const { id } of videos()) assert.equal(listVideoResources(libraryId, id).length, 1)
+})
+
+it('a film note protects the last missing personal source, but not an unrelated missing sibling', async () => {
+  const { libraryId, mount } = fixture()
+  const first = path.join(mount, '旅行-CD1.mp4')
+  const last = path.join(mount, '旅行-CD2.mp4')
+  fs.writeFileSync(first, 'a')
+  fs.writeFileSync(last, 'b')
+  const scan = personalScan(libraryId)
+  await scan()
+  const { id: videoId } = createScopedVideoCatalogRepo().list({ kind: 'library', libraryId }, {}).items[0]
+  const note = videoNoteService.create({ videoId, body: '沿途' })
+  fs.unlinkSync(first)
+  fs.unlinkSync(last)
+  const result = await scan()
+  assert.equal(result.removed, 1)
+  assert.equal(result.deletedVideos, 0)
+  assert.deepEqual(listVideoResources(libraryId, videoId).map(row => row.is_missing), [1])
+  assert.equal(videoNoteService.get(note.id)?.videoId, videoId)
+})
+
+it('protects a marked disc on scan while another disc is playable and exposes missing status', async () => {
+  const { libraryId, mount } = fixture()
+  fs.writeFileSync(path.join(mount, '列车-CD1.mp4'), 'first')
+  const second = path.join(mount, '列车-CD2.mp4')
+  fs.writeFileSync(second, 'second')
+  const scan = personalScan(libraryId)
+  await scan()
+  const { id: videoId } = createScopedVideoCatalogRepo().list({ kind: 'library', libraryId }).items[0]
+  const resourceId = listVideoResources(libraryId, videoId).find(r => r.part_number === 2)!.id
+  const saved = videoNoteService.create({ videoId, resourceId, startMs: 120 })
+  fs.unlinkSync(second)
+  assert.equal((await scan()).removed, 0)
+  assert.equal(videoNoteService.get(saved.id)?.status, 'missing')
+  assert.equal(listVideoResources(libraryId, videoId).find(r => r.id === resourceId)?.is_missing, 1)
+})
+
+it('a studio clip keeps its missing resource and stays in its library even when the file disappears', async () => {
+  const { libraryId, library, mount } = fixture()
+  updateMediaLibrary({ libraryId, expectedRevision: library.revision, patch: { productionType: 'studio' } })
+  const file = path.join(mount, 'ABC-111.mp4')
+  fs.writeFileSync(file, 'first')
+  const scan = personalScan(libraryId, {
+    scanFolders: (request, progress, options) => scanFolders(request, progress, {
+      ...options, autoMergeSameCodeResources: true, autoImportLocalNfo: false, readDurationSeconds: async () => 3600
+    })
+  })
+  await scan()
+  const { id: videoId } = createScopedVideoCatalogRepo().list({ kind: 'library', libraryId }).items[0]
+  const resourceId = listVideoResources(libraryId, videoId)[0].id
+  const saved = videoNoteService.create({ videoId, resourceId, startMs: 120 })
+  fs.unlinkSync(file)
+  assert.equal((await scan()).removed, 0)
+  assert.equal(videoNoteService.get(saved.id)?.status, 'missing')
+  assert.equal(videoNoteService.list({ libraryIds: [libraryId] }).total, 1)
+})
+
+it('trash releases scan protection and recovery preserves the original title, disc and time without a target', async () => {
+  const { libraryId, mount } = fixture()
+  const first = path.join(mount, '旅行-CD1.mp4')
+  const last = path.join(mount, '旅行-CD2.mp4')
+  for (const file of [first, last]) fs.writeFileSync(file, 'video')
+  const scan = personalScan(libraryId)
+  await scan()
+  const { id: videoId } = createScopedVideoCatalogRepo().list({ kind: 'library', libraryId }).items[0]
+  const resourceId = listVideoResources(libraryId, videoId).find(r => r.part_number === 2)!.id
+  const note = videoNoteService.create({ videoId, resourceId, startMs: 500, endMs: 805, body: '海边' })
+  videoNoteService.trash(note)
+  fs.unlinkSync(first)
+  fs.unlinkSync(last)
+  assert.equal((await scan()).removed, 2)
+  const [trashed] = videoNoteService.list({ section: 'trash' }).items
+  const restored = videoNoteService.restore(trashed)
+  assert.equal(restored.status, 'detached')
+  assert.deepEqual([restored.videoTitle, restored.partNumber, restored.startMs, restored.body], ['旅行', 2, 500, '海边'])
+  assert.equal(videoNoteService.list({}).total, 0)
+  assert.deepEqual(videoNoteService.list({ section: 'detached' }).items, [restored])
+})
+
+it('a film note protects a resource-less studio membership during both scan cleanup modes', async () => {
+  const { libraryId, library, mount } = fixture()
+  updateMediaLibrary({ libraryId, expectedRevision: library.revision, patch: { productionType: 'studio' } })
+  updateMediaLibraryConfig({ libraryId, expectedRevision: getMediaLibraryDetail(libraryId)!.config.revision,
+    patch: { removeResourceLessMemberships: true } })
+  const file = path.join(mount, 'ABC-152.mp4')
+  fs.writeFileSync(file, 'first')
+  const scan = (auditStorage: 'entries' | 'json') => personalScan(libraryId, {
+    auditStorage,
+    scanFolders: (request, progress, options) => scanFolders(request, progress, {
+      ...options, autoMergeSameCodeResources: true, autoImportLocalNfo: false, readDurationSeconds: async () => 3600
+    })
+  })()
+  await scan('entries')
+  const { id: videoId } = createScopedVideoCatalogRepo().list({ kind: 'library', libraryId }).items[0]
+  const saved = videoNoteService.create({ videoId, body: '保留归属' })
+  fs.unlinkSync(file)
+  for (const mode of ['entries', 'json'] as const) {
+    await scan(mode)
+    assert.deepEqual(videoNoteService.list({ libraryIds: [libraryId] }).items, [saved])
+  }
+  videoNoteService.trash(saved)
+  await scan('entries')
+  assert.equal(createScopedVideoCatalogRepo().list({ kind: 'library', libraryId }).total, 0)
+})
+
+it('marks a changed local source for review until the viewer confirms the position on that revision', async () => {
+  const { libraryId, mount } = fixture()
+  const file = path.join(mount, '路口.mp4')
+  fs.writeFileSync(file, 'video')
+  const scan = personalScan(libraryId)
+  await scan()
+  const { id: videoId } = createScopedVideoCatalogRepo().list({ kind: 'library', libraryId }).items[0]
+  const [{ id: resourceId }] = listVideoResources(libraryId, videoId)
+  const saved = videoNoteService.create({ videoId, resourceId, startMs: 1250 })
+  await scan()
+  assert.deepEqual(videoNoteService.get(saved.id), saved)
+  fs.writeFileSync(file, 'new edit of the same title')
+  await scan()
+  const checked = videoNoteService.get(saved.id)!
+  assert.deepEqual([checked.startMs, checked.status], [1250, 'review'])
+  const confirm = (revision: number) => videoNoteService.update({ id: saved.id, revision, patch: { confirmPosition: true } })
+  assert.throws(() => confirm(saved.revision), { code: 'VERSION_CONFLICT' })
+  assert.equal(confirm(checked.revision).status, 'available')
+})
+
+it('requires review when the target of a marked STRM changes, even with the same source file name', async () => {
+  const { libraryId, mount } = fixture()
+  const file = path.join(mount, '景色.strm')
+  fs.writeFileSync(file, 'https://example.test/a.mp4')
+  const scan = personalScan(libraryId)
+  await scan()
+  const { id: videoId } = createScopedVideoCatalogRepo().list({ kind: 'library', libraryId }).items[0]
+  const [{ id: resourceId }] = listVideoResources(libraryId, videoId)
+  const saved = videoNoteService.create({ videoId, resourceId, startMs: 7200 })
+  fs.writeFileSync(file, 'https://example.test/b.mp4')
+  await scan()
+  assert.equal(videoNoteService.get(saved.id)?.status, 'review')
+})
+
+it('retains CD2 markers after dissolving a version, choosing a new default and rescanning', async () => {
+  const { libraryId, mount } = fixture()
+  fs.writeFileSync(path.join(mount, '列车-CD1.mp4'), 'first')
+  fs.writeFileSync(path.join(mount, '列车-CD2.mp4'), 'second')
+  const scan = personalScan(libraryId)
+  await scan()
+  const { id: videoId } = createScopedVideoCatalogRepo().list({ kind: 'library', libraryId }).items[0]
+  const resources = listVideoResources(libraryId, videoId)
+  const [first, second] = groupPlayback(resources)[0]
+  assert.equal(second.part_number, 2)
+  const film = videoNoteService.create({ videoId, body: '影片感想' })
+  const mark = videoNoteService.create({ videoId, resourceId: second.id, title: '转场', startMs: 18400, endMs: 21700 })
+  const [version] = playbackDraft(resources)
+  savePlaybackPlan(getDb(), {
+    libraryId, videoId, snapshot: playbackSnapshot(resources), original: null,
+    versions: version.parts.map((part, index) => ({
+      ...version, label: index ? '夜景版' : '日景版', parts: [{ ...part, number: null }]
+    }))
+  })
+  setPrimaryVideoResource(libraryId, videoId, second.id)
+  setPrimaryVideoResource(libraryId, videoId, first.id)
+  await scan()
+  const clip = videoNoteService.list({ videoId, search: '转场' }).items[0]
+  assert.deepEqual([clip.id, clip.versionLabel, clip.partNumber, clip.resourceId, clip.startMs, clip.endMs],
+    [mark.id, '夜景版', null, second.id, 18400, 21700])
+  assert.deepEqual(videoNoteService.get(film.id), film)
 })

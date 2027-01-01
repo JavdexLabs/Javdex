@@ -34,6 +34,8 @@ Linux Electron 图片元数据读取和缩略图使用 Sharp 官方 WASM 后端�
 
 历史版本中，v0.6.2 使用 schema 15，v0.7.x 使用 schema 16，v0.8.0 使用 schema 19：17 引入 catalog 身份、写入凭据和操作回执；18 引入图片上传及关联实体版本保护；19 引入持久任务表。0.7.x 升级至 0.8.0 时执行 16 → 19，已有相同结构不重复升级。0.9.0 至 0.9.3 使用 **schema 21**。0.9.4 新增的 **schema 22** 在 `media_library_configs` 中增加默认关闭的 `use_filename_as_code`，保留已有设置和配置修订号。0.9.5-beta.2 仍使用 schema 22。0.10.0 一次升级到 **schema 23**，为旧库设置厂商制作类型，按文件名和目录证据整理连续分盘，并移除文件名与 NFO 番号冲突的待确认表。迁移不访问媒体文件，下次扫描会按现有规则重新识别。具体迁移以 [migrations.ts](../packages/library/src/db/migrations.ts) 为准。
 
+开发中的 **Schema 27** 为[视频笔记](VIDEO_NOTES_DESIGN.md)增加笔记及标签关联表。新建与升级共用定义，保留原影片、资源和标签标识。笔记 UUID 随资料库备份，管理协议的 `N` 单独检查本次记录的代次和修订号。升级前请保留备份，旧版程序不能打开新版资料库。
+
 0.10.2 的 **Schema 26** 在 `video_external_stats` 增加可空的 `source_url`。从 Schema 25 升级时只按同一影片和来源名称匹配一次，完整备份保留修改和清空结果。详见[评分来源链接](EXTERNAL_RATING_LINKS.md)。
 
 0.10.2-beta.1 和 beta.2 的 **Schema 25** 从 0.10.1 的 Schema 24 升级，增加网络目录绑定及核验历史。旧目录保留原有身份校验方式。详见[网络存储合同](SERVER_MODE_CONTRACT_INVENTORY.md)。
@@ -301,6 +303,8 @@ RPATH/RUNPATH 只允许位于运行库内的 `$ORIGIN` 相对目录，RUNPATH �
 代码签名可能改变二进制字节，因此保留的 `pre-sign` 摘要只证明输入与搬移阶段一致，不能拿它比较签名后的文件。最终包另做签名完整性、签名后字节与分发产物摘要检查；上述历史记录包含 macOS 签名及六包来源核验，但不由此推定可信签名身份、公证、独立干净机器或后续版本已通过。
 
 **摘要不是签名，清单不是许可合规或播放验收证明。** Javdex 采用 GPL-3.0-or-later，应用 `LICENSE`、`NOTICE`、workspace 元数据、锁文件及当前公开许可说明已同步；此前 MIT 声明保留在 `LICENSES/Javdex-MIT.txt`，既有版本不追溯改写。构建来源、选项、源码与二进制对应关系、全部间接依赖及分发义务仍需逐版本复核，第三方代码保留各自版权和许可。实际版本、许可材料与源码交付见 [第三方说明](THIRD_PARTY_NOTICES.md#内置播放运行库)。本机原生开发可使用 Homebrew／系统开发库，Linux 隔离编译检查可使用 Debian 开发库；Release 使用固定源码构建并交付配套总源码包。两条构建路径及历史验收范围须分别判断。
+
+[视频笔记开发验证](reviews/video-notes-2027-01-01.md)列出独立测试库、双桌面配对、实播、导入导出和 10 万条笔记的性能复现命令。
 
 部分 macOS/Windows 播放回归以隔离资料目录运行：先生成 `playback:native:build`、`desktop:build`（远程另需 `server:build`），再运行 `node scripts/playback-media-acceptance.mjs` 检查合成素材，或 `node scripts/playback-subtitle-acceptance.mjs` 定向检查复杂 ASS 与原创 PGS；可加 `--bitmap-only` 缩短图像字幕回归。`npm run test:playback:fixtures` 独立核对原创 PGS 字节/像素结构，不依赖 FFmpeg、GUI 或播放运行库，已纳入根 `npm test`。远程使用 `npm run test:playback:remote -- --media-matrix`，该入口注册 TypeScript 及共享路径加载器；追加 `--system-subtitle-picker` 时会等待真实系统选择器分别选择生成的 SRT/ASS，不适合无人值守 CI，也不 mock 文件选择器。具体文件、像素证据、失败诊断及未覆盖范围见 [字幕验收说明](BUILTIN_PLAYBACK_SUBTITLE_ACCEPTANCE.md) 与 [PGS 验收合同/结果](BUILTIN_PLAYBACK_BITMAP_ACCEPTANCE.md)。Windows 原生输入可运行 `node scripts/playback-windows-input-acceptance.mjs`，它准备隔离暂停素材并写入只读状态，仍需实际鼠标/键盘检查及解锁的桌面。Windows GUI 宿主还接受 `JAVDEX_PLAYBACK_ACCEPTANCE_EXECUTABLE` 指向实际解压/安装后的绝对 exe 路径；该子进程不带源码入口参数，使用空 cwd、Windows 系统 PATH 并移除开发 mpv prefix，诊断桥从包内 Resources 加载。仍不代表独立干净机器或发布验收。
 

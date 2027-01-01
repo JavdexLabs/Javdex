@@ -19,7 +19,7 @@ function impact(id = 1, revision = 'first'): VideoLifecycleImpact {
     pendingScrapeCount: 0, pendingAgentDraftCount: 0, pendingStagingAssetCount: 0, sourceFilesPreserved: false }
 }
 const resource = { id: 7, video_id: 1, library_id: 1, kind: 'local', display_name: 'old', locator: '/file' } as VideoResource
-const fake = { videos: {
+const fake = { notes: { previewRemoval: async () => ({ count: 0, token: 'empty' }) }, videos: {
   previewDeleteGlobally: async (_id: number) => impact(),
   deleteGlobally: async (_input: unknown): Promise<unknown> => ({}),
   getResource: async () => resource,
@@ -44,6 +44,7 @@ function Lifecycle({ id = 1 }: { id?: number }) {
     onSuccess: message => messages.push(message), onError: message => messages.push(message) })
   const action = controller.deletion
   return <><button onClick={action.open}>open</button><button onClick={action.close}>close</button>
+    <button onClick={() => action.setNoteAction('export')}>export</button>
     <button disabled={!action.impact || action.busy} onClick={action.commit}>commit</button>
     <output>{action.isOpen ? action.loading ? 'loading' : action.busy ? 'busy' : action.impact?.revision : 'closed'}</output></>
 }
@@ -64,6 +65,7 @@ function Resources({ id = 1, sourceMembershipRemoved = false }: { id?: number; s
       canonicalVideoDeleted: false, sourceMembershipRemoved } satisfies VideoLifecycleResult)}>moved</button>
     <button onClick={() => c.openResourceRemoval({ ...resource, display_locator: '/file' })}>remove</button>
     <button onClick={() => c.doRemoveResource()}>commit</button>
+    <button disabled={!c.removal?.notes?.count} onClick={() => c.doRemoveResource(undefined, 'export')}>export</button>
     <output>{c.editResourceTarget ? c.localResourceLabel : c.moveResourceTarget ? 'moving' : c.removingResource ? 'busy' : 'closed'}</output></>
 }
 const button = (label: string) => renderer!.root.findAllByType('button').find(node => node.children[0] === label)!
@@ -73,6 +75,7 @@ async function mount(element: React.ReactElement) { await act(async () => { rend
 afterEach(async () => {
   await act(async () => renderer?.unmount())
   renderer = undefined; messages.length = 0; refreshes = 0; invalidations = 0
+  fake.notes.previewRemoval = async () => ({ count: 0, token: 'empty' })
   fake.videos.previewDeleteGlobally = async () => impact()
   fake.videos.deleteGlobally = async () => ({})
   fake.videos.getResource = async () => resource
@@ -219,4 +222,32 @@ test('move completion leaves a pruned affiliation but stale completions cannot l
   await click('move'); await click('moved')
   assert.deepEqual(messages, ['资源已移动到目标媒体库', 'leave'])
   assert.equal(refreshes, 0)
+})
+
+test('the resource dialog waits for a note preview, then exports only against its current token', async () => {
+  const pending = deferred<{ token: string; count: number }>()
+  fake.notes.previewRemoval = () => pending.promise
+  const calls: unknown[][] = []
+  fake.videos.removeResource = async (...args) => { calls.push(args); return { videoDeleted: false } }
+  await mount(<Resources />)
+  await click('remove')
+  await click('commit')
+  assert.equal(calls.length, 0)
+  await act(async () => pending.resolve({ token: 'disc-preview', count: 2 }))
+  assert.equal(button('export').props.disabled, false)
+  await click('export')
+  assert.deepEqual(calls, [[1, 1, 7, undefined, { action: 'export', token: 'disc-preview' }]])
+})
+
+test('detail deletion only exports affected notes when explicitly chosen for that preview', async () => {
+  fake.videos.previewDeleteGlobally = async () => ({ ...impact(), noteCount: 2 })
+  const actions: string[] = []
+  fake.videos.deleteGlobally = async input => { actions.push((input as { noteAction: string }).noteAction) }
+  await mount(<Lifecycle />)
+  await click('open')
+  await click('export')
+  await click('commit')
+  await click('open')
+  await click('commit')
+  assert.deepEqual(actions, ['export', 'keep'])
 })

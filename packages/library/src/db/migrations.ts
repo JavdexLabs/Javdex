@@ -33,10 +33,12 @@ import {
   RELATED_LINKS_SCHEMA_SQL,
   SCHEMA_SQL,
   SCAN_AUDIT_ENTRIES_SCHEMA_SQL,
+  VIDEO_NOTE_BINDINGS_SQL,
+  VIDEO_NOTES_SCHEMA_SQL,
   VIDEO_SOURCES_SCHEMA_SQL
 } from './schema'
 
-export const CURRENT_SCHEMA_VERSION = 26
+export const CURRENT_SCHEMA_VERSION = 27
 
 type Migration = {
   version: number
@@ -1479,6 +1481,14 @@ function needsPlaybackUpgrade(database: Database.Database): boolean {
     && columnNames(database, 'video_resources').has('edition')
 }
 
+function migrateToV27(database: Database.Database): void {
+  database.exec(VIDEO_NOTES_SCHEMA_SQL)
+  // Historical entity-only migration fixtures may not contain media tables.
+  if (tableExists(database, 'videos') && tableExists(database, 'video_resources')) {
+    database.exec(VIDEO_NOTE_BINDINGS_SQL)
+  }
+}
+
 const MIGRATIONS: Migration[] = [
   {
     version: 2,
@@ -1613,7 +1623,8 @@ const MIGRATIONS: Migration[] = [
         }
       }
     }
-  }
+  },
+  { version: 27, migrate: migrateToV27 }
 ]
 
 function migrationForVersion(version: number): Migration | undefined {
@@ -1678,6 +1689,7 @@ export function migrateDatabase(database: Database.Database): void {
       database.exec(MEDIA_LIBRARY_FILENAME_CODE_MIGRATION_SQL)
       database.exec(LIBRARY_PLAYBACK_MIGRATION_SQL)
       database.exec(NETWORK_ROOT_SCHEMA_SQL)
+      migrateToV27(database)
       database.pragma(`user_version = ${CURRENT_SCHEMA_VERSION}`)
     })()
     return

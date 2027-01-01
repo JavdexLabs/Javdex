@@ -1,3 +1,7 @@
+import { noteTimes } from '@shared/videoNoteTime'
+import ClipControls, { SkippedClips } from './ClipControls'
+import type { VideoResourceDetail } from '@shared/videoTypes'
+import { usePlaybackNotes } from './usePlaybackNotes'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   AudioLines, Camera, ChevronLeft, ExternalLink, FileVideo, Gauge, Globe, Layers, Maximize, Minimize,
@@ -69,7 +73,7 @@ export default function PlaybackPanel(): JSX.Element | null {
   useEffect(() => {
     if (hideCover || state?.presentation === 'docked' || state?.sessionId !== captureSession) setCaptureSession(null)
   }, [captureSession, hideCover, state?.presentation, state?.sessionId])
-  const [sources, setSources] = useState<{ coverResource?: number; discs?: ReturnType<typeof playbackDiscs>; sessionId: string; items: Array<{ id: number; label: string }>; error: string | null } | null>(null)
+  const [sources, setSources] = useState<{ coverResource?: number; resources?: VideoResourceDetail[]; discs?: ReturnType<typeof playbackDiscs>; sessionId: string; items: Array<{ id: number; label: string }>; error: string | null } | null>(null)
   const [sourceRefresh, setSourceRefresh] = useState(0)
   const [videoTitle, setVideoTitle] = useState<{ sessionId: string; label: string } | null>(null)
   const [chromeActivity, setChromeActivity] = useState(0)
@@ -112,7 +116,7 @@ export default function PlaybackPanel(): JSX.Element | null {
       pendingVolume.current = null; setVolumeDraft(null); toast.show((error as Error).message, 'error')
     })
   }, [toast])
-  const transport = (command: Extract<PlaybackControl, { kind: 'pause' | 'restart' | 'resume' | 'stop' | 'presentation' | 'disc' | 'autoAdvance' }>): void => {
+  const transport = (command: Extract<PlaybackControl, { kind: 'clip' | 'pause' | 'restart' | 'resume' | 'stop' | 'presentation' | 'disc' | 'autoAdvance' }>): void => {
     cancelVideoClick()
     control(command)
   }
@@ -132,12 +136,15 @@ export default function PlaybackPanel(): JSX.Element | null {
       ? { pathname: settingsPath('storage', 'player'), hash: '#online-subtitles' }
       : { pathname: settingsPath('models', tab), hash: tab === 'usage' ? '#ai-subtitles' : '' })
   }
+  const notes = usePlaybackNotes(state, seekRange, sources?.sessionId === state?.sessionId
+    ? sources?.discs?.find(disc => disc.id === state?.target.resourceId)?.partNumber : undefined, sources?.sessionId === state?.sessionId ? sources?.resources : undefined, options)
   const layer = useInteractionLayer({
     enabled: Boolean(state && state.presentation !== 'docked'), rootRef: root, modal: true, restoring: view.activation?.restoring ?? true,
     restorationKey: history, activationKey: view.activation?.key,
     onDismiss: () => {
       if (stateRef.current?.phase === 'error') transport({ kind: 'stop' })
       else if (options) presentationHistory.setOptions(false)
+      else if (notes.dismiss()) return
       else transport({ kind: 'presentation', value: stateRef.current?.presentation === 'fullscreen' ? 'expanded' : 'docked' })
     }
   })
@@ -148,7 +155,8 @@ export default function PlaybackPanel(): JSX.Element | null {
       const volumeKey = key === 'ArrowUp' || key === 'ArrowDown'
       const letter = key.toLowerCase()
       const resetView = letter === 'r' && vrEnabled && !event.repeat && !event.shiftKey
-      if (!seek && !volumeKey && key !== ' ' && letter !== 'm' && letter !== 'f' && !resetView) return
+      const noteShortcut = ['n', 'i', 'o'].includes(letter) && !event.repeat && !event.shiftKey
+      if (!noteShortcut && !seek && !volumeKey && key !== ' ' && letter !== 'm' && letter !== 'f' && !resetView) return
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.metaKey || event.ctrlKey || event.altKey
         || !document.hasFocus() || event.repeat && (key === ' ' || letter === 'm' || letter === 'f')) return
       const current = stateRef.current
@@ -164,6 +172,10 @@ export default function PlaybackPanel(): JSX.Element | null {
         const allowsSeek = seek && target.closest('[data-playback-seek-shortcuts]')
         if (!focusedPlayerSlider && !allowsSeek && target.closest('input,select,textarea,[contenteditable]:not([contenteditable="false"]),[role="combobox"],[role="listbox"],[role="slider"],[aria-haspopup="listbox"]')) return
         if (key === ' ' && target.closest('button,[role="button"],a[href],summary')) return
+      }
+      if (noteShortcut) {
+        if (notes.shortcut(letter)) { event.preventDefault(); revealChrome() }
+        return
       }
       if (seek && (current.phase === 'opening' || current.resumePosition != null || !current.seekable)) {
         if (focusedPlayerSlider) event.preventDefault()
@@ -190,7 +202,7 @@ export default function PlaybackPanel(): JSX.Element | null {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [cancelVideoClick, changeVolume, control, layer, revealChrome, vrEnabled, resetVrView])
+  }, [cancelVideoClick, changeVolume, control, layer, revealChrome, vrEnabled, resetVrView, notes])
   const locatePointer = useCallback((y: number): void => {
     const bounds = root.current?.getBoundingClientRect()
     const top = bounds?.top ?? 0, height = bounds?.height ?? window.innerHeight
@@ -250,7 +262,7 @@ export default function PlaybackPanel(): JSX.Element | null {
           || (resource.kind === 'local' ? resource.display_locator.split(/[\\/]/).pop() : resource.display_locator) || '当前资源' }))
       const coverResource = detail.personal && !detail.has_pending_scrape
         ? detail.resources.find(row => row.id === resourceId && canPickCover(row))?.id : undefined
-      setSources({ sessionId, items, error: null, coverResource, discs: playbackDiscs(detail.resources, { libraryId, videoId, resourceId }) })
+      setSources({ sessionId, items, error: null, coverResource, resources: detail.resources, discs: playbackDiscs(detail.resources, { libraryId, videoId, resourceId }) })
     }).catch(() => {
       if (!disposed) setSources({ sessionId, items: [], error: '无法读取播放来源，请关闭再打开播放选项重试。' })
     })
@@ -330,7 +342,7 @@ export default function PlaybackPanel(): JSX.Element | null {
   const vrView = state.vrView ?? initialVrView('flat')
   const fullscreen = state.presentation === 'fullscreen'
   const headerShown = !rendererFullscreen || chromeVisible || hoveredChrome === 'header' || options
-  const chromeShown = state.resumePosition != null || Boolean(state.discNotice) || !rendererFullscreen || chromeVisible || hoveredChrome === 'controls' || options || adjusting || controlsFocused || childLayerActive
+  const chromeShown = !!notes.handles || !!state.clip?.ended || state.resumePosition != null || Boolean(state.discNotice) || !rendererFullscreen || chromeVisible || hoveredChrome === 'controls' || options || adjusting || controlsFocused || childLayerActive
   const disabled = state.phase === 'opening' || state.phase === 'error'
   const waitingResume = state.resumePosition != null
   const seekDisabled = disabled || waitingResume || !state.seekable
@@ -368,7 +380,9 @@ export default function PlaybackPanel(): JSX.Element | null {
     {[0.5, 0.75, 1, 1.25, 1.5, 2, 3].map(value => <option key={value} value={value}>{value}×</option>)}
   </SelectControl>
   const volume = volumeDraft ?? state.volume
-  const position = seekDraft ?? state.position ?? 0
+  const clip = state.clip
+  const clampSeek = (value: number) => clip ? Math.max(clip.startMs / 1000, Math.min(value, clip.endMs / 1000)) : value
+  const position = clampSeek(seekDraft ?? state.position ?? 0)
   const playbackTitle = (videoTitle?.sessionId === state.sessionId && videoTitle.label) || state.title
   const rangeFill = (value: number, max: number): CSSProperties => ({ '--playback-fill': `${Math.max(0, Math.min(100, value / Math.max(1, max) * 100))}%` } as CSSProperties)
   const status = state.error ?? state.discNotice ?? state.progressError ?? (state.switchingDisc ? '正在切换分盘…' : waitingResume ? '等待续播选择' : { opening: '打开中…', buffering: '缓冲中…', paused: '', ended: '播放结束', playing: '', error: '播放错误' }[state.phase])
@@ -402,7 +416,7 @@ export default function PlaybackPanel(): JSX.Element | null {
   const controlSurface = docked ? undefined : 'playback'
   return <InteractionLayerOwner.Provider value={layer.owner}><ControlSurfaceContext.Provider value={controlSurface}>
     <div ref={root} className={styles.root} data-presentation={state.presentation} data-playback-session={state.sessionId} data-control-surface={controlSurface}
-      data-controls-visible={chromeShown} data-header-visible={headerShown} data-renderer-fullscreen={rendererFullscreen || undefined}
+      data-notes-open={notes.panelOpen || undefined} data-controls-visible={chromeShown} data-header-visible={headerShown} data-renderer-fullscreen={rendererFullscreen || undefined}
       role={docked ? 'region' : 'dialog'} aria-modal={docked ? undefined : true} aria-label="内置播放器" tabIndex={-1}
       onPointerMove={rendererFullscreen ? event => locatePointer(event.clientY) : undefined}
       onPointerLeave={rendererFullscreen ? () => locatePointer(-1) : undefined}
@@ -423,16 +437,24 @@ export default function PlaybackPanel(): JSX.Element | null {
           title={state.phase === 'error' ? '返回并关闭播放器' : '返回并收起到底栏'} onClick={presentationHistory.returnToPage} />
         <div className={styles.heading}><span className={styles.title} title={playbackTitle}>{playbackTitle}</span><span className={styles.caption}>{sourceLabel}</span></div>
       </header>}
+      {notes.notice || notes.summary}
       <div className={styles.middle}>
         {state.phase === 'error' ? <div className={styles.failure}>
           <p className={styles.failureMessage} role="alert">{state.error}</p>
           {state.info.videoCodec && <p className={styles.note}>{state.info.videoCodec} · {state.info.width ?? '?'}×{state.info.height ?? '?'}</p>}
-          <div className={styles.adjustment}>
+          {clip ? <>
+            <SkippedClips failures={clip.failures} />
+            {state.discNotice && <p role="status">{state.discNotice}</p>}
+            <div className={styles.adjustment}>
+              {clip.canReturn && <Button size="sm" variant="primary" onClick={() => transport({ kind: 'clip', action: 'return' })}>返回原位置</Button>}
+              <Button size="sm" onClick={() => transport({ kind: 'stop' })}>关闭播放器</Button>
+            </div>
+          </> : <><div className={styles.adjustment}>
             <Button size="sm" variant="primary" disabled={recoverySession === state.sessionId} onClick={() => void recover(false)}>重试所选资源</Button>
             <Button size="sm" disabled={recoverySession === state.sessionId} onClick={() => void recover(true)}>使用外部播放器打开</Button>
             <Button size="sm" onClick={() => transport({ kind: 'stop' })}>关闭播放器</Button>
           </div>
-          <p className={styles.note}>重试会重新检查同一资源，不自动切换资源或播放器。</p>
+          <p className={styles.note}>重试会重新检查同一资源，不自动切换资源或播放器。</p></>}
         </div> : <button ref={video} className={styles.video} tabIndex={0} data-vr-pan={vrEnabled || undefined} {...vrHandlers}
           aria-label={docked ? '恢复展开播放器' : options ? '视频画面，关闭播放设置'
             : vrEnabled ? '视频画面，拖动调整视角，按 R 回正，单击播放或暂停，双击全屏' : '视频画面，单击播放或暂停，双击全屏'}
@@ -455,6 +477,7 @@ export default function PlaybackPanel(): JSX.Element | null {
           {sharedTextureSurface && <video key={sharedTextureSurface} className={styles.sharedTexture} data-playback-surface={sharedTextureSurface}
               muted playsInline disablePictureInPicture disableRemotePlayback tabIndex={-1} aria-hidden="true" />}
         </button>}
+        {notes.panel}
         {options && !docked && state.phase !== 'error' && <aside className={styles.options} aria-label="播放设置" id={settingsId} data-playback-overlay-surface={rendererFullscreen || undefined}>
           <div className={styles.optionsHeader}><span>播放设置</span><IconButton size="sm" icon={<X size={16} />} label="关闭播放设置" onClick={() => presentationHistory.setOptions(false)} /></div>
           <div className={styles.tabs} role="tablist" aria-label="播放设置分类">
@@ -548,10 +571,19 @@ export default function PlaybackPanel(): JSX.Element | null {
       </div>}
       {state.phase !== 'error' && <div ref={toolbar} className={styles.controls} hidden={!chromeShown && !rendererFullscreen}
         data-chrome-visible={chromeShown} aria-hidden={rendererFullscreen && !chromeShown || undefined} data-playback-overlay-surface={rendererFullscreen || undefined}>
+        {!docked && state.clip && <ClipControls clip={state.clip} control={transport} />}
         <div className={styles.progress}>
           <span className={styles.currentTime}>{playbackTime(seekDraft ?? state.position)}</span>
-          <input ref={seekRange} className={styles.range} aria-label="播放进度" type="range" min={0} max={state.duration || 1} step={0.1} disabled={seekDisabled || !state.duration}
-            style={rangeFill(position, state.duration || 1)} value={position} onChange={event => { seekDraftRef.current = Number(event.target.value); setSeekDraft(seekDraftRef.current) }}
+          <div className={styles.timeline}>
+          {notes.track}
+          {notes.handles}
+          {clip && !!state.duration && <div className={styles.clipBounds}>
+            <span className={styles.clipRange} aria-label="当前片段区间" title={noteTimes(clip)}
+              style={{ left: 100 * clip.startMs / 1000 / state.duration + '%',
+                width: 100 * (clip.endMs - clip.startMs) / 1000 / state.duration + '%' }} />
+          </div>}
+          <input ref={seekRange} className={styles.range} aria-label="播放进度" type="range" min={0} max={state.duration || 1} step={clip ? 0.001 : 0.1} disabled={seekDisabled || !state.duration}
+            style={rangeFill(position, state.duration || 1)} value={position} onChange={event => { if (notes.dragging) return; seekDraftRef.current = clampSeek(Number(event.target.value)); setSeekDraft(seekDraftRef.current) }}
             onKeyDown={event => {
               if (event.defaultPrevented || event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey || !document.hasFocus()
                 || seekDisabled || !state.duration || (docked ? interactionLayers.hasModal() : !layer.isTop())) return
@@ -561,23 +593,25 @@ export default function PlaybackPanel(): JSX.Element | null {
               const pending = pendingSeekRef.current
               const from = seekDraftRef.current ?? (pending?.sessionId === state.sessionId ? pending.seconds : null) ?? state.position ?? 0
               const delta = (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 30 : 5)
-              if (state.autoAdvance && seekDraftRef.current == null && discSeekOffset(from, state.duration, delta) != null) {
+              if (!clip && state.autoAdvance && seekDraftRef.current == null && discSeekOffset(from, state.duration, delta) != null) {
                 // Let the session resolve the adjacent disc before the slider clamps the target.
                 pendingSeekRef.current = null
                 setSeekDraft(null)
                 control({ kind: 'seek', relative: true, seconds: delta })
                 return
               }
-              const seconds = Math.max(0, Math.min(state.duration, from + delta))
+              const seconds = clampSeek(Math.max(0, Math.min(state.duration, from + delta)))
               seekDraftRef.current = seconds; setSeekDraft(seconds); commitSeek()
             }}
-            onPointerDown={event => { setAdjusting(true); event.currentTarget.setPointerCapture(event.pointerId) }}
-            onPointerUp={() => { setAdjusting(false); commitSeek() }} onKeyUp={commitSeek} onBlur={() => { setAdjusting(false); commitSeek() }} onPointerCancel={() => { setAdjusting(false); seekDraftRef.current = null; setSeekDraft(null) }}
+            onPointerDown={event => { setAdjusting(true); event.currentTarget.setPointerCapture(event.pointerId); notes.pointerDown(event) }}
+            onPointerMove={notes.pointerMove}
+            onPointerUp={event => { setAdjusting(false); if (!notes.pointerUp(event)) commitSeek() }} onKeyUp={commitSeek} onBlur={() => { setAdjusting(false); commitSeek() }} onPointerCancel={() => { notes.cancelDrag(); setAdjusting(false); seekDraftRef.current = null; setSeekDraft(null) }}
             aria-valuetext={`${playbackTime(seekDraft ?? state.position)} / ${playbackTime(state.duration)}`} />
           {state.presentation !== 'docked' && <SeekPreview key={state.sessionId} range={seekRange} sessionId={state.sessionId}
-            presentation={chromeShown && !seekDisabled && state.duration && !state.switchingDisc ? state.presentation : null}
+            presentation={chromeShown && !notes.dragging && !seekDisabled && state.duration && !state.switchingDisc ? state.presentation : null}
             suspended={state.source !== 'local' && (state.seeking || state.phase === 'buffering')}
             images={hideCover || vrView.mode !== 'flat' ? null : state.source === 'local' ? 'local' : state.networkSeekPreview ? 'network' : null} />}
+          </div>
           <Button className={styles.time} size="sm" variant="ghost" aria-label={remaining ? '切换显示总时长' : '切换显示剩余时间'} onClick={() => setRemaining(value => !value)}>
             {remaining ? `−${playbackTime(state.duration == null || state.position == null ? null : state.duration - (seekDraft ?? state.position))}` : playbackTime(state.duration)}
           </Button>
@@ -609,6 +643,7 @@ export default function PlaybackPanel(): JSX.Element | null {
                 <PlaybackDiscMenu key={state.sessionId} discs={discs} playback={state} control={transport} />}
               {speedSelect(true)}
             </div>
+            {notes.actions}
             {canCapture && <IconButton size="control" icon={<Camera size={18} />} label="将当前画面设为封面"
               disabled={disabled || waitingResume || state.seeking || !['playing', 'paused'].includes(state.phase)}
               onClick={() => setCaptureSession(state.sessionId)} />}
@@ -622,6 +657,7 @@ export default function PlaybackPanel(): JSX.Element | null {
       </div>}
     </div>
   </ControlSurfaceContext.Provider>
+  {notes.dialog}
   {canCapture && captureSession === state.sessionId &&
     <CurrentFrameCover sessionId={state.sessionId} videoId={state.target.videoId} onClose={() => setCaptureSession(null)} />}
   </InteractionLayerOwner.Provider>

@@ -1,3 +1,6 @@
+import { IPC } from '@shared/ipc-channels'
+import type { VideoNote } from '@shared/videoNotes'
+import type { PlayResult } from '@shared/libraryTypes'
 import assert from 'node:assert/strict'
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs'
 import os from 'node:os'
@@ -39,7 +42,10 @@ function fixture(t: TestContext, pause: 'recent' | 'playlist', renderPolling = t
   let generation = 1
   const sessionEvents = new EventEmitter()
   const identity = { mode: 'remote' as const, catalogId: 'catalog-A', serverId: 'server-1' }
+  let note: VideoNote | null = null, recent = 0
+  const invoke = new Map<string, (command: unknown) => Promise<PlayResult>>()
   const backend = {
+    notes: { get: async ({ id }: { id: string }) => note?.id === id ? note : null },
     identity, mode: 'remote', get generation() { return generation },
     session: () => ({ state: 'available', writerEpoch: 1 }),
     onSessionChanged: (listener: () => void) => {
@@ -73,7 +79,7 @@ function fixture(t: TestContext, pause: 'recent' | 'playlist', renderPolling = t
       resolve: async (target: PlaybackSource['target']) => { resolutions++; return { ...structuredClone(source), target } },
       validate: async () => { validations++ }, release: (value: PlaybackSource) => { released.push(value) }
     }) },
-    '../ipc/appContractAdapter': { appCommandAdapter: { register() {} }, appEventAdapter: { send() {} } },
+    '../ipc/appContractAdapter': { appCommandAdapter: { register: invoke.set.bind(invoke) }, appEventAdapter: { send() {} } },
     '../desktop/windowNavigation': { navigateWindowHistory() {} },
     './aiSubtitles/aiSubtitleController': { createAiSubtitleController: (dependencies: typeof subtitleDependencies) => {
       subtitleDependencies = dependencies
@@ -94,9 +100,14 @@ function fixture(t: TestContext, pause: 'recent' | 'playlist', renderPolling = t
     require: (name: string) => Object.hasOwn(mocks, name) ? mocks[name] : requireDependency(name)
   }, { filename: 'desktopPlayback.ts' })
   const open = exports.registerBuiltinPlayback(backend, () => startup.window ?? null, { read: async () => ({ resumePlayback: false, playbackVolume: 50 }) } as never,
-    async () => { if (pause === 'recent') { entered.resolve(); await release.promise } })
+    async () => { recent++; if (pause === 'recent') { entered.resolve(); await release.promise } })
   t.after(async () => { release.resolve(); await exports.disposeBuiltinPlayback(); rmSync(root, { recursive: true, force: true }) })
-  return { removals, entered, release, finished, open, source, released, native, timers, snapshot: () => session.snapshot(), subtitles: () => subtitleDependencies,
+  return { invoke, setNote: (value: VideoNote) => { note = value }, recentCount: () => recent,
+    advance: (seconds: number) => {
+      raw = { ...raw, 'time-pos': seconds, presentedFrames: (raw.presentedFrames ?? 0) + 1 }
+      session.tick()
+    },
+    removals, entered, release, finished, open, source, released, native, timers, snapshot: () => session.snapshot(), subtitles: () => subtitleDependencies,
     setSurface: (surface: string) => { raw = { ...raw, sharedTextureSurface: surface, presentedFrames: 0 } },
     control: (command: Parameters<typeof session.control>[1]) => session.control(session.snapshot()!.sessionId, command),
     windowClose: exports.handlePlaybackWindowClose,
@@ -337,4 +348,44 @@ test('more than 128 subtitle chunks share the decoder grant and switching ends o
   assert.equal(f.subtitleStops(), 1)
   assert.equal(f.released.length, 1)
   assert.equal(f.released[0].target.resourceId, 9)
+})
+
+test('playback note IPC reads the original target from this catalog and never records a temporary view or removes watch later', async t => {
+  const f = fixture(t, 'recent')
+  const ref = { id: 'f612f873-c23b-47d8-8611-bcd8476bb641', revision: 3, generation: 4 }
+  f.setNote({ ...ref, libraryId: 2, videoId: 8, resourceId: 12, startMs: 1000, endMs: 10000,
+    status: 'available', deletedAt: null } as VideoNote)
+  const play = f.invoke.get(IPC.PLAYBACK_NOTES)!
+  assert.ok(play)
+  const command = { mode: 'once', notes: [ref], catalogId: 'catalog-A' }
+  assert.equal((await play(command)).ok, true)
+  f.advance(1)
+  f.advance(1.1)
+  f.advance(1.2)
+  assert.equal(f.snapshot()?.target.resourceId, 12)
+  assert.equal(f.snapshot()?.clip?.mode, 'once')
+  assert.equal(f.recentCount(), 0)
+  assert.deepEqual(f.removals, [])
+  f.control({ kind: 'clip', action: 'continue' })
+  f.advance(1.3)
+  f.advance(1.4)
+  assert.equal(f.recentCount(), 1)
+  f.release.resolve()
+  await f.finished.promise
+  assert.deepEqual(f.removals, [{ catalog: 'catalog-A', videoId: 8 }])
+  f.restore()
+  assert.equal((await play(command)).ok, false)
+  assert.equal(f.snapshot(), null)
+})
+
+test('stopping the player while a note request loads preferences cannot start another session', async t => {
+  const f = fixture(t, 'recent')
+  const ref = { id: 'f612f873-c23b-47d8-8611-bcd8476bb641', revision: 3, generation: 4 }
+  f.setNote({ ...ref, libraryId: 2, videoId: 8, resourceId: 12, startMs: 1000, endMs: 10000,
+    status: 'available', deletedAt: null } as VideoNote)
+  assert.equal((await f.open(f.source.target)).ok, true)
+  const opening = f.invoke.get(IPC.PLAYBACK_NOTES)!({ mode: 'once', notes: [ref], catalogId: 'catalog-A' })
+  f.control({ kind: 'stop' })
+  assert.equal((await opening).ok, false)
+  assert.equal(f.snapshot(), null)
 })

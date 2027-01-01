@@ -166,6 +166,7 @@ function createTestScanCoordinator(
       dependencies.getResourceById?.(resourceId) ?? null,
     getVideoById: (videoId) => dependencies.getVideoById?.(videoId) ?? null,
     listResources: (_libraryId, videoId) => dependencies.listResources?.(videoId) ?? [],
+    protectsMissingSource: () => false,
     removeResourceRecord: (_libraryId, resourceId) =>
       dependencies.removeResourceRecord?.(resourceId),
     setPrimaryResource: (_libraryId, videoId, resourceId) =>

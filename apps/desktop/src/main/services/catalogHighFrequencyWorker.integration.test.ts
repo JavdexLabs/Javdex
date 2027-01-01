@@ -77,6 +77,8 @@ it('routes actual desktop IPC registration and Web catalog queries through the n
     identity: { mode: 'local', catalogId: '11111111-1111-4111-8111-111111111111' },
     queries,
     reads: {
+      videoNotes: (input) => client!.readVideoNotes(input),
+      noteTags: (input) => client!.readNoteTags(input),
       homeLoad: (input) => client!.readHome(input),
       homeSearch: (input) => client!.searchHome(input),
       tagFilterOptions: (query) => client!.read(query),

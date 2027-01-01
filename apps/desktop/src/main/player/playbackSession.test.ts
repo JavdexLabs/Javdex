@@ -1,3 +1,4 @@
+import type { VideoNote } from '@shared/videoNotes'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PlaybackControl, PlaybackSnapshot, PlaybackTarget } from '@shared/desktop/playback'
@@ -34,7 +35,9 @@ function fixture(volume?: { read(): Promise<number>; remember(value: number): vo
   let resolve = async (input: PlaybackTarget): Promise<PlaybackSource> => ({ target: input, title: 'Synthetic', mode: 'remote',
     locator: 'https://server.invalid/play?token=private', identityKey: 'catalog', revision: 'revision', resumeKey: 'resume-key' })
   let validate = async (_source: PlaybackSource): Promise<void> => {}
+  let readNote: (catalogId: string, id: string) => Promise<VideoNote | null> = async () => null
   const session = createPlaybackSession({ native, prepareNative, discs, qualityDetected,
+    readNote: (catalog, id) => readNote(catalog, id),
     resolve: input => { resolves++; return resolve(input) }, validate: source => validate(source),
     release: source => { released.push(source) }, ending: next => { endings.push(next) },
     changed: state => events.push(state), presentation: value => { presentations.push(value) }, started: async () => { starts++ }, awake: value => { awake.push(value) },
@@ -42,7 +45,7 @@ function fixture(volume?: { read(): Promise<number>; remember(value: number): vo
     focusControls: () => { focuses++ },
     readVolume: volume?.read, volumeChanged: volume?.remember, progress, now: () => time
   })
-  return { session, native, released, endings: () => endings.length, subtitleHandoffs: endings, loads, loadOptions, commands, events, viewports, presentations, awake, navigations, advance: (ms: number) => { time += ms }, starts: () => starts, resolves: () => resolves, destroys: () => destroys, focuses: () => focuses,
+  return { session, native, released, notes: (read: typeof readNote) => { readNote = read }, endings: () => endings.length, subtitleHandoffs: endings, loads, loadOptions, commands, events, viewports, presentations, awake, navigations, advance: (ms: number) => { time += ms }, starts: () => starts, resolves: () => resolves, destroys: () => destroys, focuses: () => focuses,
     raw: (patch: Partial<NativePlaybackState>) => { raw = { ...raw, ...patch } },
     resolve: (next: typeof resolve) => { resolve = next }, validate: (next: typeof validate) => { validate = next } }
 }
@@ -954,4 +957,512 @@ test('seek, native errors and stale end flags on open cannot start another disc'
   failed.end()
   assert.equal(failed.session.snapshot()?.phase, 'error')
   assert.equal(failed.resolves(), 1)
+})
+
+const noteRef = { id: 'a330c369-6a57-4888-ab96-a642b74ea6c3', generation: 1, revision: 1 }
+const playingNote = (overrides: Partial<VideoNote> = {}): VideoNote => ({
+  ...noteRef, ...target, resourceId: 4, versionKey: 'original', versionLabel: '原版', partNumber: 2,
+  status: 'available', videoTitle: '原片', code: 'TEST-001', startMs: 1120125, endMs: null,
+  title: '夜景', body: '', tags: [], favorite: false, deletedAt: null,
+  createdAt: '2026-12-30T00:00:00Z', updatedAt: '2026-12-30T00:00:00Z', ...overrides
+})
+const jump = { catalogId: 'catalog', mode: 'jump' as const, notes: [noteRef] }
+
+test('a note opens the original CD2 at 18:40.125 instead of a different default or the saved resume point', async () => {
+  const f = progressFixture({ position: 4800, duration: 5400 })
+  f.notes(async (catalog, id) => catalog === 'catalog' && id === noteRef.id ? playingNote() : null)
+  assert.equal(await f.session.playNotes(jump), true)
+  assert.deepEqual(f.session.snapshot()?.target, { ...target, resourceId: 4 })
+  assert.equal(f.session.snapshot()?.resumePosition, null)
+  assert.equal(f.loadOptions[0]?.paused, true)
+  f.raw({ duration: 5400 })
+  f.session.tick()
+  assert.deepEqual(f.commands.slice(-2), [{ kind: 'seek', seconds: 1120.125 }, { kind: 'pause', paused: false }])
+  f.start(1120.125)
+  f.session.stop()
+  assert.equal(f.starts(), 1)
+  assert.equal(f.saves[0].resourceId, 4)
+  assert.equal(f.saves[0].point?.position, 1120.325)
+})
+
+test('unavailable, changed and detached markers never fall back to the open film or replace it', async () => {
+  const f = fixture()
+  await f.session.open(target)
+  const before = f.session.snapshot()
+  for (const [marker, reason] of [
+    [playingNote({ status: 'review' }), /位置待确认/],
+    [playingNote({ status: 'missing' }), /缺失/],
+    [playingNote({ videoId: null, resourceId: null, status: 'detached' }), /失去关联/],
+    [playingNote({ revision: 2 }), /笔记已变化/],
+    [playingNote({ deletedAt: '2026-12-31T00:00:00Z' }), /已删除/],
+    [null, /已删除/]
+  ] as const) {
+    f.notes(async () => marker)
+    await assert.rejects(f.session.playNotes(jump), reason)
+    assert.deepEqual(f.session.snapshot(), before)
+    assert.equal(f.resolves(), 1)
+  }
+})
+
+test('a marker on the current paused disc seeks in place, skips resume and keeps fullscreen', async () => {
+  const f = progressFixture({ position: 60, duration: 120 })
+  await f.session.open(target)
+  f.session.tick()
+  f.notes(async () => playingNote({ resourceId: 3, startMs: 0 }))
+  assert.equal(await f.session.playNotes(jump), true)
+  assert.equal(f.session.snapshot()?.resumePosition, null)
+  const id = f.session.snapshot()!.sessionId
+  f.session.control(id, { kind: 'presentation', value: 'fullscreen' })
+  f.notes(async () => playingNote({ resourceId: 3, startMs: 15000 }))
+  await f.session.playNotes(jump)
+  assert.equal(f.session.snapshot()?.presentation, 'fullscreen')
+  assert.equal(f.session.snapshot()?.sessionId, id)
+  assert.equal(f.loads.length, 1)
+  assert.deepEqual(f.commands.slice(-2), [{ kind: 'seek', seconds: 15 }, { kind: 'pause', paused: false }])
+})
+
+test('a saved marker past the actual duration or on an unseekable stream never plays the wrong scene', async () => {
+  for (const input of [{ seekable: true, duration: 5 }, { seekable: false, duration: 120 }]) {
+    const f = fixture()
+    f.notes(async () => playingNote({ startMs: 10000 }))
+    await f.session.playNotes(jump)
+    f.raw(input)
+    f.session.tick()
+    assert.equal(f.session.snapshot()?.phase, 'error')
+    assert.match(f.session.snapshot()!.error!, /笔记位置/)
+    assert.ok(!f.commands.some(control => control.kind === 'seek' || control.kind === 'pause' && !control.paused))
+    assert.equal(f.starts(), 0)
+  }
+})
+
+test('temporary playback stops at the end of a range and does not touch resume, recents or watch later', async () => {
+  const f = progressFixture({ position: 4800, duration: 5400 })
+  f.notes(async () => playingNote({ startMs: 900000, endMs: 990000 }))
+  assert.ok(await f.session.playNotes({ ...jump, mode: 'once' }))
+  f.raw({ duration: 5400 })
+  f.session.tick()
+  f.start(900)
+  f.advance(12000)
+  f.raw({ 'time-pos': 990.05, presentedFrames: 100 })
+  f.session.tick()
+  const state = f.session.snapshot()!
+  assert.equal(state.clip?.ended, true)
+  assert.equal(state.clip?.mode, 'once')
+  assert.equal(state.phase, 'paused')
+  assert.equal(state.position, 990)
+  assert.equal(state.recordingProgress, false)
+  assert.ok(f.commands.some(c => c.kind === 'pause' && c.paused))
+  f.session.stop()
+  assert.equal(f.starts(), 0)
+  assert.deepEqual(f.saves, [])
+  assert.deepEqual(f.clears, [])
+})
+
+test('range modes require a valid end and keep absolute or relative seeking on this disc inside the clip', async () => {
+  const f = fixture(undefined, undefined, undefined, async () => twoDiscs)
+  f.resolve(async input => ({ target: input, locator: 'fixture', title: 'Disc', mode: 'local', identityKey: 'catalog',
+    disc: { version: 'original', number: 2 }, revision: 'editing', resumeKey: 'disc2' }))
+  f.notes(async () => playingNote({ startMs: 8000 }))
+  await assert.rejects(f.session.playNotes({ ...jump, mode: 'once' }), /时间段/)
+  f.notes(async () => playingNote({ startMs: 8000, endMs: 18000 }))
+  await f.session.playNotes({ ...jump, mode: 'once' })
+  f.session.tick()
+  const id = f.session.snapshot()!.sessionId
+  for (const [seconds, relative, expected] of [[3, false, 8], [160, true, 18], [-60, true, 8], [12.6, false, 12.6]] as const) {
+    f.session.control(id, { kind: 'seek', seconds, relative })
+    assert.deepEqual(f.commands.at(-1), { kind: 'seek', seconds: expected })
+    assert.ok(!f.session.snapshot()?.switchingDisc)
+  }
+  assert.equal(f.resolves(), 1)
+})
+
+test('loop playback restarts only this interval, including EOF, and never records a start', async () => {
+  const f = progressFixture()
+  f.notes(async () => playingNote({ startMs: 115500, endMs: 120000 }))
+  await f.session.playNotes({ ...jump, mode: 'loop' })
+  f.session.tick()
+  f.start(115.5)
+  for (let loop = 0; loop < 2; loop++) {
+    f.raw({ 'time-pos': 120, 'eof-reached': true, pause: true })
+    f.session.tick()
+    assert.deepEqual(f.commands.slice(-2), [{ kind: 'seek', seconds: 115.5 }, { kind: 'pause', paused: false }])
+    assert.equal(f.session.snapshot()?.clip?.ended, false)
+    f.raw({ 'eof-reached': false })
+    f.start(115.5)
+  }
+  f.session.stop()
+  assert.equal(f.starts(), 0)
+  assert.equal(f.loads.length, 1)
+  assert.deepEqual(f.saves, [])
+})
+
+test('replaying the selected segment remains temporary until continuing the film, then normal recording resumes', async () => {
+  const f = progressFixture({ position: 60, duration: 120 })
+  f.notes(async () => playingNote({ startMs: 8000, endMs: 18000 }))
+  await f.session.playNotes({ ...jump, mode: 'once' })
+  const id = f.session.snapshot()!.sessionId
+  f.session.tick()
+  for (let pass = 0; pass < 2; pass++) {
+    f.start(8)
+    f.raw({ 'time-pos': 18 })
+    f.session.tick()
+    assert.equal(f.starts(), 0)
+    assert.equal(f.session.snapshot()!.clip?.ended, true)
+    if (!pass) {
+      f.session.control(id, { kind: 'restart' })
+      assert.deepEqual(f.commands.slice(-2), [{ kind: 'seek', seconds: 8 }, { kind: 'pause', paused: false }])
+      assert.equal(f.session.snapshot()!.clip?.ended, false)
+    }
+  }
+  const command = { kind: 'clip', action: 'continue' } as const
+  assert.deepEqual(playbackControlSchema.parse(command), command)
+  f.session.control(id, command)
+  assert.equal(f.session.snapshot()?.clip, undefined)
+  assert.equal(f.session.snapshot()?.recordingProgress, true)
+  assert.equal(f.session.snapshot()?.resumePosition, null)
+  assert.deepEqual(f.commands.at(-1), { kind: 'pause', paused: false })
+  f.start(19)
+  f.session.stop()
+  assert.equal(f.starts(), 1)
+  assert.deepEqual(f.saves, [{ resourceId: 4, point: { position: 19.2, duration: 120 } }])
+})
+
+test('normal jump exits a current clip and continues beyond the end while a disabled recording setting stays disabled', async () => {
+  for (const disable of [false, true]) {
+    const f = progressFixture()
+    f.notes(async () => playingNote({ startMs: 30000, endMs: 60000 }))
+    await f.session.playNotes({ ...jump, mode: 'loop' })
+    f.session.tick()
+    f.start(30)
+    if (disable) f.session.stopRecording()
+    await f.session.playNotes(jump)
+    f.start(30)
+    f.raw({ 'time-pos': 61, presentedFrames: 99 })
+    f.session.tick()
+    assert.equal(f.session.snapshot()?.clip, undefined)
+    assert.equal(f.session.snapshot()?.phase, 'playing')
+    assert.equal(f.session.snapshot()?.recordingProgress, !disable)
+    f.session.stop()
+    assert.equal(f.starts(), 1)
+    assert.equal(f.saves.length, disable ? 0 : 1)
+  }
+})
+
+test('returning from another film restores the original disc, exact position and pause intent without reopening on stop', async () => {
+  for (const paused of [true, false]) {
+    const f = progressFixture()
+    await f.session.open(target)
+    f.raw({ 'time-pos': 70.625, pause: paused })
+    f.session.tick()
+    f.notes(async () => playingNote({ videoId: 17, startMs: 3000, endMs: 5000 }))
+    await f.session.playNotes({ ...jump, mode: 'once' })
+    f.session.tick()
+    f.start(3)
+    const state = f.session.snapshot()!
+    assert.equal(state.clip?.canReturn, true)
+    assert.equal(state.target.videoId, 17)
+    f.session.control(state.sessionId, { kind: 'clip', action: 'return' })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(f.session.snapshot()?.target, target)
+    assert.equal(f.session.snapshot()?.clip, undefined)
+    f.session.tick()
+    assert.deepEqual(f.commands.slice(-1), [paused ? { kind: 'seek', seconds: 70.625 } : { kind: 'pause', paused: false }])
+    assert.ok(f.commands.some(command => command.kind === 'seek' && command.seconds === 70.625))
+    f.raw({ 'time-pos': 70.625, pause: paused })
+    f.session.tick()
+    assert.equal(f.session.snapshot()?.paused, paused)
+    assert.deepEqual(f.saves, [])
+    await f.session.playNotes({ ...jump, mode: 'once' })
+    f.session.stop()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(f.loads.length, 4)
+    assert.equal(f.session.snapshot(), null)
+  }
+})
+
+const queueRefs = ['a', 'b', 'c'].map(prefix => ({ ...noteRef, id: prefix + noteRef.id.slice(1) }))
+const queueNote = (index: number, overrides = {}) => playingNote({
+  ...queueRefs[index], videoId: 11 + index, resourceId: 21 + index, startMs: 2000, endMs: 10000, ...overrides
+})
+
+test('a temporary queue freezes selection order and skips a missing middle film, summarizing it at the end', async () => {
+  const f = progressFixture()
+  const selected = [...queueRefs]
+  const rows = [queueNote(0), queueNote(1, { status: 'missing' }), queueNote(2)]
+  f.notes(async (_catalog, id) => rows.find(row => row.id === id) ?? null)
+  await f.session.playNotes({ ...jump, mode: 'queue', notes: selected })
+  selected.reverse()
+  for (const videoId of [11, 13]) {
+    assert.equal(f.session.snapshot()?.target.videoId, videoId)
+    f.raw({ 'time-pos': 0 })
+    f.session.tick()
+    f.start(2)
+    f.raw({ 'time-pos': 10 })
+    f.session.tick()
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  const clip = f.session.snapshot()?.clip
+  assert.equal(clip?.index, 2)
+  assert.equal(clip?.total, 3)
+  assert.equal(clip?.ended, true)
+  assert.equal(clip?.failures?.length, 1)
+  assert.equal(clip?.failures?.[0].index, 1)
+  assert.match(clip!.failures![0].reason, /缺失/)
+  assert.equal(f.starts(), 0)
+  assert.equal(f.loads.length, 2)
+  assert.deepEqual(f.saves, [])
+})
+
+test('queue previous and next skip invalid sources on demand, stay docked and preserve the paused return disc', async () => {
+  const f = fixture()
+  await f.session.open(target)
+  f.raw({ 'time-pos': 92, pause: true })
+  f.session.tick()
+  const rows = [queueNote(0), queueNote(1, { status: 'review' }), queueNote(2)]
+  f.notes(async (_catalog, id) => rows.find(row => row.id === id) ?? null)
+  await f.session.playNotes({ ...jump, mode: 'queue', notes: queueRefs })
+  f.session.tick()
+  f.session.control(f.session.snapshot()!.sessionId, { kind: 'presentation', value: 'docked' })
+  for (const [action, resourceId] of [['next', 23], ['previous', 21], ['return', 3]] as const) {
+    const command = { kind: 'clip', action } as const
+    assert.deepEqual(playbackControlSchema.parse(command), command)
+    f.session.control(f.session.snapshot()!.sessionId, command)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(f.session.snapshot()?.target.resourceId, resourceId)
+    if (action !== 'return') {
+      assert.equal(f.session.snapshot()?.presentation, 'docked')
+      assert.match(f.session.snapshot()!.clip!.failures![0].reason, /位置待确认/)
+    }
+    f.session.tick()
+  }
+  assert.deepEqual(f.commands.at(-1), { kind: 'seek', seconds: 92 })
+  assert.equal(f.session.snapshot()?.paused, true)
+})
+
+test('a queue skips failed decoder starts and out-of-bounds ends without leaking the media locator', async () => {
+  const f = fixture()
+  const rows = [queueNote(0), queueNote(1, { endMs: 121000 }), queueNote(2)]
+  f.notes(async (_catalog, id) => rows.find(row => row.id === id) ?? null)
+  const ok = await f.session.playNotes({ ...jump, mode: 'queue', notes: queueRefs })
+  assert.ok(ok)
+  f.raw({ error: 'failed to open private-url', errorKind: 'format' })
+  f.session.tick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(f.session.snapshot()?.target.resourceId, 22)
+  f.raw({ error: undefined, errorKind: undefined, duration: 120 })
+  f.session.tick()
+  await new Promise(resolve => setImmediate(resolve))
+  const state = f.session.snapshot()!
+  assert.equal(state.target.resourceId, 23)
+  assert.equal(state.clip?.failures?.length, 2)
+  assert.match(state.clip!.failures![1].reason, /笔记位置/)
+  assert.doesNotMatch(JSON.stringify(state), /private-url/)
+  assert.equal(f.starts(), 0)
+})
+
+function pendingNote() {
+  let resolve!: (note: VideoNote) => void
+  const promise = new Promise<VideoNote>(done => { resolve = done })
+  return { promise, resolve }
+}
+
+test('manual stop while opening the next clip cancels outstanding reads and never reopens the origin', async () => {
+  const f = fixture()
+  await f.session.open(target)
+  f.session.tick()
+  const next = pendingNote()
+  f.notes(async (_catalog, id) => id === queueRefs[0].id ? queueNote(0) : next.promise)
+  await f.session.playNotes({ ...jump, mode: 'queue', notes: queueRefs })
+  f.session.tick()
+  f.session.control(f.session.snapshot()!.sessionId, { kind: 'clip', action: 'next' })
+  f.session.stop()
+  next.resolve(queueNote(1))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(f.session.snapshot(), null)
+  assert.equal(f.loads.length, 2)
+})
+
+test('exiting temporary playback while a queue lookup is pending keeps the current disc and its paused state', async () => {
+  const f = progressFixture()
+  const next = pendingNote()
+  f.notes(async (_catalog, id) => id === queueRefs[0].id ? queueNote(0) : next.promise)
+  await f.session.playNotes({ ...jump, mode: 'queue', notes: queueRefs })
+  f.session.tick()
+  f.raw({ pause: true, 'time-pos': 4 })
+  f.session.tick()
+  const id = f.session.snapshot()!.sessionId
+  f.session.control(id, { kind: 'clip', action: 'next' })
+  f.session.control(id, { kind: 'clip', action: 'exit' })
+  next.resolve(queueNote(1))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(f.loads.length, 1)
+  assert.equal(f.session.snapshot()?.clip, undefined)
+  assert.equal(f.session.snapshot()?.recordingProgress, true)
+  assert.equal(f.session.snapshot()?.paused, true)
+  assert.equal(f.starts(), 0)
+})
+
+test('when no selected interval can play the queue explains skipped items and leaves the original session alone', async () => {
+  const f = fixture()
+  await f.session.open(target)
+  f.raw({ pause: true, 'time-pos': 40 })
+  f.session.tick()
+  const previous = f.session.snapshot()
+  f.notes(async (_catalog, id) => id === queueRefs[0].id ? queueNote(0, { status: 'missing' })
+    : id === queueRefs[1].id ? queueNote(1, { status: 'review' }) : null)
+  await assert.rejects(f.session.playNotes({ ...jump, mode: 'queue', notes: queueRefs }),
+    /跳过 3 段.*第 1 段.*缺失.*第 2 段.*待确认.*第 3 段.*删除/)
+  assert.deepEqual(f.session.snapshot(), previous)
+  assert.equal(f.loads.length, 1)
+})
+
+test('return is still available when decoding the last selected clip fails', async () => {
+  const f = fixture()
+  await f.session.open(target)
+  f.raw({ pause: true, 'time-pos': 40 })
+  f.session.tick()
+  f.notes(async () => queueNote(0))
+  await f.session.playNotes({ ...jump, mode: 'queue', notes: queueRefs.slice(0, 1) })
+  f.raw({ error: 'failed', errorKind: 'format' })
+  f.session.tick()
+  const failed = f.session.snapshot()!
+  assert.equal(failed.phase, 'error')
+  assert.equal(failed.clip?.failures?.length, 1)
+  f.session.control(failed.sessionId, { kind: 'clip', action: 'return' })
+  await new Promise(resolve => setImmediate(resolve))
+  f.raw({ error: undefined, errorKind: undefined })
+  f.session.tick()
+  assert.deepEqual(f.session.snapshot()?.target, target)
+  assert.equal(f.session.snapshot()?.clip, undefined)
+  assert.deepEqual(f.commands.at(-1), { kind: 'seek', seconds: 40 })
+})
+
+test('a docked queue stays docked for another interval in the very same file', async () => {
+  const f = fixture()
+  f.notes(async (_catalog, id) => id === queueRefs[0].id ? queueNote(0)
+    : queueNote(1, { videoId: 11, resourceId: 21, startMs: 12000, endMs: 16000 }))
+  await f.session.playNotes({ ...jump, mode: 'queue', notes: queueRefs.slice(0, 2) })
+  f.session.tick()
+  const id = f.session.snapshot()!.sessionId
+  f.session.control(id, { kind: 'presentation', value: 'docked' })
+  f.session.control(id, { kind: 'clip', action: 'next' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(f.session.snapshot()?.clip?.index, 1)
+  assert.equal(f.session.snapshot()?.presentation, 'docked')
+  assert.equal(f.loads.length, 1)
+})
+
+test('choosing a note on a sibling disc expands a docked player and bypasses that disc’s old resume choice', async () => {
+  const f = await discFixture()
+  f.session.control(f.id, { kind: 'presentation', value: 'docked' })
+  f.notes(async () => playingNote({ startMs: 2200 }))
+  assert.equal(await f.session.playNotes(jump), true)
+  assert.equal(f.session.snapshot()?.presentation, 'expanded')
+  assert.equal(f.session.snapshot()?.resumePosition, null)
+  assert.equal(f.session.snapshot()?.target.resourceId, 4)
+})
+
+test('a stale frame from the end of a subsecond loop cannot issue repeated seeks before the first seek lands', async () => {
+  const f = fixture()
+  f.notes(async () => playingNote({ startMs: 10000, endMs: 10500 }))
+  await f.session.playNotes({ ...jump, mode: 'loop' })
+  f.session.tick()
+  f.raw({ pause: false, 'time-pos': 10.1 })
+  f.session.tick()
+  f.raw({ 'time-pos': 10.52 })
+  f.session.tick()
+  const loops = f.commands.filter(command => command.kind === 'seek').length
+  assert.equal(loops, 2)
+  f.session.tick()
+  assert.equal(f.commands.filter(command => command.kind === 'seek').length, 2)
+  f.raw({ 'time-pos': 10.02 })
+  f.session.tick()
+  assert.equal(f.session.snapshot()?.seeking, false)
+})
+
+test('return from a queue never seeks an old playback position on a replacement file with the same resource ID', async () => {
+  const f = progressFixture()
+  await f.session.open(target)
+  f.start(80)
+  const rows = [queueNote(0), queueNote(1, target)]
+  f.notes(async (_catalog, id) => rows.find(row => row.id === id) ?? null)
+  f.resolve(async input => ({ target: input, locator: 'replacement', title: 'Rebound', mode: 'local',
+    identityKey: 'catalog', revision: 'new-file', resumeKey: 'replacement-file' }))
+  await f.session.playNotes({ ...jump, mode: 'queue', notes: queueRefs.slice(0, 2) })
+  f.session.tick()
+  f.start(2)
+  f.session.control(f.session.snapshot()!.sessionId, { kind: 'clip', action: 'next' })
+  await new Promise(resolve => setImmediate(resolve))
+  f.session.tick()
+  f.start(2)
+  assert.deepEqual(f.session.snapshot()?.target, target)
+  f.session.control(f.session.snapshot()!.sessionId, { kind: 'clip', action: 'return' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(f.session.snapshot()?.discNotice ?? '', /无法返回原位置/)
+  assert.equal(f.commands.some(command => command.kind === 'seek' && command.seconds > 80), false)
+})
+
+test('returning to a film already loaded by the queue does not register a second viewing start', async () => {
+  const f = progressFixture()
+  await f.session.open(target)
+  f.start(80)
+  assert.equal(f.starts(), 1)
+  const rows = [queueNote(0), queueNote(1, target)]
+  f.notes(async (_catalog, id) => rows.find(row => row.id === id) ?? null)
+  await f.session.playNotes({ ...jump, mode: 'queue', notes: queueRefs.slice(0, 2) })
+  f.session.tick()
+  f.start(2)
+  f.session.control(f.session.snapshot()!.sessionId, { kind: 'clip', action: 'next' })
+  await new Promise(resolve => setImmediate(resolve))
+  f.session.tick()
+  f.start(2)
+  f.session.control(f.session.snapshot()!.sessionId, { kind: 'clip', action: 'return' })
+  await new Promise(resolve => setImmediate(resolve))
+  f.start(80.2)
+  assert.equal(f.session.snapshot()?.clip, undefined)
+  assert.equal(f.starts(), 1)
+})
+
+test('a synchronous decoder failure on the first queued item still lets the user return to the paused original', async () => {
+  const f = fixture()
+  await f.session.open(target)
+  f.raw({ pause: true, 'time-pos': 37.5 })
+  f.session.tick()
+  f.notes(async () => queueNote(0))
+  const load = f.native.load
+  f.native.load = () => { throw new Error('decoder failed for private-url') }
+  await assert.rejects(f.session.playNotes({ ...jump, mode: 'queue', notes: queueRefs.slice(0, 1) }))
+  const failed = f.session.snapshot()!
+  assert.equal(failed.phase, 'error')
+  assert.equal(failed.clip?.canReturn, true)
+  f.native.load = load
+  f.session.control(failed.sessionId, { kind: 'clip', action: 'return' })
+  await new Promise(resolve => setImmediate(resolve))
+  f.session.tick()
+  assert.deepEqual(f.session.snapshot()?.target, target)
+  assert.deepEqual(f.commands.at(-1), { kind: 'seek', seconds: 37.5 })
+  assert.equal(failed.clip?.failures?.length, 1)
+  assert.doesNotMatch(JSON.stringify(failed), /private-url/)
+})
+
+test('a failed single interval load preserves the original playback position for the return action', async () => {
+  for (const mode of ['once', 'loop'] as const) {
+    const f = fixture()
+    await f.session.open(target)
+    f.raw({ pause: false, 'time-pos': 12.125 })
+    f.session.tick()
+    f.notes(async () => queueNote(0))
+    const load = f.native.load
+    f.native.load = () => { throw new Error('load failed') }
+    await assert.rejects(f.session.playNotes({ ...jump, mode, notes: queueRefs.slice(0, 1) }))
+    const failed = f.session.snapshot()!
+    assert.equal(failed.phase, 'error')
+    assert.ok(failed.clip?.canReturn)
+    f.native.load = load
+    f.session.control(failed.sessionId, { kind: 'clip', action: 'return' })
+    await new Promise(resolve => setImmediate(resolve))
+    f.session.tick()
+    assert.deepEqual(f.session.snapshot()?.target, target)
+    assert.deepEqual(f.commands.slice(-2), [{ kind: 'seek', seconds: 12.125 }, { kind: 'pause', paused: false }])
+  }
 })

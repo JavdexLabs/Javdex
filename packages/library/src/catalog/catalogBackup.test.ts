@@ -773,7 +773,7 @@ test('a protected personal file missing before backup can restore with its notes
   const film = insertTestVideoWithFile(source.db, { code: '', rootId: 1, filePath: path.join(root, 'missing.mp4') })
   source.db.prepare('UPDATE video_resources SET is_missing = 1 WHERE id = ?').run(film.fileId)
   const service = openNotes(source)
-  const saved = service.create({ videoId: film.videoId, resourceId: film.fileId, startMs: 0, tags: ['旅行'] })
+  const saved = service.create({ videoId: film.videoId, resourceId: film.fileId, startMs: 0, endMs: 400, tags: ['旅行'] })
   const deleted = service.trash(service.create({ videoId: film.videoId, body: '已删除' }))
   closeDatabase()
   const { file } = await exported(source)
@@ -830,10 +830,10 @@ test('film notes, favorite disc ranges and trash round trip through server and d
   })
   source.db.prepare("UPDATE video_resources SET kind='direct', source_identity=NULL, version_label='双盘', part_number=2 WHERE id=?").run(fileId)
   const service = openNotes(source)
-  const film = service.create({ videoId, body: '**影片**', tags: ['手记'] })
-  const range = service.create({ videoId, resourceId: fileId, startMs: 1030, endMs: 4760, tags: ['取景'] })
+  const film = service.create({ videoId, body: '**影片**' })
+  const range = service.create({ videoId, resourceId: fileId, startMs: 1030, endMs: 4760, coverMs: 2200, tags: ['取景'] })
   const favorite = service.update({ id: range.id, revision: range.revision, patch: { favorite: true } })
-  const removed = service.trash(service.create({ videoId, title: '备忘', tags: ['待整理'] }))
+  const removed = service.trash(service.create({ videoId, title: '备忘' }))
   closeDatabase()
 
   for (const [from, to] of [[source, server], [server, desktop]]) {
@@ -1061,10 +1061,11 @@ if (process.env.JAVDEX_NOTE_BULK === '1') test('10,000 screenshots plus long tim
   const body = Array.from({ length: 100 }, (_, i) =>
     `[第${i}段](javdex-note:${key}/${videoId}/${resourceId}/00:12.${String(i).padStart(3, '0')})`).join('\n\n')
   const refs = Array.from({ length: 100 }, (_, i) => service.create({
-    videoId, resourceId, title: '画面 ' + i, startMs: i * 1000, endMs: i * 1000 + 500, body: i === 0 ? body : ''
+    videoId, resourceId, title: '片段 ' + i, startMs: i * 1000, endMs: i * 1000 + 500, coverMs: i * 1000 + 200
   }))
+  const reflections = refs.map((_, i) => service.create({ videoId, title: '画面 ' + i, body: i === 0 ? body : '' }))
   const manual = service.changePlaylist({ action: 'create', name: '逆向', ids: refs.map(n => n.id).reverse() })
-  const smart = service.changePlaylist({ action: 'create', name: '精选', rule: { favorite: true, hasScreenshots: true, sort: 'position' } })
+  const smart = service.changePlaylist({ action: 'create', name: '精选', rule: { favorite: true, sort: 'position' } })
   const samples = await Promise.all(refs.map((_, i) => sharp({ create: {
     width: 32, height: 18, channels: 3, background: { r: i, g: 64, b: 255 - i }
   } }).jpeg({ quality: 94 }).toBuffer()))
@@ -1072,18 +1073,18 @@ if (process.env.JAVDEX_NOTE_BULK === '1') test('10,000 screenshots plus long tim
     VALUES (?,?,?,?,?,?,?,?,?)`)
   fs.mkdirSync(path.join(source.host.imagesDir!, 'note_screenshots'))
   source.db.transaction(() => {
-    for (const ref of refs) for (const [i, jpeg] of samples.entries()) {
+    for (const [index, ref] of reflections.entries()) for (const [i, jpeg] of samples.entries()) {
       const id = randomUUID(), rel = 'note_screenshots/' + id + '.jpg'
       fs.writeFileSync(path.join(source.host.imagesDir!, rel), jpeg)
-      const origin = screenshotOrigin(original, catalogId, ref.startMs! + i)
+      const origin = screenshotOrigin(original, catalogId, refs[index].startMs! + i)
       insert.run(ref.id, id, i, '画面 ' + i, Number(i === 0), JSON.stringify(origin), rel, jpeg.length, sha256Buffer(jpeg))
     }
   })()
   assert.equal(service.storage().files, 10000)
-  const first = service.get(refs[0].id)!
+  const first = service.get(reflections[0].id)!
   const screenshots = first.screenshots!.map(({ id }, i) => ({ id, caption: '第 ' + i + ' 帧', fromNoteId: first.id })).reverse()
   const edited = service.update({ id: first.id, revision: first.revision, patch: { screenshots } })
-  const batch = [edited, ...refs.slice(1)].map(({ id, revision, generation }) => ({ id, revision, generation }))
+  const batch = refs.map(({ id, revision, generation }) => ({ id, revision, generation }))
   assert.equal(service.bulk({ action: 'favorite', favorite: true, notes: batch }).changed, 100)
   closeDatabase()
   const start = performance.now()
@@ -1104,7 +1105,8 @@ if (process.env.JAVDEX_NOTE_BULK === '1') test('10,000 screenshots plus long tim
   assert.deepEqual(order(manual.id), refs.map(n => n.id).reverse())
   assert.deepEqual(order(smart.id), refs.map(n => n.id))
   for (const [index, ref] of refs.entries()) {
-    const note = restored.get(ref.id)!
+    assert.equal(restored.get(ref.id)?.coverMs, ref.coverMs)
+    const note = restored.get(reflections[index].id)!
     assert.equal(note.screenshots!.length, 100)
     for (const [position, shot] of note.screenshots!.entries()) {
       const i = index ? position : 99 - position

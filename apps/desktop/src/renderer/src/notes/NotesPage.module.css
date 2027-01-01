@@ -1,3 +1,7 @@
+.basicFilters {
+  grid-column: 1 / -1;
+}
+
 .scroll {
   flex: 1;
   min-height: 0;

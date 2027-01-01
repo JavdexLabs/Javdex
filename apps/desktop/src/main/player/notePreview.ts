@@ -37,24 +37,37 @@ export function createNotePreview(backend: CatalogBackend, settings: () => Promi
     finally { if (requests.get(requestId) === controller) requests.delete(requestId) }
   }
 
-  async function read(command: Extract<NotePreviewCommand, { action: 'read' }>, signal: AbortSignal) {
-    const { ref, catalogId } = command
+  async function read(command: Extract<NotePreviewCommand, { action: 'read' | 'cover' }>, signal: AbortSignal) {
+    const { catalogId } = command
     const allowed = async (network: boolean) => {
       const prefs = await settings()
       return !signal.aborted && backend.identity.catalogId === catalogId &&
         !prefs.privacyModeEnabled && (!network || prefs.networkSeekPreview === true)
     }
     if (!await allowed(backend.mode === 'remote')) return null
-    const note = await backend.notes.get({ id: ref.id })
-    if (!note || note.deletedAt || note.revision !== ref.revision || note.generation !== ref.generation ||
-      note.status !== 'available' || note.startMs == null || !note.resourceId || !note.videoId || !note.libraryId) return null
-    const target = { resourceId: note.resourceId, videoId: note.videoId, libraryId: note.libraryId }
+    let target: { resourceId: number; videoId: number; libraryId: number }
+    let timeMs: number
+    if (command.action === 'cover') {
+      const { videoId, resourceId } = command
+      const origin = await backend.notes.source({ videoId, resourceId })
+      if (!origin || origin.durationMs != null && command.timeMs >= origin.durationMs) return null
+      target = { videoId, resourceId, libraryId: origin.libraryId }
+      timeMs = command.timeMs
+    } else {
+      const { ref } = command
+      const note = await backend.notes.get({ id: ref.id })
+      if (!note || note.deletedAt || note.revision !== ref.revision || note.generation !== ref.generation ||
+        note.status !== 'available' || note.startMs == null || !note.resourceId || !note.videoId || !note.libraryId) return null
+      target = { resourceId: note.resourceId, videoId: note.videoId, libraryId: note.libraryId }
+      timeMs = note.coverMs ?? note.startMs
+    }
+    if (signal.aborted || backend.identity.catalogId !== catalogId) return null
     const source = await resolver.resolve(target)
     try {
       const network = source.mode !== 'local'
       if (!validPreviewSource(source) || !await allowed(network)) return null
-      const key = source.resumeKey + ':' + note.startMs
-      if (!command.regenerate && cache.has(key)) return cache.get(key)!
+      const key = source.resumeKey + ':' + timeMs
+      if ((command.action === 'cover' || !command.regenerate) && cache.has(key)) return cache.get(key)!
       if (network) {
         await delay(Math.max(600, nextNetworkRead - Date.now()), undefined, { signal })
         if (!await allowed(true)) return null
@@ -67,7 +80,7 @@ export function createNotePreview(backend: CatalogBackend, settings: () => Promi
       const stop = () => decoder.close()
       signal.addEventListener('abort', stop, { once: true })
       try {
-        const { bytes } = await decoder.read('precise ' + note.startMs / 1000, true, signal)
+        const { bytes } = await decoder.read('precise ' + timeMs / 1000, true, signal)
         await resolver.validate(source, 'media', signal)
         if (!await allowed(network)) return null
         const image = 'data:image/jpeg;base64,' + bytes.toString('base64')

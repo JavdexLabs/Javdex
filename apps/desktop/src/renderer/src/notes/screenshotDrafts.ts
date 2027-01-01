@@ -1,7 +1,5 @@
 import { attachmentUses, editSpans } from '../../../noteMarkdown'
 import { hashKey } from '@tanstack/react-query'
-import { formatNoteTime } from '@shared/videoNoteTime'
-import { noteVersion } from './noteQueries'
 import { z } from 'zod'
 import { clipPlaylistRefSchema, type ClipPlaylistRef } from '@shared/clipPlaylists'
 import { noteScreenshotSchema, videoNoteVersionSchema, type NoteDraftShot, type NoteScreenshotInput, type VideoNote } from '@shared/videoNotes'
@@ -19,6 +17,8 @@ const draftSchema = z.strictObject({
   removed: z.array(attachmentSchema),
   shots: z.array(attachmentSchema),
   ref: videoNoteVersionSchema.optional(),
+  range: z.boolean().optional(),
+  coverMs: z.int().nonnegative().nullable().optional(),
   updatedAt: z.iso.datetime(),
   disc: z.int().positive().optional(), start: z.string(), end: z.string(), title: z.string(), body: z.string(),
   tags: z.object({ input: z.string(), values: z.array(z.string()) })
@@ -96,23 +96,4 @@ export function imageMarkup(shot: Attachment) {
 export function detachImage(body: string, id: string) {
   const matches = attachmentUses(body).filter(item => item.id === id)
   return { text: editSpans(body, matches.map(({ from, to }) => ({ from, to, value: '' }))), count: matches.length }
-}
-
-export interface CaptureTarget {
-  videoId: number
-  label: string
-  note?: VideoNote
-}
-
-/** Preserve the selected destination across player and renderer restarts without publishing an edit. */
-export function rememberCaptureTarget(catalogId: string, draftId: string, target: CaptureTarget, shots: Attachment[]) {
-  const { note } = target
-  const key = frameDraftKey(catalogId, target.videoId, draftId)
-  writeDraft(key, {
-    ref: note && noteVersion(note), title: note?.title ?? '', body: note?.body ?? '',
-    tags: { values: note?.tags ?? [], input: '' }, disc: note?.resourceId ?? undefined,
-    start: note?.startMs == null ? '' : formatNoteTime(note.startMs),
-    end: note?.endMs == null ? '' : formatNoteTime(note.endMs),
-    shots: [...fromSaved(note), ...shots], removed: []
-  })
 }

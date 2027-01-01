@@ -14,7 +14,7 @@ import columns from '../components/CatalogFilterColumns.module.css'
 import TextInput from '../components/TextInput'
 import Button from '../components/Button'
 import SelectControl from '../components/SelectControl'
-import { filterParam, filterValues, noteKinds, noteStatuses } from './noteFilters'
+import { filterParam, filterValues, hiddenNoteFilters, noteKinds, noteStatuses } from './noteFilters'
 import styles from './NotesPage.module.css'
 
 export function FilmPicker({ choose }: { choose(film: ScopedVideo): void }) {
@@ -49,11 +49,14 @@ interface Props {
 
 export default function NoteFilterDialog({ rangesOnly, params, setFilter, libraries, anchorRef, close, reset, total }: Props) {
   const detached = params.get(P.noteSection) === 'detached'
+  const hidden = hiddenNoteFilters(rangesOnly ? 'range' : params.get(P.noteKind))
+  const showTags = !hidden.includes(P.tags)
   const [tag, setTag] = useState('')
   const search = useDebounce(tag.trim(), 180)
-  const tags = useQuery({ queryKey: ['videoNotes', 'tags', search], gcTime: 0,
+  const tags = useQuery({ enabled: showTags, queryKey: ['videoNotes', 'tags', search], gcTime: 0,
     queryFn: () => api.notes.tags({ search, limit: 40 }) })
   function select(key: string, label: string, options: Record<string, string>) {
+    if (hidden.includes(key)) return null
     return <FilterField label={label}>
       <SelectControl aria-label={label} variant="filter" value={params.get(key) || 'all'}
         onChange={e => setFilter(key, e.target.value === 'all' ? null : e.target.value)}>
@@ -74,15 +77,15 @@ export default function NoteFilterDialog({ rangesOnly, params, setFilter, librar
   }
   return <CatalogFilterDialog title="筛选笔记" unit="条笔记" onClose={close} onReset={reset} anchorRef={anchorRef} total={total}>
     <div className={columns.columns}>
-      <section className={columns.criteria} aria-label="笔记条件">
+      <section className={showTags ? columns.criteria : `${columns.criteria} ${styles.basicFilters}`} aria-label="笔记条件">
         <div className={layout.heading}><h3><NotebookPen {...UI_ICON} />笔记信息</h3></div>
         <div className={columns.fields}>
           {!rangesOnly && select(P.noteKind, '笔记类型', noteKinds)}
           {!detached && select(P.status, '资源状态', noteStatuses)}
           {select(P.noteFavorite, '收藏', { yes: '已收藏', no: '未收藏' })}
           {select(P.noteText, '文字内容', { yes: '有文字', no: '仅标记位置' })}
-          {select(P.noteShots, '截图附件', { yes: '有截图', no: '无截图' })}
-          {[[P.noteMin, '最短时长（秒）'], [P.noteMax, '最长时长（秒）']].map(([key, label]) =>
+          {select(P.noteShots, '全片感想截图', { yes: '有截图', no: '无截图' })}
+          {!hidden.includes(P.noteMin) && [[P.noteMin, '最短时长（秒）'], [P.noteMax, '最长时长（秒）']].map(([key, label]) =>
             <FilterField key={key} label={label}><TextInput variant="filter" type="number" step="0.001"
               min={key === P.noteMin ? 0 : 0.001} value={params.get(key) ?? ''} aria-label={label}
               onChange={event => setFilter(key, event.target.value || null)} /></FilterField>)}
@@ -97,9 +100,9 @@ export default function NoteFilterDialog({ rangesOnly, params, setFilter, librar
           <div className={styles.options}>{libraries.map(lib => option(P.noteLibraries, String(lib.id), lib.name))}</div>
         </>}
       </section>
-      <section className={columns.tags} aria-label="笔记标签">
+      {showTags && <section className={columns.tags} aria-label="片段标签">
         <div className={layout.heading}>
-          <h3><Tags {...UI_ICON} />笔记标签</h3>
+          <h3><Tags {...UI_ICON} />片段标签</h3>
           <span>同时包含所选标签</span>
         </div>
         <TextInput variant="filter" placeholder="搜索标签" aria-label="搜索标签" value={tag} onChange={e => setTag(e.target.value)} />
@@ -108,7 +111,7 @@ export default function NoteFilterDialog({ rangesOnly, params, setFilter, librar
           {tags.data && !tags.data.items.length && <span>暂无匹配的标签</span>}
           {tags.error && <span role="alert">{tags.error.message}</span>}
         </div>
-      </section>
+      </section>}
     </div>
   </CatalogFilterDialog>
 }

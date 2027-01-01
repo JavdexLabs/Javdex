@@ -317,7 +317,7 @@ export default function BackupSettingsPanel(): JSX.Element {
             {job.summary?.roots.map(root => <div className={styles.mapping} key={root.id}><strong>{root.name}</strong><span className={styles.path}>{root.path}</span><span className={styles.path}>恢复处理：{describeMapping(mappings.find(item => item.sourceRootId === root.id))}</span></div>)}
             <p>将替换当前资料库中的 {job.preview.targetCounts.videos} 部影片、{job.preview.targetCounts.actresses} 位演员和 {job.preview.targetCounts.playlists} 个清单。</p>
             <p>移除 {job.preview.removedResources} 条本地资源关联。{job.preview.missingResources} 个资源文件当前无法找到。</p>
-            {!!job.preview.detachedNotes && <p>{job.preview.detachedNotes} 条片段笔记将移入「失去关联」，原时间和内容会保留。</p>}
+            {!!job.preview.detachedNotes && <p>{job.preview.detachedNotes} 条书签或片段将移入「失去关联」，原时间和内容会保留。</p>}
             <p className={styles.hint}>这里只检查路径和文件是否存在，不代表视频可以解码播放。缺失或舍弃资源的媒体库将关闭自动清理无资源影片。</p>
             <p>恢复前自动备份目录：<span className={styles.path}>{job.preview.automaticBackupPath}</span></p>
             {job.preview.blockers.length > 0 && <div role="alert"><p>请先处理以下事项，再返回目录设置重新预览。</p><ul>{job.preview.blockers.map(reason => <li key={reason}>{reason}</li>)}</ul></div>}

@@ -50,7 +50,7 @@ it('rejects an entire addition containing a point until its end is set', () => {
   const point = notes.create({ ...disc, endMs: undefined })
   const range = notes.create(disc)
   const playlist = notes.changePlaylist({ action: 'create', name: '列车' })
-  assert.throws(() => notes.changePlaylist({ action: 'add', playlist, ids: [range.id, point.id] }), { code: 'INVALID_INPUT', message: /时间段/ })
+  assert.throws(() => notes.changePlaylist({ action: 'add', playlist, ids: [range.id, point.id] }), { code: 'INVALID_INPUT', message: /起点和终点.*片段/ })
   assert.equal(notes.list({ playlistId: playlist.id }).total, 0)
 })
 it('acknowledges simultaneous duplicate adds but rolls back any new member from a stale editor', () => {
@@ -86,7 +86,7 @@ it('reserves a trashed clip’s position, restores its live duration and drops i
   assert.deepEqual(stats(), [1, 12000, 0])
 })
 
-it('upgrades the released schema 26 directly to 27 with playable clips and pending image work intact', () => {
+it('upgrades the released schema 26 to 27 with playable clips and pending image work intact', () => {
   closeDatabase()
   const filename = path.join(root, 'released.db')
   const previous = releasedV26Database(filename)
@@ -123,7 +123,7 @@ it('upgrades the released schema 26 directly to 27 with playable clips and pendi
 
 it('re-evaluates a saved range filter in its saved order and intersects temporary filters on every page', () => {
   const disc = film()
-  notes.create({ ...disc, endMs: undefined, tags: ['转场'] })
+  notes.create({ ...disc, endMs: undefined })
   notes.create({ ...disc, title: '其他', tags: ['构图'] })
   const a = notes.create({ ...disc, title: '晨光', tags: ['转场'] })
   const list = notes.changePlaylist({ action: 'create', name: '光影', rule: { tags: ['转场'], sort: 'duration' } })

@@ -17,28 +17,27 @@ import Modal from '../components/Modal'
 import { useNoteSource, type ReferenceEdit } from './TimeReference'
 import styles from './VideoNoteEditor.module.css'
 
-export default function TimeReferenceDialog({ catalogId, videoId, resourceId, positionMs, startMs, endMs, close, insert, initial }: {
+export default function TimeReferenceDialog({ catalogId, videoId, resourceId, positionMs, close, insert, initial }: {
   initial?: ReferenceEdit
   catalogId: string; videoId: number; resourceId?: number; positionMs?: number | null
-  startMs: number | null; endMs: number | null
   close(): void; insert(markup: string): void
 }) {
-  const [mode, select] = useState<'position' | 'selection' | 'note' | 'manual'>(initial ? 'manual' : positionMs != null ? 'position' : startMs != null ? 'selection' : 'note')
+  const [mode, select] = useState<'position' | 'note' | 'manual'>(initial ? 'manual' : positionMs != null ? 'position' : 'note')
   const [note, choose] = useState<VideoNote>()
   const [label, change] = useState(initial?.label ?? '')
   const [target, setTarget] = useState(initial?.value.videoId ?? videoId)
   const [resource, setResource] = useState(initial ? initial.sourceLibrary ? initial.value.resourceId : undefined : resourceId)
   const [library, setLibrary] = useState<number | undefined>(initial?.sourceLibrary)
-  const [start, setStart] = useState(initial ? formatNoteTime(initial.value.startMs) : startMs == null ? '' : formatNoteTime(startMs))
-  const [finish, setEnd] = useState(initial ? initial.value.endMs == null ? '' : formatNoteTime(initial.value.endMs) : endMs == null ? '' : formatNoteTime(endMs))
+  const [start, setStart] = useState(initial ? formatNoteTime(initial.value.startMs) : '')
+  const [finish, setEnd] = useState(initial?.value.endMs == null ? '' : formatNoteTime(initial.value.endMs))
   const manual = mode === 'manual'
   const detail = useQuery({
     queryKey: ['videos', 'note-reference', catalogId, target, library],
     queryFn: () => api.videos.get(library ? { kind: 'library', libraryId: library } : { kind: 'all' }, target),
     enabled: manual, gcTime: 0, retry: false
   })
-  const at = manual ? parseNoteTime(start) : mode === 'selection' ? startMs : mode === 'position' ? positionMs : note?.startMs
-  const end = manual ? parseNoteTime(finish) : mode === 'selection' ? endMs : mode === 'position' ? null : note?.endMs ?? null
+  const at = manual ? parseNoteTime(start) : mode === 'position' ? positionMs : note?.startMs
+  const end = manual ? parseNoteTime(finish) : mode === 'position' ? null : note?.endMs ?? null
   const film = manual ? target : mode === 'note' ? note?.videoId ?? videoId : videoId
   const disc = manual ? resource : mode === 'note' ? note?.resourceId ?? undefined : resourceId
   const { data, error } = useNoteSource(catalogId, film, disc)
@@ -57,7 +56,6 @@ export default function TimeReferenceDialog({ catalogId, videoId, resourceId, po
     <EditForm>
       <SegmentedControl aria-label="时间来源">
         <SegmentedOption selected={mode === 'position'} disabled={positionMs == null} onClick={() => select('position')}>当前时间</SegmentedOption>
-        <SegmentedOption selected={mode === 'selection'} disabled={startMs == null} onClick={() => select('selection')}>当前选段</SegmentedOption>
         <SegmentedOption selected={mode === 'note'} onClick={() => { choose(undefined); select('note') }}>已有笔记</SegmentedOption>
         <SegmentedOption selected={manual} onClick={() => select('manual')}>手动指定</SegmentedOption>
       </SegmentedControl>
@@ -86,7 +84,7 @@ export default function TimeReferenceDialog({ catalogId, videoId, resourceId, po
         {invalid && <small className={styles.error}>{outside ? '引用时间超出分盘时长' :
           '请输入有效起点，终点可留空或晚于起点。'}</small>}
       </>}
-      {mode === 'note' && !note && <NotePicker timed catalogId={catalogId} choose={choose} />}
+      {mode === 'note' && !note && <NotePicker catalogId={catalogId} choose={choose} />}
       {note && mode === 'note' && <strong>{note.title}</strong>}
       {disc && <div className={styles.placeholder}>{data ? sourceLabel(data) + ' · ' + time : error?.message ??
         (data === null ? '无法确认原始资源' : '正在核对来源…')}</div>}

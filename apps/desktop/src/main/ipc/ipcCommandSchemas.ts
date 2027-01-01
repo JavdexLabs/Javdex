@@ -1096,6 +1096,8 @@ export const appIpcSchemas = {
   ])]),
   [IPC.PLAYBACK_NOTE_PREVIEW]: z.tuple([z.discriminatedUnion('action', [
     z.strictObject({ action: z.literal('read'), requestId: z.uuid(), catalogId: z.string().min(1), ref: videoNoteVersionSchema, regenerate: z.boolean().optional() }),
+    z.strictObject({ action: z.literal('cover'), requestId: z.uuid(), catalogId: z.string().min(1),
+      videoId: z.int().positive(), resourceId: z.int().positive(), timeMs: z.int().nonnegative() }),
     z.strictObject({ action: z.literal('cancel'), requestId: z.uuid() }),
     z.strictObject({ action: z.literal('clear') })
   ])]),
@@ -1124,7 +1126,7 @@ export const appIpcSchemas = {
       (command.mode === 'queue' || command.notes.length === 1))
   ])]),
   [IPC.PLAYBACK_NOTE_CAPTURE]: z.tuple([z.strictObject({
-    catalogId: z.string().min(1), sessionId: playbackSessionIdSchema, draftId: z.uuid(), selectionStartMs: z.int().nonnegative().optional()
+    catalogId: z.string().min(1), sessionId: playbackSessionIdSchema, draftId: z.uuid()
   })]),
   [IPC.PLAYBACK_NOTE_QUEUE]: z.tuple([playbackSessionIdSchema]),
   [IPC.PLAYBACK_SEEK_PREVIEW]: z.tuple([playbackSessionIdSchema, z.number().finite().nonnegative().max(1e8).nullable(), z.boolean()]),

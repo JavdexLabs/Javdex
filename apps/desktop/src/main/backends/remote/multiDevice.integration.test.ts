@@ -49,7 +49,7 @@ test('three real HTTP clients edit with conflict detection; revoking one preserv
       assert.equal((await backend.reconnect()).state, 'available')
     }
     await t.test('one device can read a film note written from the other over HTTP without duplicating a retry', async () => {
-      const input = { videoId, body: '仅可信设备可见', tags: ['镜头'] }
+      const input = { videoId, body: '仅可信设备可见' }
       const ctx = { operationId: randomUUID(), expectedVersions: {} }
       const saved = await clients[0].notes.create(input, ctx)
       assert.deepEqual(await clients[0].notes.create(input, ctx), saved)
@@ -73,10 +73,12 @@ test('three real HTTP clients edit with conflict detection; revoking one preserv
       const op = ctx()
       const list = await clients[0].notes.changePlaylist(create, op)
       assert.deepEqual(await clients[0].notes.changePlaylist(create, op), list)
-      const input = { videoId: film.videoId, resourceId: film.fileId, startMs: 135000, endMs: 147000, playlists: [list] }
+      const input = { videoId: film.videoId, resourceId: film.fileId, startMs: 135000, endMs: 147000,
+        coverMs: 139000, tags: ['镜头'], playlists: [list] }
       const save = ctx()
       const note = await clients[1].notes.create(input, save)
       assert.deepEqual(await clients[1].notes.create(input, save), note)
+      assert.equal((await clients[2].notes.get({ id: note.id }))?.coverMs, 139000)
       await assert.rejects(clients[0].notes.create(input, ctx()), { code: 'VERSION_CONFLICT' })
       const [result] = await clients[2].notes.playlists({})
       assert.deepEqual([result.name, result.total, result.durationMs], ['我的转场', 1, 12000])

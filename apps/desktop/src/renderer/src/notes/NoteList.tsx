@@ -3,8 +3,8 @@ import { visit } from 'unist-util-visit'
 import NoteTrashDialog from './NoteTrashDialog'
 import { SavedAttachments } from './NoteAttachments'
 import ClipPlaylistPicker from './ClipPlaylistPicker'
-import NotePlayback from './NotePlayback'
-import NoteThumbnail from './NoteThumbnail'
+import NotePlayback, { useCopyNoteTime } from './NotePlayback'
+import NoteThumbnail, { ClipSummary } from './NoteThumbnail'
 import ShiftNotes from './ShiftNotes'
 import RelinkNote from './RelinkNote'
 import Checkbox from '../../../../../../packages/ui/src/Checkbox'
@@ -15,6 +15,7 @@ import { ClockArrowUp, ListPlus, Pencil, Star, Trash2 } from 'lucide-react'
 import { api } from '../api'
 import Button from '../components/Button'
 import IconButton from '../components/IconButton'
+import { RowActionMenu, type RowMenuItem } from '../components/RowActionMenu'
 import { NoteMarkdown } from './VideoNoteEditor'
 import { useNoteRefresh, noteVersion } from './noteQueries'
 import { formatNoteTime, noteTimes } from '@shared/videoNoteTime'
@@ -40,10 +41,16 @@ const NoteContent = memo(function NoteContent({ note, catalogId }: { note: Video
   const lines = body.split('\n')
   const long = body.length > 150 || lines.length > 3
   return <>
-    <NoteMarkdown catalogId={catalogId} shots={note.screenshots} body={long && !expanded ? excerpt(body, Math.min(150, lines.slice(0, 3).join('\n').length)) : body} />
+    {note.startMs != null
+      ? <p className={styles.memo}>{long && !expanded ? lines.slice(0, 3).join('\n').slice(0, 150) + '…' : body}</p>
+      : <NoteMarkdown catalogId={catalogId} shots={note.screenshots} body={long && !expanded ? excerpt(body, Math.min(150, lines.slice(0, 3).join('\n').length)) : body} />}
     {long && <Button className={styles.expand} variant="ghost" size="sm" onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '展开全部'}</Button>}
   </>
 })
+
+function noteLabel(note: VideoNote) {
+  return note.title || (note.endMs == null && note.startMs != null && note.body.slice(0, 48)) || noteTimes(note)
+}
 
 function sameFilm(a: VideoNote, b: VideoNote) {
   return a.videoId === b.videoId && (a.videoId !== null || (a.code === b.code && a.videoTitle === b.videoTitle))
@@ -58,6 +65,7 @@ export default function NoteList({ items, catalogId, onFilm, grid, grouped, sele
   items: VideoNote[]; catalogId: string; onFilm?(note: VideoNote): void; grid?: boolean; grouped?: boolean
 }) {
   const refresh = useNoteRefresh()
+  const copyTime = useCopyNoteTime()
   const toast = useToast()
   const [collect, setCollect] = useState<string>()
   const [shift, setShift] = useState<number>()
@@ -82,9 +90,32 @@ export default function NoteList({ items, catalogId, onFilm, grid, grouped, sele
   function checkbox(note: VideoNote, index: number) {
     if (attention && (note.deletedAt || note.status !== 'detached')) return null
     return selection && <label className={styles.check}>
-      <Checkbox aria-label={'选择 ' + (note.title || noteTimes(note))}
+      <Checkbox aria-label={'选择 ' + (noteLabel(note))}
         checked={selection.selected.has(note.id)} onChange={() => selection.toggle(note, index)} />
     </label>
+  }
+  function details(note: VideoNote) {
+    const content = <>
+      {note.title && <strong className={styles.title}>{note.title}</strong>}
+      {!note.title && !note.body && note.screenshots?.length ? <strong className={styles.title}>
+        截图 · {formatNoteTime(note.screenshots[0].origin.timeMs)}
+      </strong> : null}
+      <NoteContent note={note} catalogId={catalogId} />
+      {note.startMs == null && !!note.screenshots?.length && <SavedAttachments catalogId={catalogId} note={note} />}
+      {!!note.tags.length && <div className={styles.tags}>{note.tags.map(tag => <span key={tag}>#{tag}</span>)}</div>}
+    </>
+    return !grid && note.coverMs != null
+      ? <ClipSummary note={note} catalogId={catalogId}>{content}</ClipSummary>
+      : content
+  }
+  function playerMenu(note: VideoNote) {
+    const items: RowMenuItem[] = []
+    if (note.startMs == null || note.endMs != null) items.push({ label: note.favorite ? '取消收藏' : '收藏笔记', run: () => void toggleFavorite(note) })
+    if (note.endMs != null) items.push({ label: '管理片段清单', run: () => setCollect(note.id) })
+    if (note.startMs != null && note.status === 'available') items.push({ label: '复制时间引用', run: () => void copyTime(note) })
+    if (note.resourceId) items.push({ label: '批量校时', run: () => setShift(note.resourceId!) })
+    items.push({ label: '删除笔记', danger: true, run: () => setDeleting(note) })
+    return <RowActionMenu identity={noteLabel(note)} items={items} />
   }
   return <div className={styles.list} data-grid={grid || undefined} data-player={inPlayer || undefined}>
     {items.map((note, i) => <Fragment key={note.id}>
@@ -94,8 +125,7 @@ export default function NoteList({ items, catalogId, onFilm, grid, grouped, sele
         data-selected={selection?.selected.has(note.id) || undefined} data-grid={grid || undefined}>
         {!grid && checkbox(note, i)}
         {grid && <NoteThumbnail key={note.id + ':' + note.revision} note={note} catalogId={catalogId} />}
-        <div className={styles.main} data-player={inPlayer || undefined}
-          data-range={inPlayer && note.endMs != null && note.status === 'available' || undefined}>
+        <div className={styles.main} data-player={inPlayer || undefined}>
           <div className={styles.meta} data-grid={grid || undefined}>
             {onFilm && <Button className={styles.link} size="sm" variant="ghost" disabled={!note.videoId} onClick={() => onFilm(note)}>
               <span className={styles.film} title={note.videoTitle ?? undefined}>
@@ -110,24 +140,22 @@ export default function NoteList({ items, catalogId, onFilm, grid, grouped, sele
               {note.status === 'missing' ? '来源缺失' : note.status === 'review' ? '位置待确认' : '失去关联'}
             </span>}
           </div>
-          {note.title && <strong className={styles.title}>{note.title}</strong>}
-          {!note.title && !note.body && note.screenshots?.length ? <strong className={styles.title}>
-            截图 · {formatNoteTime(note.screenshots[0].origin.timeMs)}
-          </strong> : null}
-          <NoteContent note={note} catalogId={catalogId} />
-          {!!note.screenshots?.length && <SavedAttachments catalogId={catalogId} note={note} />}
-          {!!note.tags.length && <div className={styles.tags}>{note.tags.map(tag => <span key={tag}>#{tag}</span>)}</div>}
+          {details(note)}
         </div>
         <div className={styles.actions} data-grid={grid || undefined} data-player={inPlayer || undefined}>
           {grid && checkbox(note, i)}
-          {note.deletedAt ? <>
+          {inPlayer && !note.deletedAt && note.status !== 'detached' ? <>
+            {note.favorite && <Star size={13} fill="currentColor" className={styles.favorite} aria-label="已收藏" />}
+            <Button size="sm" variant="ghost" aria-label="编辑笔记" onClick={() => onEdit ? onEdit(note) : setEditing(note)}>编辑</Button>
+            {playerMenu(note)}
+          </> : note.deletedAt ? <>
             <Button size="sm" onClick={() => restore(note)}>恢复笔记</Button>
             <IconButton label="永久删除笔记" tone="danger" icon={<Trash2 size={14} />} onClick={() => setDeleting(note)} />
           </> : <>
             {note.status === 'detached' ? <Button size="sm" onClick={() => setRelink(note)}>重新关联</Button> : <>
-              <IconButton label={note.favorite ? '取消收藏' : '收藏笔记'} aria-pressed={note.favorite}
+              {(note.startMs == null || note.endMs != null) && <IconButton label={note.favorite ? '取消收藏' : '收藏笔记'} aria-pressed={note.favorite}
                 tone={note.favorite ? 'accent' : 'default'} icon={<Star size={14} fill={note.favorite ? 'currentColor' : 'none'} />}
-                onClick={() => toggleFavorite(note)} />
+                onClick={() => toggleFavorite(note)} />}
               {note.endMs != null && <IconButton label="管理片段清单" icon={<ListPlus size={15} />}
                 onClick={() => setCollect(note.id)} />}
               {note.resourceId && <IconButton label="批量校时" icon={<ClockArrowUp size={14} />}
@@ -145,7 +173,7 @@ export default function NoteList({ items, catalogId, onFilm, grid, grouped, sele
     {editing?.videoId && <NoteEditorModal catalogId={catalogId} videoId={editing.videoId} note={editing}
       onCancel={() => setEditing(null)} />}
     {deleting && <NoteTrashDialog ids={[deleting.id]} purge={!!deleting.deletedAt}
-      label={deleting.title || noteTimes(deleting)} onCancel={() => setDeleting(null)}
+      label={noteLabel(deleting)} onCancel={() => setDeleting(null)}
       onConfirm={async () => {
         if (deleting.deletedAt) await api.notes.purge(catalogId, noteVersion(deleting))
         else await api.notes.trash(catalogId, noteVersion(deleting))

@@ -44,9 +44,9 @@ export function draftShots(backend: CatalogBackend, catalogId: string) {
   }
   return {
     check,
-    save(draftId: string, origin: NoteScreenshotOrigin, jpeg: Buffer, selectionStartMs?: number): NoteDraftShot {
+    save(draftId: string, origin: NoteScreenshotOrigin, jpeg: Buffer): NoteDraftShot {
       check(true)
-      const info = { id: randomUUID(), draftId, ...(selectionStartMs != null && { selectionStartMs }), origin, bytes: jpeg.length, createdAt: new Date().toISOString() }
+      const info = { id: randomUUID(), draftId, origin, bytes: jpeg.length, createdAt: new Date().toISOString() }
       store(db => db.prepare('INSERT INTO frames (owner, id, info, jpeg) VALUES (?, ?, ?, ?)')
         .run(owner, info.id, JSON.stringify(info), jpeg))
       return info

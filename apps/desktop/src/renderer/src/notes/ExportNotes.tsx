@@ -87,7 +87,7 @@ export function ExportFilmNotes({ catalogId, videoId, resources, close }: {
     <EditForm>
       <EditFormField label="导出范围">
         <SelectControl aria-label="导出范围" value={resourceId ?? ''} onChange={e => choose(Number(e.target.value) || undefined)}>
-          <option value="">整部影片 · 影片笔记与全部版本的片段笔记</option>
+          <option value="">整部影片 · 全片感想与所有版本的书签和片段</option>
           {groupPlayback(resources).flatMap((version, index) => version.map(row =>
             <option key={row.id} value={row.id}>
               {[playbackTitle(version, index), row.part_number && 'CD' + row.part_number, row.quality].filter(Boolean).join(' · ')}
@@ -102,7 +102,7 @@ export function ExportFilmNotes({ catalogId, videoId, resources, close }: {
           <TextInput aria-label="终点" value={end} placeholder="留空至盘尾" onChange={e => setEnd(e.target.value)} />
         </EditFormField>
         {invalid ? <span role="alert">请检查时间格式，终点需晚于起点。</span> :
-          <span>导出与此范围相交的完整笔记，不裁剪原时间段。终点处的时间点不计入。</span>}
+          <span>导出范围内的书签和有重叠的完整片段。终点处的书签不计入。</span>}
       </>}
     </EditForm>
   </ExportNotes>

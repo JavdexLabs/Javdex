@@ -7,7 +7,7 @@ import { groupPlayback, playbackTitle, type PlaybackRow } from '@shared/playback
 import { structuredError } from '@shared/protocol/errors'
 import { PAGE_SIZE_DEFAULT } from '@shared/protocol/limits'
 import {
-  noteShiftSchema, videoNoteBulkSchema, videoNoteInputSchema, videoNoteQuerySchema, videoNoteUpdateSchema,
+  noteShiftSchema, validNoteCover, videoNoteBulkSchema, videoNoteInputSchema, videoNoteQuerySchema, videoNoteUpdateSchema,
   type NoteRemovalTarget, type NoteShift, type NoteShiftCommit, type VideoNote, type VideoNoteBulk,
   type VideoNoteInput, type VideoNotePage, type VideoNoteQuery, type VideoNoteRef, type VideoNoteUpdate
 } from '@shared/videoNotes'
@@ -43,7 +43,7 @@ function toNotes(db: ReturnType<typeof getDb>, rows: NoteRow[]): VideoNote[] {
 }
 
 const columns = `n.id, n.video_id AS videoId, n.resource_id AS resourceId,
-  n.start_ms AS startMs, n.end_ms AS endMs, n.title, n.body,
+  n.start_ms AS startMs, n.end_ms AS endMs, n.cover_ms AS coverMs, n.title, n.body,
   CASE WHEN n.video_id IS NULL THEN (SELECT source_key FROM video_note_detached_sources WHERE note_id = n.id)
     END AS detachedSource,
   (SELECT offset_ms FROM video_note_review_offsets WHERE note_id = n.id) AS reviewOffsetMs,
@@ -92,7 +92,8 @@ function checkTarget(input: VideoNoteInput): void {
 
 function create(value: VideoNoteInput, operationId: string = randomUUID()): VideoNote {
   const parsed = videoNoteInputSchema.safeParse(value)
-  if (!parsed.success) throw structuredError('INVALID_INPUT', '请填写影片笔记内容或指定有效的片段时间')
+  if (!parsed.success) throw structuredError('INVALID_INPUT', parsed.error.issues[0].code === 'custom'
+    ? parsed.error.issues[0].message : '请填写全片感想，或为书签、片段设置有效时间')
   const input = parsed.data
   checkTarget(input)
   const note = {
@@ -101,9 +102,9 @@ function create(value: VideoNoteInput, operationId: string = randomUUID()): Vide
   }
   const db = getDb()
   return db.transaction(() => {
-    db.prepare(`INSERT INTO video_notes(id, video_id, resource_id, start_ms, end_ms, title, body, created_at, updated_at)
-      VALUES (@id, @videoId, @resourceId, @startMs, @endMs, @title, @body, @now, @now)`)
-      .run({ ...note, now: new Date().toISOString() })
+    db.prepare(`INSERT INTO video_notes(id, video_id, resource_id, start_ms, end_ms, cover_ms, title, body, created_at, updated_at)
+      VALUES (@id, @videoId, @resourceId, @startMs, @endMs, @coverMs, @title, @body, @now, @now)`)
+      .run({ ...note, coverMs: input.coverMs ?? null, now: new Date().toISOString() })
     const link = db.prepare('INSERT INTO video_note_tag(note_id, tag_id) VALUES (?, ?)')
     for (const tag of new Set(input.tags)) link.run(note.id, ensureTag(tag))
     if (input.screenshots?.length) saveScreenshots(note.id, input.screenshots, operationId)
@@ -135,6 +136,18 @@ function update(value: VideoNoteUpdate, operationId: string = randomUUID()): Vid
       next.startMs = target.startMs ?? null
       next.endMs = target.endMs ?? null
     }
+    if (!validNoteCover(next)) {
+      if (patch.coverMs != null) throw structuredError('INVALID_INPUT', '封面位置须在片段内')
+      next.coverMs = null
+    }
+    if (next.startMs !== null && next.endMs === null) {
+      if (patch.favorite) throw structuredError('INVALID_INPUT', '书签只支持位置和备注')
+      if (current.endMs !== null) {
+        next.title = ''
+        next.tags = []
+        next.favorite = false
+      }
+    }
     const checked = videoNoteInputSchema.safeParse({
       videoId: next.videoId, resourceId: next.resourceId ?? undefined,
       startMs: next.startMs ?? undefined, endMs: next.endMs ?? undefined,
@@ -152,13 +165,13 @@ function update(value: VideoNoteUpdate, operationId: string = randomUUID()): Vid
         original_title = NULL, original_version = NULL, original_part = NULL WHERE id = ?`)
         .run(next.videoId, next.resourceId, id)
     }
-    db.prepare(`UPDATE video_notes SET title = ?, body = ?, start_ms = ?, end_ms = ?,
+    db.prepare(`UPDATE video_notes SET title = ?, body = ?, start_ms = ?, end_ms = ?, cover_ms = ?,
       favorite = ?, needs_review = CASE WHEN ? THEN 0 ELSE needs_review END,
       revision = revision + 1, updated_at = ? WHERE id = ?`)
-      .run(next.title, next.body, next.startMs, next.endMs, Number(next.favorite), Number(confirming), new Date().toISOString(), id)
+      .run(next.title, next.body, next.startMs, next.endMs, next.coverMs ?? null, Number(next.favorite), Number(confirming), new Date().toISOString(), id)
     if (patch.screenshots) saveScreenshots(id, patch.screenshots, operationId)
-    if (patch.tags) {
-      const keep = new Set(patch.tags)
+    if (patch.tags || next.tags !== current.tags) {
+      const keep = new Set(next.tags)
       const unlink = db.prepare('DELETE FROM video_note_tag WHERE note_id = ? AND tag_id = (SELECT id FROM tags WHERE name = ?)')
       for (const tag of current.tags) {
         if (!keep.delete(tag)) unlink.run(id, tag)
@@ -218,13 +231,13 @@ function shift({ resourceId, offsetMs, token }: NoteShiftCommit) {
   return db.transaction(() => {
     const preview = previewShift({ resourceId, offsetMs })
     if (token !== preview.token) throw structuredError('VERSION_CONFLICT', '片段位置已变，请重新预览')
-    const apply = db.prepare(`UPDATE video_notes SET start_ms = ?, end_ms = ?, needs_review = 0,
+    const apply = db.prepare(`UPDATE video_notes SET start_ms = ?, end_ms = ?, cover_ms = cover_ms + ?, needs_review = 0,
       revision = revision + 1, updated_at = ? WHERE id = ?`)
     const now = new Date().toISOString()
     let changed = 0
     for (const row of preview.items) {
       if (row.outOfBounds) continue
-      changed += apply.run(row.nextStartMs, row.nextEndMs, now, row.id).changes
+      changed += apply.run(row.nextStartMs, row.nextEndMs, offsetMs, now, row.id).changes
     }
     if (changed && offsetMs) {
       db.prepare('UPDATE video_note_sources SET offset_ms = offset_ms + ? WHERE resource_id = ?').run(offsetMs, resourceId)
@@ -266,6 +279,7 @@ function bulk(value: VideoNoteBulk) {
         update({ id: ref.id, revision: ref.revision, patch: { favorite: input.favorite } })
         continue
       }
+      if (current.endMs === null) throw structuredError('INVALID_INPUT', '只能为片段修改标签')
       const tags = input.action === 'addTags' ? [...new Set([...current.tags, ...input.tags])]
         : current.tags.filter(tag => !input.tags.includes(tag))
       update({ id: ref.id, revision: ref.revision, patch: { tags } })

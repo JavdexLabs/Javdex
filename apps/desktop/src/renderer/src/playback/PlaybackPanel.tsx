@@ -181,7 +181,7 @@ export default function PlaybackPanel(): JSX.Element | null {
       const volumeKey = key === 'ArrowUp' || key === 'ArrowDown'
       const letter = key.toLowerCase()
       const resetView = letter === 'r' && vrEnabled && !event.repeat && !event.shiftKey
-      const noteShortcut = ['n', 'i', 'o', 's'].includes(letter) && !event.repeat && !event.shiftKey
+      const noteShortcut = ['n', 'i', 'o'].includes(letter) && !event.repeat && !event.shiftKey
       const queueShortcut = queue && !notes.composing && !event.repeat && (letter === 'p' || letter === 'n' && event.shiftKey)
       if (!queueShortcut && !noteShortcut && !seek && !volumeKey && key !== ' ' && letter !== 'm' && letter !== 'f' && !resetView) return
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.metaKey || event.ctrlKey || event.altKey
@@ -197,7 +197,8 @@ export default function PlaybackPanel(): JSX.Element | null {
         || volumeKey && target.matches('input[type="range"][aria-label="播放进度"]'))
       if (typeof Element !== 'undefined' && target instanceof Element) {
         const allowsSeek = seek && target.closest('[data-playback-seek-shortcuts]')
-        if (!focusedPlayerSlider && !allowsSeek && target.closest('input,select,textarea,[contenteditable]:not([contenteditable="false"]),[role="combobox"],[role="listbox"],[role="slider"],[aria-haspopup="listbox"]')) return
+        const noteSwitch = noteShortcut && target.matches('[data-note-actions] input[role="switch"]')
+        if (!focusedPlayerSlider && !allowsSeek && !noteSwitch && target.closest('input,select,textarea,[contenteditable]:not([contenteditable="false"]),[role="combobox"],[role="listbox"],[role="slider"],[aria-haspopup="listbox"]')) return
         if (key === ' ' && target.closest('button,[role="button"],a[href],summary')) return
       }
       if (queueShortcut) {

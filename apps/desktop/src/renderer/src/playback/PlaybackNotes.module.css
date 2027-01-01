@@ -8,6 +8,8 @@
   z-index: 3;
   top: calc(var(--window-controls-height, 42px) + var(--form-section-gap));
   left: var(--form-section-gap);
+  max-width: calc(100% - 2 * var(--form-section-gap));
+  pointer-events: none;
   padding: 6px 10px;
   color: var(--text-primary);
   background: var(--surface-panel);
@@ -151,6 +153,16 @@
 
 .panelHeader {
   justify-content: space-between;
+  flex: none;
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.position {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .tools {
@@ -158,18 +170,155 @@
   color: var(--text-secondary);
 }
 
-.tools > button:hover {
+.tools > :where([data-ui='icon-button']):hover {
   color: var(--text-primary);
   background: var(--surface-control-hover);
 }
 
+.tools > :where([data-ui='button']) {
+  gap: 4px;
+  padding-inline: var(--form-label-gap);
+}
+
+.creation,
 .scroll {
   min-height: 0;
   overflow-y: auto;
-  margin-inline-end: calc(-1 * var(--form-label-gap));
-  padding-inline-end: var(--focus-ring-space);
+  margin: calc(-1 * var(--focus-ring-space));
+  margin-inline-end: calc(-1 * var(--form-field-gap));
+  padding: var(--focus-ring-space);
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
+}
+
+.creation {
+  --settings-switch-row-pad-x: var(--form-label-gap);
+  --settings-switch-row-pad-y: 4px;
+  --settings-switch-highlight-inset: 0 var(--form-label-gap);
+
+  flex: none;
+  max-height: 62%;
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.settings {
+  --settings-switch-row-pad-y: var(--form-label-gap);
+
+  margin-bottom: var(--form-label-gap);
+}
+
+.actions {
+  display: grid;
+  gap: var(--form-label-gap);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 4px;
+}
+
+.action[data-ui='button'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--form-label-gap);
+  text-align: left;
+}
+
+.actionCopy {
+  width: 100%;
+  display: grid;
+  gap: 4px;
+  line-height: 1.4;
+}
+
+.actionCopy > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.actionCopy > span > svg {
+  color: var(--text-accent);
+}
+
+.actionCopy > small {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.shortcut {
+  margin-left: auto;
+  min-width: 1.5em;
+  text-align: center;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: inherit;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+}
+
+.actionCopy > span > kbd {
+  color: var(--text-secondary);
+}
+
+.feedback,
+.selectionActions,
+.browse {
+  display: flex;
+  align-items: center;
+  gap: var(--form-label-gap);
+}
+
+.feedback {
+  flex-wrap: wrap;
+  padding: 4px var(--form-label-gap);
+  background: var(--surface-selected);
+  border-radius: var(--radius-md);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.feedback > :first-child {
+  margin-right: auto;
+  color: var(--text-accent);
+}
+
+.writeFilm[data-ui='button'] {
+  grid-column: 1 / -1;
+  justify-content: flex-start;
+  gap: var(--form-label-gap);
+  padding-inline: var(--form-label-gap);
+}
+
+.writeFilm > small {
+  margin-left: auto;
+  font-size: inherit;
+  color: var(--text-secondary);
+}
+
+.selectionActions > [data-ui='button'] {
+  flex: auto;
+  padding-inline: var(--form-label-gap);
+  gap: 6px;
+}
+
+.selecting {
+  display: grid;
+  gap: var(--form-label-gap);
+}
+
+.browse {
+  flex: none;
+  justify-content: space-between;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--form-field-gap);
+}
+
+.scroll {
+  flex: 1;
 }
 
 .disc {
@@ -204,8 +353,18 @@
 }
 
 .empty {
-  font-size: 13px;
+  display: grid;
+  align-content: center;
+  text-align: center;
+  gap: var(--form-label-gap);
+  min-height: var(--empty-inline-min-h);
+  font-size: 12px;
   color: var(--text-secondary);
+}
+
+.empty > :first-child {
+  font-size: 13px;
+  color: var(--text-primary);
 }
 
 .summary {
@@ -377,5 +536,3 @@
   background: var(--surface-selected);
   color: var(--text-accent);
 }
-
-.captured { width: 72px; }

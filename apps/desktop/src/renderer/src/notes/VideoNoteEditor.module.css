@@ -118,6 +118,67 @@
   overflow-wrap: anywhere;
 }
 
+.timing {
+  display: grid;
+  gap: var(--form-label-gap);
+}
+
+.cover {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: var(--form-field-gap);
+}
+
+.coverImage {
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+  background: var(--surface-control);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.coverFrame {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+
+.coverSettings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--form-label-gap);
+  font-variant-numeric: tabular-nums;
+}
+
+.coverTitle {
+  color: var(--text-primary);
+}
+
+.coverSlider {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--text-accent);
+  cursor: pointer;
+}
+
+.coverSettings .row {
+  flex-wrap: wrap;
+}
+
+.mode {
+  display: flex;
+  align-items: center;
+  gap: var(--form-label-gap);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .times {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 214px), 1fr));

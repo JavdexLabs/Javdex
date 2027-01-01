@@ -71,16 +71,17 @@ test('Markdown preview renders formatting while blocking remote images, HTML and
 
 const saved = { id: '89aeddc7-0dd9-4c69-8354-871446af41cf', generation: 1, revision: 1 }
 
-test('saving a film note uses its title, Markdown and distinct tags, without inventing a start time', async () => {
+test('a film reflection has Markdown but no tags, cover control or timeline', async () => {
   const writes: unknown[] = []
   api.notes = { async create(catalog: string, input: unknown) { writes.push([catalog, input]); return saved } }
   await mount()
   assert.ok(button('保存笔记')?.props.disabled)
   change('笔记标题', '夜车')
   change('笔记正文', '**光影**')
-  change('添加标签', '转场，配乐，转场')
+  assert.equal(view.root.findAllByProps({ 'aria-label': '添加标签' }).length, 0)
+  assert.equal(view.root.findAllByProps({ 'aria-label': '片段封面位置' }).length, 0)
   await click('保存笔记')
-  assert.deepEqual(writes, [['a', { videoId: 1, title: '夜车', body: '**光影**', tags: ['转场', '配乐'] }]])
+  assert.deepEqual(writes, [['a', { videoId: 1, title: '夜车', body: '**光影**', tags: [] }]])
 })
 
 test('selects a specific disc and nudges an interval by a tenth of a second without rounding away milliseconds', async () => {
@@ -88,13 +89,34 @@ test('selects a specific disc and nudges an interval by a tenth of a second with
   api.notes = { async create(_catalog: string, input: unknown) { sent = input; return saved } }
   await mount({ resourceId: 7, resources: [{ id: 7, version_label: '单盘' }, { id: 8, version_label: '原版', part_number: 2 }] })
   change('版本与分盘', '8')
+  assert.equal(button('书签').props['aria-pressed'], true)
+  assert.equal(view.root.findAllByProps({ 'aria-label': '终点' }).length, 0)
+  await click('片段')
   change('起点', '18:40.125')
+  assert.equal(button('保存笔记').props.disabled, true)
   change('终点', '18:39')
   assert.equal(button('保存笔记').props.disabled, true)
   change('终点', '18:41')
   await click('起点后移 0.1 秒')
   await click('保存笔记')
   assert.deepEqual(sent, { videoId: 1, resourceId: 8, startMs: 1120225, endMs: 1121000, title: '', body: '', tags: [] })
+})
+
+test('reopening a clip draft before the end is set keeps the choice and cannot silently save a bookmark', async () => {
+  const props = { resourceId: 7, initialRange: { startMs: 1000 } }
+  await mount(props)
+  await click('片段')
+  change('备注', '等下一幕')
+  await act(async () => view.unmount())
+  await mount(props)
+  assert.equal(button('片段').props['aria-pressed'], true)
+  assert.equal(view.root.findByProps({ 'aria-label': '终点' }).props.value, '')
+  assert.ok(button('保存笔记').props.disabled)
+  change('终点', '00:03')
+  assert.ok(!button('保存笔记').props.disabled)
+  await click('书签')
+  assert.equal(view.root.findByType('textarea').props.value, '等下一幕')
+  assert.equal(view.root.findAllByProps({ 'aria-label': '终点' }).length, 0)
 })
 
 test('recovers an unfinished draft only in the same catalog and clears it after saving', async () => {
@@ -117,8 +139,10 @@ test('recovers an unfinished draft only in the same catalog and clears it after 
 
 const original = {
   ...saved, title: '原始', body: '旧记录', videoId: 1, resourceId: null, startMs: null, endMs: null,
-  tags: ['光线'], status: 'available', favorite: false, deletedAt: null
-}
+  tags: [], status: 'available', favorite: false, deletedAt: null, videoTitle: null, code: '',
+  libraryId: null, versionKey: null, versionLabel: null, partNumber: null, createdAt: '', updatedAt: ''
+} satisfies VideoNote
+const taggedClip = { ...original, resourceId: 7, startMs: 12000, endMs: 20000, tags: ['光线'] }
 
 test('keeps a conflict draft, shows the latest text, and saves a separate copy with the old draft revision intact', async () => {
   let copied: unknown
@@ -140,18 +164,54 @@ test('keeps a conflict draft, shows the latest text, and saves a separate copy w
   assert.match(renderedText(view.root), /甲的修改/)
   assert.equal(view.root.findByType('textarea').props.value, '乙的修改')
   await click('另存为新笔记')
-  assert.deepEqual(copied, { videoId: 1, title: '原始', body: '乙的修改', tags: ['光线'] })
+  assert.deepEqual(copied, { videoId: 1, title: '原始', body: '乙的修改', tags: [] })
 })
 
-test('removing an end time turns the selected interval back into a point and edits only that marker', async () => {
-  const note = { ...original, resourceId: 7, startMs: 12000, endMs: 20000 }
+test('a bookmark only edits its position and plain memo, even inside the player', async () => {
+  let written: unknown
+  api.notes = { async create(_catalog: string, input: unknown) { written = input; return saved } }
+  await mount({ resourceId: 7, initialRange: { startMs: 12000 }, positionMs: 15000, capture() {} })
+  for (const label of ['笔记标题', '笔记正文', '添加标签', '片段封面位置', '终点']) {
+    assert.equal(view.root.findAllByProps({ 'aria-label': label }).length, 0, label)
+  }
+  assert.equal(button('截取当前画面'), undefined)
+  assert.equal(button('插入时间引用'), undefined)
+  change('备注', '从这里继续')
+  await click('保存笔记')
+  assert.deepEqual(written, { videoId: 1, resourceId: 7, startMs: 12000, title: '', body: '从这里继续', tags: [] })
+})
+
+test('a clip can choose and reset a cover but cannot attach a screenshot or insert Markdown', async () => {
+  let patch: unknown
+  api.notes = { async update(_catalog: string, _ref: unknown, input: unknown) { patch = input; return saved } }
+  await mount({ note: taggedClip, positionMs: 15500, capture() {} })
+  const frame = () => view.root.findByProps({ 'aria-label': '片段封面位置' }).props.value
+  assert.equal(button('截取当前画面'), undefined)
+  assert.equal(button('插入时间引用'), undefined)
+  assert.equal(frame(), 12000)
+  await click('用当前画面')
+  assert.equal(frame(), 15500)
+  await click('恢复默认')
+  assert.equal(frame(), 12000)
+  await click('用当前画面')
+  change('备注', '列车进站')
+  await click('保存笔记')
+  assert.deepEqual(patch, { title: '原始', body: '列车进站', tags: ['光线'], coverMs: 15500 })
+})
+
+test('switching back restores the range, saving a bookmark keeps only the position and memo', async () => {
+  const note = taggedClip
   let written: unknown
   api.notes = { async update(_id: string, ref: unknown, patch: unknown) { written = { ref, patch }; return saved } }
   await mount({ note })
   assert.equal(view.root.findByProps({ 'aria-label': '终点' }).props.value, '00:20')
-  change('终点', '')
+  await click('书签')
+  assert.equal(view.root.findByProps({ 'aria-label': '位置' }).props.value, '00:12')
+  await click('片段')
+  assert.equal(view.root.findByProps({ 'aria-label': '终点' }).props.value, '00:20')
+  await click('书签')
   await click('保存笔记')
-  assert.deepEqual(written, { ref: saved, patch: { title: '原始', body: '旧记录', tags: ['光线'], endMs: null } })
+  assert.deepEqual(written, { ref: saved, patch: { title: '', body: '旧记录', tags: [], endMs: null } })
 })
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
@@ -178,8 +238,8 @@ test('detail shows counts for each tab and uses the active library and disc orde
     </QueryClientProvider>)
   })
   await waitUntil(() => renderedText(view.root).includes('旧记录'))
-  assert.match(renderedText(view.root), /影片笔记\s*1.*片段笔记\s*2/)
-  await click('片段笔记')
+  assert.match(renderedText(view.root), /全片感想\s*1.*书签与片段\s*2/)
+  await click('书签与片段')
   await waitUntil(() => renderedText(view.root).includes('转场到夜景'))
   assert.match(renderedText(view.root), /完整版.*CD2.*02:15.*18:40/)
   assert.ok(queries.every(query => query.videoId === 1 && query.libraryIds?.join() === '4'))
@@ -204,7 +264,7 @@ test('writes from film detail, refreshes the count, expands the result and confi
       <VideoNotes catalogId="a" videoId={1} libraryId={4} resources={[]} />
     </QueryClientProvider>)
   })
-  await click('写影片笔记')
+  await click('写全片感想')
   change('笔记正文', body)
   await click('保存笔记')
   await waitUntil(() => !!button('展开全部'))
@@ -214,7 +274,7 @@ test('writes from film detail, refreshes the count, expands the result and confi
   assert.equal(visible, true)
   await waitUntil(() => renderedText(view.root).includes('不影响片段清单'))
   await click('移入回收站')
-  await waitUntil(() => !visible && renderedText(view.root).includes('暂无影片笔记'))
+  await waitUntil(() => !visible && renderedText(view.root).includes('还没有全片感想'))
 })
 
 test('favorites a note independently and reopens the editor at its new revision', async () => {
@@ -222,7 +282,7 @@ test('favorites a note independently and reopens the editor at its new revision'
   const edits: unknown[] = []
   api.notes = { async update(_id: string, ref: unknown, patch: unknown) { edits.push([ref, patch]); return { ...saved, revision: 2 } } }
   const render = (favorite: boolean, revision: number) => <QueryClientProvider client={client}>
-    <NoteList catalogId="a" items={[{ ...original, revision, favorite } as VideoNote]} />
+    <NoteList catalogId="a" items={[{ ...original, revision, favorite }]} />
   </QueryClientProvider>
   await act(async () => { view = TestRenderer.create(render(false, 1)) })
   await click('收藏笔记')
@@ -232,7 +292,7 @@ test('favorites a note independently and reopens the editor at its new revision'
   await click('编辑笔记')
   change('笔记标题', '第二版')
   await click('保存笔记')
-  assert.deepEqual(edits[1], [{ ...saved, revision: 2 }, { title: '第二版', body: '旧记录', tags: ['光线'] }])
+  assert.deepEqual(edits[1], [{ ...saved, revision: 2 }, { title: '第二版', body: '旧记录', tags: [] }])
 })
 
 async function center(initial = '/notes') {
@@ -280,7 +340,7 @@ test('combines filter chips, grouping and grid preferences, remembers them on re
   assert.deepEqual(calls[0].libraryIds, [1, 2])
   assert.equal(calls[0].favorite, true)
   assert.equal(calls[0].status, 'review')
-  assert.match(renderedText(view.root), /时间点/)
+  assert.match(renderedText(view.root), /书签/)
   change('笔记排序', 'video')
   await click('缩略图网格')
   await waitUntil(() => calls.at(-1)?.sort === 'video')
@@ -303,7 +363,15 @@ test('filters the center by multiple libraries, one film, tags, a local date ran
   await center()
   await click('筛选')
   await waitUntil(() => renderedText(view.root).includes('甲库') && renderedText(view.root).includes('解说'))
+  const visible = (label: string) => !!view.root.findAllByProps({ 'aria-label': label }).length
+  change('笔记类型', 'film')
+  assert.ok(visible('全片感想截图'))
+  assert.ok(!visible('片段标签') && !visible('最短时长（秒）'))
+  change('全片感想截图', 'yes')
+  change('笔记类型', 'point')
+  assert.ok(!visible('全片感想截图') && !visible('收藏') && !visible('片段标签'))
   change('笔记类型', 'range')
+  assert.ok(visible('片段标签') && !visible('全片感想截图'))
   change('文字内容', 'no')
   change('创建起日', '2026-10-01')
   change('创建止日', '2026-10-02')
@@ -316,6 +384,7 @@ test('filters the center by multiple libraries, one film, tags, a local date ran
   await click('查看结果')
   await waitUntil(() => calls.at(-1)?.videoId === 7)
   const q = calls.at(-1)!
+  assert.equal(q.hasScreenshots, undefined)
   assert.deepEqual([q.libraryIds, q.tags, q.hasText, q.kind], [[1, 2], ['解说'], false, 'range'])
   assert.equal(q.createdFrom, new Date(2026, 9, 1).toISOString())
   assert.equal(q.createdBefore, new Date(2026, 9, 3).toISOString())
@@ -353,7 +422,7 @@ test('batch labeling, ZIP export and confirmed deletion operate on checked notes
   const writes: unknown[] = []
   api.notes = {
     async playlists() { return [] },
-    async list() { return { items: [original], total: 1 } },
+    async list() { return { items: [taggedClip], total: 1 } },
     async bulk(_id: string, patch: unknown) { writes.push(patch); return { changed: 1, skipped: 0 } },
     previewExport,
     async export(_id: string, notes: unknown, format: string) { writes.push({ notes, format }); return 1 }
@@ -481,7 +550,7 @@ test('detail pages past fifty notes and opens the other tab on its first page', 
   await waitUntil(() => renderedText(view.root).includes('感想50'))
   await click('下一页')
   await waitUntil(() => renderedText(view.root).includes('感想51'))
-  await click('片段笔记')
+  await click('书签与片段')
   await waitUntil(() => renderedText(view.root).includes('片段1'))
   assert.equal(button('下一页'), undefined)
 })
@@ -570,7 +639,7 @@ test('note rows open the original marker by revision and only offer range playba
   api.playback = { async playNotes(request) { commands.push(request); return { ok: true } } }
   const clip = { ...original, resourceId: 3, startMs: 13000, endMs: 70000, versionLabel: '导演版', partNumber: 2 }
   const render = (changes = {}) => <QueryClientProvider client={client}>
-    <NoteList catalogId="a" items={[{ ...clip, ...changes } as VideoNote]} />
+    <NoteList catalogId="a" items={[{ ...clip, ...changes }]} />
   </QueryClientProvider>
   await act(async () => { view = TestRenderer.create(render()) })
   await click('从起点播放')
@@ -615,7 +684,7 @@ test('film detail can reopen a different disc’s unsaved playback range without
   api.notes = { list: async () => ({ items: [], total: 0 }),
     async create(_id: string, input: unknown) { write = input; return saved } }
   await mount({ resourceId: 8, initialRange: { startMs: 5000, endMs: 7400 } })
-  change('笔记正文', '还没有写完')
+  change('备注', '还没有写完')
   await act(async () => view.unmount())
   const resources = [{ id: 7, part_number: 1, is_primary: 1 }, { id: 8, part_number: 2 }]
   await act(async () => {
@@ -623,7 +692,7 @@ test('film detail can reopen a different disc’s unsaved playback range without
       <VideoNotes catalogId="a" videoId={1} libraryId={4} resources={resources as import('@shared/videoTypes').VideoResourceDetail[]} />
     </QueryClientProvider>)
   })
-  await click('片段笔记')
+  await click('书签与片段')
   await click('恢复草稿 · CD2 · 00:05–00:07.4')
   assert.equal(view.root.findByType('textarea').props.value, '还没有写完')
   await click('保存笔记')
@@ -794,8 +863,8 @@ test('grouping detached notes keeps distinct original films separate even after 
 })
 
 test('explains the tag name limit while editing and keeps the entire draft for correction', async () => {
-  await mount()
-  change('笔记正文', '写到一半')
+  await mount({ note: taggedClip })
+  change('备注', '写到一半')
   change('添加标签', '记'.repeat(201))
   assert.equal(button('保存笔记').props.disabled, true)
   assert.match(renderedText(view.root), /每个标签最多 200 个字符/)
@@ -805,7 +874,7 @@ test('explains the tag name limit while editing and keeps the entire draft for c
 })
 
 test('batch tag editing flags an oversized label before applying it to the selection', async () => {
-  api.notes = { async list() { return { items: [original], total: 1 } } }
+  api.notes = { async list() { return { items: [taggedClip], total: 1 } } }
   await center()
   await waitUntil(() => !!button('编辑笔记'))
   change('选择 原始', '1')
@@ -1025,7 +1094,7 @@ test('a collapsed excerpt never exposes a cut-off internal time or image destina
   const { default: NoteList } = await import('./NoteList')
   const items = ['[画外音](javdex-note:' + 'a'.repeat(32) + '/1/2/00:03)',
     '![车站](attachments/' + crypto.randomUUID() + '.jpg)'].map((link, index) =>
-    ({ ...original, id: crypto.randomUUID(), title: '旅途' + index, body: '文'.repeat(120) + link + '进入下一幕' } as VideoNote))
+    ({ ...original, id: crypto.randomUUID(), title: '旅途' + index, body: '文'.repeat(120) + link + '进入下一幕' }))
   api.notes = { async source() { return null } }
   await act(async () => {
     view = TestRenderer.create(<QueryClientProvider client={client}><NoteList catalogId="a" items={items} /></QueryClientProvider>)
@@ -1043,7 +1112,7 @@ test('an unreadable screenshot is labelled as missing without losing its note or
   }))
   await act(async () => {
     view = TestRenderer.create(<QueryClientProvider client={client}>
-      <NoteList catalogId="a" items={[{ ...original, screenshots } as VideoNote]} />
+      <NoteList catalogId="a" items={[{ ...original, screenshots }]} />
     </QueryClientProvider>)
   })
   const first = button('查看截图 1').findByType('img')

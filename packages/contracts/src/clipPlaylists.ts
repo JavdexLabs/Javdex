@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { clipPlaylistRefSchema, videoNoteQuerySchema, videoNoteSchema, videoNoteVersionSchema } from './videoNotes'
 
 export const clipRuleSchema = videoNoteQuerySchema.omit({
-  playlistId: true, limit: true, offset: true, global: true, section: true, kind: true
+  playlistId: true, limit: true, offset: true, global: true, section: true, kind: true, hasScreenshots: true
 })
 export type ClipRule = z.infer<typeof clipRuleSchema>
 

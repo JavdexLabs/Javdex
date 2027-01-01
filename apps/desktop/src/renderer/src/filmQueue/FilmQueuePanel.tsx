@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Film, GripVertical, ListVideo, LocateFixed, Play, SearchX, TriangleAlert, X } from 'lucide-react'
 import { useInteractionLayer } from '../interaction/useInteractionLayer'
 import { useQueueItemActions } from './QueueItemActions'
-import { QueueRowMenu } from './QueueRowMenu'
+import { RowActionMenu } from '../components/RowActionMenu'
 import { useQueueReorder } from './useQueueReorder'
 import type { FilmQueueRow, FilmQueueState } from '@shared/desktop/filmQueue'
 import ContinuousGrid from '../components/ContinuousGrid'
@@ -114,7 +114,7 @@ export default function FilmQueuePanel({ state, docked, fullscreen, close, showD
                 <Checkbox aria-label={'选择 ' + identity} checked={selected} readOnly
                   onClick={event => void selection.toggle(row, event)} />
               </label>
-              <QueueRowMenu identity={String(identity)} items={actions.menu(row)} key={row.id} />
+              <RowActionMenu identity={String(identity)} items={actions.menu(row)} key={row.id} />
             </div>
           }} />}
     </div>

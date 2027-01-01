@@ -18,7 +18,7 @@ import EmptyState from '../components/EmptyState'
 import AppliedFilterBar from '../components/AppliedFilterBar'
 import { SegmentedActions, SegmentedAction } from '../components/SegmentedActions'
 import SelectControl from '../components/SelectControl'
-import { filters, noteFilters, noteSorts, preferenceParams } from './noteFilters'
+import { filters, hiddenNoteFilters, noteFilters, noteSorts, preferenceParams } from './noteFilters'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { VideoNote } from '@shared/videoNotes'
@@ -70,7 +70,9 @@ export default function NotesPage({ catalogId }: { catalogId: string }) {
   }, [initial, key, preferred, setParams, editingRule])
 
   function setFilter(field: string, next: string | null) {
+    const clear = field === LIST_PARAM.noteKind ? hiddenNoteFilters(next) : []
     setParams(prev => patchSearchParams(prev, {
+      ...Object.fromEntries(clear.map(key => [key, null])),
       [field]: next, ...(field === LIST_PARAM.noteView ? {} : { [LIST_PARAM.noteOffset]: null })
     }), { replace: true })
   }
@@ -92,6 +94,7 @@ export default function NotesPage({ catalogId }: { catalogId: string }) {
   const rule = { ...criteria, search }
   delete rule.section
   delete rule.kind
+  delete rule.hasScreenshots
   const selection = useNoteSelection(catalogId, JSON.stringify([catalogId, search, criteria]), offset, criteria.section === 'detached' || criteria.section === 'attention')
   const query = useNotePage(catalogId, { ...criteria, search, offset, limit })
   const total = query.data?.total ?? 0
@@ -123,7 +126,7 @@ export default function NotesPage({ catalogId }: { catalogId: string }) {
           <SegmentedAction aria-label="紧凑列表" title="紧凑列表" aria-pressed={!grid} onClick={() => setFilter(LIST_PARAM.noteView, null)}><List size={15} /></SegmentedAction>
           <SegmentedAction aria-label="缩略图网格" title="缩略图网格" aria-pressed={grid} onClick={() => setFilter(LIST_PARAM.noteView, 'grid')}><LayoutGrid size={15} /></SegmentedAction>
         </SegmentedActions>
-      </>} search={{ ariaLabel: '搜索笔记', placeholder: '搜索标题、正文、片名或番号…', value,
+      </>} search={{ ariaLabel: '搜索笔记', placeholder: '搜索备注、标题、正文、片名或番号…', value,
         onChange: text => setDraft({ key: location.key, text }) }} resultCount={`${total} 条笔记`} />
       <div className={styles.sections}>
         <SegmentedControl aria-label="笔记分类" variant="subtle">
@@ -131,7 +134,7 @@ export default function NotesPage({ catalogId }: { catalogId: string }) {
             <SegmentedOption key={key} selected={criteria.section === key}
               onClick={() => setFilter(LIST_PARAM.noteSection, key === 'active' ? null : key)}>{label}</SegmentedOption>)}
         </SegmentedControl>
-        {criteria.section === 'active' && (!criteria.kind || criteria.kind === 'range') && <Button size="sm" variant="ghost"
+        {criteria.section === 'active' && !criteria.hasScreenshots && (!criteria.kind || criteria.kind === 'range') && <Button size="sm" variant="ghost"
           disabled={search !== value.trim() || (!!editingRule && !playlist)}
           onClick={() => setSaveRule(true)}>{editingRule ? '更新智能清单' : '保存为智能清单'}</Button>}
         {editingRule && <Button size="sm" variant="ghost" onClick={() => navigate(clipPlaylistPath(editingRule))}>

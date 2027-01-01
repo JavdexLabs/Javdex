@@ -22,6 +22,7 @@ interface Selected {
   index: number
   detached?: VideoNote
   interval?: ClipQueueEntry
+  bookmark: boolean
 }
 
 export function useNoteSelection(catalogId: string, list: string, offset: number, detached: boolean) {
@@ -51,7 +52,7 @@ export function useNoteSelection(catalogId: string, list: string, offset: number
         const ref = noteVersion(note)
         const { videoId, libraryId, resourceId, startMs, endMs, title, videoTitle } = note
         const interval = endMs == null ? undefined : { ...ref, videoId, libraryId, resourceId, startMs, endMs, title, videoTitle }
-        next.set(note.id, { ref, index: offset + index, interval, detached: detached ? note : undefined })
+        next.set(note.id, { ref, index: offset + index, interval, bookmark: startMs != null && endMs == null, detached: detached ? note : undefined })
       }
       return next
     })
@@ -63,7 +64,8 @@ export function useNoteSelection(catalogId: string, list: string, offset: number
     item.status === 'detached' && item.detachedSource === batch[0].detachedSource)
   const labels = metadataListValues(tags)
   const tagTooLong = labels.some(tag => tag.length > TAG_NAME_MAX)
-  const tagsDisabled = busy || !labels.length || tagTooLong
+  const allClips = intervals.length === selected.size
+  const tagsDisabled = busy || !allClips || !labels.length || tagTooLong
   async function apply(input: VideoNoteBulk) {
     setBusy(true)
     try {
@@ -87,11 +89,12 @@ export function useNoteSelection(catalogId: string, list: string, offset: number
           disabled: editDisabled || !canRelink, onClick: () => setDialog('relink') }
       ] : []) : [
       { key: 'clips', label: '加入片段清单', disabled: busy || !intervals.length, onClick: () => setDialog('clips') },
-      { key: 'queue', label: '片段连播', title: '按列表顺序播放所选的 ' + intervals.length + ' 个时间段',
+      { key: 'queue', label: '片段连播', title: '按列表顺序播放所选的 ' + intervals.length + ' 个片段',
         disabled: !intervals.length || queueLimit || busy, onClick: () => { void play({ mode: 'queue', catalogId, notes: intervals }) } },
-      { key: 'tags', label: '标签', onClick: () => setDialog('tags'), disabled: editDisabled },
-      { key: 'favorite', label: '收藏', onClick: () => void apply({ notes, action: 'favorite', favorite: true }), disabled: editDisabled },
-      { key: 'unfavorite', label: '取消收藏', onClick: () => void apply({ notes, action: 'favorite', favorite: false }), disabled: editDisabled }],
+      ...allClips ? [{ key: 'tags', label: '标签', onClick: () => setDialog('tags'), disabled: editDisabled }] : [],
+      ...ordered.some(item => item.bookmark) ? [] : [
+        { key: 'favorite', label: '收藏', onClick: () => void apply({ notes, action: 'favorite', favorite: true }), disabled: editDisabled },
+        { key: 'unfavorite', label: '取消收藏', onClick: () => void apply({ notes, action: 'favorite', favorite: false }), disabled: editDisabled }]],
       { key: 'export', label: '导出', onClick: () => setDialog('export'), disabled: busy },
       { key: 'trash', label: '删除', danger: true, onClick: () => setDialog('trash'), disabled: editDisabled }
     ]} />

@@ -275,7 +275,7 @@ it('accepts a repeated local note write only once and reads the same note throug
   const identity = loadOrCreateLocalCatalogIdentity(localCatalogIdentityPath(root))
   const backend = createLocalCatalogBackend({ identity })
   try {
-    const input = { videoId, body: '本机记录', tags: ['独立标签'] }
+    const input = { videoId, body: '本机记录' }
     const ctx = { operationId: randomUUID(), expectedVersions: {} }
     const saved = await backend.notes.create(input, ctx)
     assert.deepEqual(await backend.notes.create(input, ctx), saved)
@@ -363,7 +363,7 @@ it('the desktop edits with the displayed revision, finds labels and can undo or 
   const identity = loadOrCreateLocalCatalogIdentity(localCatalogIdentityPath(root))
   const id = identity.catalogId
   const invoke = videoCommands(createLocalCatalogBackend({ identity }), async () => null)
-  const saved = await invoke(IPC.NOTE_CREATE, id, { videoId, body: '初稿' })
+  const saved = await invoke(IPC.NOTE_CREATE, id, { videoId, resourceId: 1, startMs: 0, endMs: 1000, body: '初稿' })
   const edited = await invoke(IPC.NOTE_UPDATE, id, saved, { body: '终稿', tags: ['剧情'] })
   await assert.rejects(invoke(IPC.NOTE_UPDATE, id, saved, { body: '冲突' }), { code: 'VERSION_CONFLICT' })
   assert.equal((await invoke(IPC.NOTE_TAGS, { search: '剧情' })).items[0].noteCount, 1)
@@ -410,7 +410,7 @@ it('the desktop previews disc removal, applies a reviewed shift and updates sele
   const identity = loadOrCreateLocalCatalogIdentity(localCatalogIdentityPath(root))
   const id = identity.catalogId
   const invoke = videoCommands(createLocalCatalogBackend({ identity }), async () => null)
-  const ref = await invoke(IPC.NOTE_CREATE, id, { videoId, resourceId: 1, startMs: 0 })
+  const ref = await invoke(IPC.NOTE_CREATE, id, { videoId, resourceId: 1, startMs: 0, endMs: 1000 })
   await invoke(IPC.NOTE_BULK, id, { action: 'favorite', favorite: true, notes: [ref] })
   const offset = { resourceId: 1, offsetMs: 300 }
   const preview = await invoke(IPC.NOTE_PREVIEW_SHIFT, offset)
@@ -747,19 +747,18 @@ it('expires screenshot files with their last trashed note when the desktop reope
   await assert.rejects(reopened.assets.readImage({ relPath: original.screenshots![0].imagePath! }))
 })
 
-it('uses a matching range’s display screenshot as the playlist cover until a different frame is pinned', async () => {
+it('uses a matching clip as the playlist cover until a private image is pinned', async () => {
   const { invoke, backend, catalogId, videoId, refs, original } = await picturedNote()
   const disc = { videoId, resourceId: 1, startMs: 1200, endMs: 4000 }
   await invoke(IPC.NOTE_CREATE, catalogId, disc)
-  const selected = await invoke(IPC.NOTE_CREATE, catalogId, { ...disc, screenshots: [refs[1], { ...refs[0], display: true }] })
+  const selected = await invoke(IPC.NOTE_CREATE, catalogId, { ...disc, coverMs: 2100, tags: ['窗外'] })
   const list = await invoke(IPC.NOTE_CHANGE_PLAYLIST, catalogId, { action: 'create', name: '窗口',
-    rule: { hasScreenshots: true, sort: 'duration' } })
+    rule: { tags: ['窗外'], sort: 'duration' } })
   const current = async () => (await invoke(IPC.NOTE_PLAYLISTS))[0]
   const paths = original.screenshots!.map(row => row.imagePath)
-  assert.deepEqual([(await current()).coverPath, (await current()).total], [paths[0], 1])
-  // The renderer may be unable to decode a present image. Keep a playable fallback ready.
+  assert.deepEqual([(await current()).coverPath, (await current()).total], [null, 1])
   assert.equal((await current()).coverFrame?.id, selected.id)
-  assert.equal((await invoke(IPC.NOTE_LIST, { hasScreenshots: false })).total, 1)
+  assert.equal((await invoke(IPC.NOTE_LIST, { hasScreenshots: false })).total, 2)
   const pinned = await invoke(IPC.NOTE_CHANGE_PLAYLIST, catalogId, {
     action: 'edit', playlist: list, name: '窗口', cover: { noteId: original.id, screenshotId: refs[2].id }
   })
@@ -827,7 +826,7 @@ it('stores a chosen clip playlist image privately without making a note, and fre
 it('keeps the same private cover on a clip playlist copy after deleting the original', async () => {
   const { invoke, backend, catalogId, refs, original } = await picturedNote()
   const playlist = await invoke(IPC.NOTE_CHANGE_PLAYLIST, catalogId, {
-    action: 'create', name: '光影', rule: { hasScreenshots: true },
+    action: 'create', name: '光影', rule: { favorite: true },
     cover: { noteId: original.id, screenshotId: refs[1].id }
   })
   await invoke(IPC.NOTE_CHANGE_PLAYLIST, catalogId, { action: 'copy', playlist, name: '光影 副本' })
@@ -1426,19 +1425,17 @@ it('rejects counting one upload as two attachments and leaves it available to re
   assert.equal((await backend.notes.get({ id: retry.id }))?.screenshots?.[0]?.bytes, body.length)
 })
 
-it('falls back to the first available display image then the first playable clip when automatic covers go missing', async () => {
-  const { invoke, catalogId, videoId, refs, original } = await picturedNote()
-  const disc = { videoId, resourceId: 1, startMs: 1000, endMs: 3000 }
-  const first = await invoke(IPC.NOTE_CREATE, catalogId, { ...disc, screenshots: [refs[1], { ...refs[0], display: true }] })
-  const next = await invoke(IPC.NOTE_CREATE, catalogId, { ...disc, screenshots: [refs[2]] })
-  await invoke(IPC.NOTE_CHANGE_PLAYLIST, catalogId, { action: 'create', name: '片段', ids: [first.id, next.id] })
-  const current = async () => (await invoke(IPC.NOTE_PLAYLISTS))[0]
-  for (const shot of original.screenshots!) {
-    assert.equal((await current()).coverPath, shot.imagePath)
-    fs.unlinkSync(mediaAssetStore.resolve(shot.imagePath!))
-  }
-  assert.equal((await current()).coverPath, null)
-  assert.equal((await current()).coverFrame?.id, first.id)
+it('rejects screenshot attachments on bookmarks and clips, including edits to existing clips', async () => {
+  const { invoke, catalogId, videoId, refs } = await picturedNote()
+  const disc = { videoId, resourceId: 1, startMs: 1000 }
+  const screenshots = refs.slice(0, 1)
+  await assert.rejects(invoke(IPC.NOTE_CREATE, catalogId, { ...disc, screenshots }))
+  await assert.rejects(invoke(IPC.NOTE_CREATE, catalogId, { ...disc, endMs: 3000, screenshots }))
+  const clip = await invoke(IPC.NOTE_CREATE, catalogId, { ...disc, endMs: 3000, coverMs: 1500 })
+  await assert.rejects(invoke(IPC.NOTE_UPDATE, catalogId, clip, { screenshots }), { code: 'INVALID_INPUT' })
+  const found = await invoke(IPC.NOTE_GET, clip.id)
+  assert.equal(found?.screenshots, undefined)
+  assert.equal(found?.coverMs, 1500)
 })
 
 it('refuses screenshot metadata without an original digest before previewing an import', async () => {

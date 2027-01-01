@@ -12,7 +12,7 @@ const captures = channel('javdex.playback.note-capture')
 
 export function createNoteCapture(backend: CatalogBackend, resolver: ReturnType<typeof createPlaybackSourceResolver>,
   session: ReturnType<typeof createPlaybackSession>, native: NativePlayback) {
-  return async ({ catalogId, sessionId, draftId, selectionStartMs }: NoteCapture) => {
+  return async ({ catalogId, sessionId, draftId }: NoteCapture) => {
     const drafts = draftShots(backend, catalogId)
     drafts.check(true)
     const state = session.snapshot()
@@ -48,7 +48,7 @@ export function createNoteCapture(backend: CatalogBackend, resolver: ReturnType<
     check()
     const frame = screenshotOrigin(origin, catalogId, timeMs)
     if (!frame.videoTitle) frame.videoTitle = state.title
-    const saved = drafts.save(draftId, frame, jpeg, selectionStartMs)
+    const saved = drafts.save(draftId, frame, jpeg)
     captures.publish(route)
     return saved
   }

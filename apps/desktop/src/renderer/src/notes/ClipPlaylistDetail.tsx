@@ -74,6 +74,7 @@ function Detail({ playlistId, catalogId }: { playlistId: string; catalogId: stri
   const reset = () => patch(Object.fromEntries([...filters, P.noteOffset].map(key => [key, null])))
   const { query: criteria, chips, grid } = noteFilters(params, setFilter, libraries.data)
   delete criteria.kind
+  delete criteria.hasScreenshots
   if (!params.has(P.sort)) delete criteria.sort
   const query = { playlistId, search, ...criteria }
   const filtered = !!search || !!chips.length
@@ -81,11 +82,11 @@ function Detail({ playlistId, catalogId }: { playlistId: string; catalogId: stri
   const page = useNotePage(catalogId, { ...query, limit, offset })
   const total = page.data?.total ?? 0
   const { ref } = useScrollContainerMemory('clips:' + catalogId + ':' + JSON.stringify([query, grid, offset]))
-  async function pin(source: { frame: string } | { noteId: string; screenshotId: string }) {
+  async function pin(source: { frame: string }) {
     if (!item || busy) return
     setBusy(true)
     try {
-      const cover = 'frame' in source ? await api.notes.stageClipCover(catalogId, source) : source
+      const cover = await api.notes.stageClipCover(catalogId, source)
       await api.notes.changePlaylist(catalogId, { action: 'edit', name: item.name, playlist: playlistRef(item), cover })
       refresh()
       toast.show('已设为清单封面', 'success')

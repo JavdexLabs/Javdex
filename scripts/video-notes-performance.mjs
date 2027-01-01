@@ -61,17 +61,21 @@ function seed() {
     const tag = db.prepare('INSERT INTO tags(name) VALUES (?)')
     const tags = ['转场', '对白', '构图', '色彩'].map(name => tag.run(name).lastInsertRowid)
     const link = db.prepare('INSERT INTO video_note_tag(note_id,tag_id) VALUES (?,?)')
+    let links = 0
     for (const [index, video] of videos.entries()) {
       for (let i = 0; i < result.markers; i++) {
         const id = randomUUID()
         const created = new Date(Date.UTC(2026, 0, 1, index, i)).toISOString()
         const start = i * 29
         const film = index > 0 && i % 10 === 0
+        const range = !film && i % 3 !== 0
         insert.run(id, video.videoId, film ? null : video.resourceId, film ? null : start,
-          film || i % 3 === 0 ? null : start + 900, '场景 ' + i, i === 911 ? '寒夜站台' : '夜景片段，记录这次拍摄中的机位和色调。',
-          Number(i % 8 === 0), created, created)
-        if (!film && i % 3 && ranges.length < 10000) ranges.push(id)
-        link.run(id, tags[i % tags.length])
+          range ? start + 900 : null, film || range ? '场景 ' + i : '', i === 911 ? '寒夜站台' : '夜景片段，记录这次拍摄中的机位和色调。',
+          Number((film || range) && i % 8 === 0), created, created)
+        if (!range) continue
+        if (ranges.length < 10000) ranges.push(id)
+        // Keep 100,000 tag links evenly spread over the same four labels.
+        for (let n = 0; n < 2 && links < result.rows; n++) link.run(id, tags[links++ % tags.length])
       }
     }
     db.exec('COMMIT')

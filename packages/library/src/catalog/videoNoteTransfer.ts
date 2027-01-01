@@ -38,6 +38,7 @@ function exportNotes(input: ExportNotes): VideoNoteFile {
       const hashes = note.screenshots?.length && new Map(originals.all(id).map(row => [row.id, row.sha256]))
       return {
         id, videoId, resourceId, videoTitle, code, versionLabel, partNumber, startMs, endMs,
+        ...(note.coverMs != null && { coverMs: note.coverMs }),
         title, body, tags, favorite, createdAt, updatedAt, needsReview: Boolean(review.get(id)),
         ...(hashes && { screenshots: portableShots(note).map(shot => ({ ...shot, sha256: hashes.get(shot.id)! })) }),
         origin: origin(catalogId, videoId, resourceId)
@@ -54,9 +55,9 @@ function portableShots(note: Pick<VideoNoteRecord | VideoNote, 'screenshots'>) {
 }
 
 function content(note: Pick<VideoNoteRecord | VideoNote,
-  'title' | 'body' | 'tags' | 'favorite' | 'startMs' | 'endMs' | 'screenshots'>) {
+  'title' | 'body' | 'tags' | 'favorite' | 'startMs' | 'endMs' | 'coverMs' | 'screenshots'>) {
   const { title, body, tags, favorite, startMs, endMs } = note
-  return digestRequest({ title, body, tags: [...tags].sort(), favorite, startMs, endMs, screenshots: portableShots(note) })
+  return digestRequest({ title, body, tags: [...tags].sort(), favorite, startMs, endMs, coverMs: note.coverMs ?? null, screenshots: portableShots(note) })
 }
 
 function sameOriginals(current: VideoNote, incoming: VideoNoteRecord) {
@@ -102,7 +103,7 @@ function importPlaylists({ lists }: ReturnType<typeof classifyPlaylists>, confli
     const id = kind === 'added' ? row.id : randomUUID()
     insert.run(id, row.name, row.description, new Date().toISOString())
     if (member.run(id, JSON.stringify(row.ids.map(memberId => copies.get(memberId) ?? memberId))).changes !== row.ids.length) {
-      throw structuredError('INVALID_INPUT', '清单中有无法找到的片段笔记')
+      throw structuredError('INVALID_INPUT', '清单中有找不到的片段')
     }
     count++
   }
@@ -159,9 +160,9 @@ function importNotes(input: ImportNotes, operationId?: string) {
     if (token !== input.token) throw structuredError('VERSION_CONFLICT', '笔记或资料库已发生变化，请重新预览')
     db.prepare('DELETE FROM video_notes WHERE deleted_at <= ?').run(noteTrashCutoff())
     const insert = db.prepare(`INSERT INTO video_notes
-      (id, video_id, resource_id, title, body, start_ms, end_ms, favorite, needs_review, created_at, updated_at,
+      (id, video_id, resource_id, title, body, start_ms, end_ms, cover_ms, favorite, needs_review, created_at, updated_at,
        original_title, original_code, original_version, original_part)
-      VALUES (@id, @videoId, @resourceId, @title, @body, @startMs, @endMs, @favorite, @needsReview, @createdAt, @updatedAt,
+      VALUES (@id, @videoId, @resourceId, @title, @body, @startMs, @endMs, @coverMs, @favorite, @needsReview, @createdAt, @updatedAt,
         @originalTitle, @originalCode, @originalVersion, @originalPart)`)
     const link = db.prepare('INSERT INTO video_note_tag(note_id, tag_id) VALUES (?, ?)')
     let changed = 0
@@ -170,7 +171,7 @@ function importNotes(input: ImportNotes, operationId?: string) {
       const id = kind === 'added' ? row.id : copies.get(row.id) ?? randomUUID()
       if (kind === 'conflict') copies.set(row.id, id)
       insert.run({
-        ...row, id, favorite: Number(row.favorite), needsReview: Number(needsReview),
+        ...row, id, coverMs: row.coverMs ?? null, favorite: Number(row.favorite), needsReview: Number(needsReview),
         videoId: matched ? row.videoId : null, resourceId: matched ? row.resourceId : null,
         originalTitle: matched ? null : row.videoTitle, originalCode: matched ? null : row.code,
         originalVersion: matched ? null : row.versionLabel, originalPart: matched ? null : row.partNumber

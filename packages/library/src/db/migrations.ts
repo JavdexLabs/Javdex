@@ -1661,6 +1661,7 @@ export function migrateDatabase(database: Database.Database): void {
   const incompleteNotes = current >= 27 && (
     !columnNames(database, 'video_note_screenshots').has('sha256')
     || !tableExists(database, 'clip_playlist_notes') || !tableExists(database, 'video_note_sources')
+    || !columnNames(database, 'video_notes').has('cover_ms')
   )
   const incompletePlaylists = current >= 27 && (
     !columnNames(database, 'playlists').has('default_sort') || !columnNames(database, 'playlists').has('system_kind')

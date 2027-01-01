@@ -88,8 +88,8 @@ export default function ClipPlaylistDialog({ catalogId, close, edit, rule, ids }
     「{name}」将从所有设备直接删除，无法恢复。原笔记、附件和其他清单都会保留。
   </Modal>
   return <Modal title={rule ? action === 'create' ? '保存为智能清单' : '更新智能清单' : edit?.snapshot ? '另存为手动清单' : { create: '新建片段清单', edit: '编辑清单', copy: '复制清单' }[action]}
-    hint={rule ? '仅收录符合当前筛选条件的时间段，按当前排序展示。' :
-      edit?.snapshot ? '收录此刻全部匹配的时间段，以后可手动调整。' : undefined}
+    hint={rule ? '仅收录符合当前筛选条件的片段，按当前排序展示。' :
+      edit?.snapshot ? '收录此刻全部匹配的片段，以后可手动调整。' : undefined}
     layout="short-form" size="sm" confirmText={edit?.snapshot ? '另存' : { create: '创建', edit: '保存', copy: '复制' }[action]}
     busy={saving} confirmDisabled={!name.trim() || conflict} onConfirm={() => execute()} onCancel={() => close()}>
     <EditForm>

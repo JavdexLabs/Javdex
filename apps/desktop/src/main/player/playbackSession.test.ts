@@ -1069,7 +1069,7 @@ test('range modes require a valid end and keep absolute or relative seeking on t
   f.resolve(async input => ({ target: input, locator: 'fixture', title: 'Disc', mode: 'local', identityKey: 'catalog',
     disc: { version: 'original', number: 2 }, revision: 'editing', resumeKey: 'disc2' }))
   f.notes(async () => playingNote({ startMs: 8000 }))
-  await assert.rejects(f.session.playNotes({ ...jump, mode: 'once' }), /时间段/)
+  await assert.rejects(f.session.playNotes({ ...jump, mode: 'once' }), /起点和终点的片段/)
   f.notes(async () => playingNote({ startMs: 8000, endMs: 18000 }))
   await f.session.playNotes({ ...jump, mode: 'once' })
   f.session.tick()

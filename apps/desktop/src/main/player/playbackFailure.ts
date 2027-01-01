@@ -9,7 +9,7 @@ const messages = {
   authorization: '远程播放授权已失效，请在资料库连接设置恢复授权后重试',
   version: '桌面与服务器版本不一致，请更新到同一版本后重试',
   library: '媒体库不存在或已归档，请恢复媒体库后播放',
-  noteRange: '此播放方式需要有效的时间段笔记',
+  noteRange: '请先选择有起点和终点的片段',
   noteQueue: '没有可播放的片段',
   exitQueue: '回看将退出当前连播，请先确认',
   reference: '无法确认原始资源，请检查来源或手动修改时间引用',

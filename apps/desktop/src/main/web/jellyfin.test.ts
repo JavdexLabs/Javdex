@@ -1173,7 +1173,7 @@ test('read-only Web and Jellyfin expose no note content, marker counts or note-o
   }
   const { videoId, fileId } = f.first
   videoNoteService.create({ videoId, body: 'private-film-body' })
-  videoNoteService.create({ videoId, resourceId: fileId, startMs: 330, title: 'private-marker', tags: ['private-label'] })
+  videoNoteService.create({ videoId, resourceId: fileId, startMs: 330, endMs: 1200, title: 'private-marker', tags: ['private-label'] })
   const publicData = [web.browse(new URLSearchParams()), web.detail(videoId),
     await get('/Items/' + movie), await get('/Items/Filters2')]
   assert.match(JSON.stringify(publicData), /Alpha/)

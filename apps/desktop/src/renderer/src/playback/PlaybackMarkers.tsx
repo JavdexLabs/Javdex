@@ -76,7 +76,7 @@ export default function PlaybackMarkers({ catalogId, items, duration, positionMs
       const lane = free < 0 ? 2 : free
       lanes[lane] = Math.max(lanes[lane], note.endMs ?? start + 1)
       const count = note.endMs == null ? points.get(start)! : 1
-      const label = [noteTimes(note), count > 1 ? count + ' 条笔记' : note.title, ...note.tags.map(tag => '#' + tag)].filter(Boolean).join(' · ')
+      const label = [noteTimes(note), count > 1 ? count + ' 条笔记' : note.title || (note.endMs == null && note.body.slice(0, 48)), ...note.tags.map(tag => '#' + tag)].filter(Boolean).join(' · ')
       return { note, label, lane, start: Math.min(100, 100 * start / length),
         width: note.endMs == null ? undefined : 100 * (Math.min(length, note.endMs) - start) / length }
     })

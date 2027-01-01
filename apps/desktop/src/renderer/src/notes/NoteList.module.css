@@ -6,6 +6,22 @@
   font-size: 13px;
 }
 
+.clipSummary {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--form-field-gap);
+  min-width: 0;
+}
+
+.clipCover {
+  flex: none;
+  width: min(30%, 96px);
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+  background: var(--surface-control);
+}
+
 .note {
   display: flex;
   align-items: flex-start;
@@ -58,6 +74,11 @@
 
 .expand {
   place-self: start;
+}
+
+.memo {
+  margin: 0;
+  white-space: pre-wrap;
 }
 
 .meta {
@@ -211,17 +232,19 @@
   align-self: start;
 }
 
-/* Keep the time and playback controls together even in the narrow overlay panel. */
-.main[data-range] > .meta {
-  grid-column: 1 / -1;
+.modes > [data-ui='button'],
+.actions[data-player] > [data-ui='button'] {
+  padding-inline: 5px;
 }
 
-.main[data-range] > .title {
-  grid-column: 1;
+.favorite {
+  color: var(--text-accent);
+  margin-inline-end: 4px;
 }
 
-.main[data-range] + .actions {
-  grid-row: 2;
+.time[data-player] > :last-child {
+  flex-shrink: 1;
+  overflow-wrap: anywhere;
 }
 
 .list[data-grid] {

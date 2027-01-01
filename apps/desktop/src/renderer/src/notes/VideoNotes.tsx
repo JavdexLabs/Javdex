@@ -35,15 +35,15 @@ export default function VideoNotes({ catalogId, videoId, libraryId, resources }:
       <div className={styles.noteTabs}>
         <DetailSectionTitle>笔记</DetailSectionTitle>
         <SegmentedControl aria-label="笔记类型" variant="subtle">
-          <SegmentedOption aria-label="影片笔记" selected={!clips} onClick={() => setClips(false)}>影片笔记 {film.data?.total ?? '…'}</SegmentedOption>
-          <SegmentedOption aria-label="片段笔记" selected={clips} onClick={() => setClips(true)}>片段笔记 {markers.data?.total ?? '…'}</SegmentedOption>
+          <SegmentedOption aria-label="全片感想" selected={!clips} onClick={() => setClips(false)}>全片感想 {film.data?.total ?? '…'}</SegmentedOption>
+          <SegmentedOption aria-label="书签与片段" selected={clips} onClick={() => setClips(true)}>书签与片段 {markers.data?.total ?? '…'}</SegmentedOption>
         </SegmentedControl>
       </div>
       <DetailSectionActions>
         <Button size="sm" variant="ghost" disabled={!film.data?.total && !markers.data?.total}
-          onClick={() => exportNotes(true)}>导出影片笔记</Button>
+          onClick={() => exportNotes(true)}>导出本片笔记</Button>
         <Button className={styles.write} size="sm" disabled={clips && !resources.length} onClick={() => setWriting(true)}>
-          <Plus size={14} aria-hidden />{clips ? '写片段笔记' : '写影片笔记'}
+          <Plus size={14} aria-hidden />{clips ? '添加书签或片段' : '写全片感想'}
         </Button>
       </DetailSectionActions>
     </DetailSectionHead>
@@ -54,7 +54,7 @@ export default function VideoNotes({ catalogId, videoId, libraryId, resources }:
       initialRange={writing === true ? undefined : writing.initialRange}
       resourceId={writing !== true ? writing.resourceId : clips ? (resources.find(resource => resource.is_primary) ?? resources[0])?.id : undefined}
       resources={clips ? resources : undefined} onCancel={() => setWriting(null)} />}
-    {current.data?.total === 0 && <small className={styles.empty}>{clips ? '暂无片段笔记' : '暂无影片笔记'}</small>}
+    {current.data?.total === 0 && <small className={styles.empty}>{clips ? '还没有书签或片段。添加书签可记住一个位置，选取片段可单独回放。' : '还没有全片感想。写下对整部影片的想法，无需选择播放时间。'}</small>}
     {current.error && <div role="alert">{current.error.message}</div>}
     {current.data && <NoteList catalogId={catalogId} items={current.data.items} />}
     {current.data && <NotePager total={current.data.total} offset={clips ? clipOffset : filmOffset}

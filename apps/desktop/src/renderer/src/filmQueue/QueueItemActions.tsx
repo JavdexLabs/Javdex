@@ -8,20 +8,19 @@ import type { FilmQueueRow } from '@shared/desktop/filmQueue'
 import { api } from '../api'
 import { navigateToVideoDetail } from '../listView/listNavigation'
 import { UI_ICON, UI_ICON_MD } from '../components/iconDefaults'
+import type { RowMenuItem } from '../components/RowActionMenu'
 import { formatVideoQuality } from '../components/videoResourcePresentation'
 import Modal from '../components/Modal'
 import EmptyState from '../components/EmptyState'
 import { useFilmCommand } from './useFilmCommand'
 import controls from './QueueControls.module.css'
 
-export interface QueueMenuItem { label: string; run: () => void; danger?: boolean }
-
 export function useQueueItemActions(catalogId: string, showDetail?: (row: FilmQueueRow) => void) {
   const [version, setVersion] = useState<FilmQueueRow>()
   const command = useFilmCommand()
   const navigate = useNavigate()
   const location = useLocation()
-  function menu(row: FilmQueueRow): QueueMenuItem[] {
+  function menu(row: FilmQueueRow): RowMenuItem[] {
     const videoIds = [row.videoId]
     return [
       { label: '播放', run: () => void command({ action: 'pick', videoId: row.videoId }) },

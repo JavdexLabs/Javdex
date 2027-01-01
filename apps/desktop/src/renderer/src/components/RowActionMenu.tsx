@@ -1,13 +1,14 @@
 import { useId, useRef, useState } from 'react'
 import { Ellipsis } from 'lucide-react'
-import IconButton from '../components/IconButton'
-import FloatingLayer from '../components/FloatingLayer'
-import { UI_ICON } from '../components/iconDefaults'
+import IconButton from './IconButton'
+import FloatingLayer from './FloatingLayer'
+import { UI_ICON } from './iconDefaults'
 import { moveMenuItemFocus } from '../lib/menuNavigation'
-import type { QueueMenuItem } from './QueueItemActions'
-import poster from '../components/PosterCard.module.css'
+import poster from './PosterCard.module.css'
 
-export function QueueRowMenu({ identity, items }: { identity: string; items: QueueMenuItem[] }) {
+export interface RowMenuItem { label: string; run: () => void; danger?: boolean }
+
+export function RowActionMenu({ identity, items }: { identity: string; items: RowMenuItem[] }) {
   const [open, setOpen] = useState(false)
   const anchor = useRef<HTMLButtonElement>(null)
   const first = useRef<HTMLButtonElement>(null)

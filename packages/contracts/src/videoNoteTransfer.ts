@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { DIRECT_ID_BATCH_MAX } from './protocol/limits'
-import { noteBatchResultSchema, clipPlaylistRefSchema, noteScreenshotSchema, noteTagsSchema, videoNoteQuerySchema, videoNoteSchema, videoNoteVersionSchema } from './videoNotes'
+import { noteBatchResultSchema, clipPlaylistRefSchema, noteScreenshotSchema, noteTagsSchema, validNoteCover, validNoteFields, videoNoteQuerySchema, videoNoteSchema, videoNoteVersionSchema } from './videoNotes'
 
 export const exportNotesSchema = z.strictObject({
   notes: z.array(videoNoteVersionSchema).min(1).max(DIRECT_ID_BATCH_MAX)
@@ -40,7 +40,7 @@ const transferShot = noteScreenshotSchema.omit({ imagePath: true }).extend({
 
 const recordSchema = videoNoteSchema.pick({
   id: true, videoId: true, resourceId: true, videoTitle: true, code: true, versionLabel: true,
-  partNumber: true, startMs: true, endMs: true, title: true, body: true, tags: true,
+  partNumber: true, startMs: true, endMs: true, coverMs: true, title: true, body: true, tags: true,
   favorite: true, createdAt: true, updatedAt: true
 }).extend({
   createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(),
@@ -50,8 +50,9 @@ const recordSchema = videoNoteSchema.pick({
     rows.filter(row => row.display).length <= 1).optional(),
   needsReview: z.boolean()
 }).refine(row => {
+  if (!validNoteCover(row) || !validNoteFields(row)) return false
   if (row.resourceId !== null && (row.videoId === null || row.startMs === null)) return false
-  if (row.startMs === null) return row.endMs === null && !!(row.title.trim() || row.body.trim() || row.tags.length || row.screenshots?.length)
+  if (row.startMs === null) return row.endMs === null && !!(row.title.trim() || row.body.trim() || row.screenshots?.length)
   if (row.videoId !== null && row.resourceId === null) return false
   return row.endMs === null || row.endMs > row.startMs
 }, '无效的笔记时间或内容')

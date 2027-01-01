@@ -1,5 +1,3 @@
-import { existsSync } from 'node:fs'
-import { mediaAssetStore } from '@library/mediaAssetStore'
 import { consumeScreenshot } from './videoNoteScreenshots'
 import { insertImageFileJob } from './catalogUploads'
 import { encodeRule, noteSelection, readRule } from './videoNoteQuery'
@@ -21,21 +19,6 @@ export function queue(input: ClipQueueQuery): ClipQueueEntry[] {
       substr(n.title, 1, 160) AS title, coalesce(v.title, n.original_title, v.code, n.original_code) AS videoTitle
       ${filter} ORDER BY ${order}`).all(...args)
   })()
-}
-
-function automaticCover(db: ReturnType<typeof getDb>, { filter, args, order }: ReturnType<typeof noteSelection>) {
-  const candidates = db.prepare<unknown[], { id: string }>(`SELECT n.id ${filter}
-    AND n.deleted_at IS NULL AND EXISTS (
-      SELECT 1 FROM video_note_screenshots s WHERE s.note_id = n.id AND s.image_path IS NOT NULL
-    ) ORDER BY ${order}`)
-  const images = db.prepare<[string], { image: string }>(`SELECT image_path AS image FROM video_note_screenshots
-    WHERE note_id = ? AND image_path IS NOT NULL ORDER BY display DESC, position`)
-  for (const note of candidates.iterate(...args)) {
-    for (const { image } of images.iterate(note.id)) {
-      if (existsSync(mediaAssetStore.resolve(image))) return image
-    }
-  }
-  return null
 }
 
 export function playlists(query: ClipPlaylistQuery = {}): ClipPlaylist[] {
@@ -67,12 +50,11 @@ export function playlists(query: ClipPlaylistQuery = {}): ClipPlaylist[] {
         SELECT 1 FROM ranges GROUP BY resource_id, start_ms, end_ms HAVING count(*) > 1 AND max(incoming) LIMIT 1
       `).get(entry.id, entry.id, JSON.stringify(query.ids ?? []), query.range?.resourceId ?? null,
         query.range?.startMs ?? null, query.range?.endMs ?? null, query.range?.resourceId ?? null) : undefined
-      const coverPath = entry.coverPath ?? automaticCover(db, selection)
       const coverFrame = entry.coverPath ? undefined : db.prepare<unknown[], NonNullable<ClipPlaylist['coverFrame']>>(
         `SELECT n.id, n.revision, n.generation ${filter} AND n.deleted_at IS NULL AND n.end_ms IS NOT NULL
           AND NOT n.needs_review AND r.is_missing = 0 ORDER BY ${order} LIMIT 1`
       ).get(...args)
-      return { ...entry, rule, invalidRule, ...stats, included, sameRange, coverPath, coverFrame, pinned: !!entry.coverPath }
+      return { ...entry, rule, invalidRule, ...stats, included, sameRange, coverFrame, pinned: !!entry.coverPath }
     })
   })()
 }
@@ -85,7 +67,7 @@ function appendRanges(id: string, ids: string): number {
   const db = getDb()
   const invalid = db.prepare(`SELECT 1 FROM json_each(?) selected LEFT JOIN video_notes n ON n.id = selected.value
     WHERE n.end_ms IS NULL OR n.deleted_at IS NOT NULL OR n.resource_id IS NULL LIMIT 1`).get(ids)
-  if (invalid) throw structuredError('INVALID_INPUT', '请选择已关联播放资源的时间段笔记')
+  if (invalid) throw structuredError('INVALID_INPUT', '请选择有起点和终点且已关联播放资源的片段')
   const added = db.prepare(`INSERT INTO clip_playlist_notes(playlist_id, note_id, position)
     SELECT ?, value, key + (SELECT coalesce(max(position), -1) + 1 FROM clip_playlist_notes WHERE playlist_id = ?)
     FROM json_each(?) WHERE true ON CONFLICT(playlist_id, note_id) DO NOTHING`)

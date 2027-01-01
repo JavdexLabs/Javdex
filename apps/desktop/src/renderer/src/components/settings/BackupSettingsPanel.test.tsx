@@ -270,7 +270,7 @@ test('restore requires explicit directory decisions and a separate destructive c
     const preview = calls.find(input => input.action === 'preview')
     assert.ok(preview?.action === 'preview' && preview.omitUnrooted)
     assert.match(text(renderer!.root), /移除 2 条本地资源关联/)
-    assert.match(text(renderer!.root), /3 条片段笔记将移入「失去关联」/)
+    assert.match(text(renderer!.root), /3 条书签或片段将移入「失去关联」/)
     assert.equal(calls.filter(input => input.action === 'restore').length, 0)
     assert.equal(button('备份当前资料并恢复').props.disabled, true)
     await act(async () => { renderer!.root.findByType('input').props.onChange({ target: { checked: true } }) })

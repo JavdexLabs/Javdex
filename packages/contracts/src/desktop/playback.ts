@@ -191,6 +191,7 @@ export type NoteMotionCommand =
 export interface NoteMotionFrame { image: string; positionMs: number; startMs: number; endMs: number }
 
 export type NotePreviewCommand =
+  | { action: 'cover'; requestId: string; catalogId: string; videoId: number; resourceId: number; timeMs: number }
   | { action: 'read'; requestId: string; catalogId: string; ref: import('../videoNotes').VideoNoteVersion; regenerate?: boolean }
   | { action: 'cancel'; requestId: string }
   | { action: 'clear' }

@@ -1646,6 +1646,11 @@ function noteKey(key: string, props = {}) {
 function noteClick(label: string) {
   return act(async () => { await button(label).props.onClick({}) })
 }
+function noteSwitch(label: string, checked: boolean) {
+  const input = renderer!.root.findAllByType('input').find(node => node.props['aria-label'] === label)
+  assert.equal(input?.props.role, 'switch')
+  return act(async () => input!.props.onChange({ target: { checked } }))
+}
 function setupNotes(overrides: Partial<ElectronApi['notes']> = {}) {
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null, setItem() {}, removeItem() {} } })
   fake.notes = { list: async () => ({ items: [], total: 0 }), ...overrides } as ElectronApi['notes']
@@ -1669,7 +1674,9 @@ test('playback notes mark the actual current disc and position without interrupt
   await noteKey('n')
   assert.deepEqual(writes, [['catalog', { videoId: 2, resourceId: 3, startMs: 756123 }]])
   assert.match(renderedText(renderer!.root), /CD2.*12:36\.123/)
-  assert.ok(button('补写笔记'))
+  assert.equal(renderer!.root.findAllByType('button').some(node => renderedText(node) === '添加备注'), false)
+  await noteClick('笔记面板')
+  assert.ok(button('添加备注'))
   await noteClick('撤销')
   assert.deepEqual(writes[1], ['catalog', markerRef])
   assert.deepEqual(controls, [])
@@ -1687,15 +1694,45 @@ test('playback notes pause for a delayed comment at the saved time and resume on
     async update(catalog, ref, patch) { writes.push([catalog, ref, patch]); return { ...ref, revision: 2 } } })
   await mount()
   await act(async () => changed({ ...snapshot(), position: 756, duration: 1800 }))
-  await noteClick('快速标记')
+  await noteClick('笔记面板')
+  await noteClick('记下此刻')
   await act(async () => changed({ ...snapshot(), position: 760, duration: 1800 }))
-  await noteClick('补写笔记')
+  await noteClick('添加备注')
   assert.deepEqual(controls.map(entry => entry.command), [{ kind: 'pause', paused: true }])
-  assert.equal(renderer!.root.findByProps({ 'aria-label': '起点' }).props.value, '12:36')
+  assert.equal(renderer!.root.findByProps({ 'aria-label': '位置' }).props.value, '12:36')
   await act(async () => renderer!.root.findByType('textarea').props.onChange({ target: { value: '此刻' } }))
   await noteClick('保存笔记')
   assert.deepEqual(writes, [['catalog', markerRef, { title: '', body: '此刻', tags: [] }]])
   assert.deepEqual(controls.at(-1)?.command, { kind: 'pause', paused: false })
+})
+
+test('only the notes panel toggle stays in transport, and a film reflection saves without a playback position', async () => {
+  const writes: unknown[] = []
+  setupNotes({ async create(_catalog, input) { writes.push(input); return markerRef } })
+  await mount()
+  const actions = ['快速标记', '记下此刻', '选取片段', '设置起点', '设置终点', '设为终点', '截图到笔记', '连续截图到同一笔记', '写全片感想']
+  const transport = renderer!.root.findByProps({ 'aria-label': '播放控制' })
+  const labels = () => transport.findAllByType('button').map(node => node.props['aria-label'])
+  assert.equal(labels().filter(label => label === '笔记面板').length, 1)
+  assert.equal(labels().some(label => actions.includes(label)), false)
+  assert.equal(button('笔记面板').props['aria-expanded'], false)
+  await noteClick('笔记面板')
+  assert.equal(labels().some(label => actions.includes(label)), false)
+  const panel = renderer!.root.findByProps({ 'aria-label': '播放笔记' })
+  assert.match(renderedText(panel), /记下此刻.*选取片段.*写全片感想/)
+  assert.doesNotMatch(renderedText(panel), /截图到笔记|连续截图|合为一条/)
+  assert.equal(renderer!.root.findAllByProps({ 'aria-label': '截取当前画面' }).length, 0)
+  assert.equal(button('笔记面板').props['aria-expanded'], true)
+  await noteClick('写全片感想')
+  assert.ok(button('截取当前画面'))
+  assert.equal(renderer!.root.findAllByProps({ 'aria-label': '记录方式' }).length, 0)
+  assert.equal(renderer!.root.findAllByProps({ 'aria-label': '拖动起点' }).length, 0)
+  assert.ok(button('保存笔记').props.disabled)
+  await act(async () => renderer!.root.findByType('textarea').props.onChange({ target: { value: '很喜欢配乐' } }))
+  await noteClick('保存笔记')
+  assert.deepEqual(writes, [{ videoId: 2, title: '', body: '很喜欢配乐', tags: [] }])
+  assert.equal(button('全片感想').props['aria-pressed'], true)
+  assert.deepEqual(controls.map(row => row.command), [{ kind: 'pause', paused: true }, { kind: 'pause', paused: false }])
 })
 
 test('playback notes I and O create an interval on the same disc, preserving the original play state', async () => {
@@ -1746,10 +1783,15 @@ test('playback notes Escape cancels an unfinished selection without closing full
 test('playback notes in and out buttons pause the player and the editor can substitute the latest time for either boundary', async () => {
   setupNotes()
   await mount()
-  assert.ok(button('设置终点').props.disabled)
-  await noteClick('设置起点')
+  await noteClick('笔记面板')
+  await noteClick('选取片段')
+  assert.ok(button('设为终点').props.disabled)
+  await noteClick('取消选段')
+  assert.equal(controls.length, 0)
+  await noteClick('选取片段')
   await act(async () => changed({ ...snapshot(), position: 12.05 }))
-  await noteClick('设置终点')
+  assert.equal(button('设为终点').props.disabled, false)
+  await noteClick('设为终点')
   assert.deepEqual(controls.map(item => item.command), [{ kind: 'pause', paused: true }])
   await act(async () => changed({ ...snapshot(), phase: 'paused', paused: true, position: 2.091 }))
   await noteClick('用当前位置作为起点')
@@ -1846,7 +1888,7 @@ test('playback notes side panel defaults to all discs in the active version, hig
   await act(async () => versions.props.onChange({ target: { value: '8' } }))
   await waitForPlayer(() => body().includes('剪辑版笔记'))
   assert.doesNotMatch(body(), /第一盘/)
-  await noteClick('影片笔记')
+  await noteClick('全片感想')
   await waitForPlayer(() => body().includes('全片笔记'))
 })
 
@@ -1862,8 +1904,9 @@ test('playback notes remember panel, marker track and opt-in summaries locally, 
   await waitForPlayer(() => !!nodes('笔记标记轨').length)
   assert.equal(nodes('笔记画面提示').length, 0)
   await noteClick('笔记面板')
-  await noteClick('显示画面提示')
-  await noteClick('显示标记轨')
+  await noteClick('显示设置')
+  await noteSwitch('播放到标记时提示', true)
+  await noteSwitch('在进度条上方显示标记', false)
   assert.equal(nodes('笔记标记轨').length, 0)
   await act(async () => renderer?.unmount())
   await mount()
@@ -1941,7 +1984,7 @@ test('playback notes drag handles only appear in the editor and adjust the selec
 
 test('playback notes can pick the last of a thousand coincident marks without a thousand focus stops', async () => {
   const all = Array.from({ length: 1000 }, (_, index) => savedMarker({
-    id: crypto.randomUUID(), title: '同点 ' + (index + 1), startMs: 5000
+    id: crypto.randomUUID(), body: '同点 ' + (index + 1), startMs: 5000
   }))
   setupNotes({ async list({ offset = 0, limit = 50 }) {
     return { items: all.slice(offset, offset + limit), total: all.length }
@@ -1955,7 +1998,7 @@ test('playback notes can pick the last of a thousand coincident marks without a 
   await act(async () => filter.props.onChange({ target: { value: '1000' } }))
   await noteClick('选择 同点 1000')
   await noteClick('编辑笔记')
-  assert.equal(renderer!.root.findByProps({ 'aria-label': '笔记标题' }).props.value, '同点 1000')
+  assert.equal(renderer!.root.findByProps({ 'aria-label': '备注' }).props.value, '同点 1000')
 })
 
 test('playback notes single clicks jump by note identity, overlapping clicks ask first, and the context menu also offers a loop', async () => {
@@ -2075,7 +2118,7 @@ test('playback notes keyboard nudging a point stops at the last playable millise
   const nudge = () => act(async () => button('拖动起点').props.onKeyDown({
     key: 'ArrowRight', preventDefault() {}, stopPropagation() {}
   }))
-  const start = () => renderer!.root.findByProps({ 'aria-label': '起点' }).props.value
+  const start = () => renderer!.root.findByProps({ 'aria-label': '位置' }).props.value
   await nudge()
   assert.equal(start(), '01:59.95')
   await nudge()

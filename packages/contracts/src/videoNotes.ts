@@ -18,7 +18,6 @@ export function screenshotOrigin(source: NoteSource, catalogId: string, timeMs: 
 }
 
 export interface NoteDraftShot {
-  selectionStartMs?: number
   id: string
   draftId: string
   origin: NoteScreenshotOrigin
@@ -27,7 +26,6 @@ export interface NoteDraftShot {
 }
 
 export interface NoteCapture {
-  selectionStartMs?: number
   sessionId: string
   catalogId: string
   draftId: string
@@ -48,20 +46,37 @@ const screenshotsSchema = z.array(noteScreenshotInputSchema)
     '截图标识不得重复，只能选择一张展示图')
 export type NoteScreenshotInput = z.infer<typeof noteScreenshotInputSchema>
 
+export function validNoteCover({ startMs, endMs, coverMs }: {
+  startMs?: number | null; endMs?: number | null; coverMs?: number | null
+}) {
+  return coverMs == null || startMs != null && endMs != null && coverMs >= startMs && coverMs < endMs
+}
+
+export function validNoteFields(input: {
+  startMs?: number | null; endMs?: number | null; title?: string; tags?: string[]; screenshots?: unknown[]; favorite?: boolean
+}) {
+  if (input.startMs == null) return !input.tags?.length
+  if (input.screenshots?.length) return false
+  return input.endMs != null || (!input.title && !input.tags?.length && !input.favorite)
+}
+
 export const videoNoteInputSchema = z.strictObject({
   videoId: z.int().positive(),
   resourceId: z.int().positive().optional(),
   startMs: z.int().nonnegative().optional(),
   endMs: z.int().nonnegative().optional(),
+  coverMs: z.int().nonnegative().optional(),
   title: z.string().trim().optional(),
   tags: noteTagsSchema.optional(),
   body: z.string().optional(),
   screenshots: screenshotsSchema.optional(),
   playlists: z.array(clipPlaylistRefSchema).optional()
 }).refine(input => input.resourceId === undefined
-  ? input.startMs === undefined && input.endMs === undefined && !!(input.title || input.body?.trim() || input.tags?.length || input.screenshots?.length)
+  ? input.startMs === undefined && input.endMs === undefined && !!(input.title || input.body?.trim() || input.screenshots?.length)
   : input.startMs !== undefined && (input.endMs === undefined || input.endMs > input.startMs),
-'请填写影片笔记内容或指定有效的片段时间')
+'请填写全片感想，或为书签、片段设置有效时间')
+  .refine(validNoteCover, '封面位置须在片段内')
+  .refine(validNoteFields, '书签只支持备注，标签只用于片段，截图只用于全片感想')
 
 export type VideoNoteInput = z.infer<typeof videoNoteInputSchema>
 
@@ -71,6 +86,7 @@ export const videoNoteSchema = z.strictObject({
   resourceId: z.int().positive().nullable(),
   startMs: z.int().nonnegative().nullable(),
   endMs: z.int().positive().nullable(),
+  coverMs: z.int().nonnegative().nullable().optional(),
   status: z.enum(['available', 'missing', 'detached', 'review']),
   detachedSource: z.string().nullable().optional(),
   reviewOffsetMs: z.int().nullable().optional(),
@@ -133,6 +149,7 @@ export const videoNoteUpdateSchema = z.strictObject({
     body: z.string().optional(),
     startMs: z.int().nonnegative().optional(),
     endMs: z.int().nonnegative().nullable().optional(),
+    coverMs: z.int().nonnegative().nullable().optional(),
     favorite: z.boolean().optional(),
     playlists: z.array(clipPlaylistRefSchema).optional(),
     screenshots: screenshotsSchema.optional(),

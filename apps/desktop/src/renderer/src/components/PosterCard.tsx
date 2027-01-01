@@ -59,7 +59,7 @@ function formatCardReleaseDate(value: string | null | undefined): string | undef
 export interface PosterCardProps<TVideo extends VideoCard = Video> {
   video: TVideo
   className?: string
-  queueItem?: { position: number; current: boolean; unavailable: string | null; actions: import('../filmQueue/QueueItemActions').QueueMenuItem[] }
+  queueItem?: { position: number; current: boolean; unavailable: string | null; actions: import('./RowActionMenu').RowMenuItem[] }
   /** Active library for a card on home/search/global surfaces. */
   detailLibraryId?: number
   onOpen?: (video: TVideo) => void

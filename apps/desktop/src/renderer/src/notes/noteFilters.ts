@@ -2,11 +2,20 @@ import type { ClipPlaylist } from '@shared/clipPlaylists'
 import type { VideoNoteQuery } from '@shared/videoNotes'
 import { LIST_PARAM as P } from '../listView/listQueryParams'
 
-export const noteKinds = { film: '影片笔记', point: '时间点', range: '时间段' }
+export const noteKinds = { film: '全片感想', point: '书签', range: '片段' }
 export const noteStatuses = { available: '正常', review: '位置待确认', missing: '缺失' }
 export const noteSorts = { created: '创建时间', updated: '修改时间', video: '按影片分组', duration: '片段时长' }
 export const filters = [P.noteKind, P.noteFavorite, P.tags, P.noteLibraries, P.status, P.noteText, P.noteVideo, P.noteFrom, P.noteUntil,
   P.noteShots, P.noteMin, P.noteMax]
+export function hiddenNoteFilters(kind: string | null): string[] {
+  switch (kind) {
+    case 'film': return [P.tags, P.noteMin, P.noteMax, P.noteText, P.status]
+    case 'point': return [P.tags, P.noteMin, P.noteMax, P.noteFavorite, P.noteShots]
+    case 'range': return [P.noteShots]
+    default: return []
+  }
+}
+
 const preferences = [...filters, P.sort, P.noteView]
 
 export function preferenceParams(params: URLSearchParams) {
@@ -105,7 +114,6 @@ export function ruleSearch(item: ClipPlaylist) {
   if (rule.minDurationMs !== undefined) params.set(P.noteMin, String(rule.minDurationMs / 1000))
   if (rule.maxDurationMs !== undefined) params.set(P.noteMax, String(rule.maxDurationMs / 1000))
   if (rule.hasText !== undefined) params.set(P.noteText, rule.hasText ? 'yes' : 'no')
-  if (rule.hasScreenshots !== undefined) params.set(P.noteShots, rule.hasScreenshots ? 'yes' : 'no')
   if (rule.favorite !== undefined) params.set(P.noteFavorite, rule.favorite ? 'yes' : 'no')
   return params.toString()
 }

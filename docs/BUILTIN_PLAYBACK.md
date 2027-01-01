@@ -102,17 +102,17 @@
 
 ## 视频笔记与临时回看
 
-详见[首版设计](VIDEO_NOTES_DESIGN.md)与[增强设计](VIDEO_NOTES_ENHANCEMENTS.md)。在展开和全屏播放器中，`N` 写入当前盘的实播位置，`I` 和 `O` 记录区间，按住 Shift 拖动进度条可双向选段。定位预览、选段、编辑笔记和实际播放位置分开维护。一次区间只属于一盘，无截图时切盘或停止会保存未完成的起点，Esc 可直接取消。带截图的未完成选段在退出时保留为本机草稿，主动取消时提示是否保留。输入框、输入法合成和上层弹窗优先处理按键。
+详见[首版设计](VIDEO_NOTES_DESIGN.md)与[增强设计](VIDEO_NOTES_ENHANCEMENTS.md)。在展开和全屏播放器中，`N` 写入当前盘的实播位置，`I` 和 `O` 记录区间，按住 Shift 拖动进度条可双向选段。定位预览、选段、编辑笔记和实际播放位置分开维护。一次区间只属于一盘，切盘或停止时将未完成的起点保存为书签，Esc 可直接取消。输入框、输入法合成和上层弹窗优先处理按键。
 
 - [笔记轨](../apps/desktop/src/renderer/src/playback/PlaybackMarkers.tsx)按当前资源分页加载，按盘内毫秒排列。同一时刻的时间点共用一个入口，重叠区间可选。时间段按左闭右开区间高亮，时间点从起点高亮一秒。面板默认展示当前版本及分盘，手动翻页后保留用户选择。
 - 片段回看打开新资源时，将非零起点作为本次 `loadfile` 的 `start` 参数传给 libmpv，避免先显示片头。加载后仍校验可定位性和时长，位置不符时执行精确跳转。同一资源内切换片段继续原地定位。
 - 若旧版开发库拒绝带插入位置的 `loadfile` 命令，[播放内核](../apps/desktop/src/main/player/native/mpvCore.h)仅在参数无效时重试旧的参数顺序，保留片段起点和网络资源的 `tls-verify=yes`。原片打开失败或网络出错时不会由此重试。
 - [笔记播放入口](../apps/desktop/src/main/player/desktopPlayback.ts)按当前资料库和笔记标识读取已保存的记录，核对代次、修订和可用状态。由主进程重新解析影片、媒体库和原资源。跳转直接定位到起点，沿用正常观看记录。
 - [播放会话](../apps/desktop/src/main/player/playbackSession.ts)在单段、循环和连播时限定跳转范围，暂停正常续播写入，保留最近播放和影片队列。切盘和转为正常观看后恢复原规则。返回原位置前核对原会话来源身份，主动停止取消待处理的播放请求。[临时队列](../apps/desktop/src/main/player/notePlayback.ts)保留发起时的顺序，逐条读取并汇总无法打开的项目。
-- `S` 触发[笔记截图](../apps/desktop/src/main/player/captureNote.ts)。优先读取当前帧及其时间，必要时按请求时的实播位置独立解码。笔记取纯画面，长边最多 1920 像素，原有封面选帧尺寸不变。[截图草稿](../apps/desktop/src/main/application/noteDraftShots.ts)按连接和资料库隔离，保存时明确上传。防窥、不可确认来源或无法正确取色时拒绝取图。
+- 只有编辑全片感想时，点「截取当前画面」触发[笔记截图](../apps/desktop/src/main/player/captureNote.ts)。优先读取当前帧及其时间，必要时按请求时的实播位置独立解码。笔记取纯画面，长边最多 1920 像素，原有封面选帧尺寸不变。[截图草稿](../apps/desktop/src/main/application/noteDraftShots.ts)按连接和资料库隔离，保存时明确上传。防窥、不可确认来源或无法正确取色时拒绝取图。
 - 时间引用核对资源身份与定位版本。临时回看时间点时限于当前盘，时间段限于原区间。进入引用回看前先结束用户确认退出的队列。清单连播固定启动时的顺序，待播项在切换前复核位置，纯文字改动不导致跳过。队列详情按需读取，主播放状态只携带当前位置和摘要。
 - [笔记动态预览](../apps/desktop/src/main/player/movingNotePreview.ts)共用一个静音读取会话。悬停约 400 毫秒后取帧，时间点最多 5 秒，区间最多 6 秒。短播结束后释放解码器，使用本次内存帧循环。网络总开关同时限制进度预览、笔记静帧和动态预览，另可关闭网络自动触发。主播放卡顿、设备撤权或防窥时停止读取。
-- [起点缩略图](../apps/desktop/src/main/player/notePreview.ts)可在没有播放会话时请求。可见项按需取帧，本机主进程内存最多缓存 256 张。防窥模式下停止展示与读取，网络来源沿用进度预览开关及流量约束。取帧失败保留文字和时间。[独立选帧](../apps/desktop/src/main/player/native/coverFrame.h)优先请求 RGBA。旧版 libmpv 拒绝格式参数时，用默认格式重试一次，仅转换明确标为 BGR0 且尺寸、步长、缓冲区长度校验通过的帧。
+- [书签缩略图与片段封面](../apps/desktop/src/main/player/notePreview.ts)可在没有播放会话时请求。可见项按需取帧，本机主进程内存最多缓存 256 张。防窥模式下停止展示与读取，网络来源沿用进度预览开关及流量约束。取帧失败保留文字和时间。[独立选帧](../apps/desktop/src/main/player/native/coverFrame.h)优先请求 RGBA。旧版 libmpv 拒绝格式参数时，用默认格式重试一次，仅转换明确标为 BGR0 且尺寸、步长、缓冲区长度校验通过的帧。
 
 运行 `node scripts/video-notes-acceptance.mjs --enhancements --case=clipStart`，用不同颜色的片头和目标片段检查首次打开、跨影片连播和片尾暂停。加 `--javdex-cpu` 可复核软件播放。脚本采样窗口合成画面，采样间隙仍可能遗漏极短的闪帧。
 

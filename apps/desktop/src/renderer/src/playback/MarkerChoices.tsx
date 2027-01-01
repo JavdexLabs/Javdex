@@ -26,7 +26,7 @@ function MarkerOption({ catalogId, item, select }: { catalogId: string; item: Vi
   const motion = useNoteMotion(catalogId, item.status === 'available' ? item : undefined)
   return <div className={styles.choiceRow}>
     <Button {...motion.hover} className={styles.choice}
-      aria-label={'选择 ' + (item.title || noteTimes(item))} onClick={() => select(item)}>
+      aria-label={'选择 ' + (item.title || item.body.slice(0, 48) || noteTimes(item))} onClick={() => select(item)}>
       <span className={styles.choiceTime}>{noteTimes(item)}</span>
       <span>{item.title || item.tags.join(' · ') || item.body.slice(0, 48) || '标记'}</span>
     </Button>

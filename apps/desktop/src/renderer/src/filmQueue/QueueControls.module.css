@@ -1,9 +1,21 @@
-.actions {
+.actions, .manage {
   display: flex;
   align-items: center;
-  gap: calc(var(--form-label-gap) / 2);
+  gap: var(--focus-ring-space);
   min-width: 0;
-  flex-wrap: wrap;
+}
+
+.actions { flex-wrap: wrap; }
+
+.manage {
+  margin-inline-start: var(--form-label-gap);
+  padding-inline-start: var(--form-label-gap);
+  border-inline-start: 1px solid var(--border-subtle);
+}
+
+.remove:is(:hover, :focus-visible):not(:disabled) {
+  color: var(--text-danger);
+  background: var(--surface-danger);
 }
 
 .actions > button[aria-pressed='true'] {
@@ -15,13 +27,14 @@
   color: var(--text-accent);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  margin-inline-end: var(--form-label-gap);
+  margin-inline: var(--form-label-gap);
 }
 
-.actions > button { gap: var(--form-label-gap); }
+.actions > button, .manage > button { gap: var(--form-label-gap); }
 
 .versions {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--form-label-gap);
 }
 
@@ -37,27 +50,56 @@
   color: var(--text-primary);
   font: inherit;
   text-align: left;
+  cursor: pointer;
 }
 
 .versions > button:hover:where(:enabled) { background: var(--surface-control-hover); }
 
+.versions > button:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: 2px;
+}
+
 .versions > button[aria-pressed='true'] {
   color: var(--text-accent);
+  background: var(--surface-selected);
   border-color: var(--border-accent);
 }
-.versions > button:disabled, .versions > button > small { color: var(--text-secondary); }
+
+.versions > button:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.versions > button > svg { flex-shrink: 0; }
+
+.versions > button > small {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.versions > button > small[data-unavailable] { color: var(--text-danger); }
 
 .versions > button > span {
   flex: 1;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .actions[data-compact] {
   min-height: var(--control-h-sm);
-  gap: var(--focus-ring-space);
+  flex-wrap: nowrap;
+}
+
+.actions[data-compact] > .manage {
+  margin-inline-start: auto;
+  padding-inline-start: 0;
+  border-inline-start: none;
 }
 
 .actions[data-compact] > .count {
-  margin-inline-end: 0;
+  margin-inline: 0 auto;
   white-space: nowrap;
 }

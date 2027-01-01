@@ -212,6 +212,7 @@
     --text-warning: oklch(84% 0.11 80);
     --danger: oklch(80% 0.12 15);
     --text-danger: var(--danger);
+    --surface-danger: color-mix(in srgb, var(--danger) 10%, var(--surface-panel));
     --surface-switch: var(--border-field);
     --surface-switch-on: var(--accent);
     --surface-switch-thumb: var(--text-on-media);

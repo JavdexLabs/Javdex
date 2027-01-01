@@ -22,8 +22,11 @@ function UpNext({ catalogId, countdown }: { catalogId: string; countdown: NonNul
     return () => { active = false }
   }, [catalogId, videoId, resourceId, libraryId])
   return <>
-    <strong>{countdown.seconds} 秒后播放下一部</strong>
-    {row && <div className={styles.preview}><FilmInfo row={row} preview /></div>}
+    <div className={styles.timer}>
+      <strong>{countdown.seconds} 秒后播放下一部</strong>
+      <progress aria-hidden="true" max={5} value={countdown.seconds} />
+    </div>
+    <div className={styles.preview}>{row && <FilmInfo row={row} preview />}</div>
     <div className={styles.actions}>
       <Button size="sm" variant="primary" onClick={() => command({ action: 'playNow' })}><Play {...UI_ICON_SM} fill="currentColor" />立即播放</Button>
       <Button size="sm" variant="ghost" onClick={() => command({ action: 'cancelCountdown' })}>取消连播</Button>
@@ -50,7 +53,7 @@ export function FilmFeedback({ state, docked, fullscreen, panel }: {
           <ol className={styles.skipped}>{state.failures.map(item => <li key={item.videoId}>影片 #{item.videoId} · {item.reason}</li>)}</ol>
         </details>}
       </div>
-      <IconButton size="sm" icon={<X {...UI_ICON_SM} />} label="关闭连播提示" onClick={() => dismiss(state.revision)} />
+      <IconButton icon={<X {...UI_ICON_SM} />} label="关闭连播提示" onClick={() => dismiss(state.revision)} />
     </div>}
     {countdown ? <UpNext key={JSON.stringify(countdown.target)} countdown={countdown} catalogId={state.catalogId} /> : state.ended && <>
       <strong role="status">播放完毕</strong>

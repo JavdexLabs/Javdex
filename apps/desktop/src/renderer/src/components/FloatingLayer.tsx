@@ -1,8 +1,9 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { useContext, useEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useFloatingLayer } from '../hooks/useFloatingLayer'
 import { InteractionLayerOwner, useInteractionLayer } from '../interaction/useInteractionLayer'
 import type { FloatingAlign, FloatingSide } from '../lib/floatingPosition'
+import { ControlSurfaceContext } from './ControlSurfaceContext'
 import styles from './FloatingLayer.module.css'
 
 interface FloatingLayerProps {
@@ -40,6 +41,7 @@ export default function FloatingLayer({
   children
 }: FloatingLayerProps): JSX.Element | null {
   const floatingRef = useRef<HTMLDivElement>(null)
+  const controlSurface = useContext(ControlSurfaceContext)
   const focused = useRef(false)
   const layer = useInteractionLayer({ enabled: open, rootRef: floatingRef, anchorRef, onDismiss: onClose })
   const coords = useFloatingLayer({
@@ -92,6 +94,7 @@ export default function FloatingLayer({
       className={[styles.root, className].filter(Boolean).join(' ')}
       role={role}
       aria-label={ariaLabel}
+      data-control-surface={controlSurface}
       data-playback-overlay-surface="true"
       style={{
         ...style,

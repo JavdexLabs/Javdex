@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { installStableScreenshots } from './lib/stable-screenshot.mjs'
 import { dockPlayback, revealFullscreenControls } from './playback-settings-ui.mjs'
 
 /** Exercise the production queue surface against an isolated playback boundary. */
@@ -9,12 +10,27 @@ export async function checkFilmQueue(browser, url) {
   if (output) fs.mkdirSync(output, { recursive: true })
   for (const [width, height, theme, fullscreen] of [[1000, 640, 'glass-day', false], [1440, 900, 'graphite', true]]) {
     const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' })
+    if (output) installStableScreenshots(page)
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     const capture = async label => {
       if (output) await page.screenshot({ path: path.join(output, width + '-' + label + '.png') })
     }
     const button = name => page.getByRole('button', { name, exact: true })
+    const checkDialog = async (name, label) => {
+      const dialog = page.getByRole('dialog', { name })
+      await dialog.waitFor()
+      await capture(label)
+      assert.ok(await dialog.evaluate(el => {
+        const rect = el.getBoundingClientRect()
+        const backdrop = el.parentElement
+        return Math.abs(rect.x + rect.width / 2 - innerWidth / 2) < 1 &&
+          Math.abs(rect.y + rect.height / 2 - innerHeight / 2) < 1 &&
+          backdrop.contains(document.elementFromPoint(innerWidth - 24, innerHeight - 24))
+      }), label + ' should be centered over the entire window, including controls')
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+    }
     try {
       page.setDefaultTimeout(6000)
       await page.goto(url + '?films=1' + (fullscreen ? '&fullscreen=1' : ''))
@@ -31,12 +47,27 @@ export async function checkFilmQueue(browser, url) {
       assert.ok(await active.evaluate(el => el.getBoundingClientRect().bottom < innerHeight))
       assert.ok(await queue.locator('[data-film-row]').count() < 30, 'bounded rows')
       await capture('open')
+      await active.hover()
+      assert.ok(await active.locator('img').evaluate(el => {
+        const rect = el.getBoundingClientRect()
+        return el.closest('button').contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+      }), 'clicking the cover still plays the film')
+      assert.ok(await queue.getByText('指定版本已失效').evaluate(el => el.scrollWidth <= el.clientWidth),
+        'show the whole reason when a version is unavailable')
       assert.ok(await surface.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'toolbar stays within window')
       const search = queue.getByRole('searchbox')
+      await search.fill('FILM-10000')
+      await button('播放 FILM-10000').waitFor()
+      await capture('search')
+      assert.ok(await queue.getByText('10000', { exact: true }).evaluate(el => el.scrollWidth <= el.clientWidth),
+        'a five-digit position has its own space')
       await search.fill('FILM-9898')
       await button('播放 FILM-9898').waitFor()
       await search.press('Shift+N')
       assert.equal(await page.evaluate(() => window.queueCommands.some(c => c.action === 'next')), false)
+      await search.fill('FILM-00000')
+      await queue.getByRole('status').filter({ hasText: '没有匹配的影片' }).waitFor()
+      await capture('empty')
       await button('定位当前影片').click()
       await active.waitFor()
       const trigger = button('FILM-524 更多操作')
@@ -46,15 +77,26 @@ export async function checkFilmQueue(browser, url) {
       const focused = menu.locator('[role="menuitem"]:focus')
       await focused.waitFor()
       assert.equal(await focused.innerText(), '播放')
+      await capture('menu')
+      assert.ok(await menu.evaluate(el => el.closest('[data-control-surface]')?.getAttribute('data-control-surface') === 'playback'),
+        'the portaled queue menu retains the playback palette')
       await page.keyboard.press('End')
       assert.equal(await focused.innerText(), '移出队列')
       await page.keyboard.press('Escape')
       await menu.waitFor({ state: 'hidden' })
       await page.waitForFunction(el => document.activeElement === el, await trigger.elementHandle())
+      await button('清空队列').click()
+      await checkDialog('清空播放队列并停止播放？', 'clear')
       await queue.getByRole('checkbox', { name: '选择 FILM-523' }).click()
       await queue.getByRole('checkbox', { name: '选择 FILM-524' }).click({ modifiers: ['Shift'] })
       await queue.getByText('已选择 2 部').waitFor()
+      await page.mouse.move(20, 80)
+      const position = queue.getByText('523', { exact: true })
+      await page.waitForFunction(el => getComputedStyle(el).opacity === '1', await position.elementHandle())
       await capture('selection')
+      assert.notEqual(await active.evaluate(el => getComputedStyle(el).backgroundColor),
+        await queue.locator('[data-film-row="523"]').evaluate(el => getComputedStyle(el).backgroundColor),
+        'the playing film remains distinct in a multi-selection')
       assert.equal(await queue.getByRole('checkbox', { checked: true }).count(), 2)
       assert.ok(await queue.getByRole('group', { name: '播放队列操作' }).evaluate(el => {
         const centers = Array.from(el.children, child => {
@@ -63,12 +105,11 @@ export async function checkFilmQueue(browser, url) {
         })
         return Math.max(...centers) - Math.min(...centers) < 1
       }), 'selection tools stay on one line')
-      await page.waitForFunction(() => {
-        const checked = document.querySelector('[data-film-row][aria-current] input:checked')
-        return checked && getComputedStyle(checked).opacity === '1'
-      })
+      assert.ok(await active.getByRole('checkbox', { checked: true }).evaluate(el =>
+        el.checkVisibility({ checkOpacity: true })), 'checked films remain identifiable')
       const grip = active.locator('[title="拖动调序"]')
       const start = await grip.boundingBox()
+      assert.ok(start.width >= 24 && start.height >= 24, 'provide a usable drag target')
       const bounds = await queue.boundingBox()
       await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2)
       await page.mouse.down()
@@ -93,6 +134,12 @@ export async function checkFilmQueue(browser, url) {
       await queue.waitFor()
       await page.evaluate(() => window.previewNext())
       await button('取消连播').waitFor()
+      const feedback = page.getByRole('group', { name: '影片连播' })
+      await feedback.getByText('原版 · 1080p').waitFor()
+      const previewBounds = await feedback.boundingBox()
+      await page.evaluate(() => window.previewNext({}, 3))
+      await feedback.getByText('3 秒后播放下一部').waitFor()
+      assert.deepEqual(await feedback.boundingBox(), previewBounds, 'a countdown tick must not shift the buttons')
       await capture('countdown')
       assert.ok(await button('取消连播').evaluate(el => {
         const rect = el.getBoundingClientRect()
@@ -102,6 +149,25 @@ export async function checkFilmQueue(browser, url) {
       await page.getByRole('region', { name: '内置播放器' }).waitFor()
       await queue.waitFor()
       await capture('docked')
+      const card = await feedback.boundingBox()
+      assert.ok(card.x >= 0 && card.x + card.width + 8 <= (await queue.boundingBox()).x,
+        'docked preview and queue panel have space between them')
+      assert.ok(await feedback.getByText('原版 · 1080p').evaluate(el => el.scrollWidth <= el.clientWidth),
+        'the common version label fits in the docked preview')
+      await button('保存为清单').click()
+      await page.getByText('周末', { exact: true }).waitFor()
+      await checkDialog(/^保存为清单/, 'save')
+      await trigger.click()
+      await page.getByRole('menuitem', { name: '更换版本' }).click()
+      await checkDialog(/^更换版本/, 'versions')
+      await page.evaluate(() => window.previewNext({
+        countdown: undefined, ended: true, failures: [{ videoId: 526, reason: '指定版本已失效，请重新选择播放版本' }]
+      }))
+      await feedback.getByText('已跳过 1 部影片').click()
+      await feedback.getByText('播放完毕').waitFor()
+      await capture('ended')
+      await feedback.getByRole('button', { name: '清空队列' }).click()
+      await checkDialog('清空播放队列并停止播放？', 'ended-clear')
       await button('浏览资料库').click()
       await page.keyboard.press('Shift+P')
       assert.equal(await page.evaluate(() => window.queueCommands.some(c => c.action === 'previous')), false)

@@ -257,7 +257,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
       data-menu-open={menuOpen || undefined}
       role="button"
       aria-label={[video.personal ? '个人拍摄' : video.code, video.title || (video.code ? undefined : identity), summary].filter(Boolean).join(' · ')}
-      aria-description={releaseDescription}
+      aria-description={queueItem ? [`第 ${queueItem.position} 部`, queueItem.unavailable, releaseDescription].filter(Boolean).join(' · ') : releaseDescription}
       aria-pressed={selectionMode ? selected : undefined}
       tabIndex={0}
       onClick={openVideo}
@@ -291,7 +291,7 @@ export default function PosterCard<TVideo extends VideoCard = Video>({
         )}
         {queueItem && <span className={styles.order} title={queueItem.unavailable ?? undefined} data-unavailable={!!queueItem.unavailable || undefined}>
           {queueItem.current && <Play size={11} fill="currentColor" aria-label="当前影片" />}
-          {queueItem.position}{queueItem.unavailable && ' · 不可用'}
+          {queueItem.position}{queueItem.unavailable && <span>不可用</span>}
         </span>}
         {status && !queueItem && (
           <span aria-hidden className={styles.status} data-status={status.kind}>{status.label}</span>

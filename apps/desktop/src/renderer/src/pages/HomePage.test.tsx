@@ -312,7 +312,8 @@ describe('HomePage', () => {
       replaceButton.props.onClick()
       await Promise.resolve()
     })
-    await waitFor(() => homeLoadSeeds.length === 3)
+    // The previous batch stays playable until React renders the replacement.
+    await waitFor(() => homeLoadSeeds.length === 3 && nodeText(discovery()).includes('DISC-3'))
     const replacedSeed = homeLoadSeeds[2]
     assert.notEqual(replacedSeed, initialSeed)
     const replacedDiscoveryCode = queryClient!.getQueryData<HomeSnapshot>([
@@ -333,7 +334,7 @@ describe('HomePage', () => {
     queryClient = null
 
     await renderHome()
-    await waitFor(() => homeLoadSeeds.length === 4)
+    await waitFor(() => homeLoadSeeds.length === 4 && nodeText(discovery()).includes('DISC-3'))
     assert.equal(homeLoadSeeds[3], replacedSeed)
     assert.equal(
       queryClient!.getQueryData<HomeSnapshot>(['home', 'snapshot', replacedSeed])?.discovery[0]

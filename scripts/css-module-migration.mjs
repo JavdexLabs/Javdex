@@ -93,14 +93,25 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       const current = grid.locator('[data-video-card][aria-current=true]')
       await current.waitFor({ timeout: 5000 })
       await page.screenshot({ path: path.join(output, `${name}-${width}-${theme}.png`) })
+      const warning = grid.locator('[data-unavailable]')
+      await warning.hover()
+      assert.ok(await warning.evaluate(el => {
+        const menu = el.closest('[data-video-card]').querySelector('[aria-haspopup="menu"]')
+        return getComputedStyle(el).opacity === '1' && el.getBoundingClientRect().right < menu.getBoundingClientRect().left
+      }), 'the unavailable badge stays clear of the card menu on hover')
+      await page.screenshot({ path: path.join(output, `${name}-hover-${width}-${theme}.png`) })
       await current.press('Shift+F10')
       const menu = page.getByRole('menu')
-      await menu.waitFor({ timeout: 3000 })
+      await menu.getByRole('menuitem', { name: '播放', exact: true }).waitFor({ timeout: 3000 })
       for (const label of ['查看详情', '下一部播放', '移至队首', '移至队尾', '移出队列', '更换版本']) {
         assert.equal(await menu.getByRole('menuitem', { name: label, exact: true }).count(), 1, label)
       }
       await menu.getByText('更换版本').click()
       const modal = page.getByRole('dialog')
+      await modal.getByText('精简版', { exact: true }).waitFor({ timeout: 3000 })
+      assert.ok(await modal.getByRole('button', { name: /修复特别版.*不可用/ }).isDisabled())
+      assert.ok(await modal.evaluate(el => el.scrollWidth <= el.clientWidth), 'long version names fit the chooser')
+      await page.screenshot({ path: path.join(output, `${name}-versions-${width}-${theme}.png`) })
       await modal.getByText('精简版', { exact: true }).click({ timeout: 3000 })
       await modal.waitFor({ state: 'hidden' })
       assert.deepEqual(await page.evaluate(() => window.queueCommands.at(-1)), {
@@ -2336,7 +2347,7 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
         if (gesture === 'mouse') await first.click({ button: 'right', position: { x: 12, y: 12 } })
         else await first.press('Shift+F10')
         const menu = page.getByRole('menu')
-        await menu.waitFor({ timeout: 3000 })
+        await menu.getByRole('menuitem', { name: '播放', exact: true }).waitFor({ timeout: 3000 })
         assert.equal(await menu.getByRole('menuitem', { name: '播放', exact: true }).count(), 1)
         assert.equal(await menu.getByText('从这里连播').count(), 0)
         await menu.getByRole('menuitem', { name: '下一部播放', exact: true }).click()

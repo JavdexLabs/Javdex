@@ -1259,8 +1259,9 @@ if (params.get('page') === 'filmQueue') {
     command: async command => { window.queueCommands.push(command); return { ok: true } }
   }
   window.api.videos.get = async (scope, videoId) => ({
-    id: videoId, activeLibraryId: scope.libraryId, resources: ['原版', '精简版'].map((version_label, index) =>
-      ({ id: index + 11, video_id: videoId, library_id: scope.libraryId, version_label, kind: 'local', quality: '1080p', is_primary: Number(!index) }))
+    id: videoId, activeLibraryId: scope.libraryId, resources: ['原版', '精简版', '修复特别版 · 备份文件'.repeat(5)].map((version_label, index) =>
+      ({ id: index + 11, video_id: videoId, library_id: scope.libraryId, version_label, kind: 'local', quality: '1080p',
+        is_primary: Number(!index), is_missing: Number(index === 2) }))
   })
 }
 document.documentElement.dataset.theme = params.get('theme') || 'graphite'

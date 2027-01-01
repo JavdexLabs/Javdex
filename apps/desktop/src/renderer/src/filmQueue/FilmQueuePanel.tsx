@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { Film, GripVertical, Play, TriangleAlert, X } from 'lucide-react'
+import { Film, GripVertical, ListVideo, LocateFixed, Play, SearchX, TriangleAlert, X } from 'lucide-react'
 import { useInteractionLayer } from '../interaction/useInteractionLayer'
 import { useQueueItemActions } from './QueueItemActions'
 import { QueueRowMenu } from './QueueRowMenu'
 import { useQueueReorder } from './useQueueReorder'
 import type { FilmQueueRow, FilmQueueState } from '@shared/desktop/filmQueue'
 import ContinuousGrid from '../components/ContinuousGrid'
+import EmptyState from '../components/EmptyState'
 import Checkbox from '../../../../../../packages/ui/src/Checkbox'
 import { useDebounce } from '../hooks/useDebounce'
 import SearchInput from '../components/SearchInput'
 import GridImage from '../components/GridImage'
 import IconButton from '../components/IconButton'
+import DetailIconButton from '../components/DetailIconButton'
 import { UI_ICON, UI_ICON_SM } from '../components/iconDefaults'
 import { assetUrl } from '../api'
 import { playbackTime } from '../playback/playbackTime'
@@ -23,17 +25,20 @@ import styles from './FilmQueuePanel.module.css'
 export function FilmInfo({ row, preview }: { row: FilmQueueRow; preview?: boolean }) {
   const cover = assetUrl(row.cover_path, 320)
   const [failed, setFailed] = useState<string>()
+  const version = (preview || row.resourceId != null) && row.versionName
+  const label = [row.code, row.title].filter(Boolean).join(' · ') || '未命名影片'
   return <>
     <span className={styles.cover}>
       {cover && cover !== failed ? <GridImage src={cover} alt="" loading="lazy" onError={() => setFailed(cover)} /> : <Film {...UI_ICON} />}
     </span>
     <span className={styles.info}>
-      <span className={styles.title} title={row.title || row.code}>
-        {row.code && <strong>{row.code}</strong>}{row.title || (!row.code && '未命名影片')}
+      <span className={styles.title} title={label}>
+        <strong>{row.code || label}</strong>
+        {row.code && row.title && <span>{row.title}</span>}
       </span>
       <span className={styles.subtitle}>
         {row.unavailable && <span className={styles.warning} title={row.unavailable}><TriangleAlert {...UI_ICON_SM} />{row.unavailable}</span>}
-        {(preview || row.resourceId) && row.versionName && <span>{row.versionName}</span>}
+        {version && <span className={styles.version} title={version}>{version}</span>}
         {row.durationSeconds != null && <time>{playbackTime(row.durationSeconds).replace(/^00:/, '')}</time>}
       </span>
     </span>
@@ -52,6 +57,7 @@ export default function FilmQueuePanel({ state, docked, fullscreen, close, showD
   const term = search ? delayed : ''
   const first = term ? 0 : initial.current
   const page = useQueuePage(state, first, term)
+  const empty = !state.total || (!page.total && !page.error && !page.loading)
   const scope = 'queue-panel:' + state.catalogId
   const selection = useFilmSelection(scope)
   const actions = useQueueItemActions(state.catalogId, showDetail)
@@ -70,39 +76,47 @@ export default function FilmQueuePanel({ state, docked, fullscreen, close, showD
     }}>
     <div className={styles.header}>
       <strong>正在播放</strong>
-      <span>{state.index >= 0 ? `${state.index + 1} / ${state.total}` : `${state.total} 部`}</span>
-      <IconButton size="sm" label="关闭正在播放" icon={<X {...UI_ICON} />} onClick={close} />
+      <span>{state.index >= 0 ? `${(state.index + 1).toLocaleString('zh-CN')} / ${state.total.toLocaleString('zh-CN')}` : `${state.total} 部`}</span>
+      <DetailIconButton compact icon={<LocateFixed {...UI_ICON} />} label="定位当前影片" onClick={locate} />
+      <IconButton label="关闭正在播放" icon={<X {...UI_ICON} />} onClick={close} />
     </div>
     <div className={styles.tools}>
       <SearchInput aria-label="搜索队列影片" value={search} onChange={event => setSearch(event.target.value)}
-        variant="compact" fullWidth placeholder="搜索番号或片名" />
-      <QueueControls state={state} selection={selection} panel onLocate={locate} />
+        variant="toolbar" fullWidth placeholder="搜索番号或片名" />
+      <QueueControls state={state} selection={selection} panel />
     </div>
     <div ref={reorder.scroll} className={styles.list} {...reorder.handlers}>
-    <ContinuousGrid scrollRef={reorder.scroll} remember={false} scope={JSON.stringify([scope, term, location])} initialIndex={first} window={page.window}
-      label="播放顺序" itemKey={row => row.id} itemHeight={64} gap={2}
-      emptyLabel={state.total ? '没有匹配的影片' : '暂无待播放影片'}
-      renderItem={(row, index) => {
-        const current = state.current?.videoId === row.id
-        const selected = selection.values.has(row.id)
-        const identity = row.code || row.title || row.position
-        const last = index === page.total - 1
-        return <div className={styles.row} aria-current={current || undefined} data-selected={selected || undefined}
-          data-film-row={row.id} data-last={last || undefined}
-          data-drop={reorder.marker === row.id ? 'before' : last && reorder.marker === null ? 'after' : undefined}>
-          <span className={styles.handle} title="拖动调序" aria-hidden onPointerDown={event => reorder.begin(event, row.id)}>
-            <GripVertical {...UI_ICON} />
-          </span>
-          <button type="button" className={styles.play} aria-label={'播放 ' + (row.code || row.title || row.position)}
-            onClick={() => void command({ action: 'pick', videoId: row.videoId })}>
-            <span className={styles.number}>{current ? <Play {...UI_ICON_SM} fill="currentColor" aria-label={'当前第 ' + row.position + ' 部'} /> : row.position}</span>
-            <FilmInfo row={row} />
-          </button>
-          <Checkbox aria-label={'选择 ' + identity} className={styles.check} checked={selected} readOnly
-            onClick={event => void selection.toggle(row, event)} />
-          <QueueRowMenu identity={String(identity)} items={actions.menu(row)} key={row.id} />
-        </div>
-      }} />
+      {empty ? <EmptyState variant="fill" icon={term ? <SearchX {...UI_ICON} /> : <ListVideo {...UI_ICON} />}
+        title={<span role="status">{term ? '没有匹配的影片' : '暂无待播放影片'}</span>}
+        description={term ? '可以换个番号或片名试试。' : undefined} />
+        : <ContinuousGrid scrollRef={reorder.scroll} remember={false} scope={JSON.stringify([scope, term, location])} initialIndex={first} window={page.window}
+          label="播放顺序" itemKey={row => row.id} itemHeight={64} gap={2}
+          renderItem={(row, index) => {
+            const current = state.current?.videoId === row.id
+            const selected = selection.values.has(row.id)
+            const identity = row.code || row.title || row.position
+            const last = index === page.total - 1
+            return <div className={styles.row} aria-current={current || undefined} data-selected={selected || undefined}
+              data-film-row={row.id} data-last={last || undefined} data-selecting={!!selection.values.size || undefined}
+              data-drop={reorder.marker === row.id ? 'before' : last && reorder.marker === null ? 'after' : undefined}>
+              <span className={styles.number} aria-hidden>
+                {current ? <Play {...UI_ICON_SM} fill="currentColor" /> : row.position}
+              </span>
+              <span className={styles.handle} title="拖动调序" aria-hidden onPointerDown={event => reorder.begin(event, row.id)}>
+                <GripVertical {...UI_ICON} />
+              </span>
+              <button type="button" className={styles.play} aria-label={'播放 ' + identity}
+                aria-description={[`第 ${row.position} 部`, row.unavailable].filter(Boolean).join(' · ')}
+                onClick={() => void command({ action: 'pick', videoId: row.videoId })}>
+                <FilmInfo row={row} />
+              </button>
+              <label className={styles.check}>
+                <Checkbox aria-label={'选择 ' + identity} checked={selected} readOnly
+                  onClick={event => void selection.toggle(row, event)} />
+              </label>
+              <QueueRowMenu identity={String(identity)} items={actions.menu(row)} key={row.id} />
+            </div>
+          }} />}
     </div>
     {actions.dialog}
   </aside>

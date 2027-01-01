@@ -3,6 +3,7 @@ import { Outlet, useMatch } from 'react-router-dom'
 import { ListVideo } from 'lucide-react'
 import { ROUTE_MATCH } from '../listView/routePaths'
 import DetailPane, { DetailPaneOverlay, DetailTitleInfo } from '../components/DetailPane'
+import DetailActionBar from '../components/DetailActionBar'
 import DetailScrollBody from '../components/DetailScrollBody'
 import PlaylistCover from '../components/PlaylistCover'
 import EmptyState from '../components/EmptyState'
@@ -37,14 +38,18 @@ export default function NowPlayingPage() {
         <div className={styles.head} data-builtin>
           <PlaylistCover variant="detail" playlist={{ name: '正在播放', local_kind: 'now_playing' }} />
           <div className={styles.main}>
-            <h1 className={title.title}>正在播放</h1>
-            <div className={styles.metaRow}>
-              <span className={styles.metaBadge}>仅此设备</span>
-              {!!state?.total && <>
-                <span className={styles.metaBadge}>{state.ended ? '播放完毕' : state.index >= 0
-                  ? `第 ${state.index + 1} 部 · 共 ${state.total} 部` : '尚未播放'}</span>
+            <div className={title.heading}>
+              <div className={title.identity}>
+                <h1 className={title.title}>正在播放</h1>
+                <div className={styles.metaRow}>
+                  <span className={styles.metaBadge}>仅此设备</span>
+                  {!!state?.total && <span className={styles.metaBadge}>{state.ended ? '播放完毕' : state.index >= 0
+                    ? `第 ${state.index + 1} 部 · 共 ${state.total} 部` : '尚未播放'}</span>}
+                </div>
+              </div>
+              {!!state?.total && <DetailActionBar ariaLabel="正在播放" variant="inline">
                 <QueueControls state={state} selection={selection} />
-              </>}
+              </DetailActionBar>}
             </div>
           </div>
         </div>

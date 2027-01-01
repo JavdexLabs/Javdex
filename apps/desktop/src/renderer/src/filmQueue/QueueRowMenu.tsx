@@ -14,7 +14,7 @@ export function QueueRowMenu({ identity, items }: { identity: string; items: Que
   const id = useId()
   const close = () => setOpen(false)
   return <>
-    <IconButton ref={anchor} size="sm" label={identity + ' 更多操作'} icon={<Ellipsis {...UI_ICON} />}
+    <IconButton ref={anchor} label={identity + ' 更多操作'} icon={<Ellipsis {...UI_ICON} />}
       aria-expanded={open} aria-haspopup="menu" aria-controls={open ? id : undefined} onClick={() => setOpen(!open)} />
     {open && <FloatingLayer open anchorRef={anchor} side="bottom" align="end" offset={4} initialFocusRef={first}
       onClose={close} className={poster.actionMenu}>

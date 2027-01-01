@@ -5,6 +5,8 @@
   gap: calc(var(--form-label-gap) / 2);
 }
 
+.group > button { gap: var(--form-label-gap); }
+
 .toolbar {
   display: flex;
   align-items: center;

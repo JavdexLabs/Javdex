@@ -3,7 +3,7 @@ import { api } from '../api'
 import { ListStart } from 'lucide-react'
 import type { FilmQueueSource } from '@shared/desktop/filmQueue'
 import { useFilmCommand, usePlayNext } from '../filmQueue/useFilmCommand'
-import { UI_ICON_SM } from './iconDefaults'
+import { UI_ICON } from './iconDefaults'
 import { notifyPlaylistImportCompleted } from './playlistImport/events'
 import { filmSourcesChanged } from '../query/filmSourceChanges'
 import { expectedPlaylistVersion } from '@shared/protocol/versions'
@@ -114,8 +114,8 @@ export default function PlaylistVideoPicker({ videoIds, single, subtitle, onCanc
     onCancel={onCancel} closeDisabled={disabled}>
     <div className={styles.panel}>
       {saveNotice && <div className={styles.notice} role="alert">{saveNotice}</div>}
-      {(single || source) && <Button variant="ghost" className={styles.next} busy={busyId === 'next'}
-        disabled={disabled} onClick={schedule}><ListStart {...UI_ICON_SM} aria-hidden />下一部播放</Button>}
+      {(single || source) && <Button size="sm" className={styles.next} busy={busyId === 'next'}
+        disabled={disabled} onClick={schedule}><ListStart {...UI_ICON} />下一部播放</Button>}
       <div className={styles.toolbar}>
         <TextInput className={styles.search} value={query} maxLength={500} disabled={disabled} autoFocus
           aria-label="搜索或输入新清单名称" placeholder="搜索或输入新清单名称"

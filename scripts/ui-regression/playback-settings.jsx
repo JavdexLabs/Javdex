@@ -110,14 +110,19 @@ if (query.has('films')) {
     const videoId = i + 1
     return { id: videoId, videoId, libraryId: 1, position: videoId, code: 'FILM-' + videoId,
       title: ['夏日散步', '去海岸的列车 · 很长的名字'.repeat(5), '回声', '桥上的鸟', '等风来'][i % 5],
-      cover_path: 'covers/fixture.png', durationSeconds: 4752 + i, unavailable: i === 525 ? '指定版本失效' : null,
-      ...(i === 523 && { resourceId: 3, versionName: '剧场版' }) }
+      cover_path: 'covers/fixture.png', durationSeconds: 4752 + i, unavailable: i === 525 ? '指定版本已失效' : null,
+      ...(i === 523 && { resourceId: 3, versionName: '剧场版' }),
+      ...(i === 524 && { versionName: '原版 · 1080p' }),
+      ...(i === 9999 && { resourceId: 4, versionName: '特别加长修复版 · 双语字幕 · 2160p' }) }
   })
   let queue = { catalogId: 'fixture', revision: 1, index: 523, total: rows.length, current: rows[523],
     shuffle: false, repeat: 'off', ended: false, failures: [], blocked: false }
   snapshot.target.videoId = 524
   const observed = new Set()
   window.queueCommands = []
+  window.api.playlists = { listPage: async () => ({
+    total: 1, offset: 0, items: [{ id: 1, name: '周末', video_count: 2 }]
+  }) }
   window.api.filmQueue = {
     state: async () => queue,
     onChanged: fn => { observed.add(fn); return () => observed.delete(fn) },
@@ -128,8 +133,8 @@ if (query.has('films')) {
     },
     range: async ({ anchor, end }) => rows.slice(Math.min(anchor, end) - 1, Math.max(anchor, end)).map(row => row.id)
   }
-  window.previewNext = () => {
-    queue = { ...queue, countdown: { target: rows[524], seconds: 5 } }
+  window.previewNext = (changes = {}, seconds = 5) => {
+    queue = { ...queue, countdown: { target: rows[524], seconds }, ...changes }
     for (const callback of observed) callback(queue)
     snapshot = { ...snapshot, phase: 'ended' }
     revision++

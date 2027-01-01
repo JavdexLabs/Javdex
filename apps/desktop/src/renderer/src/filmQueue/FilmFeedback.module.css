@@ -1,10 +1,13 @@
 .card, .progress {
+  --feedback-inset: var(--form-section-gap);
+  --feedback-offset: var(--feedback-inset);
+
   box-sizing: border-box;
   position: absolute;
   bottom: var(--form-section-gap);
-  right: var(--form-section-gap);
+  right: var(--feedback-offset);
   z-index: var(--layer-step);
-  max-width: calc(100% - var(--form-section-gap) * 2);
+  max-width: calc(100% - var(--feedback-inset) - var(--feedback-offset));
   width: max-content;
   display: flex;
   flex-direction: column;
@@ -18,19 +21,41 @@
   box-shadow: var(--shadow-elevated);
   backdrop-filter: var(--material-filter, none);
   color: var(--text-primary);
+
+  /* Keep the preview clear of the queue on the first frame after docking. */
+  transition-property: none;
 }
 
-.preview, .actions {
+.card {
+  width: calc(var(--control-h-md) * 9);
+}
+
+.preview, .actions, .timer {
   display: flex;
   gap: var(--form-label-gap);
   align-items: center;
   min-width: 0;
 }
 
-.preview {
-  width: calc(var(--control-h-md) * 8);
-  max-width: 100%;
+.preview { min-height: 42px; }
+
+.timer {
+  gap: var(--form-field-gap);
+  white-space: nowrap;
 }
+
+.timer > progress {
+  flex: 1;
+  min-width: 0;
+  height: var(--focus-ring-space);
+  border: none;
+  appearance: none;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+}
+
+.timer > progress::-webkit-progress-bar { background: var(--surface-control-hover); }
+.timer > progress::-webkit-progress-value { background: var(--text-accent); }
 .actions { justify-content: flex-end; }
 .actions > button { gap: var(--form-label-gap); }
 
@@ -39,24 +64,44 @@
   grid-area: 2 / 1;
   place-self: end;
 }
-.card[data-panel] { right: calc(var(--film-panel-width) + var(--form-section-gap)); }
+.card[data-panel] { --feedback-offset: calc(var(--film-panel-width) + var(--feedback-inset)); }
 
 .card[data-docked] {
+  --feedback-inset: var(--form-field-gap);
+
   position: fixed;
   bottom: calc(var(--control-h-md) * 3 + var(--form-label-gap));
+  width: var(--film-panel-width);
   flex-flow: row wrap;
   align-items: center;
   justify-content: space-between;
   z-index: var(--layer-overlay);
-  padding: var(--form-label-gap) var(--form-field-gap);
+  gap: var(--form-label-gap);
 }
-.card[data-docked] > .preview { width: calc(var(--control-h-md) * 5); }
 
-@media (width < 1120px) {
-  .card[data-docked] {
-    flex-direction: column;
-    align-items: flex-start;
-  }
+.card[data-docked][data-panel] {
+  --feedback-offset: calc(var(--film-panel-width) + var(--feedback-inset) * 2);
+}
+
+/* The clear confirmation must cover the window, including the queue and player controls. */
+.card:has([aria-modal='true']) {
+  backdrop-filter: none;
+  z-index: calc(var(--layer-overlay) + var(--layer-step));
+}
+
+.card[data-docked] > .preview {
+  flex-basis: 100%;
+  order: -1;
+}
+
+.card[data-docked] > .timer {
+  flex-direction: column;
+  gap: var(--focus-ring-space);
+}
+
+:where(.card[data-docked]) > .timer > progress {
+  flex: none;
+  width: 100%;
 }
 
 .progress {
@@ -79,17 +124,21 @@
 
 .notice {
   display: flex;
+  width: 100%;
   align-items: flex-start;
   gap: var(--form-label-gap);
-  max-width: calc(var(--control-h-md) * 10);
+  overflow-wrap: anywhere;
 }
 
 .notice > div {
   display: grid;
+  flex: 1;
+  min-width: 0;
   gap: var(--form-label-gap);
 }
 
 .summary {
+  line-height: var(--target-min);
   color: var(--text-secondary);
   cursor: pointer;
 }
@@ -98,6 +147,7 @@
   max-height: 28vh;
   overflow: auto;
   padding-left: var(--form-section-gap);
-  margin-bottom: 0;
+  margin: 0;
+  color: var(--text-secondary);
 }
 .skipped > li { padding-block: var(--focus-ring-space); }

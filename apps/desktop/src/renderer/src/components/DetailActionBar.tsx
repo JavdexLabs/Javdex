@@ -48,6 +48,7 @@ type DetailPrimaryAction = {
 
 interface DetailActionBarProps {
   ariaLabel: string
+  children?: ReactNode
   primary?: DetailPrimaryAction
   actions?: DetailBarAction[]
   menuItems?: DetailBarMenuItem[]
@@ -142,6 +143,7 @@ function PrimaryButton({ action, menuOpen }: { action: DetailPrimaryAction; menu
 
 export default function DetailActionBar({
   ariaLabel,
+  children,
   primary,
   actions = [],
   menuItems = [],
@@ -191,6 +193,7 @@ export default function DetailActionBar({
       aria-label={ariaLabel}
     >
       {primary && <PrimaryButton action={primary} menuOpen={menuOpen} />}
+      {children}
 
       {actions.length > 0 ? (
         <div className={styles.actionGroup} role="group" aria-label={ariaLabel}>

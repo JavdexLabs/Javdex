@@ -23,6 +23,7 @@
 .next {
   align-self: flex-start;
   flex-shrink: 0;
+  gap: var(--form-label-gap);
 }
 
 .search {

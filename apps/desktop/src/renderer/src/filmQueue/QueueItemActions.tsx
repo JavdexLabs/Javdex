@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Check, Film } from 'lucide-react'
+import { Check, Film, Settings2 } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { groupPlayback, playbackTitle } from '@shared/playbackVersions'
 import { canPlayBuiltinResource } from '@shared/desktop/playback'
 import type { FilmQueueRow } from '@shared/desktop/filmQueue'
 import { api } from '../api'
 import { navigateToVideoDetail } from '../listView/listNavigation'
-import { UI_ICON_SM } from '../components/iconDefaults'
+import { UI_ICON, UI_ICON_MD } from '../components/iconDefaults'
+import { formatVideoQuality } from '../components/videoResourcePresentation'
 import Modal from '../components/Modal'
 import EmptyState from '../components/EmptyState'
 import { useFilmCommand } from './useFilmCommand'
@@ -52,20 +53,22 @@ function VersionDialog({ row, catalogId, close }: { row: FilmQueueRow; catalogId
     else setBusy(false)
   }
   return <Modal title="更换版本" subtitle={row.code || row.title || '当前影片'} size="sm" hideActions closeDisabled={busy} onCancel={close}>
-    {video.isPending ? <EmptyState loading /> : !groups.length ? <EmptyState variant="compact"
+    {video.isPending ? <EmptyState variant="modal" loading /> : !groups.length ? <EmptyState variant="compact"
       title={video.error ? '读取版本失败' : '当前媒体库没有可播放的版本'} /> :
       <div className={controls.versions}>
         <button type="button" disabled={busy} aria-pressed={!row.resourceId} onClick={() => choose()}>
-          <Film {...UI_ICON_SM} /><span>跟随默认版本</span>{!row.resourceId && <Check {...UI_ICON_SM} />}
+          <Settings2 {...UI_ICON} /><span>跟随默认版本</span>{!row.resourceId && <Check {...UI_ICON_MD} />}
         </button>
         {groups.map((group, index) => {
           const first = group[0]
           const pinned = group.some(item => item.id === row.resourceId)
           const unavailable = !!first.is_missing || (first.part_number ?? 1) !== 1
-          const info = [first.quality, group.length > 1 && `${group.length} 盘`, unavailable && '不可用'].filter(Boolean)
+          const info = [formatVideoQuality(first.quality), group.length > 1 && `${group.length} 盘`, unavailable && '不可用'].filter(Boolean)
+          const title = playbackTitle(group, index)
           return <button type="button" key={first.id} aria-pressed={pinned} disabled={busy || unavailable} onClick={() => choose(first.id)}>
-            <Film {...UI_ICON_SM} /><span>{playbackTitle(group, index)}</span>
-            <small>{info.join(' · ')}</small>{pinned && <Check {...UI_ICON_SM} />}
+            <Film {...UI_ICON} /><span title={title}>{title}</span>
+            {!!info.length && <small data-unavailable={unavailable || undefined}>{info.join(' · ')}</small>}
+            {pinned && <Check {...UI_ICON_MD} />}
           </button>
         })}
       </div>}

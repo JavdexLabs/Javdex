@@ -25,7 +25,7 @@ export function FilmPlayButtons({ selection, filtered, disabled, onStarted }: {
       <Play {...UI_ICON_SM} fill="currentColor" aria-hidden />
       {selection.selection?.length ? '播放所选' : filtered ? '播放结果' : '全部播放'}
     </Button>
-    <IconButton size="sm" disabled={disabled} icon={<Shuffle {...UI_ICON_SM} />} label="随机播放" onClick={() => start(true)} />
+    <IconButton disabled={disabled} icon={<Shuffle {...UI_ICON_SM} />} label="随机播放" onClick={() => start(true)} />
   </div>
 }
 

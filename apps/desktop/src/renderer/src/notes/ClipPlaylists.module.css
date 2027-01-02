@@ -38,6 +38,10 @@
   white-space: nowrap;
 }
 
+.drafts {
+  padding: var(--form-field-gap) var(--page-pad-x) var(--form-section-gap);
+}
+
 .draftTitle {
   color: var(--text-primary);
   font-weight: 600;
@@ -61,6 +65,11 @@
 
 .row:where(:hover, :focus-within) {
   background: var(--surface-control);
+}
+
+.drafts > .row {
+  flex: none;
+  padding-block: var(--form-field-gap);
 }
 
 .number {

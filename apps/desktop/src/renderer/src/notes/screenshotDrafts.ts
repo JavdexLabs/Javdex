@@ -1,4 +1,5 @@
-import { attachmentUses, editSpans } from '../../../noteMarkdown'
+import { attachmentUses, editSpans, imageUses } from '../../../noteMarkdown'
+import { formatNoteTime } from '@shared/videoNoteTime'
 import { hashKey } from '@tanstack/react-query'
 import { z } from 'zod'
 import { clipPlaylistRefSchema, type ClipPlaylistRef } from '@shared/clipPlaylists'
@@ -88,12 +89,28 @@ export async function discardFrames(catalogId: string, shots: Attachment[]) {
   if (ids.length) await api.notes.discardDraftShots(catalogId, ids)
 }
 
-export function imageMarkup(shot: Attachment) {
-  const alt = (shot.caption || '截图').replaceAll('\\', '\\\\').replaceAll('[', '\\[').replaceAll(']', '\\]').replace(/[\n\r]/g, ' ')
-  return `![${alt}](attachments/${shot.id}.jpg)`
+export function imageMarkup(shot: Attachment, index: number) {
+  return `![画面 ${formatNoteTime(shot.origin.timeMs)}](#${index + 1})`
 }
 
-export function detachImage(body: string, id: string) {
-  const matches = attachmentUses(body).filter(item => item.id === id)
-  return { text: editSpans(body, matches.map(({ from, to }) => ({ from, to, value: '' }))), count: matches.length }
+// Keep short image numbers stable for the lifetime of the editor, including cut/paste and undo.
+// Drafts and saved notes always use the actual Markdown image destinations.
+export function editorText(body: string, frames: Attachment[]) {
+  if (!frames.length) return body
+  const numbers = new Map(frames.map((frame, i) => [frame.id, '#' + (i + 1)]))
+  return editSpans(body, attachmentUses(body).flatMap(({ id, destination }) => {
+    const value = numbers.get(id)
+    return value ? [{ ...destination, value }] : []
+  }))
+}
+
+export function inlineFrames(text: string, frames: Attachment[]) {
+  const used = new Map<string, Attachment>()
+  const uses = frames.length ? imageUses(text, /^#([1-9]\d*)$/).filter(use => frames[Number(use.id) - 1]) : []
+  const body = editSpans(text, uses.map(({ id, destination }) => {
+    const frame = frames[Number(id) - 1]
+    used.set(frame.id, frame)
+    return { ...destination, value: 'attachments/' + frame.id + '.jpg' }
+  }))
+  return { body, uses, shots: [...used.values()], removed: frames.filter(frame => !used.has(frame.id) && frame.draftId) }
 }

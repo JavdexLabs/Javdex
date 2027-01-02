@@ -2,7 +2,7 @@ import type { FilmQueueSource } from '@shared/desktop/filmQueue'
 import { parseNoteVideoPath, noteVideoPath } from './noteRoutes'
 import type { NavigateFunction, Location } from 'react-router-dom'
 import { matchPath } from 'react-router-dom'
-import { parseScanTaskLibrary, parseScanTaskVideoPath, scanTaskDetailPath, scanTaskVideoPath } from '../tasks/taskCenterRoutes'
+import { parseScanTaskLibrary, parseScanTaskVideoPath, parseTaskTab, scanTaskDetailPath, scanTaskVideoPath } from '../tasks/taskCenterRoutes'
 import {
   actressDetailPath,
   actressVideoActressPath,
@@ -192,8 +192,10 @@ export function navigateToVideoDetail(
     return
   }
 
-  if (location.pathname === ROUTE_PATH.notes || parseNoteVideoPath(location.pathname)) {
-    navigate({ pathname: noteVideoPath(videoId), search: detailSearch(location, options?.libraryId) },
+  const noteRoot = location.pathname === ROUTE_PATH.notes || (location.pathname === ROUTE_PATH.tasks && parseTaskTab(location.search) === 'notes')
+    ? location.pathname : parseNoteVideoPath(location.pathname)?.listPath
+  if (noteRoot) {
+    navigate({ pathname: noteVideoPath(noteRoot, videoId), search: detailSearch(location, options?.libraryId) },
       navigation)
     return
   }
@@ -277,8 +279,11 @@ export function navigateBackFromVideoDetail(
   if (parseHomeVideoPath(location.pathname)) {
     return goToParent(ROUTE_PATH.home, stripVideoDetailSearchParams(search))
   }
-  if (parseNoteVideoPath(location.pathname)) {
-    return goToParent(ROUTE_PATH.notes, stripVideoDetailSearchParams(search))
+  const notes = parseNoteVideoPath(location.pathname)
+  if (notes) {
+    const params = stripVideoDetailSearchParams(search)
+    if (notes.listPath === ROUTE_PATH.tasks) params.set('tab', 'notes')
+    return goToParent(notes.listPath, params)
   }
   if (parseSearchVideoPath(location.pathname)) {
     return goToParent(ROUTE_PATH.search, stripVideoDetailSearchParams(search))
@@ -384,8 +389,9 @@ export function navigateToActressFromVideoDetail(
     return
   }
   const search = parseSearchVideoPath(location.pathname)
-  if (parseNoteVideoPath(location.pathname)) {
-    navigate({ pathname: noteVideoPath(videoId, actressId), search: location.search })
+  const notes = parseNoteVideoPath(location.pathname)
+  if (notes) {
+    navigate({ pathname: noteVideoPath(notes.listPath, videoId, actressId), search: location.search })
     return
   }
   if (search) {
@@ -470,7 +476,7 @@ export function navigateBackFromActressDetail(
   if (home?.actressId != null) return goToParent(homeVideoDetailPath(home.videoId))
   const search = parseSearchVideoPath(location.pathname)
   const notes = parseNoteVideoPath(location.pathname)
-  if (notes?.actressId != null) return goToParent(noteVideoPath(notes.videoId))
+  if (notes?.actressId != null) return goToParent(noteVideoPath(notes.listPath, notes.videoId))
   if (search?.actressId != null) return goToParent(searchVideoDetailPath(search.videoId))
   const pending = parsePendingVideoPath(location.pathname)
   if (pending?.videoId != null && pending.actressId != null) {

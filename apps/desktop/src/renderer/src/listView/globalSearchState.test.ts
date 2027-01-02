@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   GLOBAL_SEARCH_LIBRARY_PARAM,
   canonicalizeGlobalSearchParams,
+  globalSearchCategory,
   globalSearchInputFromParams,
   globalSearchLibraryIdsParam,
   globalSearchQueryHash,
@@ -22,6 +23,17 @@ describe('global search URL state', () => {
     assert.equal(next.get('q'), 'abc')
     assert.equal(next.get(GLOBAL_SEARCH_LIBRARY_PARAM), '2,7')
     assert.equal(next.get('lib'), '7')
+  })
+
+  it('selects a single top-level category and drops redundant query state', () => {
+    for (const category of ['clips', 'bookmarks', 'notes']) {
+      const params = canonicalizeGlobalSearchParams(new URLSearchParams({ category, kind: 'point', q: 'abc' }))
+      assert.equal(globalSearchCategory(params), category)
+      assert.equal(params.toString(), 'category=' + category + '&q=abc')
+    }
+    const invalid = canonicalizeGlobalSearchParams(new URLSearchParams('category=other&lib=3'))
+    assert.equal(globalSearchCategory(invalid), 'videos')
+    assert.equal(invalid.toString(), 'lib=3')
   })
 
   it('builds an explicit, paged cross-library search input and identity', () => {

@@ -62,7 +62,6 @@ function narrow(query: VideoNoteQuery, where: string[], args: (string | number)[
       WHERE nt.note_id = n.id AND t.name IN (SELECT value FROM json_each(?))) = ?`)
     args.push(JSON.stringify(tags), tags.length)
   }
-  if (query.favorite !== undefined) { where.push('n.favorite = ?'); args.push(Number(query.favorite)) }
   if (query.hasText !== undefined) {
     if (!query.hasText) where.push('n.start_ms IS NOT NULL')
     // Match String.trim() in the editor, including the full-width space used by CJK input methods.
@@ -127,8 +126,6 @@ export function noteSelection(db: Catalog, query: VideoNoteQuery) {
     args.push(query.playlistId)
   } else if (query.section === 'attention') {
     where.push('(n.video_id IS NULL OR n.needs_review OR r.is_missing)')
-  } else if (query.section === 'all') {
-    where.push('1')
   } else {
     where.push(query.section === 'detached' ? 'n.video_id IS NULL' : 'n.video_id IS NOT NULL')
   }

@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | [1. 笔记身份与永久删除](#1-笔记身份与永久删除) | 新库、升级、笔记服务、可信设备管理、删除确认、备份和恢复 | Q2、Q10～Q11、Q14、Q55～Q57、Q74、Q78 |
 | [2. 创建与草稿](#2-创建与草稿) | 影片详情、内置播放器、标记轨和本机草稿 | Q3～Q4、Q12～Q13、Q32、Q58、Q73、Q77 |
-| [3. 检索与管理](#3-检索与管理) | 本机与远程查询、全局搜索、需要处理、导入与导出 | Q7～Q8、Q25～Q28、Q30～Q31、Q65～Q72 |
+| [3. 检索与管理](#3-检索与管理) | 本机与远程查询、全局搜索、需要处理 | Q7～Q8、Q25～Q28、Q30～Q31、Q65～Q72 |
 | [4. 片段浏览](#4-片段浏览) | 侧栏、影片海报、片段网格与列表、返回栈和本机偏好 | Q1、Q5、Q9、Q15～Q24、Q29、Q75～Q76 |
 | [5. 多选与清单](#5-多选与清单) | 选择工具栏、手动与智能片段清单 | Q6、Q46～Q54 |
 | [6. 片段连播](#6-片段连播) | 播放命令、队列查询、播放会话与观看记录 | Q33、Q36～Q40、Q42～Q45 |
@@ -23,39 +23,39 @@
 
 ## 1. 笔记身份与永久删除
 
-**首个用例**　在同一盘保存一条书签和一条同起点的片段。分别尝试补上和移除终点，两次提交均失败。重读记录，身份、类型、修订、标签、收藏、封面和清单位置均未改变。
+**首个用例**　在同一盘保存一条书签和一条同起点的片段。分别尝试补上和移除终点，两次提交均失败。重读记录，身份、类型、修订、标签、封面和清单位置均未改变。
 
 1. 按[已发布版本基线](DEVELOPMENT.md#数据格式与数据库迁移)调整[建库定义](../packages/library/src/db/schema.ts)与[迁移入口](../packages/library/src/db/migrations.ts)。新库与 0.10.2 Schema 26 升级共用修订后的 Schema 27。移除笔记回收站字段、索引、过期任务和查询分支。保留身份、来源、修订、校时、清单外键及图片清理。无开发快照补丁或自动清库。
-2. 从[笔记服务](../packages/library/src/catalog/videoNoteService.ts)的保存、重新关联、校时和导入路径验证类型固定。保留起止校验、同区间不同身份和跨库归属。ZIP 导入跳过冲突后也要核对最终成员确为片段。
+2. 从[笔记服务](../packages/library/src/catalog/videoNoteService.ts)的保存、重新关联和校时路径验证类型固定。保留起止校验、同区间不同身份和跨库归属。
 3. 用一次带身份、代次和修订校验的永久删除替换移入、恢复和清空操作。同步[管理操作](../packages/contracts/src/manage/operations.ts)、输入与结果校验、[桌面 IPC](../apps/desktop/src/main/ipc/videoNoteHandlers.ts)、本机及远程后端、[服务端处理](../apps/server/src/manageCatalogHandlers.ts)和界面。批量删除逐项复核，冲突不提交部分删除。
-4. 一次确认展示笔记数量、受影响清单数、共享范围及不可撤销提示。取消不写入。提交前复核影响范围。对照[笔记保护](../packages/library/src/db/videoNoteProtection.ts)和[影片生命周期](../packages/library/src/db/videoLifecycleRepo.ts)，保留默认失联、导出并校验成功后删除、一并删除及取消四条路径。自动扫描和影片文件回收目录保持原义。
+4. 一次确认展示笔记数量、受影响清单数、共享范围及不可撤销提示。取消不写入。提交前复核影响范围。对照[笔记保护](../packages/library/src/db/videoNoteProtection.ts)和[影片生命周期](../packages/library/src/db/videoLifecycleRepo.ts)，保留默认保留、一并删除及取消三条路径。自动扫描和影片文件回收目录保持原义。
 
-**验收**　用两台可信客户端验证单删、批删、并发编辑、撤权及失效预览。删除后手动清单无占位，智能清单刷新不再命中。只清理无引用的原图，另一篇感想或清单封面仍用的文件可读。固定时间引用保留。删除后再以旧身份导入，旧修订不能覆盖新记录。核对[整库备份](../packages/library/src/catalog/catalogBackup.ts)、恢复和本机导入，删除前生成的备份保持原样，新备份不含已删除内容及回收站。
+**验收**　用两台可信客户端验证单删、批删、并发编辑、撤权及失效预览。删除后手动清单无占位，智能清单刷新不再命中。只清理无引用的原图，另一篇感想或清单封面仍用的文件可读。固定时间引用保留。删除后提交旧修订不能恢复已删除的记录。核对[整库备份](../packages/library/src/catalog/catalogBackup.ts)、恢复和本机导入，删除前生成的备份保持原样，新备份不含已删除内容及回收站。
 
 ## 2. 创建与草稿
 
-**首个用例**　同盘有未完成的片段编辑草稿，点击「添加书签」只出现单一位置和备注。返回片段草稿，原区间仍在。交换两种类型再验证。
+**首个用例**　同盘有未完成的片段编辑草稿，点击播放器中的「记下此刻」只记录单一位置与备注。返回片段草稿，原区间仍在。交换两种类型再验证。
 
-- [影片详情](../apps/desktop/src/renderer/src/notes/VideoNotes.tsx)、[编辑器](../apps/desktop/src/renderer/src/notes/VideoNoteEditor.tsx)、重新关联及[播放器操作](../apps/desktop/src/renderer/src/playback/usePlaybackNotes.tsx)统一按入口指定类型。移除互转控件、丢失字段警告和要求书签补终点的提示。验证两个页签、版本分盘、快捷键、输入法和时间轴手柄。
+- [影片详情](../apps/desktop/src/renderer/src/notes/VideoNotes.tsx)、[编辑器](../apps/desktop/src/renderer/src/notes/VideoNoteEditor.tsx)、重新关联及[播放器操作](../apps/desktop/src/renderer/src/playback/usePlaybackNotes.tsx)统一按入口指定类型。移除互转控件、丢失字段警告和要求书签补终点的提示。影片详情只显示笔记。验证书签面板、版本分盘、快捷键、输入法和时间轴手柄。
 - `N` 立即保存。撤销只针对刚创建且版本未变的书签，不再弹窗。另一设备已补写的书签不能被旧撤销操作删除。`I` 后切换分盘、换片、停止或取消均不落库。完成 `I`、`O` 或 Shift 拖选后再进入编辑。
-- [草稿](../apps/desktop/src/renderer/src/notes/NoteDrafts.tsx)区分资料库、目标、记录与新建类型。原笔记已删除时支持查看、复制、另存和丢弃。保存新记录须有有效目标，缺失原图明确提示。本机新截图继续可用。复测全片感想的 Markdown、附件、固定引用、并发另存及断线恢复。
+- [草稿](../apps/desktop/src/renderer/src/notes/NoteDrafts.tsx)区分资料库、目标、记录与新建类型。原笔记已删除时支持查看、复制、另存和丢弃。保存新记录须有有效目标，缺失原图明确提示。本机新截图继续可用。复测笔记的 Markdown、附件、固定引用、并发另存及断线恢复。
 
 **验收**　从播放器和详情分别创建三类记录，切换默认版本后仍定位原分盘。删除来源、另一端删笔记、退出重进后均能区分未完成选段、本机草稿和正式记录。
 
 ## 3. 检索与管理
 
-**首个用例**　空关键词进入「查找全部笔记」，选「书签 → 无备注」能找到没有文字的书签。输入原片番号仍命中，切换到片段类型后该书签消失。
+**首个用例**　空关键词进入「全局搜索」，选「书签 → 无备注」能找到没有文字的书签。输入原片番号仍命中，切换到片段类型后该书签消失。
 
-1. 统一[查询条件](../packages/contracts/src/videoNotes.ts)、[查询实现](../packages/library/src/catalog/videoNoteQuery.ts)、智能规则和导出。片段列表限定有有效终点的记录。区分当前涵盖书签的 `clip` 与仅时间段的 `range`。标题有值且备注为空时仍命中「无备注」。同片的内层顺序按版本、分盘、起点稳定排列。
-2. 比较活动、隐藏、已归档、多库共用影片、缺失、待确认和失联样本。默认隐藏不可见影片，显式扩展范围时库选项和查询结果一致。全片感想按身份去重。失联项独立进入「需要处理」，保留按原片名和番号查找、重新关联和校时。批量校时仍须预览整盘受影响项。
-3. [全局搜索](../apps/desktop/src/renderer/src/pages/GlobalSearchPage.tsx)仅对笔记类别开放空词浏览。按类型展示适用条件并清除不适用项。保留紧凑结果和单条操作，验证批量导出、删除、适用的收藏及混选书签的限制。连播、入清单、批量标签留在片段页。
-4. 接入「更多」的分组、数量和待处理提示。[导出弹窗](../apps/desktop/src/renderer/src/notes/ExportNotes.tsx)明确区分当前全部匹配、全部片段、全部笔记及多选导出。按所选范围预览数量、图片数和大小。覆盖[ZIP 导入导出](../packages/library/src/catalog/videoNoteTransfer.ts)及 Markdown 导出。
+1. 统一[查询条件](../packages/contracts/src/videoNotes.ts)、[查询实现](../packages/library/src/catalog/videoNoteQuery.ts)和智能规则。片段列表限定有有效终点的记录。区分当前涵盖书签的 `clip` 与仅时间段的 `range`。标题有值且备注为空时仍命中「无备注」。同片的内层顺序按版本、分盘、起点稳定排列。
+2. 比较活动、隐藏、已归档、多库共用影片、缺失、待确认和失联样本。默认隐藏不可见影片，显式扩展范围时库选项和查询结果一致。笔记按身份去重。失联项独立进入「需要处理」，保留按原片名和番号查找、重新关联和校时。批量校时仍须预览整盘受影响项。
+3. [全局搜索](../apps/desktop/src/renderer/src/pages/GlobalSearchPage.tsx)的影片、片段、书签和笔记均可空词浏览。按类型展示适用条件并清除不适用项。保留紧凑结果和单条操作，验证分类内批量删除。连播、入清单、批量标签留在片段页。
+4. 「片段」的更多菜单仅用于保存清单。验证「任务中心 → 笔记」的问题筛选、角标计数和本机草稿恢复。
 
-**验收**　用同一组记录对照本机和远程结果 ID、顺序和计数。选择全部视频笔记时能在 ZIP 中找到失联记录，多选导出不带出未选记录。重复导入不产生副本，来源无法匹配时不自动绑定同名资源。验证搜索支持片名、番号和标签，未增加演员筛选。
+**验收**　用同一组记录对照本机和远程结果 ID、顺序和计数。验证搜索支持片名、番号和标签，未增加演员筛选。
 
 ## 4. 片段浏览
 
-**首个用例**　仅有一条书签和一篇全片感想时，从侧栏进入「片段」看到选段引导，媒体库「有笔记」仍命中，影片海报没有笔记图标或数量。
+**首个用例**　仅有一条书签和一篇笔记时，从侧栏进入「片段」看到选段引导，媒体库「有笔记」仍命中，影片海报没有笔记图标或数量。
 
 - 改造[原笔记页](../apps/desktop/src/renderer/src/notes/NotesPage.tsx)、主导航和[路由约定](ROUTING_DESIGN.md)。移除混合主列表和类型切换，保留管理入口、智能规则编辑及嵌套影片和演员详情。移除[海报](../apps/desktop/src/renderer/src/components/PosterCard.tsx)计数和外观开关，不误删媒体库有无笔记的查询条件。
 - 按[界面规范](UI_DESIGN_GUIDELINES.md)和[组件契约](UI_COMPONENT_CONTRACTS.md)复用工具栏、筛选弹层、语义样式及[连续浏览](../apps/desktop/src/renderer/src/components/ContinuousGrid.tsx)。验证四档横向卡片、标题回退、标签折叠、列表备注、悬停及键盘操作、动态预览和防窥。区分空库、筛选无结果与加载失败。
@@ -68,7 +68,7 @@
 **首个用例**　跨页按相反次序勾选片段，再加入已有一个相同成员的手动清单。原成员不移位，余项按列表顺序各追加一次。
 
 - [选择栏](../apps/desktop/src/renderer/src/notes/NoteSelection.tsx)使用独立于画面缓存的选择身份和列表位置。验证 Shift 连选跨越已卸载窗口。条件变化、取消、失败、成功后的选择按[多选规则](CLIPS_PAGE_DESIGN.md#多选)处理。多选点击卡片不触发播放。
-- 用 199、200、201 条验证批量标签、收藏和删除的上限。不得放宽通用写入上限。播放、导出和加入清单能处理更大的范围。验证所有选项、部分已收录、多份手动清单和弹窗内新建。
+- 用 199、200、201 条验证批量修改标签和删除的上限。不得放宽通用写入上限。播放和加入清单能处理更大的范围。验证所有选项、部分已收录、多份手动清单和弹窗内新建。
 - [清单服务](../packages/library/src/catalog/clipPlaylistService.ts)区分保存全部匹配项与保存规则。修改智能条件时回填搜索、标签、库范围、排序方向等，取消和完成后恢复原浏览状态。规则依赖失效时不静默放宽范围。两端并发修改不覆盖对方。
 - [片段清单详情](../apps/desktop/src/renderer/src/notes/ClipPlaylistDetail.tsx)共用卡片外观，保留序号、编排和设置清单封面的操作。单击从该段连播，编辑收进菜单。筛选后的局部结果不能覆盖完整编排。
 
@@ -102,7 +102,7 @@
 | --- | --- | --- |
 | 自动化与权限 | `npm test`、`npm run server:test`、`npm run server:smoke:node` | 本机与远程读写、并发、撤权、只读 Web 及 Jellyfin 无私有记录、标签关联、截图和统计泄露 |
 | 桌面与导航 | `npm run test:ui`、`npm run test:ui:matrix`、`npm run test:playback:navigation` | 经典与液态玻璃、明暗主题、宽窄窗口、键盘焦点、输入法、返回位置及防窥 |
-| 笔记与清单 | [笔记验收](../scripts/video-notes-acceptance.mjs)，普通和 `--enhancements`，分别执行本机与 `--remote` | 三类记录、导入导出、手动及智能清单、删除、草稿、截图和时间引用 |
+| 笔记与清单 | [笔记验收](../scripts/video-notes-acceptance.mjs)，普通和 `--enhancements`，分别执行本机与 `--remote` | 三类记录、手动及智能清单、删除、草稿、截图和时间引用 |
 | 实播 | `npm run test:playback:queue`、`npm run test:playback:remote -- --queue`、`node scripts/video-notes-acceptance.mjs --enhancements --case=clipStart` | 参照[三平台合同](adr/0033-unify-desktop-playback-capabilities.md)及[播放采样约定](BUILTIN_PLAYBACK.md#视频笔记与临时回看)验证自动与 CPU 路径、原盘定位、片头闪帧、切换间隔和音频连续性。音频独立检查 |
 | 规模与取消 | [笔记性能](../scripts/video-notes-performance.mjs)、`npm run test:playback:queue:scale`，增加片段全量及多选场景 | 10 万条笔记、单片 1,000 条标记、跨页及万级队列。对照完整标识与顺序、首屏与起播耗时、请求量、内存、取消及失败重试 |
 | 升级与备份 | 新建库、正式版升级、桌面导入和独立服务端双向恢复。具备 Docker 条件时运行 `npm run server:smoke:backup` | 升级前后 ID、清单顺序、可见性、截图、记录数和缺失来源。宿主进程验证与容器验证分别记录 |

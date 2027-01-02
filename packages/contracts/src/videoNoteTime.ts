@@ -11,7 +11,7 @@ export function formatNoteTime(ms: number): string {
 }
 
 export function noteTimes({ startMs, endMs }: { startMs: number | null; endMs: number | null }): string {
-  if (startMs === null) return '全片感想'
+  if (startMs === null) return '笔记'
   return formatNoteTime(startMs) + (endMs === null ? '' : '–' + formatNoteTime(endMs))
 }
 

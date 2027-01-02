@@ -14,8 +14,6 @@ Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value:
 Object.defineProperty(globalThis, 'document', { configurable: true, value: { documentElement: {}, body: { style: {}, appendChild() {} }, activeElement: null, createElement: () => ({ style: {}, offsetWidth: 100, appendChild() {}, remove() {} }) } })
 Object.defineProperty(globalThis, 'getComputedStyle', { configurable: true, value: () => ({ getPropertyValue: () => '' }) })
 let affectedNotes = 0
-let failNoteExport = false
-let exported: number[] = []
 const commits: { noteAction?: string; videoId: number; expectedRevision: string }[] = []
 const previews: number[] = []
 let failList = false
@@ -31,11 +29,6 @@ const preview = async (id: number) => {
 Object.defineProperty(globalThis, 'window', { configurable: true, value: {
   addEventListener() {}, removeEventListener() {}, localStorage: storage,
   api: {
-    notes: { async exportAffected(_id: string, ids: number[]) {
-      exported = ids
-      if (failNoteExport) throw new Error('取消导出')
-      return affectedNotes * ids.length
-    } },
     mediaLibraries: { get: async () => ({ id: 1, name: 'test', status: 'active', icon: 'folder', color: null, config: {}, rootCount: 1 }) },
     videos: {
       years: async () => [],
@@ -184,7 +177,7 @@ test('shows the note filter from a link and clears it without changing the note 
   assert.doesNotMatch(renderedText(renderer!.root), /有笔记|无笔记/)
 })
 
-test('requires a successful single export for the whole batch before deleting either film', async () => {
+test('bulk removal keeps notes by default and offers only explicit permanent deletion', async () => {
   affectedNotes = 2
   try {
     await mount()
@@ -195,16 +188,12 @@ test('requires a successful single export for the whole batch before deleting ei
     assert.match(renderedText(modal()), /4 条笔记/)
     const selectAction = () => modal().findAll(node => node.props['aria-label'] === '笔记处理' && !!node.props.onChange)[0]
     assert.equal(selectAction().props.value, 'keep')
-    act(() => selectAction().props.onChange({ target: { value: 'export' } }))
-    failNoteExport = true
-    await act(async () => modal().props.onConfirm())
-    assert.equal(commits.length, 0)
-    assert.deepEqual(exported, [1, 2])
-    failNoteExport = false
+    assert.deepEqual(selectAction().props.children.map((option: React.ReactElement<{ value: string }>) => option.props.value), ['keep', 'purge'])
+    act(() => selectAction().props.onChange({ target: { value: 'purge' } }))
     await act(async () => modal().props.onConfirm())
     await wait(() => commits.length === 2)
     assert.deepEqual(commits.map(row => row.noteAction), ['purge', 'purge'])
-  } finally { affectedNotes = 0; failNoteExport = false }
+  } finally { affectedNotes = 0 }
 })
 
 test('the library play toolbar addresses its complete search and a selection across distant windows', async () => {

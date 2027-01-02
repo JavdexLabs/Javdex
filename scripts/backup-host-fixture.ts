@@ -55,11 +55,11 @@ async function main(): Promise<void> {
         WHERE p.system_kind IS NULL`).all()
       assert.deepEqual(saved, [{ name: '已保存的选片', default_sort: 'manual', position: 0, code: 'BACKUP-1' }])
       const expected = JSON.parse(fs.readFileSync(path.join(dir, 'note-ids.json'), 'utf8'))
-      const [range] = readVideoNotes(db, { favorite: true }).items
+      const [range] = readVideoNotes(db, { tags: ['夜景'] }).items
       assert.equal(range.id, expected.range)
       assert.equal(range.resourceId, expected.disc)
       assert.equal(range.status, 'available')
-      assert.deepEqual([range.startMs, range.endMs, range.tags], [1105, 4950, ['站台']])
+      assert.deepEqual([range.startMs, range.endMs, range.tags.sort()], [1105, 4950, ['夜景', '站台']])
       assert.equal(readVideoNotes(db, { kind: 'film' }).items[0].id, expected.film)
       assert.ok(!readVideoNotes(db, {}).items.some(note => note.id === expected.deleted))
     } finally { db.close() }

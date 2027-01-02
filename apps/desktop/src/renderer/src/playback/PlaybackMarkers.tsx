@@ -1,6 +1,5 @@
-import MarkerChoices from './MarkerChoices'
-import { useNoteMotion } from '../notes/NoteMotion'
-import { useEffect, useMemo, useState, type MouseEvent, type KeyboardEvent } from 'react'
+import MarkerChoices, { MarkerContent } from './MarkerChoices'
+import { useEffect, useMemo, useState, type CSSProperties, type MouseEvent, type KeyboardEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { VideoNote } from '@shared/videoNotes'
 import { PAGE_SIZE_MAX } from '@shared/protocol/limits'
@@ -35,25 +34,23 @@ export function atPosition(note: VideoNote, positionMs: number) {
   return note.startMs != null && positionMs >= note.startMs && positionMs < (note.endMs ?? note.startMs + 1000)
 }
 
-type Hover = { items: VideoNote[]; anchor: HTMLButtonElement; left: number }
+type Hover = { items: VideoNote[]; x: number }
 
-function MarkerPreview({ hover, catalogId, select }: { hover: Hover; catalogId: string; select(note: VideoNote): void }) {
-  const { items, anchor, left } = hover
+function MarkerPreview({ hover, select }: { hover: Hover; select(note: VideoNote): void }) {
+  const { items, x } = hover
   const [show, setShow] = useState(false)
-  const note = items.length === 1 && items[0].status === 'available' ? items[0] : undefined
-  const motion = useNoteMotion(catalogId, note, anchor)
   useEffect(() => {
-    if (items.length <= 1) return
-    const timer = setTimeout(() => setShow(true), 400)
+    const timer = setTimeout(() => setShow(true), 200)
     return () => clearTimeout(timer)
   }, [items])
-  return items.length === 1 ? motion.overlay : show && <div className={styles.markerMenu} style={{ left }}>
-    <MarkerChoices items={items} catalogId={catalogId} select={select} />
+  const single = items.length === 1
+  return show && <div className={styles.markerMenu} style={{ '--marker-x': x + 'px' } as CSSProperties}
+    role={single ? 'tooltip' : 'group'} aria-label={single ? undefined : '重叠标记'}>
+    {single ? <MarkerContent item={items[0]} /> : <MarkerChoices items={items} select={select} />}
   </div>
 }
 
-export default function PlaybackMarkers({ catalogId, items, duration, positionMs, onChoose }: {
-  catalogId: string
+export default function PlaybackMarkers({ items, duration, positionMs, onChoose }: {
   onChoose(items: VideoNote[], context: boolean): void
   items: VideoNote[]; duration: number; positionMs: number
 }) {
@@ -76,7 +73,7 @@ export default function PlaybackMarkers({ catalogId, items, duration, positionMs
       const lane = free < 0 ? 2 : free
       lanes[lane] = Math.max(lanes[lane], note.endMs ?? start + 1)
       const count = note.endMs == null ? points.get(start)! : 1
-      const label = [noteTimes(note), count > 1 ? count + ' 条笔记' : note.title || (note.endMs == null && note.body.slice(0, 48)), ...note.tags.map(tag => '#' + tag)].filter(Boolean).join(' · ')
+      const label = [noteTimes(note), count > 1 ? count + ' 条标记' : note.title || note.body.slice(0, 48), ...note.tags.map(tag => '#' + tag)].filter(Boolean).join(' · ')
       return { note, label, lane, start: Math.min(100, 100 * start / length),
         width: note.endMs == null ? undefined : 100 * (Math.min(length, note.endMs) - start) / length }
     })
@@ -113,31 +110,28 @@ export default function PlaybackMarkers({ catalogId, items, duration, positionMs
     const target = buttons[next] as HTMLButtonElement
     target.focus({ preventScroll: true })
   }
-  return <div className={styles.track} role="group" aria-label="笔记标记轨"
-    aria-description="左右方向键选择笔记，Home 和 End 移到首尾，回车播放，Shift + F10 打开预览和操作"
+  return <div className={styles.track} role="group" aria-label="书签与片段标记轨"
+    aria-description="左右方向键选择标记，Home 和 End 移到首尾，回车播放，Shift + F10 打开预览和操作"
     onPointerLeave={() => setHover(undefined)} onKeyDown={moveFocus}>
     {layout.markers.map(({ note, label, lane, start, width }) =>
       <button type="button" key={note.id} tabIndex={note === tabStop.note ? 0 : -1}
         onPointerEnter={event => {
           if (event.buttons || event.pointerType === 'touch') return
           const rect = event.currentTarget.parentElement!.getBoundingClientRect()
-          const left = Math.max(0, Math.min(rect.width - 288, event.clientX - rect.left - 144))
-          setHover({ anchor: event.currentTarget, items: candidates(event, note), left })
+          setHover({ items: candidates(event, note), x: event.clientX - rect.left })
         }}
-        onPointerLeave={event => {
-          if (hover?.anchor === event.currentTarget && hover.items.length === 1) setHover(undefined)
-        }}
+        onPointerLeave={() => { if (hover?.items.length === 1) setHover(undefined) }}
         aria-keyshortcuts="Shift+F10" onKeyDown={event => {
           if (event.key === 'F10' && event.shiftKey) pick(event, note, true)
         }}
         onFocus={() => setFocused(note.id)} onClick={event => pick(event, note, false)}
-        onContextMenu={event => pick(event, note, true)} aria-label={label} title={label}
+        onContextMenu={event => pick(event, note, true)} aria-label={label}
         aria-current={atPosition(note, positionMs) ? 'time' : undefined}
         className={width == null ? styles.point : styles.segment}
         style={width == null ? { left: start + '%' } : {
           left: start + '%', width: Math.max(0, width) + '%', top: lane * 100 / layout.rows + '%', height: 100 / layout.rows + '%'
         }} />)}
-    {hover && <MarkerPreview key={hover.items.map(item => item.id).join()} hover={hover} catalogId={catalogId}
+    {hover && <MarkerPreview key={hover.items.map(item => item.id).join()} hover={hover}
       select={item => { setHover(undefined); onChoose([item], false) }} />}
   </div>
 }

@@ -25,11 +25,10 @@ export interface NoteDraftShot {
   createdAt: string
 }
 
-export interface NoteCapture {
-  sessionId: string
-  catalogId: string
-  draftId: string
-}
+export type NoteCapture = { catalogId: string; draftId: string } & (
+  | { sessionId: string }
+  | { videoId: number; resourceId: number; key: string; timeMs: number }
+)
 
 export const noteScreenshotSchema = z.strictObject({
   id: z.uuid(), caption: z.string(), origin: noteScreenshotOriginSchema,
@@ -53,11 +52,11 @@ export function validNoteCover({ startMs, endMs, coverMs }: {
 }
 
 export function validNoteFields(input: {
-  startMs?: number | null; endMs?: number | null; title?: string; tags?: string[]; screenshots?: unknown[]; favorite?: boolean
+  startMs?: number | null; endMs?: number | null; title?: string; tags?: string[]; screenshots?: unknown[]
 }) {
   if (input.startMs == null) return !input.tags?.length
   if (input.screenshots?.length) return false
-  return input.endMs != null || (!input.title && !input.tags?.length && !input.favorite)
+  return input.endMs != null || (!input.title && !input.tags?.length)
 }
 
 export const videoNoteInputSchema = z.strictObject({
@@ -74,9 +73,9 @@ export const videoNoteInputSchema = z.strictObject({
 }).refine(input => input.resourceId === undefined
   ? input.startMs === undefined && input.endMs === undefined && !!(input.title || input.body?.trim() || input.screenshots?.length)
   : input.startMs !== undefined && (input.endMs === undefined || input.endMs > input.startMs),
-'请填写全片感想，或为书签、片段设置有效时间')
+'请填写笔记，或为书签、片段设置有效时间')
   .refine(validNoteCover, '封面位置须在片段内')
-  .refine(validNoteFields, '书签只支持备注，标签只用于片段，截图只用于全片感想')
+  .refine(validNoteFields, '书签只支持备注，标签只用于片段，截图只用于笔记')
 
 export type VideoNoteInput = z.infer<typeof videoNoteInputSchema>
 
@@ -100,7 +99,6 @@ export const videoNoteSchema = z.strictObject({
   body: z.string(),
   revision: z.int().positive(),
   generation: z.int().positive(),
-  favorite: z.boolean(),
   createdAt: z.string(),
   updatedAt: z.string(),
   screenshots: z.array(noteScreenshotSchema).optional()
@@ -116,7 +114,6 @@ export const videoNoteQuerySchema = z.strictObject({
   sort: z.enum(['created', 'updated', 'video', 'duration', 'position']).optional(),
   direction: z.enum(['asc', 'desc']).optional(),
   tags: z.array(z.string().trim().min(1).max(TAG_NAME_MAX)).max(DIRECT_ID_BATCH_MAX).optional(),
-  favorite: z.boolean().optional(),
   hasText: z.boolean().optional(),
   status: z.enum(['available', 'review', 'missing']).optional(),
   hasScreenshots: z.boolean().optional(),
@@ -125,7 +122,7 @@ export const videoNoteQuerySchema = z.strictObject({
   createdFrom: z.iso.datetime().optional(),
   createdBefore: z.iso.datetime().optional(),
   includeHidden: z.boolean().optional(),
-  section: z.enum(['all', 'active', 'detached', 'attention']).optional(),
+  section: z.enum(['active', 'detached', 'attention']).optional(),
   limit: z.int().positive().max(PAGE_SIZE_MAX).optional(),
   offset: z.int().nonnegative().optional(),
   libraryIds: z.array(z.int().positive()).optional(),
@@ -149,7 +146,6 @@ export const videoNoteUpdateSchema = z.strictObject({
     startMs: z.int().nonnegative().optional(),
     endMs: z.int().nonnegative().nullable().optional(),
     coverMs: z.int().nonnegative().nullable().optional(),
-    favorite: z.boolean().optional(),
     playlists: z.array(clipPlaylistRefSchema).optional(),
     screenshots: screenshotsSchema.optional(),
     confirmPosition: z.literal(true).optional(),
@@ -200,7 +196,6 @@ const batchNotes = z.array(videoNoteVersionSchema).min(1).max(DIRECT_ID_BATCH_MA
 export const videoNoteBulkSchema = z.discriminatedUnion('action', [
   z.strictObject({ notes: batchNotes, action: z.enum(['addTags', 'removeTags']),
     tags: z.array(z.string().trim().min(1).max(TAG_NAME_MAX)).min(1) }),
-  z.strictObject({ notes: batchNotes, action: z.literal('favorite'), favorite: z.boolean() }),
   z.strictObject({ notes: batchNotes, action: z.literal('relink'), videoId: z.int().positive(),
     resourceId: z.int().positive().optional() }),
   z.strictObject({ notes: batchNotes, action: z.literal('purge') })

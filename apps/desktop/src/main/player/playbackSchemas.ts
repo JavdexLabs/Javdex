@@ -48,7 +48,7 @@ export const playbackControlSchema = z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('clip'), action: z.literal('remove'), queueId: z.uuid(), noteId: z.uuid() }),
     z.strictObject({ kind: z.literal('clip'), action: z.literal('mode'), mode: z.enum(['sequential', 'all', 'one', 'shuffle']) }),
     z.strictObject({ kind: z.literal('clip'), action: z.literal('pick'), queueId: z.uuid(), noteId: z.uuid() }),
-    z.strictObject({ kind: z.literal('clip'), action: z.enum(['continue', 'return', 'next', 'previous', 'exit']) })
+    z.strictObject({ kind: z.literal('clip'), action: z.enum(['return', 'next', 'previous', 'exit']) })
   ]),
   z.object({ kind: z.literal('restart') }).strict(),
   z.object({ kind: z.literal('resume'), choice: z.enum(['continue', 'start']) }).strict(),

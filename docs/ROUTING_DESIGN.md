@@ -67,18 +67,18 @@
 
 演员页通过 `listView/actressFilters.ts` 读写演员资料筛选。范围使用 `min-max`，允许单侧为空，保留零值。多选使用逗号分隔的字段值。规范化后的条件参与查询和滚动位置标识。切换到男性时移除罩杯、三围及对应的缺失项。
 
-首页、片段页和全局搜索的影片详情路径不含媒体库 ID，因此用 detail-only `lib` query 保存本次打开时选中的资源作用域。`lib` 不改变列表结果，返回列表前必须移除；`/libraries/:libraryId/...` 由 pathname 持有作用域，不应保留冗余 `lib`。全局搜索的 `libraries` query 则是可共享的结果集筛选。
+首页、片段页、任务中心的笔记分类和全局搜索的影片详情路径不含媒体库 ID，因此用 detail-only `lib` query 保存本次打开时选中的资源作用域。`lib` 不改变列表结果，返回列表前必须移除；`/libraries/:libraryId/...` 由 pathname 持有作用域，不应保留冗余 `lib`。全局搜索的 `libraries` query 则是可共享的结果集筛选。
 
 待确认收件箱把队列筛选和当前选中项也放在 URL：`type` 是领域筛选（`all`/`scan`/`scrape`/`actress`），`item` 是 `domain:id` 形式的选中项。两者由 `pendingRoutes.ts` 统一构造与解析，页面不拼接 key。
 
 ### 视频笔记
 
 - 媒体库影片列表使用 `notes=yes|no` 筛选有无笔记，海报不展示数量。
-- `/notes` 固定为片段。搜索词写入 `q`，筛选用 `film`、`libraries`、`tags`、`from`、`until`、`favorite`、`text`、`minSec`、`maxSec` 和 `status`。默认排除隐藏影片和已归档媒体库，`includeHidden=1` 可包含它们。日期按本地日界线换算，名称含逗号的标签通过 [noteFilters.ts](../apps/desktop/src/renderer/src/notes/noteFilters.ts) 编解码。
-- `section=attention` 进入需要处理，`section=detached` 查看失去关联的笔记，`status=missing|review` 筛选来源缺失或位置待确认。管理页独立查询，返回恢复浏览上下文。
+- `/notes` 固定为片段。搜索词写入 `q`，筛选用 `film`、`libraries`、`tags`、`from`、`until`、`text`、`minSec`、`maxSec` 和 `status`。默认排除隐藏影片和已归档媒体库，`includeHidden=1` 可包含它们。日期按本地日界线换算，名称含逗号的标签通过 [noteFilters.ts](../apps/desktop/src/renderer/src/notes/noteFilters.ts) 编解码。
+- `/tasks?tab=notes` 默认显示「需要处理」的全部问题。`status=detached|missing|review` 分别筛选失去关联、来源缺失或位置待确认的记录。`status=drafts` 显示当前资料库的本机草稿。查看来源影片进入 `/tasks/notes/video/:videoId`，演员详情再追加 `/actress/:actressId`，返回时保留任务分类、筛选和滚动位置。
 - `sort`、`dir` 控制排序，`view=grid|list` 切换封面网格和紧凑列表，`size` 控制网格大小。片段页连续滚动，按当前窗口加载数据。按资料库保存本机偏好，滚动位置、编辑内容和多选状态不写入 URL。参见[状态记忆](CLIPS_PAGE_DESIGN.md#状态记忆和空状态)。
 - `/playlists/clips` 与 `/playlists/clips/:clipId` 共用片段清单布局。`clipSearch`、`clipView` 保留清单首页状态，详情复用笔记筛选和 `noteOffset`。部分结果不能覆盖完整顺序。队列与编辑草稿不写入路由。
-- 全局搜索 `/search?category=notes` 支持空关键词，默认显示全部类型。`kind=point|range|film` 分别限定书签、片段和全片感想。切换时保留适用条件，移除不适用条件，重置分页。全局搜索和片段清单详情仍用 `noteOffset` 保存页首偏移。
+- 顶栏搜索按钮和 `Ctrl/Cmd + K` 打开 `/search` 并聚焦搜索框。默认分类为影片，`category=clips|bookmarks|notes` 分别对应片段、书签和笔记。四类都能留空关键词浏览。影片默认按添加时间倒序展示所有活动媒体库中的可见影片，跨库去重。切换分类保留关键词、媒体库和适用条件，重置分页。全局搜索和片段清单详情仍用 `noteOffset` 保存页首偏移。
 
 ### Query Scope
 
@@ -211,7 +211,7 @@ Linux 专用键盘 `BrowserBack`／`BrowserForward` 在 `before-input-event` 接
 
 ## 任务中心
 
-`/tasks` 为概览，`tab=scan|scrape|subtitles|translation` 选择分类。字幕和翻译均使用 `status=active|attention|finished` 记录状态筛选，缺省或未知值显示“进行中 / 暂停”。翻译页直接展示当前资料库中的影片翻译任务，字段勾选可跨页。分类切换由 `tasks/taskCenterRoutes.ts` 构建地址，未知分类回到概览。已有 `/pending` 及其影片／演员详情栈作为任务中心“待确认”分类继续使用，候选定位、分组分页和返回栈保持原合同；侧栏在两种路径下均高亮任务中心。角标点击固定进入概览，不继承上次的字幕筛选。
+`/tasks` 为概览，`tab=scan|scrape|subtitles|translation|notes` 选择分类。字幕和翻译均使用 `status=active|attention|finished` 记录状态筛选，缺省或未知值显示“进行中 / 暂停”。翻译页直接展示当前资料库中的影片翻译任务，字段勾选可跨页。分类切换由 `tasks/taskCenterRoutes.ts` 构建地址，未知分类回到概览。已有 `/pending` 及其影片／演员详情栈作为任务中心“待确认”分类继续使用，候选定位、分组分页和返回栈保持原合同；侧栏在两种路径下均高亮任务中心。角标点击固定进入概览，不继承上次的字幕筛选。
 
 扫描列表使用 `/tasks?tab=scan`。从「最近扫描」或媒体库「来源与扫描」进入明细时，`scanTaskDetailPath(libraryId)` 生成 `/tasks?tab=scan&library=<id>`，展示该库最近一次扫描结果。无效的库 ID 回到扫描列表，已归档的库可从设置进入。「查看影片」进入 `/tasks/scan/:libraryId/video/:videoId`，演员详情再追加 `/actress/:actressId`。影片按路径中的媒体库读取。`ListDetailShell` 保留同一媒体库的明细视图，返回时保持分类、搜索、筛选、页码和滚动位置。没有可用历史记录时，返回对应库的扫描明细。新扫描结果按运行 ID 重置视图。进入待确认时，扫描项保留媒体库范围，刮削项按候选 ID 定位。
 

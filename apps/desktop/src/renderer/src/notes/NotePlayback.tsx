@@ -47,7 +47,7 @@ export default function NotePlayback({ catalogId, note, close, discContext, mark
 }) {
   const copyTime = useCopyNoteTime()
   const play = usePlayNotes()
-  const motion = useNoteMotion(catalogId, note)
+  const motion = useNoteMotion(catalogId, markerSessionId ? undefined : note)
   const disc = note.partNumber ? 'CD' + note.partNumber : ''
   const source = [note.versionLabel, disc].filter(Boolean).join(' · ')
   const label = [source, noteTimes(note)].filter(Boolean).join(' · ')

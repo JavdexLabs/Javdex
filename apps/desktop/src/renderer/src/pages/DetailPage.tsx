@@ -133,6 +133,7 @@ export default function DetailPage(): JSX.Element {
   const seriesActressStack = useMatch(ROUTE_MATCH.seriesActressStack)
   const playlistActressStack = useMatch(ROUTE_MATCH.playlistActressStack)
   const actressVideoActressStack = useMatch(ROUTE_MATCH.actressActressStack)
+  const noteTaskActressStack = useMatch(ROUTE_MATCH.noteTaskActressStack)
   const scanTaskActressStack = useMatch(ROUTE_MATCH.scanTaskActressStack)
   const pendingActressStack = useMatch(ROUTE_MATCH.pendingActressStack)
   const homeActressStack = useMatch(ROUTE_MATCH.homeActressStack)
@@ -146,6 +147,7 @@ export default function DetailPage(): JSX.Element {
       seriesActressStack ??
       playlistActressStack ??
       actressVideoActressStack ??
+      noteTaskActressStack ??
       scanTaskActressStack ??
       pendingActressStack ??
       homeActressStack ??
@@ -976,7 +978,7 @@ export default function DetailPage(): JSX.Element {
       />
 
       {session.catalogId && <VideoNotes key={`${session.catalogId}-${video.activeLibraryId}-${video.id}`}
-        catalogId={session.catalogId} videoId={video.id} libraryId={video.activeLibraryId} resources={video.resources} />}
+        catalogId={session.catalogId} videoId={video.id} libraryId={video.activeLibraryId} />}
 
       <VideoDetailSecondaryMeta
         video={video}

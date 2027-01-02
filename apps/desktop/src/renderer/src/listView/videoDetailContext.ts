@@ -128,6 +128,7 @@ export function canonicalizeVideoDetailLocationSearch(
     pathname === ROUTE_PATH.home ||
     pathname === ROUTE_PATH.search ||
     pathname === ROUTE_PATH.notes ||
+    pathname === ROUTE_PATH.tasks ||
     parseMediaLibraryRoute(pathname)
   ) {
     return stripVideoDetailSearchParams(params)
@@ -177,7 +178,7 @@ export function parseVideoDetailRouteContext(
   if (home) return queryOwnedContext('home', ROUTE_PATH.home, home, params)
 
   const notes = parseNoteVideoPath(pathname)
-  if (notes) return queryOwnedContext('notes', ROUTE_PATH.notes, notes, params)
+  if (notes) return queryOwnedContext('notes', notes.listPath, notes, params)
   const search = parseSearchVideoPath(pathname)
   if (search) return queryOwnedContext('search', ROUTE_PATH.search, search, params)
 

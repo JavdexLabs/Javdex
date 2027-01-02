@@ -3,18 +3,45 @@ import { screenshotOrigin, type NoteCapture } from '@shared/videoNotes'
 import type { CatalogBackend } from '../application/catalogBackend'
 import { draftShots } from '../application/noteDraftShots'
 import type { createPlaybackSession } from './playbackSession'
-import type { createPlaybackSourceResolver } from './playbackSource'
+import { validPreviewSource } from './seekPreview'
+import type { createPlaybackSourceResolver, PlaybackSource } from './playbackSource'
 import type { NativePlayback } from './nativePlayback'
 import { createCoverPickerClient } from './coverPickerClient'
 import { encodePersonalCover } from './personalCoverCapture'
 
 const captures = channel('javdex.playback.note-capture')
 
+async function decode(source: PlaybackSource, seconds: number) {
+  const stream = source.mode === 'strm' || source.mode === 'direct'
+  const decoder = createCoverPickerClient(source.locator, stream ? 'streamPicker' : 'picker', true)
+  try { return await decoder.read('note ' + seconds) }
+  finally { decoder.close() }
+}
+
 export function createNoteCapture(backend: CatalogBackend, resolver: ReturnType<typeof createPlaybackSourceResolver>,
   session: ReturnType<typeof createPlaybackSession>, native: NativePlayback) {
-  return async ({ catalogId, sessionId, draftId }: NoteCapture) => {
+  return async (command: NoteCapture) => {
+    const { catalogId, draftId } = command
     const drafts = draftShots(backend, catalogId)
     drafts.check(true)
+    if ('timeMs' in command) {
+      const { videoId, resourceId, key, timeMs } = command
+      const origin = await backend.notes.source({ videoId, resourceId, key })
+      if (!origin) throw new Error('图片来源已变化，请重新选择')
+      if (origin.durationMs != null && timeMs >= origin.durationMs) throw new Error('画面时间超出分盘时长')
+      drafts.check(true)
+      const source = await resolver.resolve({ videoId, resourceId, libraryId: origin.libraryId })
+      try {
+        drafts.check(true)
+        if (!validPreviewSource(source) || source.revision !== origin.revision) throw new Error('无法从该资源读取画面')
+        const frame = await decode(source, timeMs / 1000)
+        await resolver.validate(source)
+        const saved = drafts.save(draftId, screenshotOrigin(origin, catalogId, Math.round(frame.seconds * 1000)), frame.bytes)
+        captures.publish('independent')
+        return saved
+      } finally { resolver.release(source) }
+    }
+    const { sessionId } = command
     const state = session.snapshot()
     if (!state || state.sessionId !== sessionId || state.seeking || state.position == null ||
       !['paused', 'playing'].includes(state.phase)) throw new Error('请等待画面加载完毕再截图')
@@ -34,13 +61,9 @@ export function createNoteCapture(backend: CatalogBackend, resolver: ReturnType<
     let timeMs = Math.round(seconds * 1000)
     if (!jpeg) {
       if (!state.seekable) throw new Error('此来源无法取到当前帧，请稍后重试')
-      const stream = source.mode === 'strm' || source.mode === 'direct'
-      const decoder = createCoverPickerClient(source.locator, stream ? 'streamPicker' : 'picker', true)
-      try {
-        const result = await decoder.read('note ' + seconds)
-        jpeg = result.bytes
-        timeMs = Math.round(result.seconds * 1000)
-      } finally { decoder.close() }
+      const result = await decode(source, seconds)
+      jpeg = result.bytes
+      timeMs = Math.round(result.seconds * 1000)
     }
     const origin = await backend.notes.source({ videoId, resourceId })
     if (!origin || origin.libraryId !== libraryId || origin.revision !== source.revision) throw new Error('截图来源已变化，请重试')

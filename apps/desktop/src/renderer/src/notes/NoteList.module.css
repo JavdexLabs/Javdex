@@ -15,7 +15,7 @@
 
 .clipCover {
   flex: none;
-  width: min(30%, 96px);
+  width: var(--cover-width, min(30%, 96px));
   aspect-ratio: 16 / 9;
   object-fit: contain;
   border-radius: var(--radius-sm);
@@ -27,7 +27,7 @@
   align-items: flex-start;
   gap: var(--form-label-gap);
   min-width: 0;
-  padding: 10px var(--form-label-gap);
+  padding-block: 10px;
   border-bottom: 1px solid var(--border-subtle);
   transition: background var(--motion-fast), border-color var(--motion-fast);
 }
@@ -198,47 +198,48 @@
 
 .list[data-player] {
   --note-play-gap: 4px;
-  --note-action-gap: 0px;
 
-  gap: 4px;
+  height: 100%;
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .list[data-player] > .note {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  row-gap: 3px;
+  flex-direction: column;
+  align-items: stretch;
+  min-height: 0;
   border: 0;
-  border-radius: var(--radius-sm);
-  padding-block: var(--form-label-gap);
+  padding: 0;
+  background: transparent;
 }
 
 .main[data-player] {
-  display: contents;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--focus-ring-space);
+  gap: var(--form-field-gap);
+  font-size: 14px;
 }
 
-.main[data-player] > * {
-  grid-column: 1 / -1;
+.main[data-player] > .title {
+  font-size: 16px;
 }
 
-.main[data-player] > .meta,
-.main[data-player] > :where(.meta:empty) + * {
-  grid-column: 1;
+.main[data-player] > .clipSummary {
+  --cover-width: 100%;
+
+  flex-direction: column;
+  align-items: stretch;
 }
 
 .actions[data-player] {
-  grid-area: 1 / 2;
-  align-self: start;
+  gap: var(--form-label-gap);
+  justify-content: flex-end;
+  padding-top: var(--form-field-gap);
+  border-top: 1px solid var(--border-subtle);
 }
 
-.modes > [data-ui='button'],
-.actions[data-player] > [data-ui='button'] {
+.modes > [data-ui='button'] {
   padding-inline: 5px;
-}
-
-.favorite {
-  color: var(--text-accent);
-  margin-inline-end: 4px;
 }
 
 .time[data-player] > :last-child {

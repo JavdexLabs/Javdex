@@ -4,10 +4,14 @@ import type { Definition } from 'mdast'
 
 interface Span { from: number; to: number }
 
-/** Image uses and destinations can have different source ranges for Markdown references. */
 export function attachmentUses(body: string) {
+  return imageUses(body, /^attachments\/([a-f\d-]{36})\.jpg$/i)
+}
+
+/** Image uses and destinations can have different source ranges for Markdown references. */
+export function imageUses(body: string, destination: RegExp) {
   const uses: (Span & { id: string; destination: Span })[] = []
-  if (!body.includes('attachments/')) return uses
+  if (!body.includes('![')) return uses
   const tree = fromMarkdown(body)
   const definitions = new Map<string, Definition>()
   visit(tree, 'definition', node => {
@@ -16,7 +20,7 @@ export function attachmentUses(body: string) {
   visit(tree, node => {
     if (node.type !== 'image' && node.type !== 'imageReference') return
     const target = node.type === 'image' ? node : definitions.get(node.identifier)
-    const id = target?.url.match(/^attachments\/([a-f\d-]{36})\.jpg$/i)?.[1]
+    const id = target?.url.match(destination)?.[1]
     const from = node.position?.start.offset
     const to = node.position?.end.offset
     const start = target?.position?.start.offset

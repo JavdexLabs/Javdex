@@ -104,14 +104,14 @@ it('upgrades the released schema 26 to 27 with playable clips and pending image 
   const target = { videoId: disc.videoId, resourceId: disc.fileId }
   assert.ok(notes.source(target)?.key)
   const { id, revision } = notes.create({ ...target, startMs: 135000, endMs: 147000, title: '列车', tags: ['转场'] })
-  notes.update({ id, revision, patch: { favorite: true } })
+  notes.update({ id, revision, patch: { coverMs: 140000 } })
   const playlist = notes.changePlaylist({ action: 'create', name: '转场', ids: [id] })
   notes.changePlaylist({ action: 'delete', playlist })
   closeDatabase()
   initDatabaseAtPath(filename)
   assert.deepEqual(notes.playlists(), [])
   const item = notes.get(id)!
-  assert.deepEqual([item.startMs, item.endMs, item.favorite, item.tags, item.revision], [135000, 147000, true, ['转场'], 2])
+  assert.deepEqual([item.startMs, item.endMs, item.coverMs, item.tags, item.revision], [135000, 147000, 140000, ['转场'], 2])
 })
 
 it('re-evaluates a saved range filter in its saved order and intersects temporary filters on every page', () => {

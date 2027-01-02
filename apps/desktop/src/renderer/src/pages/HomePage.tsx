@@ -41,7 +41,6 @@ import { useBuiltinPlaylists } from '../hooks/usePlaylistBrowsePage'
 import { useListSurfaceRefetch } from '../hooks/useListSurfaceRefetch'
 import styles from './HomePage.module.css'
 import { homeKeys } from '../query/queryKeys'
-import { HOME_GLOBAL_SEARCH_ID } from '../globalSearchShortcut'
 import type { HomeSnapshot, ScopedVideo } from '@shared/catalogTypes'
 
 const HOME_SEARCH_PAGE_SIZE = 120
@@ -146,7 +145,6 @@ async function loadHomeSnapshot(seed: string): Promise<HomeSnapshot> {
 export default function HomePage(): JSX.Element {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const searchRef = useRef<HTMLInputElement>(null)
   const urlSearch = searchParams.get(LIST_PARAM.q) ?? ''
   const [search, setSearch] = useState(urlSearch)
   const debouncedSearch = useDebounce(search, 300)
@@ -234,18 +232,11 @@ export default function HomePage(): JSX.Element {
             </div>
           }
           search={{
-            id: HOME_GLOBAL_SEARCH_ID,
-            inputRef: searchRef,
             value: search,
             placeholder: '搜索番号、标题或演员（含别名）…',
             ariaLabel: '跨媒体库搜索',
             onChange: setSearch,
-            busy: searchLoading,
-            endAdornment: (
-              <span className={styles.shortcut} aria-hidden>
-                {navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}
-              </span>
-            )
+            busy: searchLoading
           }}
           filter={hasSearch && (
             <Button size="sm" variant="ghost" disabled={normalizedSearch !== urlSearch.trim()} onClick={openLibraryFilter}>

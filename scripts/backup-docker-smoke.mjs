@@ -184,10 +184,10 @@ try {
   assert.equal(range.id, expected.range)
   assert.equal(range.resourceId, expected.disc)
   assert.equal(range.status, 'available')
-  assert.deepEqual([range.startMs, range.endMs, range.tags, range.favorite], [1105, 4950, ['站台'], false])
+  assert.deepEqual([range.startMs, range.endMs, range.tags], [1105, 4950, ['站台']])
   identity.writerEpoch = (await post('handshake.get', {}, null)).writerEpoch
   const { id, revision, generation } = range
-  await post('notes.bulk', { action: 'favorite', favorite: true, notes: [{ id, revision, generation }] }, secret, true)
+  await post('notes.bulk', { action: 'addTags', tags: ['夜景'], notes: [{ id, revision, generation }] }, secret, true)
   const returnId = randomUUID()
   await post('backup.control', { action: 'create', id: returnId }); const returning = await wait(returnId, 'completed')
   const removal = (await post('backup.control', { action: 'previewRemoval', id: returnId })).removal
@@ -205,7 +205,7 @@ try {
     encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 45000
   })
   assert.equal(roundtrip.status, 0, roundtrip.stderr || roundtrip.error?.message)
-  console.log('PASS: desktop film note, tagged range and deletion survived both restores, including the favorite set on the server.')
+  console.log('PASS: desktop film note, tagged range and deletion survived both restores, including the tag added on the server.')
   // The server reserves 30 seconds after a download for chunk/resume requests.
   await delay(31_000)
   await post('backup.control', { action: 'removeRecord', id: returnId, deleteFiles: false })

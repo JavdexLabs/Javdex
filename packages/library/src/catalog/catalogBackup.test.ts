@@ -821,7 +821,7 @@ test('restore previews only clips affected by an omitted studio root and preserv
   assert.equal(restored.get(clip.id)?.partNumber, 2)
 })
 
-test('film notes, favorite disc ranges round trip through server and desktop backups', async () => {
+test('film notes and tagged disc ranges round trip through server and desktop backups', async () => {
   const source = fixture()
   const server = fixture('remote')
   const desktop = fixture()
@@ -832,7 +832,7 @@ test('film notes, favorite disc ranges round trip through server and desktop bac
   const service = openNotes(source)
   const film = service.create({ videoId, body: '**影片**' })
   const range = service.create({ videoId, resourceId: fileId, startMs: 1030, endMs: 4760, coverMs: 2200, tags: ['取景'] })
-  const favorite = service.update({ id: range.id, revision: range.revision, patch: { favorite: true } })
+  const edited = service.update({ id: range.id, revision: range.revision, patch: { body: '光线' } })
   const removed = service.create({ videoId, title: '备忘' })
   service.purge(removed)
   closeDatabase()
@@ -846,7 +846,7 @@ test('film notes, favorite disc ranges round trip through server and desktop bac
     await wait(to, id, 'completed')
     const restored = openNotes(to)
     assert.deepEqual(restored.get(film.id), film)
-    assert.deepEqual(restored.list({ favorite: true }).items, [favorite])
+    assert.deepEqual(restored.list({ tags: ['取景'] }).items, [edited])
     assert.equal(restored.get(removed.id), null)
     closeDatabase()
   }
@@ -1066,7 +1066,6 @@ if (process.env.JAVDEX_NOTE_BULK === '1') test('10,000 screenshots plus long tim
   }))
   const reflections = refs.map((_, i) => service.create({ videoId, title: '画面 ' + i, body: i === 0 ? body : '' }))
   const manual = service.changePlaylist({ action: 'create', name: '逆向', ids: refs.map(n => n.id).reverse() })
-  const smart = service.changePlaylist({ action: 'create', name: '精选', rule: { favorite: true, sort: 'position' } })
   const samples = await Promise.all(refs.map((_, i) => sharp({ create: {
     width: 32, height: 18, channels: 3, background: { r: i, g: 64, b: 255 - i }
   } }).jpeg({ quality: 94 }).toBuffer()))
@@ -1086,7 +1085,8 @@ if (process.env.JAVDEX_NOTE_BULK === '1') test('10,000 screenshots plus long tim
   const screenshots = first.screenshots!.map(({ id }, i) => ({ id, caption: '第 ' + i + ' 帧', fromNoteId: first.id })).reverse()
   const edited = service.update({ id: first.id, revision: first.revision, patch: { screenshots } })
   const batch = refs.map(({ id, revision, generation }) => ({ id, revision, generation }))
-  assert.equal(service.bulk({ action: 'favorite', favorite: true, notes: batch }).changed, 100)
+  assert.equal(service.bulk({ action: 'addTags', tags: ['精选'], notes: batch }).changed, 100)
+  const smart = service.changePlaylist({ action: 'create', name: '精选', rule: { tags: ['精选'], sort: 'position' } })
   closeDatabase()
   const start = performance.now()
   const { file, job } = await exported(source)

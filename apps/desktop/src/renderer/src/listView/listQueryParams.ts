@@ -30,8 +30,6 @@ export const LIST_PARAM = {
   searchCategory: 'category',
   noteOffset: 'noteOffset',
   noteKind: 'kind',
-  noteSection: 'section',
-  noteFavorite: 'favorite',
   noteLibraries: 'libraries',
   noteView: 'view',
   noteSize: 'size',

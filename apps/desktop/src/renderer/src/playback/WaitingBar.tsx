@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react'
-import { Film, ListVideo, Maximize, Play, RotateCcw, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react'
+import { Film, ListVideo, Play, RotateCcw, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { FilmQueueRow, FilmQueueState } from '@shared/desktop/filmQueue'
 import { api, assetUrl } from '../api'
@@ -119,7 +119,6 @@ export function WaitingBar({ queue, open, toggle }: {
     <div className={styles.middle}>
       <button className={styles.video} data-waiting-cover="" aria-label="展开播放" disabled={disabled} onClick={() => start('expanded')}>
         {cover && cover !== broken ? <GridImage src={cover} alt="" onError={() => setBroken(cover)} /> : <Film size={22} />}
-        <Maximize className={styles.expandHint} aria-hidden />
       </button>
     </div>
     <div className={styles.controls + ' ' + styles.dockControls}>

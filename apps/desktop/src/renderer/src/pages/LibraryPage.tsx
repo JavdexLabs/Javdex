@@ -636,17 +636,6 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
       return
     }
     setDeleting(true)
-    if (affectedNoteCount && noteAction === 'export') {
-      try {
-        const ids = targets.filter(video => removalImpacts.get(video.id)?.noteCount).map(video => video.id)
-        const exported = await api.notes.exportAffected(session.catalogId ?? '', ids)
-        if (exported !== affectedNoteCount) throw new Error('笔记数量有变化，请关闭对话框并重新预览')
-      } catch (error) {
-        setDeleting(false)
-        toast.show((error as Error).message, 'error')
-        return
-      }
-    }
     let deleted = 0
     let failed = 0
     for (const video of targets) {
@@ -659,7 +648,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
             typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
               ? crypto.randomUUID()
               : `delete-${video.id}-${Date.now()}`,
-          ...(impact.noteCount && noteAction !== 'keep' ? { noteAction: 'purge' as const } : {}),
+          ...(impact.noteCount && noteAction === 'purge' ? { noteAction } : {}),
           expectedRevision: impact.revision
         })
         deleted += 1

@@ -28,7 +28,7 @@ function MotionFrame({ frame, anchor }: Preview) {
 }
 
 // Subscribe only for the current target. Hundreds of markers share one preview slot.
-export function useNoteMotion(catalogId: string, note?: VideoNoteVersion, anchor?: HTMLElement) {
+export function useNoteMotion(catalogId: string, note?: VideoNoteVersion) {
   const { privacyMode } = useTheme()
   const enabled = !!note && !privacyMode.privacyModeEnabled
   const toast = useToast()
@@ -82,10 +82,7 @@ export function useNoteMotion(catalogId: string, note?: VideoNoteVersion, anchor
     else timer = setTimeout(() => void advance(), 400)
   }, [catalogId, enabled, id, revision, generation, toast])
 
-  useEffect(() => {
-    if (anchor) begin(anchor, false)
-    return () => cancel.current?.()
-  }, [anchor, begin])
+  useEffect(() => () => cancel.current?.(), [begin])
 
   const hover = {
     onPointerEnter(event: PointerEvent<HTMLElement>) {

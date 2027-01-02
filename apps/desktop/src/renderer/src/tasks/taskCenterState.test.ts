@@ -9,6 +9,9 @@ test('task categories preserve pending deep links and normalize unknown category
   assert.equal(taskCenterPath(), '/tasks')
   assert.equal(taskCenterPath('subtitles', 'attention'), '/tasks?tab=subtitles&status=attention')
   assert.equal(parseTaskTab('?tab=subtitles&status=attention'), 'subtitles')
+  assert.equal(taskCenterPath('notes'), '/tasks?tab=notes')
+  assert.equal(taskCenterPath('notes', 'drafts'), '/tasks?tab=notes&status=drafts')
+  assert.equal(parseTaskTab('?tab=notes&status=review'), 'notes')
   assert.equal(parseTaskTab('?tab=unknown'), 'overview')
 })
 

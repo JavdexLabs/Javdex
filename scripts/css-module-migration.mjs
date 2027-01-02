@@ -2318,6 +2318,7 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       const before = await nextFilm.locator('svg').evaluate(el => [el.outerHTML, getComputedStyle(el).color])
       await nextFilm.click()
       await page.waitForFunction(() => window.fixtureQueueActions.length === 1)
+      await page.getByText('TEST-1 已加入播放队列', { exact: true }).waitFor()
       await nextFilm.evaluate(async button => {
         await Promise.all(button.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {})))
       })
@@ -2326,6 +2327,7 @@ for (const width of [1440, 1000, 640, 480]) for (const theme of ['graphite', 'li
       assert.deepEqual(await nextFilm.locator('svg').evaluate(el => [el.outerHTML, getComputedStyle(el).color]), before)
       await nextFilm.click()
       await page.waitForFunction(() => window.fixtureQueueActions.length === 2)
+      assert.equal(await page.getByText('TEST-1 已加入播放队列', { exact: true }).count(), 1)
       assert.deepEqual(await page.evaluate(() => window.fixtureQueueActions), ['schedule', 'schedule'])
       assert.equal(await first.getByRole('button', { name: '编辑 TEST-1 元数据', exact: true }).count(), 0)
       await page.keyboard.press('Tab')

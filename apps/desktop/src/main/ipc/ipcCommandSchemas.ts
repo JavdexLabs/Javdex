@@ -2,7 +2,7 @@ import { timeReferenceSchema } from '@shared/noteTimeReference'
 import { clipQueueEntrySchema } from '@shared/clipPlaylists'
 import { filmQueueCommandSchema, filmQueuePageSchema, filmQueueSaveSchema, filmRangeSchema, filmSourceSchema } from '../player/filmQueueSchemas'
 import { DIRECT_ID_BATCH_MAX } from '@shared/protocol/limits'
-import { videoNoteVersionSchema } from '@shared/videoNotes'
+import { noteRemovalPlanSchema, videoNoteVersionSchema } from '@shared/videoNotes'
 import { noteIpcSchemas } from './videoNoteHandlers'
 import { playbackPlanSchema } from '@shared/playbackVersions'
 import { APPEARANCE_MODES, CLASSIC_THEMES, GLASS_TONES } from '@shared/desktop/appearance'
@@ -494,7 +494,7 @@ export const videoIpcSchemas = {
     id,
     id,
     z.literal('retain-video').optional(),
-    z.strictObject({ token: z.string().length(64), action: z.enum(['keep', 'purge', 'export']) }).optional()
+    noteRemovalPlanSchema.optional()
   ]),
   [IPC.VIDEO_REMOVE_FROM_LIBRARY_PREVIEW]: z.tuple([id, id]),
   [IPC.VIDEO_REMOVE_FROM_LIBRARY]: z.tuple([
@@ -517,7 +517,7 @@ export const videoIpcSchemas = {
   [IPC.VIDEO_DELETE_GLOBAL]: z.tuple([
     z.object({
       ...lifecycleCommit,
-      noteAction: z.enum(['keep', 'purge', 'export']).optional(),
+      noteAction: noteRemovalPlanSchema.shape.action.optional(),
       videoId: id
     }).strict()
   ]),
@@ -1121,9 +1121,11 @@ export const appIpcSchemas = {
     }).refine(command => (!command.markerSessionId || command.mode === 'jump') &&
       (command.mode === 'queue' || command.notes.length === 1))
   ])]),
-  [IPC.PLAYBACK_NOTE_CAPTURE]: z.tuple([z.strictObject({
-    catalogId: z.string().min(1), sessionId: playbackSessionIdSchema, draftId: z.uuid()
-  })]),
+  [IPC.PLAYBACK_NOTE_CAPTURE]: z.tuple([z.union([
+    z.strictObject({ catalogId: z.string().min(1), sessionId: playbackSessionIdSchema, draftId: z.uuid() }),
+    z.strictObject({ catalogId: z.string().min(1), draftId: z.uuid(), videoId: z.int().positive(),
+      resourceId: z.int().positive(), key: z.string().regex(/^[0-9a-f]{32}$/), timeMs: z.int().nonnegative() })
+  ])]),
   [IPC.PLAYBACK_NOTE_QUEUE]: z.tuple([playbackSessionIdSchema]),
   [IPC.PLAYBACK_SEEK_PREVIEW]: z.tuple([playbackSessionIdSchema, z.number().finite().nonnegative().max(1e8).nullable(), z.boolean()]),
   [IPC.PLAYBACK_VIEWPORT]: z.tuple([playbackViewportSchema]),

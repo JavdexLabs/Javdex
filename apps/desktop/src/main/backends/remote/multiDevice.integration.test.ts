@@ -1,8 +1,6 @@
 import { screenshotOrigin } from '@shared/videoNotes'
 import sharp from 'sharp'
 import { ensureVideoMembership } from '@library/db/libraryMembershipRepo'
-import { exportNoteSelection, noteImportSession } from '../../ipc/videoNoteFiles'
-import { writeNoteArchive } from '../../ipc/videoNoteArchive'
 import { insertTestVideoWithFile } from '@library/db/testVideoFixtures'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -129,11 +127,11 @@ test('three real HTTP clients edit with conflict detection; revoking one preserv
       const before = readVideoAggregateVersion(videoId)!
       const note = await clients[0].notes.create({ videoId, body: '初稿' }, { operationId: randomUUID(), expectedVersions: {} })
       const stale = () => ({ operationId: randomUUID(), expectedVersions: { N: { generation: note.generation, revision: note.revision } } })
-      const edit = { id: note.id, patch: { favorite: true, body: '甲' } }
+      const edit = { id: note.id, patch: { body: '甲' } }
       await clients[0].notes.update(edit, stale())
       await assert.rejects(clients[1].notes.update({ id: note.id, patch: { body: '乙' } }, stale()), { code: 'VERSION_CONFLICT' })
       const latest = await clients[1].notes.get({ id: note.id })
-      assert.deepEqual([latest?.body, latest?.favorite, latest?.revision], ['甲', true, 2])
+      assert.deepEqual([latest?.body, latest?.revision], ['甲', 2])
       assert.equal(await clients[1].videos.edit({ videoId, fields: { title: '编辑影片' } },
         { operationId: randomUUID(), expectedVersions: { V: before } }), true)
     })
@@ -166,34 +164,22 @@ test('three real HTTP clients edit with conflict detection; revoking one preserv
       assert.deepEqual(await clients[1].notes.shift(request, ctx), { changed: 1, skipped: 0 })
       assert.equal((await clients[0].notes.get({ id: saved.id }))?.startMs, 32000)
     })
-    await t.test('transfers notes with an up-to-date preview and never overwrites another device', async () => {
-      const ctx = () => ({ operationId: randomUUID(), expectedVersions: {} })
-      const film = insertTestVideoWithFile(getDb(), { code: 'TRANSFER-001', filePath: path.join(root, 'transfer.mp4') })
-      const saved = await clients[0].notes.create({ videoId: film.videoId, title: '共享' }, ctx())
-      const file = await clients[1].notes.exportNotes({ notes: [saved] })
-      const preview = await clients[1].notes.previewImport({ file })
-      assert.equal(preview.counts.duplicate, 1)
-      await clients[0].notes.update({ id: saved.id, patch: { title: '更新' } },
-        { ...ctx(), expectedVersions: { N: { generation: saved.generation, revision: saved.revision } } })
-      await assert.rejects(clients[1].notes.importNotes({ file, token: preview.token, conflict: 'copy' }, ctx()), { code: 'VERSION_CONFLICT' })
-      const latest = await clients[1].notes.previewImport({ file })
-      await clients[1].notes.importNotes({ file, token: latest.token, conflict: 'copy' }, ctx())
-      assert.equal((await clients[0].notes.list({ videoId: film.videoId })).total, 2)
-    })
-    await t.test('rejects a stale batch as a whole before a refreshed favorite and trash operation', async () => {
+    await t.test('rejects a stale batch as a whole before tagging and deleting the refreshed clips', async () => {
       const ctx = () => ({ operationId: randomUUID(), expectedVersions: {} })
       const film = insertTestVideoWithFile(getDb(), { code: 'BULK-001', filePath: path.join(root, 'bulk.mp4') })
-      const create = (body: string) => clients[0].notes.create({ videoId: film.videoId, body }, ctx())
+      const create = (body: string) => clients[0].notes.create({
+        videoId: film.videoId, resourceId: film.fileId, startMs: 0, endMs: 1000, body
+      }, ctx())
       const first = await create('第一个')
       const second = await create('第二个')
       const edited = await clients[0].notes.update({ id: second.id, patch: { body: '已修改' } },
         { ...ctx(), expectedVersions: { N: { generation: second.generation, revision: second.revision } } })
-      const favorite = { action: 'favorite' as const, favorite: true }
-      await assert.rejects(clients[1].notes.bulk({ notes: [first, second], ...favorite }, ctx()), { code: 'VERSION_CONFLICT' })
-      assert.equal((await clients[0].notes.get({ id: first.id }))?.favorite, false)
-      await clients[1].notes.bulk({ notes: [first, edited], ...favorite }, ctx())
+      const tag = { action: 'addTags' as const, tags: ['光线'] }
+      await assert.rejects(clients[1].notes.bulk({ notes: [first, second], ...tag }, ctx()), { code: 'VERSION_CONFLICT' })
+      assert.deepEqual((await clients[0].notes.get({ id: first.id }))?.tags, [])
+      await clients[1].notes.bulk({ notes: [first, edited], ...tag }, ctx())
       const list = await clients[0].notes.list({ videoId: film.videoId })
-      assert.deepEqual(list.items.map(note => note.favorite), [true, true])
+      assert.deepEqual(list.items.map(note => note.tags), [['光线'], ['光线']])
       await clients[0].notes.bulk({ notes: list.items.map(({ id, generation, revision }) => ({ id, generation, revision })), action: 'purge' }, ctx())
       assert.equal((await clients[1].notes.list({ videoId: film.videoId })).total, 0)
     })
@@ -228,22 +214,6 @@ test('three real HTTP clients edit with conflict detection; revoking one preserv
       assert.equal((await clients[0].notes.list({ videoId })).total, 2)
       assert.equal((await clients[0].notes.list({ section: 'detached' })).items.some(n =>
         n.code === 'REMOVE-001' && n.status === 'detached' && n.partNumber === 2), false)
-    })
-    await t.test('imports a ZIP with a manifest larger than one HTTP request and re-previews it as duplicates', async () => {
-      const film = insertTestVideoWithFile(getDb(), { code: 'BIG-001', filePath: path.join(root, 'big.mp4') })
-      const saved = await clients[0].notes.create({ videoId: film.videoId, title: '模板' },
-        { operationId: randomUUID(), expectedVersions: {} })
-      const file = await clients[0].notes.exportNotes({ notes: [saved] })
-      const source = path.join(root, 'large.zip')
-      const template = file.notes[0]
-      file.notes = Array.from({ length: 210 }, () => ({ ...template, body: '同步'.repeat(1200), id: randomUUID() }))
-      await writeNoteArchive(source, file, clients[0], [])
-      const session = noteImportSession(clients[0], { open: async () => source, save: async () => null })
-      const plan = (await session.preview(identity.catalogId))!
-      assert.equal(plan.counts.added, 210)
-      assert.equal((await session.commit(identity.catalogId, plan.token, 'skip')).changed, 210)
-      assert.equal((await session.preview(identity.catalogId))?.counts.duplicate, 210)
-      assert.equal((await clients[1].notes.list({ videoId: film.videoId, limit: 1 })).total, 211)
     })
     await t.test('card counts and filters use two shared notes plus only the chosen library’s clips', async () => {
       const db = getDb()
@@ -316,31 +286,6 @@ test('three real HTTP clients edit with conflict detection; revoking one preserv
     assert.deepEqual(await clients[1].videos.translationTargets({ libraryId, videoIds: [videoId], includeText: true }), [
       { ...target, title: '译文一', summary: null }
     ])
-    if (process.env.JAVDEX_NOTE_BULK === '1') await t.test('copies all 10,000 conflicting members through the remote ZIP importer', async () => {
-      const db = getDb()
-      const film = insertTestVideoWithFile(db, { code: 'ZIP-BULK', filePath: path.join(root, 'many.mp4') })
-      const insert = db.prepare(`INSERT INTO video_notes (id,video_id,resource_id,start_ms,end_ms,title,body,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,'',?,?)`)
-      const ids = Array.from({ length: 10000 }, () => randomUUID())
-      const now = new Date().toISOString()
-      db.transaction(() => {
-        for (const [i, id] of ids.entries()) insert.run(id, film.videoId, film.fileId, i, i + 3000, '原版 ' + i, now, now)
-      })()
-      const list = await clients[0].notes.changePlaylist({ action: 'create', name: '镜头全集', ids },
-        { operationId: randomUUID(), expectedVersions: {} })
-      const dialogs = { save: async () => path.join(root, 'large.zip'), open: async () => path.join(root, 'large.zip') }
-      assert.equal(await exportNoteSelection(clients[0], dialogs, { playlists: [list] }, 'zip'), 10000)
-      db.prepare("UPDATE video_notes SET title = '修改', revision = revision + 1 WHERE video_id = ?").run(film.videoId)
-      const session = noteImportSession(clients[1], dialogs)
-      const preview = await session.preview(identity.catalogId)
-      assert.equal(preview?.counts.conflict, 10000)
-      const result = await session.commit(identity.catalogId, preview!.token, 'copy')
-      assert.deepEqual(result, { changed: 10000, skipped: 0, playlists: 1 })
-      const copy = (await clients[2].notes.playlists({})).find(item => item.name === '镜头全集' && item.id !== list.id)!
-      const queue = await clients[2].notes.queue({ playlistId: copy.id })
-      assert.deepEqual(queue.map(n => n.title), ids.map((_, i) => '原版 ' + i))
-      assert.deepEqual((await clients[2].notes.queue({ playlistId: list.id })).map(n => n.id), ids)
-    })
     const devices = await clients[0].devices!.list()
     assert.equal(devices.length, 3)
     assert.equal(devices.filter(device => device.current).length, 1)

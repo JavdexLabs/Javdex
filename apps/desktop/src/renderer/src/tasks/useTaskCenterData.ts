@@ -28,13 +28,21 @@ export function useTaskCenterData() {
     queryFn: () => api.metadataTranslation.list(),
     staleTime: 1500, refetchInterval: 2200, enabled: catalogReadsEnabled
   })
+  const notesEnabled = catalogReadsEnabled && !!session.catalogId
+  const noteIssues = useQuery({
+    queryKey: ['videoNotes', session.catalogId, session.generation, 'attention-count'],
+    queryFn: async () => (await api.notes.list({ section: 'attention', limit: 1 })).total,
+    enabled: notesEnabled, gcTime: 0, retry: false
+  })
   const pending = pendingInboxBadgeValue({ libraries: libraries.data, pendingVideoCount: video.data,
     actressConflictGroupCount: actress.data?.groupCount, isError: libraries.isError || video.isError || actress.isError })
   const subtitleAttention = (subtitles.data?.tasks ?? []).filter(subtitleNeedsAttention).length
   const translationAttention = translations.data?.attention ?? 0
-  const attention = subtitles.isError || (catalogReadsEnabled && translations.isError) ? 'error' : typeof pending !== 'number' ? pending
-    : !subtitles.data || (catalogReadsEnabled && !translations.data) ? 'loading' : pending + subtitleAttention + translationAttention
-  return { libraries, video, actress, subtitles, pending, attention, subtitleAttention, translations, translationAttention,
+  const failed = subtitles.isError || (catalogReadsEnabled && translations.isError) || (notesEnabled && noteIssues.isError)
+  const loading = !subtitles.data || (catalogReadsEnabled && !translations.data) || (notesEnabled && noteIssues.isPending)
+  const attention = failed ? 'error' : typeof pending !== 'number' ? pending : loading ? 'loading'
+    : pending + subtitleAttention + translationAttention + (noteIssues.data ?? 0)
+  return { libraries, video, actress, subtitles, pending, attention, subtitleAttention, translations, translationAttention, noteIssues,
     refresh: async () => { await Promise.allSettled([libraries.refetch(), video.refetch(), actress.refetch(), subtitles.refetch(),
       ...(catalogReadsEnabled ? [translations.refetch()] : [])]) } }
 }

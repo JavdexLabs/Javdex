@@ -17,10 +17,10 @@ export default function CollectRange({ catalogId, videoId, disc, startMs, endMs,
   const same = markers.data?.filter(note => note.startMs === startMs && note.endMs === endMs) ?? []
   if (canReuse && !choice && (same.length || markers.isLoading || markers.error)) {
     return <Modal title="检查相同时间段" onCancel={close} onConfirm={() => choose('new')}
-      confirmText="新建独立笔记" confirmDisabled={markers.isLoading}>
-      {markers.isLoading ? '正在检查同一段的笔记…' : markers.error ? markers.error.message :
+      confirmText="新建片段" confirmDisabled={markers.isLoading}>
+      {markers.isLoading ? '正在查找相同时间段的片段…' : markers.error ? markers.error.message :
         <div className={styles.lists}>
-          此段已有 {same.length} 条笔记，可以复用。新笔记将单独收录。
+          已有 {same.length} 个片段的起止时间相同。可复用已有片段，也可新建片段。
           {same.map(note => <Button key={note.id} onClick={() => choose(note)}>
             复用 {note.title || note.body.slice(0, 40) || noteTimes(note)}
           </Button>)}

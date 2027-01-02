@@ -1,6 +1,5 @@
 import { noteSourceQuerySchema } from '../noteTimeReference'
 import { clipPlaylistChangeSchema, clipPlaylistQuerySchema, clipQueueQuerySchema } from '../clipPlaylists'
-import { exportNotesSchema, importNotesSchema, previewNoteImportSchema } from '../videoNoteTransfer'
 import {
   noteRemovalPlanSchema, noteRemovalTargetSchema, noteShiftCommitSchema, noteShiftSchema,
   videoNoteBulkSchema, videoNoteInputSchema, videoNoteQuerySchema, videoNoteUpdateSchema
@@ -1130,9 +1129,6 @@ export const MANAGE_OPERATION_INPUTS = {
   'notes.tags': z.strictObject({ search: searchTextSchema.optional(), limit: z.int().min(1).max(100).optional(), offset: z.int().nonnegative().optional() }),
   'notes.previewShift': noteShiftSchema,
   'notes.shift': noteShiftCommitSchema,
-  'notes.exportNotes': exportNotesSchema,
-  'notes.previewImport': previewNoteImportSchema,
-  'notes.importNotes': importNotesSchema,
   'notes.playlists': clipPlaylistQuerySchema,
   'notes.changePlaylist': clipPlaylistChangeSchema,
   'notes.queue': clipQueueQuerySchema,

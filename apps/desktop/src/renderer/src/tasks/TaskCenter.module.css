@@ -29,6 +29,11 @@
   gap: 16px;
 }
 
+.noteFilters {
+  flex: none;
+  padding: var(--form-field-gap) var(--page-pad-x) var(--form-label-gap);
+}
+
 .overview {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sheet, var(--radius-md));

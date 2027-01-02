@@ -940,6 +940,24 @@ it('returns through an actress and a scoped film to the same filtered page of no
   assert.deepEqual(primaryNavigationTarget('/notes'), { pathname: '/notes', search: root.search })
 })
 
+it('keeps note issues in the task center through scoped film and actress details', () => {
+  const destinations: unknown[] = []
+  const navigate = ((to: unknown) => { destinations.push(to) }) as NavigateFunction
+  const root = { pathname: '/tasks', search: '?tab=notes&status=missing&q=night', hash: '', state: null, key: 'a' }
+  const video = { ...root, pathname: '/tasks/notes/video/7', search: root.search + '&lib=4' }
+  const actress = { ...video, pathname: '/tasks/notes/video/7/actress/11' }
+  assert.equal(primaryListRoot(actress.pathname), '/tasks')
+  assert.equal(getDetailPosterScope('/tasks/notes/video/0'), null)
+  navigateToVideoDetail(navigate, root, 7, { libraryId: 4 })
+  navigateToActressFromVideoDetail(navigate, video, 7, 11)
+  getDetailBackFallback(navigate, actress, getDetailPosterScope(actress.pathname))?.()
+  getDetailBackFallback(navigate, video, getDetailPosterScope(video.pathname))?.()
+  assert.deepEqual(destinations, [
+    { pathname: video.pathname, search: video.search.slice(1) }, { pathname: actress.pathname, search: video.search },
+    { pathname: video.pathname, search: video.search }, { pathname: '/tasks', search: root.search.slice(1) }
+  ])
+})
+
 it('remembers the notes category and page when leaving a global search via film detail', () => {
   rememberPrimaryListLocation('/search/video/21', '?q=moon&libraries=2&category=notes&noteOffset=100&lib=2')
   assert.deepEqual(Object.fromEntries(new URLSearchParams(primaryNavigationTarget('/search').search)),

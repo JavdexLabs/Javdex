@@ -28,10 +28,8 @@ export default function ClipControls({ clip, control }: {
         onClick={() => control({ kind: 'clip', action: 'next' })} />
     </>}
     {clip.ended && <Button size="sm" onClick={() => control({ kind: 'restart' })}>{clip.point ? '重新回看' : clip.mode === 'queue' ? '重新播放' : '重新播放此段'}</Button>}
-    <Button size="sm" variant={clip.ended ? 'primary' : 'default'}
-      onClick={() => control({ kind: 'clip', action: 'continue' })}>{clip.reference ? '继续正常播放' : '继续播放影片'}</Button>
+    <Button size="sm" onClick={() => control({ kind: 'clip', action: 'exit' })}>{clip.reference ? '退出回看' : '退出片段模式'}</Button>
     {clip.canReturn && <Button size="sm" onClick={() => control({ kind: 'clip', action: 'return' })}>返回原位置</Button>}
-    <Button size="sm" variant="ghost" onClick={() => control({ kind: 'clip', action: 'exit' })}>{clip.reference ? '退出回看' : '退出片段模式'}</Button>
     <SkippedClips failures={clip.failures} />
   </div>
 }

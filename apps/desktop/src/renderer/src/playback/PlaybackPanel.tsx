@@ -13,14 +13,14 @@ import { usePlaybackNotes } from './usePlaybackNotes'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   AudioLines, Camera, ChevronLeft, ExternalLink, FileVideo, Gauge, Globe, Layers, Maximize, Minimize,
-  PanelTop, Pause, Play, RotateCcw, RotateCw, SlidersHorizontal, Volume2, VolumeX, X
+  Bookmark, PanelTop, Pause, Play, RotateCcw, RotateCw, SlidersHorizontal, Volume2, VolumeX, X
 } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { RowActionMenu } from '../components/RowActionMenu'
 import { CurrentFrameCover } from '../components/VideoCoverPicker'
 import { useTheme } from '../components/ThemeProvider'
 import PlaybackDiscMenu from './PlaybackDiscMenu'
-import SeekPreview from './SeekPreview'
+import SeekPreview, { SeekPreviewProvider } from './SeekPreview'
 import { canPickCover, canPlayBuiltinResource, initialVrView, playbackDiscs, type PlaybackControl, type VrView } from '@shared/desktop/playback'
 import { discSeekOffset } from '@shared/playbackDiscs'
 import { api } from '../api'
@@ -28,13 +28,13 @@ import Button from '../components/Button'
 import IconButton from '../components/IconButton'
 import SelectControl from '../components/SelectControl'
 import { ControlSurfaceContext } from '../components/ControlSurfaceContext'
-import { playbackTime } from './playbackTime'
+import { clipTimes, playbackTime } from './playbackTime'
 import { useToast } from '../components/Toast'
 import { InteractionLayerOwner, useInteractionLayer } from '../interaction/useInteractionLayer'
 import { interactionLayers } from '../interaction/interactionLayers'
 import { useOverlayHistory } from '../interaction/OverlayHistoryContext'
 import type { OverlayTraversalResult } from '../interaction/overlayHistory'
-import { createPlaybackHistory, type PlaybackViewState } from './playbackHistory'
+import { createPlaybackHistory, type PlaybackSidePanel, type PlaybackViewState } from './playbackHistory'
 import { usePlaybackPointerGestures } from './usePlaybackPointerGestures'
 import { useVrView } from './useVrView'
 import { playbackTrackLabel } from './playbackTrackLabel'
@@ -80,9 +80,12 @@ export default function PlaybackPanel(): JSX.Element | null {
   const seekRange = useRef<HTMLInputElement>(null)
   const pendingSeekRef = useRef<{ sessionId: string; seconds: number } | null>(null)
   const [remaining, setRemaining] = useState(false)
-  const [options, setOptions] = useState(false)
+  const [panel, setPanel] = useState<PlaybackSidePanel>(null)
+  const options = panel === 'settings'
   const [optionTab, setOptionTab] = useState<'playback' | 'subtitle' | 'info'>('playback')
   const settingsId = useId()
+  const notesId = useId()
+  const selectionId = useId()
   const [chromeVisible, setChromeVisible] = useState(true)
   const [htmlControlsFocused, setControlsFocused] = useState(false)
   const controlsFocused = htmlControlsFocused
@@ -110,7 +113,8 @@ export default function PlaybackPanel(): JSX.Element | null {
   const root = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLButtonElement>(null)
   const settingsToggle = useRef<HTMLButtonElement>(null)
-  const previousOptions = useRef(options)
+  const notesToggle = useRef<HTMLButtonElement>(null)
+  const previousPanel = useRef(panel)
   const { cancel: cancelVideoClick, onMouseDown: videoMouseDown, click: videoClick } = usePlaybackPointerGestures(state)
   const header = useRef<HTMLElement>(null)
   const toolbar = useRef<HTMLDivElement>(null)
@@ -123,9 +127,9 @@ export default function PlaybackPanel(): JSX.Element | null {
   }
   const viewingHistory = useRef<ReturnType<typeof createPlaybackHistory>>()
   if (!viewingHistory.current) {
-    viewingHistory.current = createPlaybackHistory(history, (id, command) => send.current(id, command), (open) => {
-      setOptions(open)
-      if (open) setSourceRefresh((revision) => revision + 1)
+    viewingHistory.current = createPlaybackHistory(history, (id, command) => send.current(id, command), (value) => {
+      setPanel(value)
+      if (value === 'settings') setSourceRefresh((revision) => revision + 1)
     })
   }
   const presentationHistory = viewingHistory.current
@@ -133,8 +137,6 @@ export default function PlaybackPanel(): JSX.Element | null {
     const id = stateRef.current?.sessionId
     if (id) void api.playback.control(id, command).catch(error => toast.show((error as Error).message, 'error'))
   }, [toast])
-  const { enabled: vrEnabled, reset: resetVrView, handlers: vrHandlers, suppressClick: suppressVrClick } =
-    useVrView(state, options, cancelVideoClick, control)
   const changeVolume = useCallback((sessionId: string, value: number): void => {
     const pending = { sessionId, value }
     pendingVolume.current = pending; setVolumeDraft(value)
@@ -163,14 +165,25 @@ export default function PlaybackPanel(): JSX.Element | null {
       ? { pathname: settingsPath('storage', 'player'), hash: '#online-subtitles' }
       : { pathname: settingsPath('models', tab), hash: tab === 'usage' ? '#ai-subtitles' : '' })
   }
-  const notes = usePlaybackNotes(state, seekRange, sources?.sessionId === state?.sessionId
-    ? sources?.discs?.find(disc => disc.id === state?.target.resourceId)?.partNumber : undefined, sources?.sessionId === state?.sessionId ? sources?.resources : undefined, options || queueOpen)
+  const availableSources = sources?.sessionId === state?.sessionId ? sources : null
+  const notes = usePlaybackNotes(state, {
+    open: panel === 'notes', blocked: options || queueOpen, pendingSeek: seekDraft != null,
+    setOpen: open => presentationHistory.setPanel(open ? 'notes' : null)
+  }, availableSources?.discs?.find(disc => disc.id === state?.target.resourceId)?.partNumber, availableSources?.resources)
+  const sidePanelOpen = options || !!notes.panel
+  const panelOpen = sidePanelOpen || queueOpen
+  const { enabled: vrEnabled, reset: resetVrView, handlers: vrHandlers, suppressClick: suppressVrClick } =
+    useVrView(state, sidePanelOpen, cancelVideoClick, control)
+  const togglePanel = (value: NonNullable<PlaybackSidePanel>) => {
+    setQueueOpen(false)
+    presentationHistory.setPanel(panel === value ? null : value)
+  }
   const canStep = !!queue && queue.total > 1
   const canGoBack = canStep && (queue.repeat === 'all' || queue.index > 0)
   const canGoForward = canStep && (queue.repeat === 'all' || queue.index < queue.total - 1)
   const toggleQueue = useCallback(() => {
     cancelVideoClick()
-    presentationHistory.setOptions(false)
+    presentationHistory.setPanel(null)
     setQueueOpen(open => !open)
     revealChrome()
   }, [cancelVideoClick, presentationHistory, revealChrome])
@@ -199,8 +212,8 @@ export default function PlaybackPanel(): JSX.Element | null {
     onDismiss: () => {
       if (queueOpen) setQueueOpen(false)
       else if (stateRef.current?.phase === 'error') transport({ kind: 'stop' })
-      else if (options) presentationHistory.setOptions(false)
-      else if (notes.dismiss()) return
+      else if (!options && notes.dismiss()) return
+      else if (sidePanelOpen) presentationHistory.setPanel(null)
       else transport({ kind: 'presentation', value: stateRef.current?.presentation === 'fullscreen' ? 'expanded' : 'docked' })
     }
   })
@@ -230,8 +243,9 @@ export default function PlaybackPanel(): JSX.Element | null {
         || volumeKey && target.matches('input[type="range"][aria-label="播放进度"]'))
       if (typeof Element !== 'undefined' && target instanceof Element) {
         const allowsSeek = seek && target.closest('[data-playback-seek-shortcuts]')
-        const noteSwitch = noteShortcut && target.matches('[data-note-actions] input[role="switch"]')
-        if (!focusedPlayerSlider && !allowsSeek && !noteSwitch && target.closest('input,select,textarea,[contenteditable]:not([contenteditable="false"]),[role="combobox"],[role="listbox"],[role="slider"],[aria-haspopup="listbox"]')) return
+        const noteControl = noteShortcut && (target.matches('[data-note-actions] input[role="switch"]')
+          || (target === seekRange.current || target.id === selectionId) && (letter === 'i' || letter === 'o'))
+        if (!focusedPlayerSlider && !allowsSeek && !noteControl && target.closest('input,select,textarea,[contenteditable]:not([contenteditable="false"]),[role="combobox"],[role="listbox"],[role="slider"],[aria-haspopup="listbox"]')) return
         if (key === ' ' && target.closest('button,[role="button"],a[href],summary')) return
       }
       if (queueShortcut) {
@@ -272,7 +286,7 @@ export default function PlaybackPanel(): JSX.Element | null {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [cancelVideoClick, changeVolume, control, layer, revealChrome, vrEnabled, resetVrView, notes, queue,
-    canGoBack, canGoForward, stepFilm, toggleQueue, clipQueue])
+    canGoBack, canGoForward, stepFilm, toggleQueue, clipQueue, selectionId])
   const locatePointer = useCallback((y: number): void => {
     const bounds = root.current?.getBoundingClientRect()
     const top = bounds?.top ?? 0, height = bounds?.height ?? window.innerHeight
@@ -374,7 +388,7 @@ export default function PlaybackPanel(): JSX.Element | null {
   }, [])
   useEffect(() => {
     if (!rendererFullscreen) { setChromeVisible(true); return }
-    if (options || queueOpen || adjusting || controlsFocused) return
+    if (panelOpen || adjusting || controlsFocused) return
     const hide = (): void => {
       // Portaled quick menus keep their anchor visible even while focus remains
       // on the mouse-clicked trigger. Retry after the child layer is dismissed.
@@ -383,7 +397,7 @@ export default function PlaybackPanel(): JSX.Element | null {
     }
     let timer = window.setTimeout(hide, 3000)
     return () => window.clearTimeout(timer)
-  }, [rendererFullscreen, options, queueOpen, adjusting, controlsFocused, chromeActivity, layer])
+  }, [rendererFullscreen, panelOpen, adjusting, controlsFocused, chromeActivity, layer])
   const previousPresentation = useRef(presentation)
   useLayoutEffect(() => {
     const previous = previousPresentation.current
@@ -391,13 +405,14 @@ export default function PlaybackPanel(): JSX.Element | null {
     if (previous === 'fullscreen' && presentation === 'expanded' && layer.isTop()) video.current?.focus()
   }, [presentation, layer])
   useLayoutEffect(() => {
-    const wasOpen = previousOptions.current
-    previousOptions.current = options
-    if (wasOpen && !options && state?.presentation !== 'docked' && state?.phase !== 'error'
-      && (!document.activeElement || document.activeElement === document.body || document.activeElement === settingsToggle.current)) {
+    const previous = previousPanel.current
+    previousPanel.current = panel
+    const toggle = previous === 'settings' ? settingsToggle : notesToggle
+    if (previous && !panel && state?.presentation !== 'docked' && state?.phase !== 'error'
+      && (!document.activeElement || document.activeElement === document.body || document.activeElement === toggle.current)) {
       video.current?.focus({ preventScroll: true })
     }
-  }, [options, state?.presentation, state?.phase])
+  }, [panel, state?.presentation, state?.phase])
   useLayoutEffect(() => {
     if (!sessionId || !presentation || presentationRevision == null) return
     let last = ''
@@ -445,8 +460,8 @@ export default function PlaybackPanel(): JSX.Element | null {
   const docked = state.presentation === 'docked'
   const vrView = state.vrView ?? initialVrView('flat')
   const fullscreen = state.presentation === 'fullscreen'
-  const headerShown = !rendererFullscreen || chromeVisible || hoveredChrome === 'header' || options || queueOpen
-  const chromeShown = !!notes.handles || !!state.clip?.ended || state.resumePosition != null || Boolean(state.discNotice) || !rendererFullscreen || chromeVisible || hoveredChrome === 'controls' || options || queueOpen || adjusting || controlsFocused || childLayerActive
+  const headerShown = !rendererFullscreen || chromeVisible || hoveredChrome === 'header' || panelOpen
+  const chromeShown = !!notes.pendingStart || !!notes.handles || !!state.clip?.ended || state.resumePosition != null || Boolean(state.discNotice) || !rendererFullscreen || chromeVisible || hoveredChrome === 'controls' || panelOpen || adjusting || controlsFocused || childLayerActive
   const disabled = state.phase === 'opening' || state.phase === 'error'
   const waitingResume = state.resumePosition != null
   const seekDisabled = disabled || waitingResume || !state.seekable
@@ -464,7 +479,6 @@ export default function PlaybackPanel(): JSX.Element | null {
     })
   }
   const sourceLabel = { local: '本机文件', remote: '远程原文件', strm: 'STRM 视频流', direct: '视频直链' }[state.source]
-  const availableSources = sources?.sessionId === state.sessionId ? sources : null
   const currentSource = availableSources?.items.find(item => item.id === state.target.resourceId)
   const canSwitchSource = availableSources?.items.some(item => item.id !== state.target.resourceId) ?? false
   const audioTracks = state.tracks.filter(track => track.type === 'audio')
@@ -487,7 +501,7 @@ export default function PlaybackPanel(): JSX.Element | null {
   const clip = state.clip
   const dockClip = docked && !clip?.point ? clip : undefined
   const replay = state.phase === 'ended' || !!dockClip?.ended
-  const displayedRange = dockClip ? null : notes.selection ?? clip
+  const displayedRange = dockClip || notes.pendingStart ? null : notes.selection ?? clip
   const clampSeek = (value: number) => clip ? Math.max(clip.point ? 0 : clip.startMs / 1000, Math.min(value, clip.endMs / 1000)) : value
   const position = clampSeek(seekDraft ?? state.position ?? 0)
   const start = dockClip ? dockClip.startMs / 1000 : 0
@@ -530,7 +544,7 @@ export default function PlaybackPanel(): JSX.Element | null {
   const controlSurface = docked ? undefined : 'playback'
   return <InteractionLayerOwner.Provider value={layer.owner}><ControlSurfaceContext.Provider value={controlSurface}>
     <div ref={root} className={styles.root} data-presentation={state.presentation} data-playback-session={state.sessionId} data-control-surface={controlSurface}
-      data-notes-open={notes.panelOpen || undefined} data-controls-visible={chromeShown} data-header-visible={headerShown} data-renderer-fullscreen={rendererFullscreen || undefined}
+      data-controls-visible={chromeShown} data-header-visible={headerShown} data-renderer-fullscreen={rendererFullscreen || undefined}
       role={docked ? 'region' : 'dialog'} aria-modal={docked ? undefined : true} aria-label="内置播放器" tabIndex={-1}
       onPointerMove={rendererFullscreen ? event => locatePointer(event.clientY) : undefined}
       onPointerLeave={rendererFullscreen ? () => locatePointer(-1) : undefined}
@@ -545,6 +559,9 @@ export default function PlaybackPanel(): JSX.Element | null {
       onBlurCapture={event => {
         if (!event.currentTarget.contains(event.relatedTarget) && !(event.relatedTarget as HTMLElement | null)?.closest?.('[data-playback-overlay-surface]')) setControlsFocused(false)
       }}>
+      <SeekPreviewProvider sessionId={state.sessionId} resourceId={state.target.resourceId}
+        suspended={state.source !== 'local' && (state.seeking || state.phase === 'buffering')}
+        images={docked || hideCover || vrView.mode !== 'flat' ? null : state.source === 'local' ? 'local' : state.networkSeekPreview ? 'network' : null}>
       {!docked && <header ref={header} className={styles.header} hidden={!headerShown && !rendererFullscreen}
         data-chrome-visible={headerShown} aria-hidden={rendererFullscreen && !headerShown || undefined} data-playback-overlay-surface={rendererFullscreen || undefined}>
         <IconButton className={styles.back} size="control" icon={<ChevronLeft size={18} />} label="返回"
@@ -552,7 +569,7 @@ export default function PlaybackPanel(): JSX.Element | null {
         <div className={styles.heading}><span className={styles.title} title={playbackTitle}>{playbackTitle}</span><span className={styles.caption}>{sourceLabel}</span></div>
       </header>}
       {progress}
-      {notes.notice || notes.summary}
+      {notes.notice}
       <div className={styles.middle}>
         {state.phase === 'error' ? <div className={styles.failure}>
           <p className={styles.failureMessage} role="alert">{state.error}</p>
@@ -573,12 +590,17 @@ export default function PlaybackPanel(): JSX.Element | null {
           <p className={styles.note}>重试会重新检查同一资源，不自动切换资源或播放器。</p></>}
         </div> : <button ref={video} data-queue-video={!docked || undefined} className={styles.video} tabIndex={0} data-vr-pan={vrEnabled || undefined} {...vrHandlers}
           aria-label={docked ? '恢复展开播放器' : options ? '视频画面，关闭播放设置'
+            : notes.panel ? '视频画面，关闭书签面板'
             : vrEnabled ? '视频画面，拖动调整视角，按 R 回正，单击播放或暂停，双击全屏' : '视频画面，单击播放或暂停，双击全屏'}
-          onMouseDown={event => { if (options || queueOpen && !docked) cancelVideoClick(); else videoMouseDown(event) }}
+          onMouseDown={event => { if (panelOpen && !docked) cancelVideoClick(); else videoMouseDown(event) }}
           onClick={event => {
             if (event?.detail && suppressVrClick()) return
             if (queueOpen && !docked) { cancelVideoClick(); setQueueOpen(false); return }
-            if (options) { cancelVideoClick(); presentationHistory.setOptions(false); return }
+            if (sidePanelOpen) {
+              cancelVideoClick()
+              if (!notes.locked) presentationHistory.setPanel(null)
+              return
+            }
             const activate = (): void => {
               const current = stateRef.current
               if (!current || current.sessionId !== state.sessionId || current.presentation !== state.presentation || current.phase === 'error') return
@@ -594,12 +616,12 @@ export default function PlaybackPanel(): JSX.Element | null {
           {sharedTextureSurface && <video ref={videoElement} key={sharedTextureSurface} className={styles.sharedTexture} data-playback-surface={sharedTextureSurface}
               muted playsInline disablePictureInPicture disableRemotePlayback tabIndex={-1} aria-hidden="true" />}
           {clipQueueId && <canvas key={clipQueueId} ref={clipFrame} className={styles.sharedTexture} hidden aria-hidden="true" />}
-          {docked && <Maximize className={styles.expandHint} aria-hidden />}
         </button>}
         {queue && (state.phase === 'ended' || state.phase === 'error' || queue.blocked || !!queue.failures.length) &&
           <FilmFeedback state={queue} docked={docked} fullscreen={rendererFullscreen}
-          panel={queueOpen || options || notes.panelOpen} />}
-        {notes.panel}
+          panel={panelOpen} />}
+        {notes.panel && <aside className={styles.notes} aria-label={notes.editing ? '编辑书签或片段' : '书签与片段'} id={notesId}
+          data-playback-overlay-surface={rendererFullscreen || undefined}>{notes.panel}</aside>}
         {queueOpen && clipQueue && notes.catalogId && <ClipQueuePanel catalogId={notes.catalogId}
           clip={clipQueue} sessionId={state.sessionId} docked={docked} fullscreen={fullscreen} phase={state.phase}
           close={() => setQueueOpen(false)} />}
@@ -615,7 +637,7 @@ export default function PlaybackPanel(): JSX.Element | null {
             }).catch(() => toast.show('无法打开影片详情', 'error'))
           }} />}
         {options && !docked && state.phase !== 'error' && <aside className={styles.options} aria-label="播放设置" id={settingsId} data-playback-overlay-surface={rendererFullscreen || undefined}>
-          <div className={styles.optionsHeader}><span>播放设置</span><IconButton size="sm" icon={<X size={16} />} label="关闭播放设置" onClick={() => presentationHistory.setOptions(false)} /></div>
+          <div className={styles.optionsHeader}><span>播放设置</span><IconButton size="sm" icon={<X size={16} />} label="关闭播放设置" onClick={() => presentationHistory.setPanel(null)} /></div>
           <div className={styles.tabs} role="tablist" aria-label="播放设置分类">
             {(['playback', 'subtitle', 'info'] as const).map(tab => <button type="button" role="tab" key={tab}
               id={`${settingsId}-${tab}-tab`} aria-controls={`${settingsId}-${tab}`} aria-selected={optionTab === tab} tabIndex={optionTab === tab ? 0 : -1}
@@ -708,14 +730,13 @@ export default function PlaybackPanel(): JSX.Element | null {
       {state.phase !== 'error' && <div ref={toolbar} className={docked ? styles.controls + ' ' + styles.dockControls : styles.controls} hidden={!chromeShown && !rendererFullscreen}
         data-chrome-visible={chromeShown} aria-hidden={rendererFullscreen && !chromeShown || undefined} data-playback-overlay-surface={rendererFullscreen || undefined}>
         {!docked && state.clip && <ClipControls clip={state.clip} control={transport} />}
-        <div className={styles.progress} data-markers={!!notes.track || undefined}>
+        <div className={styles.progress} data-markers={!!notes.track || !!notes.pendingStart || undefined}>
           <span className={styles.currentTime}>{playbackTime(elapsed)}</span>
           <div className={styles.timeline}>
           {notes.track}
-          {notes.handles}
           {displayedRange && !!state.duration && <div className={styles.clipBounds}>
-            <span className={styles.clipRange} role="img" aria-label={notes.selection ? '笔记选区' : '当前片段区间'}
-              title={noteTimes(displayedRange)}
+            <span className={styles.clipRange} role="img" aria-label={notes.selection ? '片段选区' : '当前片段区间'}
+              title={notes.selection ? clipTimes(notes.selection) : noteTimes(displayedRange)}
               style={{ left: Math.min(100, 100 * displayedRange.startMs / 1000 / state.duration) + '%',
                 right: Math.max(0, 100 - 100 * displayedRange.endMs / 1000 / state.duration) + '%' }} />
           </div>}
@@ -743,11 +764,12 @@ export default function PlaybackPanel(): JSX.Element | null {
             onPointerDown={event => { setAdjusting(true); event.currentTarget.setPointerCapture(event.pointerId); notes.pointerDown(event) }}
             onPointerMove={notes.pointerMove}
             onPointerUp={event => { setAdjusting(false); if (!notes.pointerUp(event)) commitSeek() }} onKeyUp={commitSeek} onBlur={() => { setAdjusting(false); commitSeek() }} onPointerCancel={() => { notes.cancelDrag(); setAdjusting(false); seekDraftRef.current = null; setSeekDraft(null) }}
+            aria-describedby={notes.pendingStart ? selectionId : undefined}
             aria-valuetext={`${playbackTime(elapsed)} / ${playbackTime(duration)}`} />
-          {state.presentation !== 'docked' && <SeekPreview key={state.sessionId} range={seekRange} sessionId={state.sessionId}
-            presentation={chromeShown && !notes.dragging && !seekDisabled && state.duration && !state.switchingDisc ? state.presentation : null}
-            suspended={state.source !== 'local' && (state.seeking || state.phase === 'buffering')}
-            images={hideCover || vrView.mode !== 'flat' ? null : state.source === 'local' ? 'local' : state.networkSeekPreview ? 'network' : null} />}
+          {!docked && <SeekPreview key={state.sessionId} range={seekRange} handles={notes.handles} duration={state.duration}
+            pending={notes.pendingStart && { id: selectionId, start: notes.pendingStart, position, showShortcuts: !notes.panel }}
+            presentation={chromeShown && !notes.dragging && !seekDisabled && state.duration && !state.switchingDisc
+              ? rendererFullscreen ? 'fullscreen' : 'expanded' : null} />}
           </div>
           <Button className={styles.time} size="sm" variant="ghost" aria-label={remaining ? '切换显示总时长' : '切换显示剩余时间'} onClick={() => setRemaining(value => !value)}>
             {remaining ? `−${playbackTime(duration == null || elapsed == null ? null : duration - elapsed)}` : playbackTime(duration)}
@@ -794,11 +816,14 @@ export default function PlaybackPanel(): JSX.Element | null {
                 <PlaybackDiscMenu key={state.sessionId} discs={discs} playback={state} control={transport} />}
               {speedSelect(true)}
             </div>
-            {notes.actions}
+            {notes.supported && <IconButton ref={notesToggle} size="control" icon={<Bookmark size={17} />} label="书签面板"
+              aria-expanded={!!notes.panel} aria-controls={notesId} aria-pressed={!!notes.panel}
+              disabled={notes.locked || !!state.clip?.selection} onClick={() => togglePanel('notes')} />}
             {canCapture && <IconButton size="control" icon={<Camera size={18} />} label="将当前画面设为封面"
               disabled={disabled || waitingResume || state.seeking || !['playing', 'paused'].includes(state.phase)}
               onClick={() => setCaptureSession(state.sessionId)} />}
-            <span className={styles.separator} /><IconButton ref={settingsToggle} size="control" icon={<SlidersHorizontal size={18} />} label="播放设置" aria-expanded={options} aria-controls={settingsId} aria-pressed={options} onClick={() => { setQueueOpen(false); presentationHistory.setOptions(!options) }} /></>}
+            <span className={styles.separator} /><IconButton ref={settingsToggle} size="control" icon={<SlidersHorizontal size={18} />} label="播放设置"
+              aria-expanded={options} aria-controls={settingsId} aria-pressed={options} disabled={notes.locked} onClick={() => togglePanel('settings')} /></>}
           {clipQueue && <QueueButton clips total={clipQueue.total ?? 1} index={clipQueue.index ?? 0}
             open={queueOpen} toggle={toggleQueue} disabled={notes.composing} />}
           {queue && <QueueButton total={queue.total} index={queue.index} open={queueOpen} toggle={toggleQueue} disabled={notes.composing} />}
@@ -807,11 +832,12 @@ export default function PlaybackPanel(): JSX.Element | null {
             onClick={() => transport({ kind: 'presentation', value: docked || fullscreen ? 'expanded' : 'fullscreen' })} />
           {docked && <RowActionMenu identity="播放" items={clip ? [
             ...(clip.canReturn ? [{ label: '返回原位置', run: () => transport({ kind: 'clip', action: 'return' }) }] : []),
-            { label: '继续播放影片', run: () => transport({ kind: 'clip', action: 'continue' }) },
+            { label: clip.reference ? '退出回看' : '退出片段模式', run: () => transport({ kind: 'clip', action: 'exit' }) },
             { label: '停止回看', run: () => transport({ kind: 'stop' }) }
           ] : [{ label: '停止播放', run: () => transport({ kind: 'stop' }) }]} />}
         </div>
       </div>}
+      </SeekPreviewProvider>
       {dockQueue}
     </div>
   </ControlSurfaceContext.Provider>

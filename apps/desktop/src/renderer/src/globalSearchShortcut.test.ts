@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
-  HOME_GLOBAL_SEARCH_ID,
+  GLOBAL_SEARCH_ID,
   isGlobalSearchShortcut,
-  queueHomeGlobalSearchFocus
+  focusGlobalSearch
 } from './globalSearchShortcut'
 
 describe('global search shortcut', () => {
@@ -14,26 +14,17 @@ describe('global search shortcut', () => {
     assert.equal(isGlobalSearchShortcut({ metaKey: true, ctrlKey: false, key: 'p' }), false)
   })
 
-  it('focuses and selects the Home input after two render frames', () => {
-    const frames: Array<() => void> = []
+  it('focuses and selects the global search input', () => {
     const actions: string[] = []
-    queueHomeGlobalSearchFocus(
-      {
-        getElementById(id) {
-          assert.equal(id, HOME_GLOBAL_SEARCH_ID)
-          return {
-            focus: () => actions.push('focus'),
-            select: () => actions.push('select')
-          }
+    focusGlobalSearch({
+      getElementById(id) {
+        assert.equal(id, GLOBAL_SEARCH_ID)
+        return {
+          focus: () => actions.push('focus'),
+          select: () => actions.push('select')
         }
-      },
-      (callback) => frames.push(callback)
-    )
-
-    assert.deepEqual(actions, [])
-    frames.shift()?.()
-    assert.deepEqual(actions, [])
-    frames.shift()?.()
+      }
+    })
     assert.deepEqual(actions, ['focus', 'select'])
   })
 })

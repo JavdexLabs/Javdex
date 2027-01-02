@@ -1,13 +1,14 @@
 import { useState, type RefObject } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import Checkbox from '../../../../../../packages/ui/src/Checkbox'
+import type { VideoNoteQuery } from '@shared/videoNotes'
 import type { ScopedVideo } from '@shared/catalogTypes'
 import { api } from '../api'
 import { useDebounce } from '../hooks/useDebounce'
 import { LIST_PARAM as P } from '../listView/listQueryParams'
 import CatalogFilterDialog from '../components/CatalogFilterDialog'
 import { FilterField } from '../components/FilterPanelContent'
-import { NotebookPen, Tags } from 'lucide-react'
+import { Bookmark, NotebookPen, Scissors, Tags } from 'lucide-react'
 import { UI_ICON } from '../components/iconDefaults'
 import layout from '../components/CatalogFilterDialog.module.css'
 import columns from '../components/CatalogFilterColumns.module.css'
@@ -17,7 +18,7 @@ import SelectControl from '../components/SelectControl'
 import { filterParam, filterValues, hiddenNoteFilters, noteStatuses } from './noteFilters'
 import styles from './NotesPage.module.css'
 
-export function FilmPicker({ choose }: { choose(film: ScopedVideo): void }) {
+export function FilmPicker({ choose, autoFocus }: { choose(film: ScopedVideo): void; autoFocus?: boolean }) {
   const [search, setSearch] = useState('')
   const term = useDebounce(search.trim(), 180)
   const films = useQuery({
@@ -25,7 +26,7 @@ export function FilmPicker({ choose }: { choose(film: ScopedVideo): void }) {
     queryFn: () => api.videos.list({ kind: 'all' }, { search: term, limit: 12 })
   })
   return <div className={styles.options}>
-    <TextInput variant="filter" aria-label="按影片查找" value={search}
+    <TextInput variant="filter" aria-label="按影片查找" value={search} autoFocus={autoFocus}
       placeholder="搜索片名或番号" onChange={event => setSearch(event.target.value)} />
     {term && term === search.trim() && films.data?.items.map(film => <Button key={film.id} size="sm"
       onClick={() => { choose(film); setSearch('') }}>
@@ -38,7 +39,7 @@ export function FilmPicker({ choose }: { choose(film: ScopedVideo): void }) {
 
 interface Props {
   global?: boolean
-  rangesOnly?: boolean
+  section?: VideoNoteQuery['section']
   anchorRef: RefObject<HTMLButtonElement>
   params: URLSearchParams
   setFilter(key: string, value: string | null): void
@@ -48,11 +49,11 @@ interface Props {
   reset(): void
 }
 
-export default function NoteFilterDialog({ global, rangesOnly, params, setFilter, libraries, anchorRef, close, reset, total }: Props) {
-  const detached = params.get(P.noteSection) === 'detached'
-  const kind = rangesOnly ? 'range' : params.get(P.noteKind)
+export default function NoteFilterDialog({ global, section = 'active', params, setFilter, libraries, anchorRef, close, reset, total }: Props) {
+  const kind = global ? params.get(P.noteKind) : section === 'active' ? 'range' : null
+  const label = kind === 'range' ? '片段' : kind === 'point' ? '书签' : '笔记'
+  const Icon = kind === 'range' ? Scissors : kind === 'point' ? Bookmark : NotebookPen
   const hidden = hiddenNoteFilters(kind)
-  const attention = params.get(P.noteSection) === 'attention'
   const showTags = !hidden.includes(P.tags)
   const [tag, setTag] = useState('')
   const search = useDebounce(tag.trim(), 180)
@@ -78,16 +79,15 @@ export default function NoteFilterDialog({ global, rangesOnly, params, setFilter
       }} />{title}
     </label>
   }
-  return <CatalogFilterDialog title="筛选笔记" unit="条笔记" onClose={close} onReset={reset} anchorRef={anchorRef} total={total}>
+  return <CatalogFilterDialog title={'筛选' + label} unit={(label === '笔记' ? '条' : '个') + label} onClose={close} onReset={reset} anchorRef={anchorRef} total={total}>
     <div className={columns.columns}>
-      <section className={showTags ? columns.criteria : `${columns.criteria} ${styles.basicFilters}`} aria-label="笔记条件">
-        <div className={layout.heading}><h3><NotebookPen {...UI_ICON} />笔记信息</h3></div>
+      <section className={showTags ? columns.criteria : `${columns.criteria} ${styles.basicFilters}`} aria-label={label + '条件'}>
+        <div className={layout.heading}><h3><Icon {...UI_ICON} />{label}信息</h3></div>
         <div className={columns.fields}>
-          {!global && !detached && !attention && select(P.status, '资源状态', noteStatuses)}
-          {select(P.noteFavorite, '收藏', { yes: '已收藏', no: '未收藏' })}
+          {!global && section === 'active' && select(P.status, '资源状态', noteStatuses)}
           {kind === 'point' ? select(P.noteText, '书签备注', { yes: '有备注', no: '无备注' })
             : select(P.noteText, '片段备注', { yes: '有备注', no: '无备注' })}
-          {select(P.noteShots, '全片感想截图', { yes: '有截图', no: '无截图' })}
+          {select(P.noteShots, '笔记截图', { yes: '有截图', no: '无截图' })}
           {!hidden.includes(P.noteMin) && [[P.noteMin, '最短时长（秒）'], [P.noteMax, '最长时长（秒）']].map(([key, label]) =>
             <FilterField key={key} label={label}><TextInput variant="filter" type="number" step="0.001"
               min={key === P.noteMin ? 0 : 0.001} value={params.get(key) ?? ''} aria-label={label}
@@ -96,8 +96,8 @@ export default function NoteFilterDialog({ global, rangesOnly, params, setFilter
             <FilterField key={key} label={label}><TextInput variant="filter" type="date" value={params.get(key) ?? ''}
               aria-label={label} onChange={e => setFilter(key, e.target.value || null)} /></FilterField>)}
         </div>
-        {!detached && <>
-          {!attention && <label className={styles.check}>
+        {section !== 'detached' && <>
+          {section === 'active' && <label className={styles.check}>
             <Checkbox checked={params.get(P.noteHidden) === '1'} aria-label="包含隐藏影片和已归档媒体库"
               onChange={() => setFilter(P.noteHidden, params.has(P.noteHidden) ? null : '1')} />
             包含隐藏影片和已归档媒体库

@@ -1,4 +1,4 @@
-export const HOME_GLOBAL_SEARCH_ID = 'home-global-search'
+export const GLOBAL_SEARCH_ID = 'global-search-input'
 
 interface GlobalSearchShortcutEvent {
   metaKey: boolean
@@ -6,29 +6,21 @@ interface GlobalSearchShortcutEvent {
   key: string
 }
 
-interface HomeSearchElement {
+interface SearchElement {
   focus(): void
   select?(): void
 }
 
-interface HomeSearchDocument {
-  getElementById(id: string): HomeSearchElement | null
+interface SearchDocument {
+  getElementById(id: string): SearchElement | null
 }
 
 export function isGlobalSearchShortcut(event: GlobalSearchShortcutEvent): boolean {
   return (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k'
 }
 
-/** Wait for navigation and the Home page commit before moving keyboard focus. */
-export function queueHomeGlobalSearchFocus(
-  documentRoot: HomeSearchDocument,
-  scheduleFrame: (callback: () => void) => unknown
-): void {
-  scheduleFrame(() => {
-    scheduleFrame(() => {
-      const input = documentRoot.getElementById(HOME_GLOBAL_SEARCH_ID)
-      input?.focus()
-      input?.select?.()
-    })
-  })
+export function focusGlobalSearch(documentRoot: SearchDocument): void {
+  const input = documentRoot.getElementById(GLOBAL_SEARCH_ID)
+  input?.focus()
+  input?.select?.()
 }

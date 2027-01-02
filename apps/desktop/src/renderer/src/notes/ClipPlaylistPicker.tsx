@@ -46,7 +46,7 @@ export default function ClipPlaylistPicker({ catalogId, ids, close, save, range 
               indeterminate={choices[item.id] === undefined && count > 0 && count < ids.length}
               onChange={event => setChoices({ ...choices, [item.id]: event.target.checked })} />
             <span className={styles.info}>{item.name}
-              {item.sameRange && <div>相同时间段的不同笔记会分别收录</div>}
+              {item.sameRange && <div>起止时间相同的片段会分别收录</div>}
             </span>
             {count ? `已收录 ${count}/${ids.length}` : item.total + ' 段'}
           </label>

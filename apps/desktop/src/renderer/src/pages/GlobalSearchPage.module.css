@@ -4,6 +4,20 @@
   gap: 9px;
 }
 
+.shortcut {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  padding: 3px 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
 .filters {
   display: flex;
   align-items: flex-start;

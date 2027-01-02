@@ -36,7 +36,7 @@ Linux Electron 图片元数据读取和缩略图使用 Sharp 官方 WASM 后端�
 
 开发中的 **Schema 27** 从 0.10.2 的 Schema 26 一次升级，包含[视频笔记](VIDEO_NOTES_DESIGN.md)、[增强功能](VIDEO_NOTES_ENHANCEMENTS.md)及[影片清单升级](VIDEO_PLAYBACK_QUEUE.md#旧清单的处理)。旧系统「稍后观看」有成员或自定义资料时转为普通手动排序清单，收藏保持系统身份。桌面当前队列仅存于本机配置目录的 `film-queues.json`，不随资料库备份。新建与升级共用笔记、标签关联、片段清单和成员顺序、截图附件、资源身份、校时记录及容量统计的定义。原影片、资源和标签标识保持不变。图片上传增加 `noteScreenshot` 用途，原有上传记录及文件任务保留。正式截图进入资料库图片存储，草稿仅存本机。时间引用保存在 Markdown 正文中。备份保留笔记 UUID，管理协议的 `N` 检查记录的代次和修订号。
 
-请在升级前备份，桌面与服务端同步更新。只支持从已发布的库结构升级。曾用开发快照试验笔记的用户应保留原库及对应的开发程序，换用升级前的正式版备份验证。不要手改 `user_version` 或覆盖原库。单独迁移笔记使用 ZIP 笔记包，格式从版本 1 开始。
+请在升级前备份，桌面与服务端同步更新。只支持从已发布的库结构升级。曾用开发快照试验笔记的用户应保留原库及对应的开发程序，换用升级前的正式版备份验证。不要手改 `user_version` 或覆盖原库。正式笔记和片段清单随资料库备份与恢复。
 
 0.10.2 的 **Schema 26** 在 `video_external_stats` 增加可空的 `source_url`。从 Schema 25 升级时只按同一影片和来源名称匹配一次，完整备份保留修改和清空结果。详见[评分来源链接](EXTERNAL_RATING_LINKS.md)。
 
@@ -308,9 +308,9 @@ RPATH/RUNPATH 只允许位于运行库内的 `$ORIGIN` 相对目录，RUNPATH �
 
 [影片播放队列验证](reviews/video-playback-queue-2027-01-01.md)包含桌面实播、远程配对、万部队列和清单往返的复测步骤。
 
-[视频笔记增强开发验证](reviews/video-notes-enhancements-2027-01-01.md)列出增强版的桌面、管理端、ZIP、双向备份和压力验证命令。
+[视频笔记增强开发验证](reviews/video-notes-enhancements-2027-01-01.md)列出增强版的桌面、管理端、双向备份和压力验证命令。
 
-[视频笔记开发验证](reviews/video-notes-2027-01-01.md)列出独立测试库、双桌面配对、实播、导入导出和 10 万条笔记的性能复现命令。
+[视频笔记开发验证](reviews/video-notes-2027-01-01.md)列出独立测试库、双桌面配对、实播和 10 万条笔记的性能复现命令。
 
 部分 macOS/Windows 播放回归以隔离资料目录运行：先生成 `playback:native:build`、`desktop:build`（远程另需 `server:build`），再运行 `node scripts/playback-media-acceptance.mjs` 检查合成素材，或 `node scripts/playback-subtitle-acceptance.mjs` 定向检查复杂 ASS 与原创 PGS；可加 `--bitmap-only` 缩短图像字幕回归。`npm run test:playback:fixtures` 独立核对原创 PGS 字节/像素结构，不依赖 FFmpeg、GUI 或播放运行库，已纳入根 `npm test`。远程使用 `npm run test:playback:remote -- --media-matrix`，该入口注册 TypeScript 及共享路径加载器；追加 `--system-subtitle-picker` 时会等待真实系统选择器分别选择生成的 SRT/ASS，不适合无人值守 CI，也不 mock 文件选择器。具体文件、像素证据、失败诊断及未覆盖范围见 [字幕验收说明](BUILTIN_PLAYBACK_SUBTITLE_ACCEPTANCE.md) 与 [PGS 验收合同/结果](BUILTIN_PLAYBACK_BITMAP_ACCEPTANCE.md)。Windows 原生输入可运行 `node scripts/playback-windows-input-acceptance.mjs`，它准备隔离暂停素材并写入只读状态，仍需实际鼠标/键盘检查及解锁的桌面。Windows GUI 宿主还接受 `JAVDEX_PLAYBACK_ACCEPTANCE_EXECUTABLE` 指向实际解压/安装后的绝对 exe 路径；该子进程不带源码入口参数，使用空 cwd、Windows 系统 PATH 并移除开发 mpv prefix，诊断桥从包内 Resources 加载。仍不代表独立干净机器或发布验收。
 

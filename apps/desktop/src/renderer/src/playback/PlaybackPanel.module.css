@@ -1,9 +1,13 @@
-.root {
-  --playback-gap: var(--form-label-gap);
-  --film-panel-width: clamp(330px, 29vw, 404px);
+.root,
+.range {
   --playback-track: var(--border-strong);
   --playback-track-h: 4px;
   --playback-thumb: 12px;
+}
+
+.root {
+  --playback-gap: var(--form-label-gap);
+  --film-panel-width: clamp(330px, 29vw, 404px);
 
   box-sizing: border-box;
   background: var(--desktop-canvas, var(--surface-panel));
@@ -187,22 +191,6 @@ canvas.sharedTexture {
   border-radius: var(--radius-control, var(--radius-md));
 }
 
-.expandHint {
-  position: absolute;
-  right: var(--focus-ring-space);
-  top: var(--focus-ring-space);
-  width: var(--target-min);
-  height: var(--target-min);
-  padding: var(--focus-ring-space);
-  color: var(--text-on-media);
-  background: var(--surface-media-badge);
-  border-radius: var(--radius-sm);
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity var(--motion-fast);
-}
-
-.video:where(:enabled:is(:hover, :focus-visible)) > .expandHint { opacity: 1; }
 .video:disabled { cursor: not-allowed; }
 
 .controls {
@@ -337,6 +325,16 @@ canvas.sharedTexture {
   width: var(--preview-width);
 }
 
+.seekPreview[data-cover-preview] {
+  --playback-gap: var(--form-label-gap);
+
+  position: fixed;
+  z-index: calc(var(--layer-toast) - 1);
+  bottom: auto;
+  margin-block: calc(var(--control-h-sm) + var(--playback-gap));
+  left: clamp(var(--preview-width) / 2 + var(--playback-gap), var(--preview-x), 100% - var(--preview-width) / 2 - var(--playback-gap));
+}
+
 .seekPreview > img,
 .seekPreview > span {
   border-radius: var(--radius-sm);
@@ -378,6 +376,8 @@ canvas.sharedTexture {
 }
 
 .timeline > input {
+  /* Saved markers and the pending start grip sit above the seek track. */
+  order: 1;
   flex: none;
   height: var(--target-min);
   min-width: 0;
@@ -527,17 +527,34 @@ canvas.sharedTexture {
   background: var(--border-subtle);
 }
 
-.options {
-  --settings-inset: var(--form-section-gap);
-
-  width: calc(var(--control-h-md) * 8);
+.options,
+.notes {
   flex-shrink: 0;
-  padding-top: var(--settings-inset);
+  min-height: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: var(--form-field-gap);
   border-left: 1px solid var(--border-subtle);
+}
+
+.options {
+  --settings-inset: var(--form-section-gap);
+
+  width: calc(var(--control-h-md) * 8);
+  padding-top: var(--settings-inset);
+}
+
+.notes {
+  width: clamp(calc(var(--control-h-md) * 10), 32vw, 424px);
+  box-sizing: border-box;
+  padding: var(--form-field-gap);
+}
+
+@media (height <= 680px) {
+  .notes {
+    --form-field-gap: var(--form-label-gap);
+  }
 }
 
 .optionsHeader,
@@ -625,7 +642,7 @@ canvas.sharedTexture {
 
 .root[data-renderer-fullscreen] > .header,
 .root[data-renderer-fullscreen] > .controls,
-.root[data-renderer-fullscreen] > :where(.middle) > .options {
+.root[data-renderer-fullscreen] > :where(.middle) > :is(.options, .notes) {
   z-index: var(--layer-step);
   background: var(--surface-popover, var(--surface-panel));
   box-shadow: var(--shadow-sheet, none);
@@ -639,7 +656,7 @@ canvas.sharedTexture {
   grid-area: 3 / 1;
 }
 
-.root[data-renderer-fullscreen] > :where(.middle) > .options {
+.root[data-renderer-fullscreen] > :where(.middle) > :is(.options, .notes) {
   grid-area: 2 / 1;
   justify-self: end;
 }
@@ -750,20 +767,6 @@ canvas.sharedTexture {
   box-shadow: var(--shadow-elevated);
 }
 
-@media (width > 1120px) {
-  .root[data-renderer-fullscreen][data-notes-open] {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .root:where([data-renderer-fullscreen])[data-notes-open] > :where(.middle) > .video {
-    grid-column: 1;
-  }
-
-  .root:where([data-renderer-fullscreen])[data-notes-open] > :is(.header, .controls) {
-    grid-column: 1 / -1;
-  }
-}
-
 .clipBounds {
   position: absolute;
   inset-inline: calc(var(--playback-thumb) / 2);
@@ -814,8 +817,6 @@ canvas.sharedTexture {
   pointer-events: none;
   z-index: 0;
 }
-
-.video[data-waiting-cover] > .expandHint { z-index: var(--layer-step); }
 
 .transport > .queueButton {
   width: auto;

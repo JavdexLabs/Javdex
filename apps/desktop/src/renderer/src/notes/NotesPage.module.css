@@ -71,24 +71,6 @@
   font-size: 12px;
 }
 
-.noteTabs {
-  display: flex;
-  align-items: center;
-  gap: var(--form-field-gap);
-  font-variant-numeric: tabular-nums;
-}
-
-.write[data-ui='button'] {
-  gap: 4px;
-}
-
-.empty {
-  display: block;
-  color: var(--text-muted);
-  padding-block: var(--form-label-gap);
-  font-size: 13px;
-}
-
 .tools {
   display: flex;
   align-items: center;
@@ -112,27 +94,9 @@
   min-width: 5em;
 }
 
-.more {
-  display: inline-flex;
-  position: relative;
-}
-
-.more[data-attention]::after {
-  content: '';
-  position: absolute;
-  inset: 3px 3px auto auto;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--text-accent);
-  pointer-events: none;
-}
-
 .selection {
   flex: none;
   padding: var(--form-field-gap) var(--page-pad-x);
   background: var(--surface-base);
   border-top: 1px solid var(--border-subtle);
 }
-
-.sections:empty { display: none; }

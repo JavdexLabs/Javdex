@@ -1,10 +1,14 @@
 import { useState, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, Captions, FolderSearch, Languages, ListChecks, Search } from 'lucide-react'
+import { ChevronRight, Captions, FolderSearch, Languages, ListChecks, NotebookPen, Search } from 'lucide-react'
 import { api } from '../api'
 import ListDetailShell from '../components/ListDetailShell'
+import { parseNoteVideoPath } from '../listView/noteRoutes'
 import { ROUTE_MATCH, ROUTE_PATH } from '../listView/routePaths'
+import EmptyState from '../components/EmptyState'
+import { useNoteDrafts } from '../notes/NoteDrafts'
+import NoteTasks from './NoteTasks'
 import ScrollViewport from '../components/ScrollViewport'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
 import { useBatchScrapeActivity } from '../hooks/useBatchScrapeActivity'
@@ -25,32 +29,35 @@ export function TaskProgress({ value, label }: { value: number | null; label: st
   return value == null ? null : <progress className={styles.progress} value={value} max={100} aria-label={label} />
 }
 
-function OverviewRow({ icon, title, hint, children, state, tab, warning = false, action = '查看' }: {
-  icon: ReactNode; title: string; hint: string; children: ReactNode; state: ReactNode; tab: TaskTab; warning?: boolean; action?: string
+function OverviewRow({ icon, title, hint, children, state, tab, status, warning = false, action = '查看' }: {
+  icon: ReactNode; title: string; hint: string; children: ReactNode; state: ReactNode; tab: TaskTab; status?: string; warning?: boolean; action?: string
 }): JSX.Element {
   return <section className={styles.row} aria-label={title}>
     {icon}<div className={styles.category}><strong>{title}</strong><small>{hint}</small></div>
     <div className={styles.detail}>{children}</div>
     <div className={`${styles.state} ${warning ? styles.warning : ''}`}>{state}</div>
-    <Link draggable={false} className={styles.link} to={taskCenterPath(tab)} aria-label={`${action}${title}`}>{action}<ChevronRight size={14} /></Link>
+    <Link draggable={false} className={styles.link} to={taskCenterPath(tab, status)} aria-label={`${action}${title}`}>{action}<ChevronRight size={14} /></Link>
   </section>
 }
 
 export default function TaskCenterPage(): JSX.Element {
   const { pathname } = useLocation()
   const stack = parseScanTaskVideoPath(pathname)
-  if (pathname !== ROUTE_PATH.tasks && !stack) return <Navigate to={taskCenterPath('scan')} replace />
-  return <ListDetailShell list={<TaskCenterContent stackLibraryId={stack?.libraryId} />}
-    detailMatchPath={ROUTE_MATCH.scanTaskVideoStack} detailMatchEnd={false} />
+  const noteDetail = parseNoteVideoPath(pathname)?.listPath === ROUTE_PATH.tasks
+  if (pathname !== ROUTE_PATH.tasks && !stack && !noteDetail) return <Navigate to={taskCenterPath('scan')} replace />
+  return <ListDetailShell list={<TaskCenterContent stackLibraryId={stack?.libraryId} noteDetail={noteDetail} />}
+    detailMatchPath={[ROUTE_MATCH.scanTaskVideoStack, ROUTE_MATCH.noteTaskVideoStack]} detailMatchEnd={false} />
 }
 
-function TaskCenterContent({ stackLibraryId }: { stackLibraryId?: number }): JSX.Element {
+function TaskCenterContent({ stackLibraryId, noteDetail }: { stackLibraryId?: number; noteDetail: boolean }): JSX.Element {
   const location = useLocation(), navigate = useNavigate()
-  const tab = stackLibraryId ? 'scan' : parseTaskTab(location.search)
+  const tab = stackLibraryId ? 'scan' : noteDetail ? 'notes' : parseTaskTab(location.search)
   const scanLibraryId = stackLibraryId ?? parseScanTaskLibrary(location.search)
   const queryClient = useQueryClient()
   const data = useTaskCenterData()
   const { catalogReadsEnabled, session } = useDesktopSession()
+  const catalogId = catalogReadsEnabled ? session.catalogId : null
+  const drafts = useNoteDrafts(tab === 'overview' && catalogId ? catalogId : '')
   const batches = useBatchScrapeActivity()
   const scans = useQuery({ queryKey: scanKeys.active, queryFn: () => api.scan.getActive(),
     refetchInterval: 2000, enabled: catalogReadsEnabled })
@@ -60,6 +67,7 @@ function TaskCenterContent({ stackLibraryId }: { stackLibraryId?: number }): JSX
     try {
       await Promise.allSettled([
         data.refresh(), scans.refetch(), batches.refresh?.(),
+        catalogId && queryClient.refetchQueries({ queryKey: ['videoNotes', catalogId], type: 'active' }),
         tab === 'scan' && queryClient.refetchQueries({ queryKey: scanKeys.taskResults, type: 'active' })
       ])
     } finally { setRefreshing(false) }
@@ -77,14 +85,21 @@ function TaskCenterContent({ stackLibraryId }: { stackLibraryId?: number }): JSX
   const scanName = data.libraries.data?.find(library => library.id === scan?.libraryId)?.name ?? '媒体库扫描'
   const subtitleError = data.subtitles.isError ? '读取失败' : !data.subtitles.data ? '读取中…' : null
   const pendingText = typeof data.pending === 'number' ? `${data.pending} 项待处理` : data.pending === 'error' ? '读取失败' : '读取中…'
+  const issues = data.noteIssues.data
+  const draftCount = drafts.data?.rows.length
+  const noteState = !catalogId ? '资料库不可用' : data.noteIssues.isError || drafts.isError ? '读取失败'
+    : issues == null || draftCount == null ? '读取中…' : issues ? `${issues} 项需处理` : draftCount ? '有草稿' : '空闲'
   const rawFilter = new URLSearchParams(location.search).get('status')
   const filter: SubtitleTaskFilter = rawFilter === 'attention' || rawFilter === 'finished' ? rawFilter : 'active'
   return <TaskCenterFrame tab={tab} onRefresh={() => void refresh()} refreshing={refreshing}>
-    <ScrollViewport key={scanLibraryId ?? tab} variant={tab === 'translation' || tab === 'subtitles' ? 'fill' : 'scroll'} className={styles.body}>
+    {tab === 'notes' && (catalogId
+      ? <NoteTasks key={catalogId} catalogId={catalogId} attentionCount={issues} />
+      : <EmptyState variant="fill" title="资料库不可用" description="连接资料库后可以查看笔记问题和本机草稿。" />)}
+    {tab !== 'notes' && <ScrollViewport key={scanLibraryId ?? tab} variant={tab === 'translation' || tab === 'subtitles' ? 'fill' : 'scroll'} className={styles.body}>
       {tab === 'overview' && <>
         <div className={styles.overview}>
           <div className={styles.overviewHead}><span>任务概览</span><span>
-            {scans.isError || batches.error || data.translations.isError || data.subtitles.isError ? '部分任务状态读取失败' : scans.isPending || batches.loading || data.translations.isPending || data.subtitles.isPending ? '正在读取任务状态…' : `${running} 项运行中`}
+            {scans.isError || batches.error || data.translations.isError || data.subtitles.isError || data.noteIssues.isError || drafts.isError ? '部分任务状态读取失败' : scans.isPending || batches.loading || data.translations.isPending || data.subtitles.isPending ? '正在读取任务状态…' : `${running} 项运行中`}
             {' · '}{typeof data.attention === 'number' ? `${data.attention} 项需处理` : data.attention === 'error' ? '待处理数量读取失败' : '正在读取待处理数量…'}
           </span></div>
           <OverviewRow icon={<ListChecks size={20} />} title="待确认" hint="资料与资源归属" tab="pending" action="去处理" warning={typeof data.pending === 'number' && data.pending > 0} state={pendingText}>
@@ -123,6 +138,14 @@ function TaskCenterContent({ stackLibraryId }: { stackLibraryId?: number }): JSX
             <p>{translationError ? '影片翻译任务状态' : translationCount ? `${translationCount} 项影片翻译任务` : '暂无影片翻译任务'}
               {!translationError && data.translationAttention > 0 && <> · <Link draggable={false} className={`${styles.link} ${styles.warning}`} to={taskCenterPath('translation', 'attention')}>{data.translationAttention} 项需要处理</Link></>}</p>
           </OverviewRow>
+          <OverviewRow icon={<NotebookPen size={20} />} title="笔记" hint="书签、片段和笔记" tab="notes"
+            status={issues === 0 && draftCount ? 'drafts' : undefined} warning={!!issues} state={noteState}>
+            <p>
+              <Link draggable={false} className={styles.link} to={taskCenterPath('notes')}>需要处理 {issues ?? (data.noteIssues.isError || !catalogId ? '—' : '…')}</Link>
+              {' · '}<Link draggable={false} className={styles.link} to={taskCenterPath('notes', 'drafts')}>未完成草稿 {draftCount ?? (drafts.isError || !catalogId ? '—' : '…')}</Link>
+            </p>
+            <p className={styles.muted}>检查来源与播放位置，或继续编辑本机草稿</p>
+          </OverviewRow>
         </div>
         <p className={styles.notice}>任务可在对应分类中暂停、继续或查看结果。任务关闭应用后的恢复方式以各分类说明为准。</p>
       </>}
@@ -134,6 +157,6 @@ function TaskCenterContent({ stackLibraryId }: { stackLibraryId?: number }): JSX
       {tab === 'subtitles' && <SubtitleTasksDialog filter={filter} onFilterChange={value => navigate(taskCenterPath('subtitles', value))} />}
       {tab === 'translation' && <TranslationTasks key={JSON.stringify([session.catalogId, session.serverId, session.generation])}
         filter={filter} onFilterChange={value => navigate(taskCenterPath('translation', value))} />}
-    </ScrollViewport>
+    </ScrollViewport>}
   </TaskCenterFrame>
 }

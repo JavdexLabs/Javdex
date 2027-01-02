@@ -75,6 +75,7 @@ import type {
   VideoSampleImportInput
 } from '../../../../packages/contracts/src/videoTypes'
 import type {
+  DeleteVideoGloballyInput,
   MoveVideoResourceInput,
   RemoveVideoFromLibraryInput
 } from '../../../../packages/contracts/src/videoLifecycleTypes'
@@ -432,7 +433,6 @@ const api = {
       onAppEvent(IPC.SCAN_STATE_CHANGED, cb)
   },
   notes: {
-    exportAffected: (...args: VideoIpcArgs<typeof IPC.NOTE_EXPORT_AFFECTED>) => invokeVideo(IPC.NOTE_EXPORT_AFFECTED, ...args),
     previewRemoval: (...args: VideoIpcArgs<typeof IPC.NOTE_PREVIEW_REMOVAL>) => invokeVideo(IPC.NOTE_PREVIEW_REMOVAL, ...args),
     previewShift: (...args: VideoIpcArgs<typeof IPC.NOTE_PREVIEW_SHIFT>) => invokeVideo(IPC.NOTE_PREVIEW_SHIFT, ...args),
     playlists: (...args: VideoIpcArgs<typeof IPC.NOTE_PLAYLISTS>) => invokeVideo(IPC.NOTE_PLAYLISTS, ...args),
@@ -443,15 +443,11 @@ const api = {
     stageDraftShots: (...args: VideoIpcArgs<typeof IPC.NOTE_STAGE_DRAFT_SHOTS>) => invokeVideo(IPC.NOTE_STAGE_DRAFT_SHOTS, ...args),
     shareShot: (...args: VideoIpcArgs<typeof IPC.NOTE_SHARE_SHOT>) => invokeVideo(IPC.NOTE_SHARE_SHOT, ...args),
     stageClipCover: (...args: VideoIpcArgs<typeof IPC.NOTE_STAGE_CLIP_COVER>) => invokeVideo(IPC.NOTE_STAGE_CLIP_COVER, ...args),
-    previewExport: (...args: VideoIpcArgs<typeof IPC.NOTE_PREVIEW_EXPORT>) => invokeVideo(IPC.NOTE_PREVIEW_EXPORT, ...args),
     queue: (...args: VideoIpcArgs<typeof IPC.NOTE_QUEUE>) => invokeVideo(IPC.NOTE_QUEUE, ...args),
     source: (...args: VideoIpcArgs<typeof IPC.NOTE_SOURCE>) => invokeVideo(IPC.NOTE_SOURCE, ...args),
     storage: (...args: VideoIpcArgs<typeof IPC.NOTE_STORAGE>) => invokeVideo(IPC.NOTE_STORAGE, ...args),
     bulk: (...args: VideoIpcArgs<typeof IPC.NOTE_BULK>) => invokeVideo(IPC.NOTE_BULK, ...args),
     shift: (...args: VideoIpcArgs<typeof IPC.NOTE_SHIFT>) => invokeVideo(IPC.NOTE_SHIFT, ...args),
-    previewImport: (...args: VideoIpcArgs<typeof IPC.NOTE_PREVIEW_IMPORT>) => invokeVideo(IPC.NOTE_PREVIEW_IMPORT, ...args),
-    import: (...args: VideoIpcArgs<typeof IPC.NOTE_IMPORT>) => invokeVideo(IPC.NOTE_IMPORT, ...args),
-    export: (...args: VideoIpcArgs<typeof IPC.NOTE_EXPORT>) => invokeVideo(IPC.NOTE_EXPORT, ...args),
     tags: (...args: VideoIpcArgs<typeof IPC.NOTE_TAGS>) => invokeVideo(IPC.NOTE_TAGS, ...args),
     update: (...args: VideoIpcArgs<typeof IPC.NOTE_UPDATE>) => invokeVideo(IPC.NOTE_UPDATE, ...args),
     purge: (...args: VideoIpcArgs<typeof IPC.NOTE_PURGE>) => invokeVideo(IPC.NOTE_PURGE, ...args),
@@ -519,7 +515,7 @@ const api = {
       videoId: number,
       resourceId: number,
       lastResourceMode?: LastVideoResourceRemovalMode,
-      notePlan?: import('@shared/videoIpcContract').DesktopNoteRemoval
+      notePlan?: import('@shared/videoNotes').NoteRemovalPlan
     ) =>
       invokeVideo(
         IPC.VIDEO_RESOURCE_REMOVE,
@@ -547,7 +543,7 @@ const api = {
       invokeVideo(IPC.VIDEO_RESOURCE_MOVE, input),
     previewDeleteGlobally: (videoId: number) =>
       invokeVideo(IPC.VIDEO_DELETE_GLOBAL_PREVIEW, videoId),
-    deleteGlobally: (input: import('@shared/videoIpcContract').DesktopDeleteVideo) =>
+    deleteGlobally: (input: DeleteVideoGloballyInput) =>
       invokeVideo(IPC.VIDEO_DELETE_GLOBAL, input),
     merge: (input: VideoMergeInput) => invokeVideo(IPC.VIDEO_MERGE, input),
     splitResource: (libraryId: number, videoId: number, resourceId: number) =>

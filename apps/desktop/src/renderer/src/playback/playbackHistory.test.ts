@@ -2,24 +2,24 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PlaybackControl, PlaybackSnapshot, PlaybackObservation } from '@shared/desktop/playback'
 import { createOverlayHistory, readOverlayHistoryMarker } from '../interaction/overlayHistory'
-import { createPlaybackHistory } from './playbackHistory'
+import { createPlaybackHistory, type PlaybackSidePanel } from './playbackHistory'
 
 function fixture() {
   const stack: unknown[] = [{ idx: 4, key: 'detail', usr: { from: 'library' } }]
   let index = 0, serial = 0
-  const goes: number[] = [], commands: Array<{ id: string; value: PlaybackControl }> = [], options: boolean[] = []
+  const goes: number[] = [], commands: Array<{ id: string; value: PlaybackControl }> = [], panels: PlaybackSidePanel[] = []
   const port: Parameters<typeof createOverlayHistory>[0] = {
     read: () => ({ state: stack[index], url: '#/detail' }),
     push: state => { stack.splice(++index); stack.push(state) }, replace: state => { stack[index] = state }, go: delta => { goes.push(delta) },
     later: () => () => {}, token: () => String(++serial)
   }
   const history = createOverlayHistory(port)
-  const playback = createPlaybackHistory(history, (id, value) => commands.push({ id, value }), value => options.push(value))
+  const playback = createPlaybackHistory(history, (id, value) => commands.push({ id, value }), value => panels.push(value))
   const state = (presentation: PlaybackSnapshot['presentation'] = 'expanded', phase: PlaybackSnapshot['phase'] = 'playing', sessionId = 'one') =>
     ({ presentation, phase, sessionId } as PlaybackSnapshot)
   const move = (delta = -1) => { index += delta; return stack[index] }
   const pop = (delta = -1) => { history.pop(move(delta)) }
-  return { playback, history, port, state, move, pop, commands, goes, options, marker: () => readOverlayHistoryMarker(stack[index]), length: () => stack.length }
+  return { playback, history, port, state, move, pop, commands, goes, panels, marker: () => readOverlayHistoryMarker(stack[index]), length: () => stack.length }
 }
 for (const reload of [false, true]) test(`an image opened before playback adoption preserves its anonymous parent (${reload ? 'reload' : 'remount'})`, () => {
   const f = fixture()
@@ -40,7 +40,7 @@ for (const reload of [false, true]) test(`an image opened before playback adopti
 })
 test('acknowledged docking consumes the viewing entry before navigation without replaying transport commands', () => {
   const f = fixture()
-  f.playback.observe(f.state()); f.playback.observe(f.state('fullscreen')); f.playback.setOptions(true)
+  f.playback.observe(f.state()); f.playback.observe(f.state('fullscreen')); f.playback.setPanel('settings')
   f.playback.closeForNavigation()
   let navigated = false
   f.history.afterTraversal(() => { navigated = true })
@@ -57,7 +57,7 @@ test('acknowledged docking consumes the viewing entry before navigation without 
 
 test('navigation waits for one viewing traversal when the docking event arrives first', () => {
   const f = fixture()
-  f.playback.observe(f.state()); f.playback.setOptions(true)
+  f.playback.observe(f.state()); f.playback.setPanel('settings')
   f.playback.observe(f.state('docked'))
   f.playback.closeForNavigation()
   let navigated = false
@@ -69,16 +69,16 @@ test('navigation waits for one viewing traversal when the docking event arrives 
   assert.deepEqual(f.commands, [])
 })
 
-test('one system back docks expanded or fullscreen playback, including open settings, without stopping the session', () => {
-  for (const presentation of ['expanded', 'fullscreen'] as const) for (const openSettings of [false, true]) {
+test('one system back docks expanded or fullscreen playback with either panel without stopping the session', () => {
+  for (const presentation of ['expanded', 'fullscreen'] as const) for (const panel of [null, 'settings', 'notes'] as const) {
     const f = fixture()
     f.playback.observe(f.state())
     f.playback.observe(f.state(presentation))
-    if (openSettings) f.playback.setOptions(true)
+    f.playback.setPanel(panel)
     assert.equal(f.length(), 2, 'all player presentation modes share one viewing entry')
     f.pop()
     assert.deepEqual(f.commands, [{ id: 'one', value: { kind: 'presentation', value: 'docked' } }])
-    if (openSettings) assert.deepEqual(f.options, [true, false])
+    assert.deepEqual(f.panels, panel ? [panel, null] : [])
     f.playback.observe(f.state('docked'))
     assert.equal(f.marker(), null)
     assert.deepEqual(f.goes, [], 'system back already consumed the viewing entry')
@@ -87,8 +87,8 @@ test('one system back docks expanded or fullscreen playback, including open sett
 test('explicitly closing settings and exiting fullscreen retain the single viewing entry', () => {
   const f = fixture()
   f.playback.observe(f.state()); f.playback.observe(f.state('fullscreen'))
-  f.playback.setOptions(true); f.playback.setOptions(false)
-  assert.deepEqual(f.options, [true, false]); assert.deepEqual(f.commands, [])
+  f.playback.setPanel('settings'); f.playback.setPanel(null)
+  assert.deepEqual(f.panels, ['settings', null]); assert.deepEqual(f.commands, [])
   f.playback.observe(f.state('expanded'))
   assert.equal(f.marker()?.kind, 'playback-expanded')
   assert.equal(f.length(), 2)
@@ -224,9 +224,9 @@ test('explicit fullscreen docking or stop consumes all owned layers without anot
 })
 test('switching resources reuses the viewing layer but a history close targets only the current session', () => {
   const f = fixture()
-  f.playback.observe(f.state()); f.playback.setOptions(true)
+  f.playback.observe(f.state()); f.playback.setPanel('settings')
   f.playback.observe(f.state('expanded', 'opening', 'two'))
-  assert.deepEqual(f.options, [true, false])
+  assert.deepEqual(f.panels, ['settings', null])
   f.pop()
   assert.deepEqual(f.commands, [{ id: 'two', value: { kind: 'presentation', value: 'docked' } }])
 })
@@ -285,7 +285,7 @@ test('a viewing activation shares its history token and stays stable across cloc
   f.playback.observe(f.state())
   const expanded = f.playback.view().activation
   assert.deepEqual(expanded, { key: f.marker()?.token, restoring: false })
-  f.playback.observe(f.state()); f.playback.observe(f.state('fullscreen')); f.playback.setOptions(true)
+  f.playback.observe(f.state()); f.playback.observe(f.state('fullscreen')); f.playback.setPanel('settings')
   assert.equal(f.playback.view().activation, expanded)
   f.playback.observe(f.state('docked'))
   assert.equal(f.playback.view().activation, null)

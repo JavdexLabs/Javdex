@@ -1,18 +1,22 @@
 import type { ClipPlaylist } from '@shared/clipPlaylists'
-import type { VideoNoteQuery } from '@shared/videoNotes'
+import type { VideoNote, VideoNoteQuery } from '@shared/videoNotes'
 import { LIST_PARAM as P } from '../listView/listQueryParams'
 
-export const noteKinds = { film: '全片感想', point: '书签', range: '片段' }
+export const noteKinds = { film: '笔记', point: '书签', range: '片段' }
+export function noteTypeLabel(note: Pick<VideoNote, 'startMs' | 'endMs'>) {
+  return noteKinds[note.startMs == null ? 'film' : note.endMs == null ? 'point' : 'range']
+}
+
 export const noteStatuses = { available: '正常', review: '位置待确认', missing: '缺失' }
 export const noteSorts = { created: '创建时间', updated: '修改时间', video: '来源影片', duration: '片段时长' }
-export const filters = [P.noteKind, P.noteFavorite, P.tags, P.noteLibraries, P.status, P.noteText, P.noteVideo, P.noteFrom, P.noteUntil,
+export const filters = [P.noteKind, P.tags, P.noteLibraries, P.status, P.noteText, P.noteVideo, P.noteFrom, P.noteUntil,
   P.noteShots, P.noteMin, P.noteMax, P.noteHidden]
 export function hiddenNoteFilters(kind: string | null): string[] {
   switch (kind) {
     case 'film': return [P.tags, P.noteMin, P.noteMax, P.noteText, P.status]
-    case 'point': return [P.tags, P.noteMin, P.noteMax, P.noteFavorite, P.noteShots]
+    case 'point': return [P.tags, P.noteMin, P.noteMax, P.noteShots]
     case 'range': return [P.noteShots]
-    default: return [P.noteFavorite, P.tags, P.noteMin, P.noteMax, P.noteShots, P.noteText]
+    default: return [P.tags, P.noteMin, P.noteMax, P.noteShots, P.noteText]
   }
 }
 
@@ -52,12 +56,12 @@ function toMs(value: string | null, min: number) {
 }
 
 export function noteFilters(params: URLSearchParams, set: (key: string, value: string | null) => void,
-  libraries?: { id: number; name: string }[]) {
-  const detached = params.get(P.noteSection) === 'detached'
+  libraries?: { id: number; name: string }[], section?: VideoNoteQuery['section']) {
+  const detached = section === 'detached'
   const kind = choice(noteKinds, params.get(P.noteKind))
   const sort = choice(noteSorts, params.get(P.sort)) ?? 'created'
-  const status = detached ? undefined : choice(noteStatuses, params.get(P.status))
-  const favorite = params.get(P.noteFavorite)
+  const status = detached || (section === 'attention' && params.get(P.status) === 'available')
+    ? undefined : choice(noteStatuses, params.get(P.status))
   const tags = filterValues(params.get(P.tags))
   const libraryIds = detached ? undefined : params.get(P.noteLibraries)?.split(',').map(Number).filter(id => Number.isSafeInteger(id) && id > 0)
   const shots = params.get(P.noteShots)
@@ -71,8 +75,7 @@ export function noteFilters(params: URLSearchParams, set: (key: string, value: s
     hasText: text === 'yes' ? true : text === 'no' ? false : undefined,
     kind, sort, status, tags, libraryIds,
     direction: params.get(P.dir) === 'asc' ? 'asc' : 'desc',
-    includeHidden: params.get(P.noteHidden) === '1' || undefined,
-    favorite: favorite === 'yes' ? true : favorite === 'no' ? false : undefined
+    includeHidden: params.get(P.noteHidden) === '1' || undefined
   }
   const chip = (key: string, label: string) => ({ key, label, onRemove: () => set(key, null) })
   const chips = []
@@ -86,8 +89,7 @@ export function noteFilters(params: URLSearchParams, set: (key: string, value: s
   if (query.hasScreenshots !== undefined) chips.push(chip(P.noteShots, query.hasScreenshots ? '有截图' : '无截图'))
   if (query.minDurationMs !== undefined) chips.push(chip(P.noteMin, '至少 ' + query.minDurationMs / 1000 + ' 秒'))
   if (query.maxDurationMs !== undefined) chips.push(chip(P.noteMax, '至多 ' + query.maxDurationMs / 1000 + ' 秒'))
-  if (query.favorite !== undefined) chips.push(chip(P.noteFavorite, query.favorite ? '已收藏' : '未收藏'))
-  if (status) chips.push(chip(P.status, noteStatuses[status]))
+  if (status && section !== 'attention') chips.push(chip(P.status, noteStatuses[status]))
   for (const tag of tags ?? []) {
     chips.push({ key: 'tag-' + tag, label: '#' + tag, onRemove: () => set(P.tags, filterParam(tags!.filter(t => t !== tag))) })
   }
@@ -120,6 +122,5 @@ export function ruleSearch(item: ClipPlaylist) {
   if (rule.minDurationMs !== undefined) params.set(P.noteMin, String(rule.minDurationMs / 1000))
   if (rule.maxDurationMs !== undefined) params.set(P.noteMax, String(rule.maxDurationMs / 1000))
   if (rule.hasText !== undefined) params.set(P.noteText, rule.hasText ? 'yes' : 'no')
-  if (rule.favorite !== undefined) params.set(P.noteFavorite, rule.favorite ? 'yes' : 'no')
   return params.toString()
 }

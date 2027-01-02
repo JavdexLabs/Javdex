@@ -2,7 +2,6 @@ import { applyScrapeResult } from './videoScrapeApplyService'
 import { videoMaintenanceService } from './videoMaintenanceService'
 import { createVideoLifecycleRepo } from '@library/db/videoLifecycleRepo'
 import { randomUUID } from 'node:crypto'
-import { videoNoteTransfer as transfer } from './videoNoteTransfer'
 import { deleteResourceLessVideos } from './resourceLessVideoCleanupService'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -57,7 +56,7 @@ it('can write a note for an existing film after upgrading a released schema 26 c
   assert.equal(notes.get(note.id)?.videoId, 42)
 })
 
-it('keeps a custom clip frame separate from attachments across restarts, export and time shifts', () => {
+it('keeps a custom clip frame separate from attachments across restarts and time shifts', () => {
   const clip = notes.create({ videoId, resourceId, startMs: 2000, endMs: 4100, body: '保留备注', tags: ['窗外'] })
   const changed = notes.update({ id: clip.id, revision: clip.revision, patch: { coverMs: 3600 } })
   closeDatabase()
@@ -66,7 +65,6 @@ it('keeps a custom clip frame separate from attachments across restarts, export 
   assert.equal(changed.coverMs, 3600)
   assert.equal(changed.screenshots, undefined)
   assert.equal(notes.list({ hasScreenshots: true }).total, 0)
-  assert.equal(transfer.exportNotes({ notes: [{ id: clip.id, generation: clip.generation, revision: changed.revision }] }).notes[0].coverMs, 3600)
   const query = { resourceId, offsetMs: 700 }
   notes.shift({ ...query, token: notes.previewShift(query).token })
   const shifted = notes.get(clip.id)!
@@ -140,7 +138,6 @@ it('limits labels to clips and allows only a memo on a bookmark', () => {
   const point = notes.create({ videoId, resourceId, startMs: 100, body: '从这里看' })
   const ref = { id: point.id, revision: point.revision }
   assert.throws(() => notes.update({ ...ref, patch: { tags: ['镜头'] } }), { code: 'INVALID_INPUT' })
-  assert.throws(() => notes.update({ ...ref, patch: { favorite: true } }), { code: 'INVALID_INPUT' })
   assert.throws(() => notes.bulk({ notes: [{ ...ref, generation: point.generation }], action: 'addTags', tags: ['镜头'] }), { code: 'INVALID_INPUT' })
 })
 
@@ -317,102 +314,6 @@ it('requires a fresh shift preview after another device changes any selected not
   assert.equal(notes.get(saved.id)?.startMs, 1000)
 })
 
-it('exports selected markers with permanent IDs, text, tags, favorites and a portable origin without local paths', () => {
-  const first = notes.create({ videoId, resourceId, startMs: 500, endMs: 1245, tags: ['光线'], body: '**夜色**' })
-  const second = notes.create({ videoId, title: '不导出' })
-  const saved = notes.update({ id: first.id, revision: 1, patch: { favorite: true } })
-  const file = transfer.exportNotes({ notes: [{ id: saved.id, revision: saved.revision, generation: saved.generation }] })
-  assert.equal(file.format, 'javdex-video-notes')
-  assert.equal(file.version, 1)
-  assert.equal(file.notes.length, 1)
-  const row = file.notes[0]
-  assert.deepEqual([row.id, row.body, row.tags, row.favorite, row.code, row.startMs, row.endMs, row.createdAt],
-    [first.id, '**夜色**', ['光线'], true, 'TEST-001', 500, 1245, first.createdAt])
-  assert.ok(!JSON.stringify(file).includes(second.id))
-  assert.ok(!JSON.stringify(file).includes(root))
-})
-
-function portable(note: { id: string; generation: number; revision: number }) {
-  const { id, generation, revision } = note
-  return transfer.exportNotes({ notes: [{ id, generation, revision }] })
-}
-
-it('previews identical, conflicting and unrelated identities separately before writing anything', () => {
-  const first = notes.create({ videoId, resourceId, startMs: 1200, body: '同文' })
-  const file = portable(first)
-  const second = notes.create({ videoId, body: '原文' })
-  file.notes.push(portable(second).notes[0], { ...file.notes[0], id: randomUUID() })
-  notes.update({ id: second.id, revision: 1, patch: { body: '另一台设备' } })
-  const preview = transfer.previewImport({ file })
-  assert.deepEqual(preview.counts, { added: 1, duplicate: 1, conflict: 1, unmatched: 0 })
-  assert.equal(notes.list({}).total, 2)
-  assert.equal(notes.get(second.id)?.body, '另一台设备')
-})
-
-it('imports the exported records back onto the original disc and skips repeat imports even with a new local revision', () => {
-  const first = notes.create({ videoId, resourceId, title: '细节', startMs: 500, endMs: 1350, coverMs: 985, tags: ['镜头', '夜景'] })
-  const saved = notes.update({ id: first.id, revision: 1, patch: { favorite: true } })
-  const file = portable(saved)
-  notes.purge(saved)
-  const preview = transfer.previewImport({ file })
-  assert.equal(transfer.importNotes({ file, token: preview.token, conflict: 'skip' }).changed, 1)
-  const found = notes.get(first.id)!
-  assert.equal(found.coverMs, 985)
-  assert.deepEqual([found.resourceId, found.startMs, found.endMs, found.title, found.tags, found.favorite, found.createdAt],
-    [resourceId, 500, 1350, '细节', ['夜景', '镜头'], true, first.createdAt])
-  const again = transfer.previewImport({ file })
-  assert.deepEqual(transfer.importNotes({ file, token: again.token, conflict: 'skip' }), { changed: 0, skipped: 1 })
-})
-
-it('invalidates a preview on catalog swap and imports the old record detached even if all numeric IDs coincide', () => {
-  const original = notes.create({ videoId, resourceId, body: '原资料库', startMs: 15123, endMs: 16000, tags: ['转场'] })
-  const file = portable(original)
-  notes.purge(original)
-  const preview = transfer.previewImport({ file })
-  closeDatabase()
-  const db = initDatabaseAtPath(path.join(root, 'other.db'))
-  const other = insertTestVideoWithFile(db, { code: 'TEST-001', title: '另一部', filePath: path.join(root, 'CD2.mp4') })
-  assert.deepEqual([other.videoId, other.fileId], [videoId, resourceId])
-  assert.throws(() => transfer.importNotes({ file, token: preview.token, conflict: 'skip' }), { code: 'VERSION_CONFLICT' })
-  const next = transfer.previewImport({ file })
-  assert.deepEqual(next.counts, { added: 1, duplicate: 0, conflict: 0, unmatched: 1 })
-  transfer.importNotes({ file, token: next.token, conflict: 'skip' })
-  const found = notes.list({ section: 'detached' }).items[0]
-  assert.deepEqual([found.videoTitle, found.code, found.startMs, found.tags, found.resourceId, found.videoId],
-    ['夜车', 'TEST-001', 15123, ['转场'], null, null])
-  assert.equal(notes.list({ videoId: other.videoId }).total, 0)
-})
-
-it('can save conflicting text as a new note without overwriting a later edit', () => {
-  const original = notes.create({ videoId, resourceId, startMs: 0, endMs: 1000, body: '早期', tags: ['第一次'] })
-  const file = portable(original)
-  const now = notes.update({ id: original.id, revision: 1, patch: { body: '第二次' } })
-  const { token } = transfer.previewImport({ file })
-  assert.equal(transfer.importNotes({ file, token, conflict: 'skip' }).changed, 0)
-  assert.equal(transfer.importNotes({ file, token, conflict: 'copy' }).changed, 1)
-  assert.deepEqual(notes.get(original.id), now)
-  const copy = notes.list({ videoId }).items.find(note => note.id !== original.id)!
-  assert.deepEqual([copy.body, copy.tags], ['早期', ['第一次']])
-})
-
-it('rejects malformed imports including repeated IDs, empty film notes and invalid time ranges at preview', () => {
-  const film = portable(notes.create({ videoId, title: '影片' }))
-  const clip = portable(notes.create({ videoId, resourceId, startMs: 12000 }))
-  const unknown = structuredClone(film)
-  Reflect.set(unknown, 'version', 2)
-  assert.throws(() => transfer.previewImport({ file: unknown }), { code: 'INVALID_INPUT' })
-  for (const invalid of [
-    film.notes.concat(film.notes),
-    [{ ...film.notes[0], title: '  ' }],
-    [{ ...clip.notes[0], endMs: 12000 }],
-    [{ ...clip.notes[0], startMs: null, body: '片段缺少时间' }],
-    [{ ...clip.notes[0], tags: [' '] }],
-    [{ ...clip.notes[0], createdAt: 'invalid' }]
-  ]) {
-    assert.throws(() => transfer.previewImport({ file: { ...film, notes: invalid } }), { code: 'INVALID_INPUT' })
-  }
-})
-
 it('adds and removes labels across pages without changing existing text or time', () => {
   const first = notes.create({ videoId, resourceId, startMs: 1330, endMs: 2100, tags: ['已有'] })
   const second = notes.create({ videoId, resourceId, startMs: 0, endMs: 1200, body: '感想', tags: ['已有', '另一项'] })
@@ -457,17 +358,16 @@ it('finds both CD2 transitions as separate hits, by tag, film name or code in ei
   assert.deepEqual(search('%'), [])
 })
 
-it('combines type, all tags, favorite, text, date and source state in each query before paging', () => {
+it('combines type, all tags, text, date and source state in each query before paging', () => {
   const point = notes.create({ videoId, resourceId, startMs: 1000 })
   const range = notes.create({ videoId, resourceId, startMs: 10, endMs: 8000, title: '声音', tags: ['镜头', '声音'] })
   const film = notes.create({ videoId, body: '整片' })
-  notes.update({ ...{ id: range.id, revision: 1 }, patch: { favorite: true } })
-  const match = notes.list({ kind: 'range', tags: ['声音', '镜头'], favorite: true, hasText: false, status: 'available',
+  const match = notes.list({ kind: 'range', tags: ['声音', '镜头'], hasText: false, status: 'available',
     createdFrom: '2000-01-01T00:00:00.000Z', createdBefore: '2100-01-01T00:00:00.000Z', limit: 1 })
   assert.equal(match.total, 1)
   assert.equal(match.items[0].id, range.id)
   assert.equal(notes.list({ tags: ['声音', '镜头'] }).total, 1)
-  assert.equal(notes.list({ kind: 'point', favorite: false, hasText: false }).items[0].id, point.id)
+  assert.equal(notes.list({ kind: 'point', hasText: false }).items[0].id, point.id)
   assert.equal(notes.list({ kind: 'film' }).items[0].id, film.id)
   assert.equal(notes.list({ createdBefore: point.createdAt }).total, 0)
   getDb().prepare('UPDATE video_resources SET is_missing = 1 WHERE id = ?').run(resourceId)
@@ -537,53 +437,6 @@ it('never saves a point at the exact end of a disc where playback cannot start, 
   assert.equal(shifted.items.find(row => row.id === range.id)?.outOfBounds, false)
 })
 
-it('keeps a pending position review in the note manifest when the same resource is also missing', () => {
-  const db = getDb()
-  db.prepare('UPDATE video_resources SET size_bytes = 20 WHERE id = ?').run(resourceId)
-  const point = notes.create({ videoId, resourceId, startMs: 5500 })
-  db.prepare('UPDATE video_resources SET size_bytes = 250, is_missing = 1 WHERE id = ?').run(resourceId)
-  const hidden = notes.get(point.id)!
-  assert.equal(hidden.status, 'missing')
-  const file = portable(hidden)
-  assert.equal(file.notes[0].needsReview, true)
-  notes.purge(hidden)
-  const { token } = transfer.previewImport({ file })
-  transfer.importNotes({ file, token, conflict: 'skip' })
-  db.prepare('UPDATE video_resources SET is_missing = 0 WHERE id = ?').run(resourceId)
-  assert.equal(notes.get(point.id)?.status, 'review')
-})
-
-it('can reimport a deleted marker without restarting, giving it a new generation and invalidating the old editor', t => {
-  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) })
-  const marker = notes.create({ videoId, resourceId, startMs: 700, endMs: 1800, tags: ['夜景'] })
-  const file = portable(marker)
-  notes.purge(marker)
-  const preview = transfer.previewImport({ file })
-  assert.equal(preview.counts.added, 1)
-  assert.equal(transfer.importNotes({ file, token: preview.token, conflict: 'skip' }).changed, 1)
-  const restored = notes.get(marker.id)!
-  assert.notEqual(restored.generation, marker.generation)
-  assert.deepEqual(restored.tags, marker.tags)
-  assert.throws(() => notes.purge(marker), { code: 'VERSION_CONFLICT' })
-  assert.throws(() => notes.bulk({ notes: [{ id: marker.id, generation: marker.generation, revision: marker.revision }],
-    action: 'purge' }), { code: 'VERSION_CONFLICT' })
-})
-
-it('preserves an imported out-of-bounds range for correction without labelling it playable', () => {
-  const db = getDb()
-  db.prepare('UPDATE video_resources SET duration_seconds = 60 WHERE id = ?').run(resourceId)
-  const saved = notes.create({ videoId, resourceId, startMs: 55000, endMs: 59000 })
-  const file = portable(saved)
-  notes.purge(saved)
-  db.prepare('UPDATE video_resources SET duration_seconds = 56 WHERE id = ?').run(resourceId)
-  const { token } = transfer.previewImport({ file })
-  transfer.importNotes({ file, token, conflict: 'skip' })
-  const restored = notes.get(saved.id)!
-  assert.deepEqual([restored.resourceId, restored.startMs, restored.endMs, restored.status], [resourceId, 55000, 59000, 'review'])
-  assert.throws(() => notes.update({ id: restored.id, revision: restored.revision, patch: { confirmPosition: true } }),
-    { code: 'INVALID_INPUT' })
-})
-
 it('flags only positions beyond a newly probed duration, including when the recording had no known length yet', () => {
   const a = notes.create({ videoId, resourceId, startMs: 59000, endMs: 60000 })
   const b = notes.create({ videoId, resourceId, startMs: 60000 })
@@ -635,16 +488,13 @@ it('keeps hidden and archived memberships out of library-scoped and global searc
   assert.equal(notes.get(clip.id)?.startMs, 100)
 })
 
-it('applies the tag name limit on note creation, editing and import preview so every saved name can be filtered', () => {
+it('applies the tag name limit on note creation and editing so every saved name can be filtered', () => {
   const tag = '字'.repeat(200)
   const tooLong = tag + '多'
   assert.throws(() => notes.create({ videoId, resourceId, startMs: 0, endMs: 1000, tags: [tooLong] }), { code: 'INVALID_INPUT' })
   const note = notes.create({ videoId, resourceId, startMs: 0, endMs: 1000, tags: [tag] })
   assert.equal(notes.list({ tags: [tag] }).total, 1)
   assert.throws(() => notes.update({ id: note.id, revision: 1, patch: { tags: [tooLong] } }), { code: 'INVALID_INPUT' })
-  const file = portable(note)
-  file.notes[0].tags = [tooLong]
-  assert.throws(() => transfer.previewImport({ file }), { code: 'INVALID_INPUT' })
 })
 
 it('keeps detached records with the same original film together between same-title films during pagination', () => {

@@ -387,7 +387,7 @@ test('playback note IPC reads the original target from this catalog and never re
   assert.equal(f.snapshot()?.clip?.mode, 'once')
   assert.equal(f.recentCount(), 0)
   assert.deepEqual(f.removals, [])
-  f.control({ kind: 'clip', action: 'continue' })
+  f.control({ kind: 'clip', action: 'exit' })
   f.advance(1.3)
   f.advance(1.4)
   assert.equal(f.recentCount(), 1)

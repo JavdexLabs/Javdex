@@ -1,4 +1,3 @@
-import ExportNotes from './ExportNotes'
 import NoteList from './NoteList'
 import { navigateToVideoDetail } from '../listView/listNavigation'
 import Modal from '../components/Modal'
@@ -49,7 +48,6 @@ function Detail({ playlistId, catalogId }: { playlistId: string; catalogId: stri
   const location = useLocation()
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
-  const [exporting, setExporting] = useState(false)
   const [dialog, setDialog] = useState<PlaylistEdit>()
   const history = useClipHistory(catalogId, playlistId)
   const [removed, setRemoved] = useState(false)
@@ -133,7 +131,6 @@ function Detail({ playlistId, catalogId }: { playlistId: string; catalogId: stri
             onClick: () => void start(history.noteId) }] : []),
         ]} menuItems={[
           { key: 'restart', label: '从头播放', disabled: busy || !total, onClick: () => void start() },
-          { key: 'export', label: '导出此清单', disabled: item.invalidRule, onClick: () => setExporting(true) },
           { key: 'edit', label: '编辑清单', onClick: () => setDialog({ action: 'edit', item }) },
           { key: 'copy', label: '复制清单', disabled: item.invalidRule, onClick: () => setDialog({ action: 'copy', item }) },
           { key: 'snapshot', label: '另存为手动清单', hidden: !item.rule, disabled: item.invalidRule,
@@ -161,7 +158,7 @@ function Detail({ playlistId, catalogId }: { playlistId: string; catalogId: stri
           onClick={() => { void lists.refetch(); void page.refetch() }} />} />
       <AppliedFilterBar items={chips} onClear={reset} />
     </PageHeader>
-    {filterOpen && <NoteFilterDialog rangesOnly params={params} setFilter={setFilter} anchorRef={filterButton}
+    {filterOpen && <NoteFilterDialog params={params} setFilter={setFilter} anchorRef={filterButton}
       close={() => setFilterOpen(false)} reset={reset} total={page.data?.total} libraries={libraries.data ?? []} />}
     {removed && <Modal title="无法继续播放" confirmText="从头播放" confirmDisabled={!total}
       onCancel={() => setRemoved(false)} onConfirm={() => { setRemoved(false); void start() }}>
@@ -183,7 +180,6 @@ function Detail({ playlistId, catalogId }: { playlistId: string; catalogId: stri
     </ListSurface>
     {page.data && <NotePager total={total} offset={offset}
       move={value => patch({ [P.noteOffset]: value ? String(value) : null })} />}
-    {exporting && <ExportNotes catalogId={catalogId} selection={{ playlists: [playlistRef(item)] }} close={() => setExporting(false)} />}
     {dialog && <ClipPlaylistDialog catalogId={catalogId} edit={dialog} close={result => {
       setDialog(undefined)
       if (result && dialog.action === 'delete') {

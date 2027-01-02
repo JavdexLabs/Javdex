@@ -79,7 +79,7 @@
 
 ## 视频笔记（开发版）
 
-> [片段页](CLIPS_PAGE_DESIGN.md)与全局笔记搜索共用查询与永久删除合同。标签、收藏、删除等批量修改仍限 200 条，完整结果连播和多选连播不受此限制。权限边界保持不变，删除规则见 [ADR-0044](adr/0044-keep-note-types-stable-and-delete-explicitly.md)。
+> [片段页](CLIPS_PAGE_DESIGN.md)与全局笔记搜索共用查询与永久删除合同。修改标签、删除等批量操作仍限 200 条，完整结果连播和多选连播不受此限制。权限边界保持不变，删除规则见 [ADR-0044](adr/0044-keep-note-types-stable-and-delete-explicitly.md)。
 
 [管理操作](../packages/contracts/src/manage/operations.ts)中的 `notes.*` 只对可信桌面设备开放。影片笔记归属影片，片段笔记额外绑定一条资源和盘内毫秒位置。标签词库与影片共用，关联与计数分开。浏览 Web 与 Jellyfin 不提供笔记、笔记计数或仅用于笔记的标签。
 
@@ -87,9 +87,9 @@
 - [影片队列选片](../packages/library/src/db/videoSelectionPage.ts)通过 `videos.selectionPage` 按同一读取修订分页取得影片和所属库，队列搜索可按 ID 读取番号和片名。`videos.selectionCards` 按当前窗口返回卡片、版本和可用性。两项均需要管理读取权限。队列、当前位置和播放模式留在桌面，Web 与 Jellyfin 无对应查询。
 - [保存为清单](../apps/desktop/src/main/player/saveFilmQueue.ts)使用 `playlists.saveSelection`，仅提交按编排顺序选择的影片 ID。每批最多 200 部，追加时核对清单的代次与修订。已收录影片不重复追加，过期写入停止，已提交批次保留。整库备份仅包含资料库清单。
 - [片段清单](../packages/library/src/catalog/clipPlaylistService.ts)按清单修订号检查写入。手动清单保存去重的有序成员，智能清单与片段页共用[筛选查询](../packages/library/src/catalog/videoNoteQuery.ts)。结果连播在同一读事务内取得全量有序身份和区间。取消后丢弃过期响应，不提交部分队列。`notes.source` 返回不含文件路径的来源身份，时间引用由桌面校验后播放。
-- [正式截图](../packages/library/src/catalog/videoNoteScreenshots.ts)通过 `noteScreenshot` 上传，提交时与笔记及清单变更一起校验并写入。同一份上传只能绑定一次。保存原图时记录明文 SHA-256，导出笔记和校验整库备份时再次核对，避免把已损坏的原图当成完整副本。`note_screenshots/` 中的文件和使用它们的封面仅供可信桌面端读取。设备切换、撤权或恢复后需重新核对权限。笔记截图草稿不通过管理 API 共享。
-- 校时和 ZIP 导入按预览摘要复核，导入不会覆盖冲突项。移除资源和删除影片均在提交前校验笔记影响范围。导出文件和选择文件的对话框由[桌面主进程](../apps/desktop/src/main/ipc/videoNoteFiles.ts)管理。大文件分批传输，导入前重新核对所有批次，每批独立提交。[ZIP 读写](../apps/desktop/src/main/ipc/videoNoteArchive.ts)仅处理清单与笔记数据和附件，写入前复核清单文件和图片内容。
-- 整库备份保留正式笔记、截图、资源身份、手动清单顺序、智能清单规则，不含本机草稿、偏好和缩略图。恢复生成新的资料库身份，已有草稿和导入预览与新库隔离。缺失文件和目录映射规则见 [ADR-0039](adr/0039-protect-video-notes-during-cleanup.md)。
+- [正式截图](../packages/library/src/catalog/videoNoteScreenshots.ts)通过 `noteScreenshot` 上传，提交时与笔记及清单变更一起校验并写入。同一份上传只能绑定一次。保存原图时记录明文 SHA-256，校验整库备份时再次核对，避免把已损坏的原图当成完整副本。`note_screenshots/` 中的文件和使用它们的封面仅供可信桌面端读取。设备切换、撤权或恢复后需重新核对权限。笔记截图草稿不通过管理 API 共享。
+- 校时按预览摘要复核。移除资源和删除影片均在提交前校验笔记影响范围，默认保留笔记。
+- 整库备份保留正式笔记、截图、资源身份、手动清单顺序、智能清单规则，不含本机草稿、偏好和缩略图。恢复生成新的资料库身份，已有草稿与新库隔离。缺失文件和目录映射规则见 [ADR-0039](adr/0039-protect-video-notes-during-cleanup.md)。
 
 ## 共享用例与结果校验
 

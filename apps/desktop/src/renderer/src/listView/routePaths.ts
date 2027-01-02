@@ -58,6 +58,8 @@ export const ROUTE_PATH = {
   settingsPluginDev: '/settings/plugin-dev',
   pending: '/pending',
   tasks: '/tasks',
+  noteTaskVideoStack: '/tasks/notes/video/:videoId',
+  noteTaskActressStack: '/tasks/notes/video/:videoId/actress/:actressId',
   scanTaskVideoStack: '/tasks/scan/:libraryId/video/:videoId',
   scanTaskActressStack: '/tasks/scan/:libraryId/video/:videoId/actress/:actressId',
   pendingTree: '/pending/*',
@@ -89,6 +91,7 @@ export const ROUTE_SEGMENT = {
   directorVideo: ':id',
   seriesDetail: 's/:seriesId',
   seriesVideo: ':id',
+  noteTaskVideo: 'notes/video/:videoId',
   scanTaskVideo: 'scan/:libraryId/video/:videoId',
   pendingVideo: 'video/:videoId'
 } as const
@@ -126,6 +129,8 @@ export const ROUTE_MATCH = {
   seriesDetailOpen: ROUTE_PATH.seriesDetail,
   seriesVideoStack: ROUTE_PATH.seriesVideoStack,
   seriesActressStack: ROUTE_PATH.seriesActressStack,
+  noteTaskVideoStack: ROUTE_PATH.noteTaskVideoStack,
+  noteTaskActressStack: ROUTE_PATH.noteTaskActressStack,
   scanTaskVideoStack: ROUTE_PATH.scanTaskVideoStack,
   scanTaskActressStack: ROUTE_PATH.scanTaskActressStack,
   pendingVideoStack: ROUTE_PATH.pendingVideoStack,

@@ -26,7 +26,7 @@ import MediaLibraryNav, { useNavigationLibraries } from './MediaLibraryNav'
 import { type PendingInboxBadgeValue } from '../pendingInboxState'
 import {
   isGlobalSearchShortcut,
-  queueHomeGlobalSearchFocus
+  focusGlobalSearch
 } from '../globalSearchShortcut'
 import DesktopSessionOverlay from '../desktop/DesktopSessionOverlay'
 import { interactionLayers } from '../interaction/interactionLayers'
@@ -40,7 +40,7 @@ type NavItem = { to: string; label: string; icon: NavIconName; end?: boolean }
 
 const NAV_MAIN: NavItem[] = [
   { to: ROUTE_PATH.home, label: '首页', icon: 'home', end: true },
-  { to: ROUTE_PATH.notes, label: '片段', icon: 'notes' },
+  { to: ROUTE_PATH.notes, label: '片段', icon: 'clips' },
   { to: ROUTE_PATH.playlists, label: '清单', icon: 'playlist' },
   { to: ROUTE_PATH.actresses, label: '演员', icon: 'actress' }
 ]
@@ -202,14 +202,22 @@ export default function Layout({ children }: { children: ReactNode }): JSX.Eleme
     syncPrimaryNavigationMemory(location.pathname, location.search)
   }, [location.pathname, location.search])
 
+  const focusSearchOnArrival = useRef(false)
+  useEffect(() => {
+    if (focusSearchOnArrival.current && location.pathname === ROUTE_PATH.search) focusGlobalSearch(document)
+    focusSearchOnArrival.current = false
+  }, [location.pathname])
+
   const openGlobalSearch = useCallback((): void => {
     const go = (): void => {
-      if (location.pathname !== ROUTE_PATH.home) navigate(ROUTE_PATH.home)
-      queueHomeGlobalSearchFocus(document, window.requestAnimationFrame.bind(window))
+      const target = resolvePrimaryNavTarget(ROUTE_PATH.search, location.pathname, location.search)
+      if (!target) return focusGlobalSearch(document)
+      focusSearchOnArrival.current = true
+      navigate(target)
     }
     if (isPluginDevPath(location.pathname)) requestLeave(go)
     else go()
-  }, [location.pathname, navigate, requestLeave])
+  }, [location.pathname, location.search, navigate, requestLeave])
 
   useEffect(() => {
     const handleGlobalSearchShortcut = (event: KeyboardEvent): void => {

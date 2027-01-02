@@ -93,7 +93,7 @@ export type PlaybackControl =
   | { kind: 'clip'; action: 'remove'; queueId: string; noteId: string }
   | { kind: 'clip'; action: 'mode'; mode: ClipQueueMode }
   | { kind: 'clip'; action: 'pick'; queueId: string; noteId: string }
-  | { kind: 'clip'; action: 'continue' | 'return' | 'next' | 'previous' | 'exit' }
+  | { kind: 'clip'; action: 'return' | 'next' | 'previous' | 'exit' }
   | { kind: 'restart' }
   | { kind: 'resume'; choice: 'continue' | 'start' }
   | { kind: 'stop' }

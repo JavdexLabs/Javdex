@@ -505,6 +505,22 @@ describe('home discovery repo', () => {
     }
   })
 
+  it('browses every active library without a keyword, paging shared videos only once in newest-first order', () => {
+    const database = createFixture()
+    try {
+      database.exec('UPDATE media_library_configs SET include_in_home_discovery = 0 WHERE library_id = 2')
+      const repo = createHomeDiscoveryRepo({ database, catalog: createScopedVideoCatalogRepo(database), listLibraries: () => [] })
+      const query = { sortBy: 'add_time', sortDir: 'desc', limit: 2 } as const
+      const first = repo.search(query)
+      const second = repo.search({ ...query, offset: 2 })
+      assert.equal(first.total, 4)
+      assert.deepEqual([...first.items, ...second.items].map(video => video.id), [204, 203, 202, 201])
+      assert.deepEqual(repo.search({ ...query, libraryIds: [1] }).items.map(video => video.id), [202, 201])
+    } finally {
+      database.close()
+    }
+  })
+
   it('searches globally without duplicates and honors an explicit library filter', () => {
     const database = createFixture()
     try {

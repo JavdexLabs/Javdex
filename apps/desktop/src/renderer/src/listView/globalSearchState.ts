@@ -2,7 +2,15 @@ import type { GlobalSearchInput } from '@shared/catalogTypes'
 import { LIST_PARAM, hashListQuery } from './listQueryParams'
 import { parsePositiveRouteId } from './routeIds'
 
-export const GLOBAL_SEARCH_LIBRARY_PARAM = 'libraries'
+export const GLOBAL_SEARCH_LIBRARY_PARAM = LIST_PARAM.noteLibraries
+
+export const searchNoteKinds = { clips: 'range', bookmarks: 'point', notes: 'film' } as const
+export type SearchCategory = 'videos' | keyof typeof searchNoteKinds
+
+export function globalSearchCategory(params: URLSearchParams): SearchCategory {
+  const value = params.get(LIST_PARAM.searchCategory)
+  return value === 'clips' || value === 'bookmarks' || value === 'notes' ? value : 'videos'
+}
 
 export function parseGlobalSearchLibraryIds(raw: string | null): number[] {
   if (!raw) return []
@@ -23,6 +31,8 @@ export function globalSearchLibraryIdsParam(ids: readonly number[]): string | nu
 
 export function canonicalizeGlobalSearchParams(params: URLSearchParams): URLSearchParams {
   const next = new URLSearchParams(params)
+  next.delete(LIST_PARAM.noteKind)
+  if (globalSearchCategory(params) === 'videos') next.delete(LIST_PARAM.searchCategory)
   const q = (params.get(LIST_PARAM.q) ?? '').trim()
   if (q) next.set(LIST_PARAM.q, q)
   else next.delete(LIST_PARAM.q)

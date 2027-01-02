@@ -365,7 +365,6 @@ export function createPlaybackSession(deps: Dependencies) {
       opening = false
       leaveReview(state)
       films.normalViewing(state)
-      if (command.action === 'continue') commandNative({ kind: 'pause', paused: false })
       publish()
       return
     }

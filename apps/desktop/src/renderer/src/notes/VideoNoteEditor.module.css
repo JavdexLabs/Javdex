@@ -159,11 +159,9 @@
   color: var(--text-primary);
 }
 
-.coverSlider {
+.coverSlider[type='range'] {
   width: 100%;
-  margin: 0;
-  accent-color: var(--text-accent);
-  cursor: pointer;
+  height: var(--target-min);
 }
 
 .coverSettings .row {

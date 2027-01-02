@@ -972,7 +972,7 @@ const noteRef = { id: 'a330c369-6a57-4888-ab96-a642b74ea6c3', generation: 1, rev
 const playingNote = (overrides: Partial<VideoNote> = {}): VideoNote => ({
   ...noteRef, ...target, resourceId: 4, versionKey: 'original', versionLabel: '原版', partNumber: 2,
   status: 'available', videoTitle: '原片', code: 'TEST-001', startMs: 1120125, endMs: null,
-  title: '夜景', body: '', tags: [], favorite: false,
+  title: '夜景', body: '', tags: [],
   createdAt: '2026-12-30T00:00:00Z', updatedAt: '2026-12-30T00:00:00Z', ...overrides
 })
 const jump = { catalogId: 'catalog', mode: 'jump' as const, notes: [noteRef] }
@@ -1027,6 +1027,28 @@ test('a marker on the current paused disc seeks in place, skips resume and keeps
   assert.equal(f.session.snapshot()?.sessionId, id)
   assert.equal(f.loads.length, 1)
   assert.deepEqual(f.commands.slice(-2), [{ kind: 'seek', seconds: 15 }, { kind: 'pause', paused: false }])
+})
+
+test('a player marker validates revisions and the current disc before jumping', async () => {
+  for (const paused of [true, false]) {
+    const f = fixture()
+    await f.session.open(target)
+    confirmVideo(f)
+    f.raw({ pause: paused })
+    f.session.tick()
+    const id = f.session.snapshot()!.sessionId
+    const command = { ...jump, markerSessionId: id }
+    const before = f.commands.length
+    f.notes(async () => playingNote({ ...target, startMs: 5200, revision: 2 }))
+    await assert.rejects(f.session.playNotes(command), /笔记已变化/)
+    f.notes(async () => playingNote({ startMs: 5200 }))
+    await assert.rejects(f.session.playNotes(command), /身份已变化/)
+    f.notes(async () => playingNote({ ...target, startMs: 5200 }))
+    assert.equal(await f.session.playNotes(command), true)
+    assert.deepEqual(f.commands.slice(before), [{ kind: 'seek', seconds: 5.2 }, { kind: 'pause', paused: false }])
+    assert.equal(f.session.snapshot()?.sessionId, id)
+    assert.equal(f.loads.length, 1)
+  }
 })
 
 test('a saved marker past the actual duration or on an unseekable stream never plays the wrong scene', async () => {
@@ -1104,7 +1126,30 @@ test('loop playback restarts only this interval, including EOF, and never record
   assert.deepEqual(f.saves, [])
 })
 
-test('replaying the selected segment remains temporary until continuing the film, then normal recording resumes', async () => {
+test('exiting a clip lifts the seek bounds without pausing, resuming or repositioning playback', async () => {
+  for (const paused of [false, true]) {
+    const f = progressFixture()
+    f.notes(async () => playingNote({ startMs: 8000, endMs: 18000 }))
+    await f.session.playNotes({ ...jump, mode: 'once' })
+    f.session.tick()
+    f.start(8)
+    f.raw({ pause: paused, 'time-pos': 12.5 })
+    f.session.tick()
+    const id = f.session.snapshot()!.sessionId
+    const commands = f.commands.length
+    f.session.control(id, { kind: 'clip', action: 'exit' })
+    assert.equal(f.commands.length, commands)
+    const state = f.session.snapshot()!
+    assert.equal(state.clip, undefined)
+    assert.equal(state.position, 12.5)
+    assert.equal(state.paused, paused)
+    assert.equal(state.phase, paused ? 'paused' : 'playing')
+    f.session.control(id, { kind: 'seek', seconds: 30 })
+    assert.deepEqual(f.commands.at(-1), { kind: 'seek', seconds: 30 })
+  }
+})
+
+test('exiting a completed clip stays paused at the end until the user resumes normal playback', async () => {
   const f = progressFixture({ position: 60, duration: 120 })
   f.notes(async () => playingNote({ startMs: 8000, endMs: 18000 }))
   await f.session.playNotes({ ...jump, mode: 'once' })
@@ -1122,12 +1167,18 @@ test('replaying the selected segment remains temporary until continuing the film
       assert.equal(f.session.snapshot()!.clip?.ended, false)
     }
   }
-  const command = { kind: 'clip', action: 'continue' } as const
+  const command = { kind: 'clip', action: 'exit' } as const
   assert.deepEqual(playbackControlSchema.parse(command), command)
+  const commands = f.commands.length
   f.session.control(id, command)
+  assert.equal(f.commands.length, commands)
   assert.equal(f.session.snapshot()?.clip, undefined)
+  assert.equal(f.session.snapshot()?.position, 18)
+  assert.equal(f.session.snapshot()?.paused, true)
+  assert.equal(f.session.snapshot()?.phase, 'paused')
   assert.equal(f.session.snapshot()?.recordingProgress, true)
   assert.equal(f.session.snapshot()?.resumePosition, null)
+  f.session.control(id, { kind: 'pause', paused: false })
   assert.deepEqual(f.commands.at(-1), { kind: 'pause', paused: false })
   f.start(19)
   f.session.stop()
@@ -1634,11 +1685,11 @@ test('a failed single interval load preserves the original playback position for
   }
 })
 
-test('a saved queue accepts new labels and favorites but skips a changed interval or source', async () => {
+test('a saved queue accepts new labels and titles but skips a changed interval or source', async () => {
   const f = progressFixture()
   const frozen = [queueNote(0), queueNote(1), queueNote(2)]
   const edited = [queueNote(0, { startMs: 2500, revision: 2 }), queueNote(1, { resourceId: 55, revision: 2 }),
-    queueNote(2, { title: '改过标题', tags: ['夜景'], favorite: true, revision: 3 })]
+    queueNote(2, { title: '改过标题', tags: ['夜景'], revision: 3 })]
   f.notes(async (_catalog, id) => edited.find(note => note.id === id) ?? null)
   await f.session.playNotes({ ...jump, mode: 'queue', playlistId: noteRef.id, notes: frozen })
   const state = f.session.snapshot()!
@@ -2131,7 +2182,7 @@ test('startup errors skip to a playable film without recording the failures, but
   assert.equal(f.starts(), 2)
 })
 
-test('timeline jumps and temporary reviews preserve the film list, normal note playback and continuing a review replace it', async () => {
+test('timeline jumps and temporary reviews preserve the film list, normal playback after exiting a review replaces it', async () => {
   for (const review of [true, false]) {
     const f = fixture()
     const films = f.session.films
@@ -2146,7 +2197,7 @@ test('timeline jumps and temporary reviews preserve the film list, normal note p
     if (review) {
       confirmVideo(f)
       assert.deepEqual(films.queue.saveIds(), [2, 4])
-      f.session.control(f.session.snapshot()!.sessionId, { kind: 'clip', action: 'continue' })
+      f.session.control(f.session.snapshot()!.sessionId, { kind: 'clip', action: 'exit' })
     }
     confirmVideo(f)
     assert.deepEqual(films.queue.entries, [nextFilm])

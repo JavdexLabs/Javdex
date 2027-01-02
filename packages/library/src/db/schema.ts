@@ -1901,7 +1901,6 @@ CREATE TABLE IF NOT EXISTS video_notes (
     cover_ms INTEGER CHECK(cover_ms IS NULL OR (start_ms IS NOT NULL AND end_ms IS NOT NULL AND cover_ms >= start_ms AND cover_ms < end_ms)),
     title TEXT NOT NULL,
     body TEXT NOT NULL,
-    favorite INTEGER NOT NULL DEFAULT 0 CHECK(favorite IN (0,1)),
     revision INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL

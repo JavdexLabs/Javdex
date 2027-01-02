@@ -284,7 +284,7 @@ export default function BackupSettingsPanel(): JSX.Element {
       <p>备份文件未加密，包含截图原图及笔记内容，不包含视频或本机草稿。</p>
       <p>备份包和展开内容分别不得超过 64 GiB，实际大小以生成结果为准。</p>
       {!!estimate.missing && <p role="alert">缺少 {estimate.missing} 张图片。开始后须核对缺失清单，确认后才会继续。</p>}
-      {estimate.nearLimit && <p role="alert">预计{estimate.exceedsLimit ? '超过' : '接近'}容量上限，可按影片、清单或时间范围分批导出笔记包。</p>}
+      {estimate.nearLimit && <p role="alert">预计{estimate.exceedsLimit ? '超过' : '接近'}容量上限，请检查备份大小和可用空间。</p>}
       {estimate.requiredBytes > estimate.availableBytes && <p role="alert">生成备份的可用空间不足，请先清理空间。</p>}
     </Modal>}
     {wizardOpen && job?.phase === 'ready' && <Modal title="恢复资料" hint={`目标：${target}`} size="xl" className={styles.wizard} bodyClassName={styles.wizardBody} bodyOverflow="hidden" busy={busy} onCancel={() => setWizardOpen(false)} actions={<div className={styles.wizardFooter}>

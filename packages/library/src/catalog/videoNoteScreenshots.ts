@@ -6,15 +6,15 @@ import { mediaAssetStore } from '@library/mediaAssetStore'
 import { sha256Buffer } from './catalogUploads'
 import { prepareUploadApply, commitPreparedUpload } from './catalogImageApply'
 
-export function consumeScreenshot(uploadId: string, operationId: string, expectedHash?: string) {
+export function consumeScreenshot(uploadId: string, operationId: string) {
   let size = 0
   let sha256: string | undefined
   const upload = prepareUploadApply(uploadId, 'noteScreenshot', (body, row) => {
     if (row.contentType !== 'image/jpeg' || !row.width || !row.height || Math.max(row.width, row.height) > 1920) {
       throw structuredError('INVALID_INPUT', '请使用长边不超过 1920 像素的 JPEG 截图')
     }
-    if ((expectedHash && row.sha256 !== expectedHash) || sha256Buffer(body) !== row.sha256) {
-      throw structuredError('INVALID_INPUT', '截图与上传或笔记包校验信息不符')
+    if (sha256Buffer(body) !== row.sha256) {
+      throw structuredError('INVALID_INPUT', '截图与上传时的校验信息不符')
     }
     if (availableBytes(mediaAssetStore.rootPath()) < body.length + 65536) {
       throw structuredError('LIMIT_EXCEEDED', '截图存储空间不足，请清理空间后重新保存')
@@ -30,8 +30,7 @@ export function consumeScreenshot(uploadId: string, operationId: string, expecte
   return { imagePath: upload.formalRel, bytes: size, sha256 }
 }
 
-export function saveScreenshots(noteId: string, entries: NoteScreenshotInput[], operationId: string,
-  hashes?: ReadonlyMap<string, string>) {
+export function saveScreenshots(noteId: string, entries: NoteScreenshotInput[], operationId: string) {
   const db = getDb()
   const existing = db.prepare<[string, string], { origin: string; imagePath: string | null; missingPath: string | null; bytes: number; sha256: string }>(`
     SELECT origin, image_path AS imagePath, missing_path AS missingPath, bytes, sha256 FROM video_note_screenshots WHERE note_id = ? AND id = ?`)
@@ -41,7 +40,7 @@ export function saveScreenshots(noteId: string, entries: NoteScreenshotInput[], 
       if (!saved) throw structuredError('VERSION_CONFLICT', '原截图已移除，请重新选择')
       return saved
     }
-    return { origin: JSON.stringify(item.origin), missingPath: null, ...consumeScreenshot(item.uploadId, operationId, hashes?.get(item.id)) }
+    return { origin: JSON.stringify(item.origin), missingPath: null, ...consumeScreenshot(item.uploadId, operationId) }
   })
   // Leave the old positions free while retaining the file references that survive the edit.
   db.prepare('UPDATE video_note_screenshots SET position = -position - 1 WHERE note_id = ?').run(noteId)
@@ -54,7 +53,7 @@ export function saveScreenshots(noteId: string, entries: NoteScreenshotInput[], 
     const source = resolved[position]
     const saved = insert.run(noteId, item.id, position, item.caption, Number(!!item.display),
       source.origin, source.imagePath, source.missingPath, source.bytes, source.sha256)
-    if (!saved.changes) throw structuredError('INVALID_INPUT', '请为新截图使用新的附件标识')
+    if (!saved.changes) throw structuredError('INVALID_INPUT', '截图标识已被使用，请重新插入画面')
   }
   db.prepare('DELETE FROM video_note_screenshots WHERE note_id = ? AND position < 0').run(noteId)
 }

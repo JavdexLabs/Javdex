@@ -11,7 +11,7 @@ import layout from '../../apps/desktop/src/renderer/src/components/Layout.module
 import { NavIcon } from '../../apps/desktop/src/renderer/src/components/NavIcons'
 import { SidebarNavLink, SidebarNavRow, SidebarNavIcon, SidebarNavLabel } from '../../apps/desktop/src/renderer/src/components/SidebarNav'
 import { ASSUMED_LOCAL_SESSION } from '../../packages/contracts/src/desktop/session'
-import { createRemoteDesktopCapabilities } from '../../apps/desktop/src/main/application/desktopCapabilities'
+import { createLocalDesktopCapabilities, createRemoteDesktopCapabilities } from '../../apps/desktop/src/main/application/desktopCapabilities'
 import { DesktopSessionContext } from '../../apps/desktop/src/renderer/src/desktop/DesktopSessionContext'
 
 window.React = React
@@ -97,6 +97,10 @@ window.finishBatchCommand = discardError => {
   onBatch(batch)
 }
 window.api = {
+  notes: {
+    list: async query => ({ items: [], total: query.section === 'attention' ? window.noteIssues ?? 0 : 0 }),
+    draftShots: async () => []
+  },
   metadataTranslation: { list: async () => ({ total: 0, running: 0, attention: 0 }) },
   mediaLibraries: {
     list: async () => libraries,
@@ -209,8 +213,11 @@ const content = <div className={layout.shell}><div className={layout.root}><Side
     <Route path="/settings/*" element={<Link to="/tasks">返回任务中心</Link>} />
   </Routes></main></div></div>
 createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[subtitleScene ? '/tasks?tab=subtitles' : scanScene ? (params.has('archived') ? '/tasks?tab=scan&library=5' : '/tasks?tab=scan') : '/tasks']}><BatchScrapeProvider>
-  {params.get('mode') === 'remote' ? <DesktopSessionContext.Provider value={{
+  <DesktopSessionContext.Provider value={params.get('mode') === 'remote' ? {
     session: { ...ASSUMED_LOCAL_SESSION, mode: 'remote', catalogId: 'fixture-catalog', serverId: 'fixture-server' },
     capabilities: createRemoteDesktopCapabilities(), catalogReadsEnabled: true
-  }}>{content}</DesktopSessionContext.Provider> : content}
+  } : {
+    session: { ...ASSUMED_LOCAL_SESSION, catalogId: 'fixture-catalog' },
+    capabilities: createLocalDesktopCapabilities(), catalogReadsEnabled: true
+  }}>{content}</DesktopSessionContext.Provider>
 </BatchScrapeProvider></MemoryRouter></QueryClientProvider>)

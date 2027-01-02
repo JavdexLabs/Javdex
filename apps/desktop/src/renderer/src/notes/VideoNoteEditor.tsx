@@ -2,26 +2,28 @@ import { SegmentedControl, SegmentedOption } from '../components/SegmentedContro
 import { useQueryClient } from '@tanstack/react-query'
 import NoteAssociations from './NoteAssociations'
 import ClipCoverField from './ClipCoverField'
+import { clipTime } from '../playback/playbackTime'
 import { isStructuredError } from '@shared/protocol/errors'
 import { parseTimeReference } from '@shared/noteTimeReference'
 import { TimeLink, useNoteSource, type ReferenceEdit } from './TimeReference'
 import TimeReferenceDialog from './TimeReferenceDialog'
 import imageStyles from './NoteAttachments.module.css'
-import NoteAttachments, { AttachmentPicker, ShotImage } from './NoteAttachments'
+import { FrameViewer, ShotImage } from './NoteAttachments'
+import { useTheme } from '../components/ThemeProvider'
 import {
-  draftPrefix, readDraft, writeDraft, imageMarkup, discardFrames, fromSaved, prepareShots, saveAttempt,
+  draftPrefix, readDraft, writeDraft, imageMarkup, editorText, inlineFrames, discardFrames, fromSaved, prepareShots, saveAttempt,
   type SaveAttempt, type Attachment
 } from './screenshotDrafts'
 import type { ClipPlaylistRef } from '@shared/clipPlaylists'
 import CollectRange from './CollectRange'
 import { groupPlayback, playbackTitle } from '@shared/playbackVersions'
-import { z } from 'zod'
-import { Camera, ClockPlus, ImagePlus, LocateFixed, Minus, Plus, RotateCcw } from 'lucide-react'
+import { ClockPlus, ImagePlus, LocateFixed, Minus, Plus, RotateCcw } from 'lucide-react'
 import { TAG_NAME_MAX } from '@shared/protocol/limits'
 import { formatNoteTime, noteTimes, parseNoteTime } from '@shared/videoNoteTime'
 import type { VideoResourceDetail } from '@shared/videoTypes'
 import IconButton from '../components/IconButton'
 import SelectControl from '../components/SelectControl'
+import NoteImageDialog from './NoteImageDialog'
 import { videoNoteVersionSchema, type VideoNote, type VideoNoteVersion } from '@shared/videoNotes'
 import { api } from '../api'
 import Button from '../components/Button'
@@ -29,14 +31,17 @@ import { EditForm, EditFormField } from '../components/FormPrimitives'
 import TextInput from '../components/TextInput'
 import MetadataListInput from '../components/MetadataListInput'
 import { metadataListValues, type MetadataListDraft } from '../components/metadataListDraft'
-import { memo, useCallback, useEffect, useLayoutEffect, useId, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type RefObject } from 'react'
 import ReactMarkdown from 'react-markdown'
 import TextArea from '../components/TextArea'
 import styles from './VideoNoteEditor.module.css'
 
-export const NoteMarkdown = memo(function NoteMarkdown({ body, catalogId, shots, edit }: {
-  body: string; catalogId?: string; shots?: Attachment[]; edit?(value: ReferenceEdit): void
+export const NoteMarkdown = memo(function NoteMarkdown({ body, catalogId, shots, note, edit, display }: {
+  body: string; catalogId?: string; shots?: Attachment[]; note?: VideoNote
+  edit?(value: ReferenceEdit): void; display?(index: number): void
 }) {
+  const [viewer, view] = useState<number>()
+  const hidden = useTheme().privacyMode.privacyModeEnabled
   return <div className={styles.markdown}>
     <ReactMarkdown skipHtml urlTransform={url => parseTimeReference(url) || /^attachments\/[0-9a-f-]+\.jpg$/.test(url) ? url : ''} components={{
       p: ({ children }) => <p className={styles.paragraph}>{children}</p>,
@@ -46,10 +51,13 @@ export const NoteMarkdown = memo(function NoteMarkdown({ body, catalogId, shots,
       h2: ({ children }) => <h5 className={styles.heading}>{children}</h5>,
       h3: ({ children }) => <h6 className={styles.heading}>{children}</h6>,
       img: ({ alt, src }) => {
-        const shot = shots?.find(item => src === 'attachments/' + item.id + '.jpg')
-        return shot && catalogId ? <span className={imageStyles.inline}>
-          <ShotImage catalogId={catalogId} shot={shot} alt={shot.caption || alt || '截图'} />
-        </span> : <span className={styles.placeholder}>〔{alt || '图片'}〕</span>
+        const index = shots?.findIndex(item => src === 'attachments/' + item.id + '.jpg') ?? -1
+        const shot = shots?.[index]
+        if (!shot || !catalogId) return <span className={styles.placeholder}>〔{alt || '图片'}〕</span>
+        return hidden ? null : <button className={imageStyles.inline} type="button"
+          aria-label={'查看截图 ' + (index + 1)} title={formatNoteTime(shot.origin.timeMs)} onClick={() => view(index)}>
+          <ShotImage catalogId={catalogId} shot={shot} alt={alt || shot.caption || '截图'} />
+        </button>
       },
       a: ({ children, href, node }) => {
         const value = parseTimeReference(href)
@@ -62,23 +70,24 @@ export const NoteMarkdown = memo(function NoteMarkdown({ body, catalogId, shots,
           <span className={styles.placeholder}>{children}</span>
       }
     }}>{body}</ReactMarkdown>
+    {viewer !== undefined && shots && catalogId && <FrameViewer catalogId={catalogId} shots={shots}
+      note={note} initial={viewer} close={() => view(undefined)} display={display} />}
   </div>
 })
+
+type StepClip = (edge: 'start' | 'end', ms: number) => void
 
 export interface NoteBounds {
   range: boolean
   startMs: number | null
   endMs: number | null
+  step: RefObject<StepClip>
   setStart(value: string): void
   setEnd(value: string): void
 }
 
 interface Props {
   orphan?: boolean
-  capture?(): void
-  captureDisabled?: boolean
-  capturePending?: boolean
-  addition?: Attachment
   initialShots?: Attachment[]
   audition?(mode: 'once' | 'loop', startMs: number, endMs: number): void
   onBusyChange?(busy: boolean): void
@@ -88,7 +97,6 @@ interface Props {
   note?: VideoNote
   /** Omitted outside playback, null while the player is locating a frame. */
   positionMs?: number | null
-  playerResourceId?: number
   range?: boolean
   initialRange?: { startMs: number; endMs?: number }
   storageKey?: string
@@ -101,52 +109,43 @@ interface Props {
 export async function searchNoteTags(search: string) {
   const { items } = await api.notes.tags({ search, limit: 20 })
   return items.map(tag => ({
-    key: String(tag.id), name: tag.name, description: `${tag.videoCount} 部影片 · ${tag.noteCount} 条笔记`
+    key: String(tag.id), name: tag.name, description: `${tag.videoCount} 部影片 · ${tag.noteCount} 个片段`
   }))
 }
 
-export function TimeInput({ label, value, change, positionMs, placeholder }: {
+export function TimeInput({ label, value, change, positionMs, placeholder, boundary }: {
   label: string; value: string; change(time: string): void; positionMs?: number | null; placeholder?: string
+  boundary?: { edge: 'start' | 'end'; step: RefObject<StepClip> }
 }) {
   const time = parseNoteTime(value)
+  const [typed, setTyped] = useState<string>()
+  const display = boundary && time != null && typed !== value ? clipTime(time) : value
+  function nudge(delta: number) {
+    if (time === null) return
+    setTyped(undefined)
+    const next = Math.max(0, time + delta)
+    if (boundary?.step.current) boundary.step.current(boundary.edge, next)
+    else change(formatNoteTime(next))
+  }
   const fromPlayer = '用当前位置作为' + label
   return <div className={styles.time}>
     <span>{label}</span>
     <div className={styles.stepper}>
-      <TextInput aria-label={label} value={value} placeholder={placeholder ?? (label.endsWith('终点') ? '可选' : '00:00')}
-        aria-invalid={!!value && time === null} onChange={e => change(e.target.value)} />
+      <TextInput aria-label={label} value={display} placeholder={placeholder ?? (label.endsWith('终点') ? '可选' : '00:00')}
+        aria-invalid={!!value && time === null} onBlur={() => setTyped(undefined)} onChange={e => {
+          if (boundary) setTyped(e.target.value)
+          change(e.target.value)
+        }} />
       <IconButton label={label + '前移 0.1 秒'} icon={<Minus size={14} />} disabled={!time}
-        onClick={() => change(formatNoteTime(Math.max(0, time! - 100)))} />
+        onClick={() => nudge(-100)} />
       <IconButton label={label + '后移 0.1 秒'} icon={<Plus size={14} />} disabled={time === null}
-        onClick={() => change(formatNoteTime(time! + 100))} />
+        onClick={() => nudge(100)} />
     </div>
     {positionMs !== undefined && <Button className={styles.current} size="sm" variant="ghost" aria-label={fromPlayer}
       title={fromPlayer} disabled={positionMs === null} onClick={() => { if (positionMs !== null) change(formatNoteTime(positionMs)) }}>
       <LocateFixed size={14} aria-hidden />当前
     </Button>}
   </div>
-}
-
-export function unfinishedClips(catalogId: string, videoId: number, resources: VideoResourceDetail[]) {
-  const prefix = draftPrefix + JSON.stringify([catalogId, videoId, null]).slice(0, -1) + ','
-  const keyFields = z.tuple([z.string(), z.number(), z.null(), z.int().positive(),
-    z.object({ startMs: z.int(), endMs: z.int().optional() }).nullable(), z.boolean()])
-  const items = []
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i)
-      if (!key?.startsWith(prefix)) continue
-      const draft = readDraft(key)
-      const resource = resources.find(row => row.id === draft?.disc)
-      if (!draft || draft.ref || !resource) continue
-      const fields = keyFields.safeParse(JSON.parse(key.slice(draftPrefix.length))).data
-      if (!fields) continue
-      const version = resource.part_number ? 'CD' + resource.part_number : resource.version_label || resource.display_name
-      items.push({ key, range: fields[5], resourceId: fields[3], initialRange: fields[4] ?? undefined,
-        label: ['恢复草稿', version, [draft.start, draft.end].filter(Boolean).join('–'), draft.title].filter(Boolean).join(' · ') })
-    }
-  } catch { /* Storage can be disabled on this device. */ }
-  return items
 }
 
 export default function VideoNoteEditor(props: Props) {
@@ -182,7 +181,7 @@ function EditSession({ draftKey, ...props }: Props & { draftKey: string }) {
     }} />
 }
 
-function Editor({ orphan, capture, captureDisabled, capturePending, addition, initialShots, audition, catalogId, videoId, resourceId, resources, initialRange, range: createRange, positionMs, playerResourceId, onBounds, onBusyChange, onCancel, onSaved, draftKey, note: initialNote, back, comparison, reedit }: Props & {
+function Editor({ orphan, initialShots, audition, catalogId, videoId, resourceId, resources, initialRange, range: createRange, positionMs, onBounds, onBusyChange, onCancel, onSaved, draftKey, note: initialNote, back, comparison, reedit }: Props & {
   draftKey: string; back?(): void; comparison?: VideoNote; reedit(note: VideoNote): void
 }) {
   const [note] = useState(initialNote)
@@ -192,27 +191,36 @@ function Editor({ orphan, capture, captureDisabled, capturePending, addition, in
   })))
   const [disc, setDisc] = useState(draft?.disc ?? note?.resourceId ?? resourceId)
   const film = !disc
-  const [shots, setShots] = useState<Attachment[]>(() => film ? draft?.shots ?? initialShots ?? fromSaved(note) : [])
-  const lastFrame = useRef(addition)
-  useLayoutEffect(() => {
-    if (film && addition && lastFrame.current !== addition) {
-      lastFrame.current = addition
-      setShots(previous => previous.some(item => item.id === addition.id) ? previous : [...previous, addition])
-    }
-  }, [addition, film])
-  const [attachmentSession, resetAttachments] = useState(0)
-  const [removed, setRemoved] = useState<Attachment[]>(draft?.removed ?? [])
+  const [frames, setFrames] = useState<Attachment[]>(() => {
+    if (!film) return []
+    return draft ? [...draft.shots, ...draft.removed] : initialShots ?? fromSaved(note)
+  })
+  const [text, setText] = useState(() => editorText(draft?.body ?? note?.body ?? initialShots?.map(imageMarkup).join('\n\n') ?? '', frames))
+  const { body, shots, removed, uses } = useMemo(() => inlineFrames(text, frames), [text, frames])
   const textarea = useRef<HTMLTextAreaElement>(null)
-  function insert(text: string) {
+  const caret = useRef<number>()
+  const [preview, setPreview] = useState(false)
+  useLayoutEffect(() => {
+    const position = caret.current
+    if (position == null || preview) return
+    caret.current = undefined
+    textarea.current?.focus()
+    textarea.current?.setSelectionRange(position, position)
+  }, [text, preview])
+  function insert(markup: string) {
     const input = textarea.current
-    const from = input?.selectionStart ?? body.length
+    const from = input?.selectionStart ?? text.length
     const to = input?.selectionEnd ?? from
-    setBody(body.slice(0, from) + text + body.slice(to))
+    caret.current = from + markup.length
+    setText(current => current.slice(0, from) + markup + current.slice(to))
     setPreview(false)
-    requestAnimationFrame(() => {
-      textarea.current?.focus()
-      textarea.current?.setSelectionRange(from + text.length, from + text.length)
-    })
+  }
+  const [pickingImage, pickImage] = useState(false)
+  const hidden = useTheme().privacyMode.privacyModeEnabled
+  function insertFrame(frame: Attachment) {
+    pickImage(false)
+    setFrames(current => [...current, frame])
+    insert(imageMarkup(frame, frames.length))
   }
   const shotsChanged = film && JSON.stringify(shots) !== JSON.stringify(fromSaved(note))
   const [conflict, setConflict] = useState(!!comparison || !!orphan)
@@ -236,6 +244,7 @@ function Editor({ orphan, capture, captureDisabled, capturePending, addition, in
   const correction = changed && source.data && basis ? source.data.offsetMs - basis.offsetMs : undefined
   const [start, setStart] = useState(draft?.start ?? firstStart)
   const range = !film && (note ? note.endMs != null : createRange ?? draft?.range ?? !!firstEnd)
+  const kind = film ? '笔记' : range ? '片段' : '书签'
   const [cover, setCover] = useState<number | null>(draft ? draft.coverMs ?? null : note?.coverMs ?? null)
   const [endInput, setEnd] = useState(draft?.end ?? firstEnd)
   const end = range ? endInput : ''
@@ -252,11 +261,8 @@ function Editor({ orphan, capture, captureDisabled, capturePending, addition, in
     setSaving(value)
     onBusyChange?.(value)
   }
-  const [picking, pick] = useState(false)
   const [referencing, reference] = useState<ReferenceEdit | 'new'>()
   const [collecting, collect] = useState(false)
-  const [preview, setPreview] = useState(false)
-  const [body, setBody] = useState(draft?.body ?? note?.body ?? '')
   const [storageError, setStorageError] = useState(false)
   const [keepSelection, setKeepSelection] = useState(!!initialRange)
   const dirty = Boolean(keepSelection || shotsChanged || removed.some(shot => shot.draftId) ||
@@ -282,16 +288,15 @@ function Editor({ orphan, capture, captureDisabled, capturePending, addition, in
   function discard() {
     clearAttempt()
     void discardFrames(catalogId, [...shots, ...removed]).catch(cause => setError(cause.message))
-    resetAttachments(value => value + 1)
-    setRemoved([])
-    setShots(film ? fromSaved(note) : [])
+    const saved = film ? fromSaved(note) : []
+    setFrames(saved)
     setKeepSelection(false)
     setDraft(undefined)
     setStart(firstStart)
     setCover(note?.coverMs ?? null)
     setEnd(firstEnd)
     setTitle(note?.title ?? '')
-    setBody(note?.body ?? '')
+    setText(editorText(note?.body ?? '', saved))
     setTags({ input: '', values: note?.tags ?? [] })
     setRef(note && { id: note.id, revision: note.revision, generation: note.generation })
     setConflict(false)
@@ -302,9 +307,10 @@ function Editor({ orphan, capture, captureDisabled, capturePending, addition, in
   const values = range ? metadataListValues(tags) : []
   const startMs = parseNoteTime(start)
   const endMs = parseNoteTime(end)
+  const step = useRef<StepClip>(null)
   const coverMs = cover != null && startMs != null && endMs != null && cover >= startMs && cover < endMs ? cover : null
   useEffect(() => {
-    onBounds?.({ range, startMs, endMs, setStart, setEnd })
+    onBounds?.({ range, startMs, endMs, setStart, setEnd, step })
   }, [range, startMs, endMs, onBounds])
   const suggested = correction
   const offsetButton = !!suggested && (changed || start === firstStart && end === firstEnd) && startMs != null &&
@@ -317,7 +323,7 @@ function Editor({ orphan, capture, captureDisabled, capturePending, addition, in
   const timeValid = startMs !== null && (!range || (endMs !== null && endMs > startMs))
   const showTimeError = !timeValid && Boolean(end || (start && startMs === null))
   const tagTooLong = values.some(tag => tag.length > TAG_NAME_MAX)
-  const valid = !changed && !(basis && source.isLoading) && !tagTooLong && (disc ? timeValid : Boolean(title.trim() || body.trim() || shots.length))
+  const valid = !changed && !(basis && source.isLoading) && !tagTooLong && (disc ? timeValid : Boolean(title.trim() || body.trim()))
   function saveError(cause: unknown) {
     if (ref && (cause as { code?: string }).code === 'VERSION_CONFLICT') setConflict(true)
     setError((cause as Error).message)
@@ -339,7 +345,7 @@ function Editor({ orphan, capture, captureDisabled, capturePending, addition, in
   }
 
   async function save(copy = false, destinations?: ClipPlaylistRef[]) {
-    if (busy || capturePending || !valid) return
+    if (busy || !valid) return
     setBusy(true)
     setError('')
     try {
@@ -387,14 +393,16 @@ function Editor({ orphan, capture, captureDisabled, capturePending, addition, in
         {offsetButton}
         <Button size="sm" onClick={confirmPosition} disabled={dirty || busy || conflict}>确认原位置有效</Button>
       </div>}
-      {storageError && <span role="alert" className={styles.error}>本机草稿保存失败，请在关闭前保存笔记。</span>}
+      {storageError && <span role="alert" className={styles.error}>本机草稿保存失败，请在关闭前保存{kind}。</span>}
       {disc && <div className={styles.timing}>
         <div className={styles.mode}>
           <span>{range ? '选好起点和终点，可单独回放。' : '记住一个位置，方便跳回来。'}</span>
         </div>
         <div className={styles.times}>
-          <TimeInput label={range ? '起点' : '位置'} value={start} change={setStart} positionMs={positionMs} />
-          {range && <TimeInput label="终点" value={end} change={setEnd} positionMs={positionMs} placeholder="输入结束时间" />}
+          <TimeInput label={range ? '起点' : '位置'} value={start} change={setStart} positionMs={positionMs}
+            boundary={range && onBounds ? { edge: 'start', step } : undefined} />
+          {range && <TimeInput label="终点" value={end} change={setEnd} positionMs={positionMs} placeholder="输入结束时间"
+            boundary={onBounds ? { edge: 'end', step } : undefined} />}
         </div>
         {showTimeError && <small role="alert" className={styles.error}>
           {startMs == null ? '请输入播放时间，例如 02:15。' : '请输入有效的终点，需晚于起点。'}
@@ -419,7 +427,7 @@ function Editor({ orphan, capture, captureDisabled, capturePending, addition, in
         videoId={videoId} resourceId={disc} startMs={startMs} endMs={endMs} positionMs={positionMs}
         coverMs={coverMs} change={setCover} />}
       {(film || range) && <EditFormField label="标题" htmlFor={id + '-title'}>
-        <TextInput autoFocus id={id + '-title'} aria-label="笔记标题" placeholder="可选" value={title}
+        <TextInput autoFocus id={id + '-title'} aria-label={kind + '标题'} placeholder="可选" value={title}
           onChange={event => setTitle(event.target.value)} />
       </EditFormField>}
       {range && <EditFormField label="标签" htmlFor={id + '-tags'}>
@@ -431,45 +439,49 @@ function Editor({ orphan, capture, captureDisabled, capturePending, addition, in
           <div className={styles.toolbar}>
             <span>正文</span>
             <IconButton label="插入时间引用" icon={<ClockPlus size={15} />} onClick={() => reference('new')} />
-            {capture && <Button size="sm" variant="ghost" disabled={captureDisabled} busy={capturePending} onClick={capture}>
-              <Camera size={14} aria-hidden />截取当前画面
-            </Button>}
-            <IconButton label="插入附件" icon={<ImagePlus size={15} />} disabled={!shots.length} onClick={() => pick(true)} />
+            <IconButton label="插入图片" icon={<ImagePlus size={15} />} disabled={hidden}
+              title={hidden ? '解除防窥后可插入图片' : '插入图片'} onClick={() => pickImage(true)} />
             <SegmentedControl aria-label="Markdown">
               <SegmentedOption selected={!preview} onClick={() => setPreview(false)}>编辑</SegmentedOption>
               <SegmentedOption selected={preview} onClick={() => setPreview(true)}>预览</SegmentedOption>
             </SegmentedControl>
           </div>
           {preview ? <div className={styles.preview} tabIndex={0} role="region" aria-label="正文预览">
-            {body.trim() ? <NoteMarkdown body={body} catalogId={catalogId} shots={shots} edit={reference} /> : <span className={styles.placeholder}>暂无正文</span>}
-          </div> : <TextArea ref={textarea} aria-label="笔记正文" value={body} disabled={busy} rows={4}
+            {body.trim() ? <NoteMarkdown body={body} catalogId={catalogId} shots={shots} edit={reference}
+              display={index => setFrames(frames.map(frame => ({ ...frame, display: frame.id === shots[index].id })))} />
+              : <span className={styles.placeholder}>暂无正文</span>}
+          </div> : <TextArea ref={textarea} aria-label="笔记正文" value={text} disabled={busy} rows={4}
             onFocus={event => event.currentTarget.scrollIntoView({ block: 'nearest' })}
-            placeholder="写下感想，支持 Markdown" onChange={event => setBody(event.target.value)} />}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing || event.key !== 'Backspace' && event.key !== 'Delete') return
+              const input = event.currentTarget
+              if (input.selectionStart !== input.selectionEnd) return
+              const image = uses.find(use => (event.key === 'Backspace' ? use.to : use.from) === input.selectionStart)
+              if (image) input.setSelectionRange(image.from, image.to)
+            }}
+            placeholder="写下笔记，支持 Markdown" onChange={event => setText(event.target.value)} />}
         </div>
-        <NoteAttachments key={attachmentSession} videoId={videoId} catalogId={catalogId} shots={shots} setShots={setShots} body={body} setBody={setBody}
-          remove={shot => setRemoved(current => [...current, shot])} insert={shot => insert(imageMarkup(shot))} />
-        <NoteAssociations catalogId={catalogId} body={body} shots={shots} />
+        <NoteAssociations catalogId={catalogId} body={body} />
       </> : <EditFormField label="备注" htmlFor={id + '-memo'}>
         <TextArea id={id + '-memo'} aria-label="备注" autoFocus={!range} rows={range ? 3 : 2} value={body}
           placeholder={range ? '可选，记下这段内容值得回看的原因' : '可选，例如「从这里继续看」'}
-          onChange={event => setBody(event.target.value)} />
+          onChange={event => setText(event.target.value)} />
       </EditFormField>}
       {error && <div ref={conflict ? undefined : feedback} role="alert" className={styles.error}>{error}</div>}
       {conflict && <div ref={feedback} className={styles.conflict}>
         <div className={styles.row}>
           {note && <Button size="sm" onClick={showLatest}>查看最新版</Button>}
-          <Button size="sm" disabled={!valid || (latest === null && shots.some(shot => shot.fromNoteId))} busy={busy} onClick={() => save(true)}>另存为新笔记</Button>
+          <Button size="sm" disabled={!valid || (latest === null && shots.some(shot => shot.fromNoteId))} busy={busy} onClick={() => save(true)}>另存为新{kind}</Button>
         </div>
-        {latest === null && <span>原笔记已删除，本机草稿仍可复制或另存。
-          {shots.some(shot => shot.fromNoteId) && '原截图缺失，请先移除失效的附件。本机新截图会保留。'}</span>}
+        {latest === null && <span>原{kind}已删除，本机草稿仍可复制或另存。
+          {shots.some(shot => shot.fromNoteId) && '原画面已失效，请从正文中删除。本机新插入的画面会保留。'}</span>}
         {latest && <>
           <div className={styles.latest}>
             <span>{[latest.versionLabel, latest.partNumber && 'CD' + latest.partNumber,
               noteTimes(latest)].filter(Boolean).join(' · ')}</span>
             {latest.title && <strong>{latest.title}</strong>}
             {latest.tags.length > 0 && <span>{latest.tags.join(' · ')}</span>}
-            {latest.startMs == null ? <NoteMarkdown body={latest.body} shots={latest.screenshots} catalogId={catalogId} /> : <span>{latest.body}</span>}
-            {!!latest.screenshots?.length && <span>截图附件 · {latest.screenshots.length}</span>}
+            {latest.startMs == null ? <NoteMarkdown body={latest.body} shots={fromSaved(latest)} catalogId={catalogId} /> : <span>{latest.body}</span>}
             {latest.videoId && <Button size="sm" onClick={() => reedit(latest)}>按最新版重新编辑</Button>}
           </div>
         </>}
@@ -478,22 +490,21 @@ function Editor({ orphan, capture, captureDisabled, capturePending, addition, in
     <div className={styles.actions}>
       {dirty && <div className={styles.draft}>
         {!storageError && <span>{draft ? '已恢复本机草稿' : '本机草稿'}</span>}
-        <IconButton label="丢弃草稿" icon={<RotateCcw size={14} />} onClick={discard} disabled={capturePending} />
+        <IconButton label="丢弃草稿" icon={<RotateCcw size={14} />} onClick={discard} />
       </div>}
-      <Button disabled={busy || capturePending} onClick={onCancel}>取消</Button>
-      {disc && endMs !== null && <Button disabled={!valid || conflict || busy || capturePending} onClick={() => collect(true)}>
+      <Button disabled={busy} onClick={onCancel}>取消</Button>
+      {disc && endMs !== null && <Button disabled={!valid || conflict || busy} onClick={() => collect(true)}>
         {canReuse ? '加入清单' : '保存并加入清单'}
       </Button>}
-      <Button variant="primary" busy={busy} disabled={!valid || conflict || capturePending} onClick={() => save()}>保存笔记</Button>
+      <Button variant="primary" busy={busy} disabled={!valid || conflict} onClick={() => save()}>保存{kind}</Button>
     </div>
-    {film && picking && <AttachmentPicker catalogId={catalogId} shots={shots} close={() => pick(false)}
-      choose={shot => { insert(imageMarkup(shot)); pick(false) }} />}
-    {film && referencing && <TimeReferenceDialog catalogId={catalogId} videoId={videoId} resourceId={playerResourceId}
-      positionMs={positionMs} close={() => reference(undefined)}
+    {film && pickingImage && <NoteImageDialog catalogId={catalogId} videoId={videoId}
+      insert={insertFrame} close={() => pickImage(false)} />}
+    {film && referencing && <TimeReferenceDialog catalogId={catalogId} videoId={videoId} close={() => reference(undefined)}
       initial={referencing === 'new' ? undefined : referencing}
       insert={markup => {
         if (referencing === 'new') insert(markup)
-        else setBody(body.slice(0, referencing.from) + markup + body.slice(referencing.to))
+        else setText(editorText(body.slice(0, referencing.from) + markup + body.slice(referencing.to), frames))
       }} />}
     {collecting && disc && startMs !== null && endMs !== null && <CollectRange catalogId={catalogId} videoId={videoId}
       disc={disc} startMs={startMs} endMs={endMs} canReuse={canReuse} close={() => collect(false)}

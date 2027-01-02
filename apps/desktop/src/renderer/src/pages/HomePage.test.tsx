@@ -399,19 +399,30 @@ it('home and global search limit group playback to the displayed query and activ
   const commands: unknown[] = []
   Object.assign(fakeApi.filmQueue, { command: async (command: unknown) => { commands.push(command); return { ok: true } } })
   Object.assign(fakeApi, { mediaLibraries: { list: async () => [] } })
-  t.mock.method(fakeApi.home, 'search', async () => ({ items: [fakeScopedVideo(8)], total: 1 }))
-  for (const [Page, route] of [[Home, '/?q=ABC'], [Global, '/search?q=ABC&libraries=1,3']] as const) {
+  t.mock.method(fakeApi.home, 'search', async (input: GlobalSearchInput) => {
+    searchInputs.push(input)
+    return { items: [fakeScopedVideo(8)], total: 1 }
+  })
+  for (const [Page, route, search, libraryIds] of [
+    [Home, '/?q=ABC', 'ABC', undefined],
+    [Global, '/search?q=ABC&libraries=1,3', 'ABC', [1, 3]],
+    [Global, '/search', undefined, undefined],
+    [Global, '/search?libraries=1,3', undefined, [1, 3]]
+  ] as const) {
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     await act(async () => {
       renderer = TestRenderer.create(<QueryClientProvider client={queryClient!}>
         <MemoryRouter initialEntries={[route]}><Page /></MemoryRouter></QueryClientProvider>)
     })
-    const play = () => renderer!.root.findAllByType('button').find(button => nodeText(button) === '播放结果')
+    const action = search || libraryIds ? '播放结果' : '全部播放'
+    const play = () => renderer!.root.findAllByType('button').find(button => nodeText(button) === action)
     await waitFor(() => Boolean(play() && !play()!.props.disabled))
+    assert.equal(searchInputs.at(-1)?.search, search)
+    assert.deepEqual(searchInputs.at(-1)?.libraryIds, libraryIds)
     await act(async () => play()!.props.onClick())
     assert.deepEqual(commands.at(-1), { catalogId: 'home', action: 'start',
-      selection: { source: { kind: 'catalog', scope: Page === Home ? { kind: 'all' } : { kind: 'all', libraryIds: [1, 3] },
-        query: { search: 'ABC', sortBy: 'add_time', sortDir: 'desc' } } } })
+      selection: { source: { kind: 'catalog', scope: libraryIds ? { kind: 'all', libraryIds } : { kind: 'all' },
+        query: { search, sortBy: 'add_time', sortDir: 'desc' } } } })
     await act(async () => renderer!.unmount())
     renderer = null
     queryClient.clear()

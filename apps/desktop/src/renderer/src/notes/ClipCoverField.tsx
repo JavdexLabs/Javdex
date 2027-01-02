@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useRef, type CSSProperties, type RefObject } from 'react'
 import { formatNoteTime } from '@shared/videoNoteTime'
-import { api } from '../api'
+import { useFramePreview } from './noteSources'
 import Button from '../components/Button'
 import { useTheme } from '../components/ThemeProvider'
+import { PreviewBubble, useRangePreview } from '../playback/SeekPreview'
+import { clipTime } from '../playback/playbackTime'
+import playerStyles from '../playback/PlaybackPanel.module.css'
 import styles from './VideoNoteEditor.module.css'
 
 interface Props {
@@ -16,29 +19,26 @@ interface Props {
   change(time: number | null): void
 }
 
-export default function ClipCoverField({ catalogId, videoId, resourceId, startMs, endMs, positionMs, coverMs, change }: Props) {
+// A preview update must not re-render the controlled input before React handles its change.
+function CoverPreview({ slider, source, image, hidden }: {
+  slider: RefObject<HTMLInputElement>; source: Props; image?: string | null; hidden: boolean
+}) {
+  const preview = useRangePreview(slider, 'cover', source.resourceId, hidden)
+  const hoverMs = preview.point?.ms
+  const selected = hoverMs === (source.coverMs ?? source.startMs)
+  const otherFrame = useFramePreview(source, hidden || preview.useSession || selected ? undefined : hoverMs)
+  const frame = preview.useSession ? preview.image : selected ? image : otherFrame
+  return preview.point && <PreviewBubble point={preview.point} image={hidden ? null : frame} />
+}
+
+export default function ClipCoverField(props: Props) {
+  const { startMs, endMs, positionMs, coverMs, change } = props
   const hidden = useTheme().privacyMode.privacyModeEnabled
   const timeMs = coverMs ?? startMs
-  const [image, setImage] = useState<string | null>()
-  useEffect(() => {
-    setImage(undefined)
-    if (hidden) return
-    let active = true
-    let loading = false
-    const requestId = crypto.randomUUID()
-    const loadFrame = async () => {
-      loading = true
-      const frame = await api.playback.notePreview({ action: 'cover', requestId, catalogId, videoId, resourceId, timeMs }).catch(() => null)
-      loading = false
-      if (active) setImage(frame)
-    }
-    const timer = setTimeout(() => { void loadFrame() }, 180)
-    return () => {
-      clearTimeout(timer)
-      if (loading) void api.playback.notePreview({ action: 'cancel', requestId }).catch(() => {})
-      active = false
-    }
-  }, [catalogId, videoId, resourceId, timeMs, hidden])
+  const label = positionMs === undefined ? formatNoteTime(timeMs) : clipTime(timeMs)
+  const slider = useRef<HTMLInputElement>(null)
+  const image = useFramePreview(props, hidden ? undefined : timeMs)
+  const fill = (timeMs - startMs) * 100 / Math.max(1, endMs - 1 - startMs)
   const inRange = positionMs != null && positionMs >= startMs && positionMs < endMs
   return <div className={styles.cover}>
     <div className={styles.coverImage}>
@@ -47,10 +47,12 @@ export default function ClipCoverField({ catalogId, videoId, resourceId, startMs
     <div className={styles.coverSettings}>
       <div className={styles.row}>
         <strong className={styles.coverTitle}>片段封面</strong>
-        <span>{coverMs == null && '起点 · '}{formatNoteTime(timeMs)}</span>
+        <span>{coverMs == null && '起点 · '}{label}</span>
       </div>
-      <input className={styles.coverSlider} type="range" aria-label="片段封面位置" aria-valuetext={formatNoteTime(timeMs)} min={startMs} max={endMs - 1}
-        step={1} value={timeMs} onChange={event => change(event.target.valueAsNumber)} />
+      <input ref={slider} className={`${styles.coverSlider} ${playerStyles.range}`} type="range" aria-label="片段封面位置"
+        aria-valuetext={label} min={startMs} max={endMs - 1} step={1} value={timeMs}
+        style={{ '--playback-fill': fill + '%' } as CSSProperties} onChange={event => change(event.target.valueAsNumber)} />
+      <CoverPreview slider={slider} source={props} image={image} hidden={hidden} />
       <div className={styles.row}>
         {positionMs !== undefined && <Button size="sm" disabled={!inRange}
           title={inRange ? '使用当前画面作为封面' : '请先将播放位置移到片段内'}

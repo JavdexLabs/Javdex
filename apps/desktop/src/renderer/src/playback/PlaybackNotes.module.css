@@ -18,38 +18,106 @@
   box-shadow: var(--shadow-elevated);
 }
 
-.panel {
-  width: clamp(calc(var(--control-h-md) * 10), 32vw, 424px);
-  box-sizing: border-box;
-  flex: none;
-  min-height: 0;
-  overflow: hidden;
-  padding: var(--form-field-gap);
-  display: flex;
-  flex-direction: column;
-  gap: var(--form-field-gap);
-  border-left: 1px solid var(--border-subtle);
-  background: var(--surface-panel);
-  grid-area: 2 / 2;
-  z-index: var(--layer-step);
-}
-
-@media (width <= 1120px) {
-  .panel {
-    position: absolute;
-    right: 0;
-    grid-area: 2 / 1;
-    inset-block: 0;
-    max-width: 100%;
-    box-shadow: var(--shadow-sheet, var(--shadow-elevated));
-  }
-}
-
 .track {
   position: relative;
   flex: none;
   height: var(--target-min);
   margin-inline: calc(var(--playback-thumb) / 2);
+}
+
+.pendingClip {
+  position: relative;
+  flex: none;
+  height: var(--target-min);
+  pointer-events: none;
+  color: var(--text-accent);
+}
+
+.clipLabel {
+  position: absolute;
+  left: var(--clip-start);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+
+  /* Anchor the same fraction of the label and track, including at either edge. */
+  translate: calc(0% - var(--clip-start));
+  width: max-content;
+  height: calc(var(--target-min) - var(--focus-ring-space));
+  padding-inline: var(--form-label-gap);
+  display: flex;
+  align-items: center;
+  gap: var(--form-label-gap);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  background: var(--surface-selected);
+  border-radius: var(--radius-sm);
+}
+
+.clipLabel:is(:hover, :active) {
+  box-shadow: inset 0 0 0 1px currentcolor;
+}
+
+.clipLabel:active {
+  cursor: grabbing;
+}
+
+/* Reserve the hour digits for long clips so the grip stays stable. */
+.clipLabel[data-hours] {
+  --clip-hours: 3ch;
+}
+
+.clipTime {
+  display: inline-block;
+  min-width: calc(6.5ch + var(--clip-hours, 0ch));
+}
+
+.clipLength {
+  min-width: calc(7em + var(--clip-hours, 0ch));
+  padding-left: var(--form-label-gap);
+  border-left: 1px solid var(--border-strong);
+  color: var(--text-primary);
+}
+
+.pendingBounds {
+  --band-height: calc(var(--playback-thumb) + var(--playback-track-h));
+
+  position: absolute;
+  inset: 0 calc(var(--playback-thumb) / 2);
+}
+
+.pendingFill {
+  position: absolute;
+  top: calc(100% + (var(--target-min) - var(--band-height)) / 2);
+  left: var(--clip-start);
+  right: calc(100% - var(--clip-end));
+  height: var(--band-height);
+  box-sizing: border-box;
+  background: color-mix(in srgb, currentcolor 20%, transparent);
+  border-block: 1px solid color-mix(in srgb, currentcolor 65%, transparent);
+}
+
+.startPin {
+  position: absolute;
+  left: var(--clip-start);
+  translate: -50%;
+  top: calc(100% - var(--focus-ring-space));
+  width: 2px;
+  height: calc((var(--target-min) + var(--band-height)) / 2 + var(--focus-ring-space));
+  background: currentcolor;
+}
+
+.startPin::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  translate: -50%;
+  width: var(--playback-thumb);
+  height: var(--form-label-gap);
+  background: currentcolor;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 
 .segment,
@@ -127,10 +195,6 @@
 }
 
 @media (height <= 680px) {
-  .panel {
-    --form-field-gap: var(--form-label-gap);
-  }
-
   .editorHeader {
     padding-block: 0;
   }
@@ -143,8 +207,12 @@
   overflow-wrap: anywhere;
 }
 
+.panelPage:not([hidden]) {
+  display: contents;
+}
+
 .panelHeader,
-.tools,
+.keepMarkers,
 .discHead {
   display: flex;
   align-items: center;
@@ -154,6 +222,7 @@
 .panelHeader {
   justify-content: space-between;
   flex: none;
+  white-space: nowrap;
   color: var(--text-primary);
   font-size: 14px;
 }
@@ -165,19 +234,20 @@
   font-variant-numeric: tabular-nums;
 }
 
-.tools {
-  gap: 4px;
+.keepMarkers {
+  flex: none;
+  min-height: var(--target-min);
+  padding-inline: var(--form-label-gap);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-size: 12px;
   color: var(--text-secondary);
 }
 
-.tools > :where([data-ui='icon-button']):hover {
+.keepMarkers:is(:hover, :focus-within),
+.panelHeader > :where([data-ui='icon-button']):hover {
   color: var(--text-primary);
   background: var(--surface-control-hover);
-}
-
-.tools > :where([data-ui='button']) {
-  gap: 4px;
-  padding-inline: var(--form-label-gap);
 }
 
 .creation,
@@ -192,21 +262,11 @@
 }
 
 .creation {
-  --settings-switch-row-pad-x: var(--form-label-gap);
-  --settings-switch-row-pad-y: 4px;
-  --settings-switch-highlight-inset: 0 var(--form-label-gap);
-
   flex: none;
   max-height: 62%;
   font-size: 12px;
   color: var(--text-secondary);
   line-height: 1.5;
-}
-
-.settings {
-  --settings-switch-row-pad-y: var(--form-label-gap);
-
-  margin-bottom: var(--form-label-gap);
 }
 
 .actions {
@@ -265,8 +325,7 @@
 }
 
 .feedback,
-.selectionActions,
-.browse {
+.selectionActions {
   display: flex;
   align-items: center;
   gap: var(--form-label-gap);
@@ -286,19 +345,6 @@
   color: var(--text-accent);
 }
 
-.writeFilm[data-ui='button'] {
-  grid-column: 1 / -1;
-  justify-content: flex-start;
-  gap: var(--form-label-gap);
-  padding-inline: var(--form-label-gap);
-}
-
-.writeFilm > small {
-  margin-left: auto;
-  font-size: inherit;
-  color: var(--text-secondary);
-}
-
 .selectionActions > [data-ui='button'] {
   flex: auto;
   padding-inline: var(--form-label-gap);
@@ -312,13 +358,18 @@
 
 .browse {
   flex: none;
-  justify-content: space-between;
   border-top: 1px solid var(--border-subtle);
   padding-top: var(--form-field-gap);
 }
 
 .scroll {
   flex: 1;
+}
+
+.scroll[data-detail] {
+  margin: 0;
+  padding: 0;
+  scrollbar-gutter: auto;
 }
 
 .disc {
@@ -367,23 +418,6 @@
   color: var(--text-primary);
 }
 
-.summary {
-  position: absolute;
-  top: calc(var(--window-controls-height, 42px) + var(--form-section-gap));
-  left: var(--form-section-gap);
-  z-index: var(--layer-step);
-  pointer-events: none;
-  max-width: min(45%, 480px);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--text-primary);
-  background: var(--surface-popover, var(--surface-panel));
-  padding: 6px 10px;
-  font-size: 13px;
-  border-radius: var(--radius-md);
-}
-
 .choices,
 .markerInfo {
   display: flex;
@@ -396,11 +430,15 @@
 }
 
 .markerMenu {
+  --menu-width: min(100%, 288px);
+
   position: absolute;
   z-index: var(--layer-step);
   bottom: 100%;
+  left: clamp(0px, var(--marker-x) - var(--menu-width) / 2, 100% - var(--menu-width));
+  box-sizing: border-box;
   max-height: min(36vh, 320px);
-  width: min(100%, 288px);
+  width: var(--menu-width);
   padding: var(--form-label-gap);
   overflow: auto;
   background: var(--surface-elevated);
@@ -410,27 +448,70 @@
   box-shadow: var(--shadow-elevated);
 }
 
-.choiceRow {
-  display: flex;
-  gap: var(--form-label-gap);
-  align-items: center;
+.markerMenu[role='tooltip'] {
+  pointer-events: none;
+  padding: var(--form-label-gap) var(--form-field-gap);
+  font-size: 13px;
+  overflow: hidden;
 }
 
 .choice[data-ui='button'] {
-  flex: 1;
   min-width: 0;
+  padding: var(--form-label-gap);
   justify-content: flex-start;
   text-align: start;
-  gap: var(--form-field-gap);
+}
+
+.choice[aria-current='time'] {
+  border-color: var(--text-accent);
+  background: var(--surface-selected);
+}
+
+.markerContent {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
-.choiceTime {
-  flex: none;
+.markerTime,
+.markerTags {
   font-size: 12px;
-  font-variant-numeric: tabular-nums;
   color: var(--text-accent);
+}
+
+.markerTime {
+  display: flex;
+  align-items: center;
+  gap: var(--form-label-gap);
+  font-variant-numeric: tabular-nums;
+}
+
+.markerHint {
+  color: var(--text-secondary);
+}
+
+.markerMemo,
+.markerTags {
+  white-space: pre-wrap;
+}
+
+.markerContent:not([data-details]) > :is(strong, .markerMemo, .markerTags) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.markerMenu > .markerContent > .markerMemo {
+  -webkit-line-clamp: 4;
+}
+
+.markerContent[data-compact] > :is(strong, .markerMemo, .markerTags) {
+  -webkit-line-clamp: 1;
+  white-space: normal;
 }
 
 .handles {

@@ -1,6 +1,8 @@
 import type { PlaybackControl, PlaybackSnapshot, PlaybackObservation } from '@shared/desktop/playback'
 import type { OverlayHistory } from '../interaction/overlayHistory'
 
+export type PlaybackSidePanel = 'settings' | 'notes' | null
+
 export interface PlaybackViewState {
   snapshot: PlaybackSnapshot | null
   activation: { key: string; restoring: boolean } | null
@@ -11,18 +13,18 @@ interface PlaybackStateSource {
 }
 
 /** Viewing history belongs to the stable app shell, not the decoder or a route. */
-export function createPlaybackHistory(history: OverlayHistory, command: (id: string, value: PlaybackControl) => void, optionsChanged: (open: boolean) => void) {
+export function createPlaybackHistory(history: OverlayHistory, command: (id: string, value: PlaybackControl) => void, panelChanged: (value: PlaybackSidePanel) => void) {
   let state: PlaybackSnapshot | null = null
   let expanded: string | null = null
   let receivedInitial = false
-  let options = false
+  let panel: PlaybackSidePanel = null
   let closingForNavigation = false
   let activation: PlaybackViewState['activation'] = null
   let disconnect: (() => void) | null = null
-  function closeOptions(): void {
-    if (!options) return
-    options = false
-    optionsChanged(false)
+  function setPanel(value: PlaybackSidePanel): void {
+    if (panel === value || (value && (!state || state.presentation === 'docked' || state.phase === 'error'))) return
+    panel = value
+    panelChanged(value)
   }
   function returnToPage(): void {
     const current = state
@@ -31,7 +33,7 @@ export function createPlaybackHistory(history: OverlayHistory, command: (id: str
   }
   function closeViewing(): void {
     expanded = null
-    closeOptions()
+    setPanel(null)
     if (!closingForNavigation) returnToPage()
   }
   /** true restores layer order, false is a new action, undefined retains the current order. */
@@ -39,6 +41,7 @@ export function createPlaybackHistory(history: OverlayHistory, command: (id: str
     const previous = state
     state = value
     const transition = previous?.sessionId !== value?.sessionId || previous?.presentation !== value?.presentation || previous?.phase !== value?.phase && value?.phase === 'error'
+    if (transition) setPanel(null)
     if (initial) {
       receivedInitial = true
       if (expanded && (!value || value.presentation === 'docked')) {
@@ -49,7 +52,6 @@ export function createPlaybackHistory(history: OverlayHistory, command: (id: str
       return true
     }
     if (!transition) return
-    closeOptions()
     if (!value || value.presentation === 'docked') {
       if (expanded) history.close(expanded)
       return
@@ -62,7 +64,7 @@ export function createPlaybackHistory(history: OverlayHistory, command: (id: str
     // Only an event without a mount baseline may be a surviving first clock.
     const restored = !expanded && previous === null && !receivedInitial ? history.adopt('playback-expanded', closeViewing) : null
     if (restored) expanded = restored
-    // Fullscreen and settings share one viewing entry; system Back always docks.
+    // Fullscreen and side panels share one viewing entry. System Back always docks.
     if (!expanded) expanded = history.open('playback-expanded', closeViewing)
     if (previous?.sessionId !== value.sessionId || previous?.presentation === 'docked') return Boolean(restored)
   }
@@ -75,7 +77,7 @@ export function createPlaybackHistory(history: OverlayHistory, command: (id: str
   }
   function abandon(): void {
     if (expanded) history.abandon(expanded)
-    closeOptions()
+    setPanel(null)
     expanded = null; state = null; receivedInitial = false; activation = null
   }
   return {
@@ -142,17 +144,12 @@ export function createPlaybackHistory(history: OverlayHistory, command: (id: str
       disconnect = dispose
       return dispose
     },
-    setOptions(value: boolean): void {
-      if (!value) { closeOptions(); return }
-      if (options || !state || state.presentation === 'docked' || state.phase === 'error') return
-      options = true
-      optionsChanged(true)
-    },
+    setPanel,
     /** Docking is acknowledged; consume layers even if its state event has not arrived. */
     closeForNavigation(): void {
       closingForNavigation = true
       try {
-        closeOptions()
+        setPanel(null)
         if (expanded) history.close(expanded)
       } finally { closingForNavigation = false }
     },

@@ -17,7 +17,7 @@ import { previewNoteRemoval } from '@library/db/videoNoteProtection'
 import { readCatalogIdentity } from './catalogIdentity'
 import { digestRequest } from './catalogSecrets'
 
-type NoteRow = Omit<VideoNote, 'tags' | 'favorite'> & { labels: string; favorite: number }
+type NoteRow = Omit<VideoNote, 'tags'> & { labels: string }
 
 function toNotes(db: ReturnType<typeof getDb>, rows: NoteRow[]): VideoNote[] {
   // One lookup per distinct unnamed version's film and library on this page.
@@ -38,7 +38,7 @@ function toNotes(db: ReturnType<typeof getDb>, rows: NoteRow[]): VideoNote[] {
       note.versionLabel = titles.get(note.resourceId) ?? null
     }
     if (screenshots.has(note.id)) note.screenshots = screenshots.get(note.id)
-    return { ...note, favorite: Boolean(note.favorite), tags: JSON.parse(labels) }
+    return { ...note, tags: JSON.parse(labels) }
   })
 }
 
@@ -46,7 +46,7 @@ const columns = `n.id, n.video_id AS videoId, n.resource_id AS resourceId,
   n.start_ms AS startMs, n.end_ms AS endMs, n.cover_ms AS coverMs, n.title, n.body,
   CASE WHEN n.video_id IS NULL THEN (SELECT source_key FROM video_note_detached_sources WHERE note_id = n.id)
     END AS detachedSource,
-  n.favorite, n.generation, n.revision, n.created_at AS createdAt, n.updated_at AS updatedAt,
+  n.generation, n.revision, n.created_at AS createdAt, n.updated_at AS updatedAt,
   (SELECT json_group_array(t.name ORDER BY t.name) FROM video_note_tag nt
     JOIN tags t ON t.id = nt.tag_id WHERE nt.note_id = n.id) AS labels,
   CASE WHEN n.video_id IS NULL THEN 'detached' WHEN r.is_missing THEN 'missing'
@@ -92,7 +92,7 @@ function checkTarget(input: VideoNoteInput): void {
 function create(value: VideoNoteInput, operationId: string = randomUUID()): VideoNote {
   const parsed = videoNoteInputSchema.safeParse(value)
   if (!parsed.success) throw structuredError('INVALID_INPUT', parsed.error.issues[0].code === 'custom'
-    ? parsed.error.issues[0].message : '请填写全片感想，或为书签、片段设置有效时间')
+    ? parsed.error.issues[0].message : '请填写笔记，或为书签、片段设置有效时间')
   const input = parsed.data
   checkTarget(input)
   const note = {
@@ -142,9 +142,6 @@ function update(value: VideoNoteUpdate, operationId: string = randomUUID()): Vid
       if (patch.coverMs != null) throw structuredError('INVALID_INPUT', '封面位置须在片段内')
       next.coverMs = null
     }
-    if (next.startMs !== null && next.endMs === null) {
-      if (patch.favorite) throw structuredError('INVALID_INPUT', '书签只支持位置和备注')
-    }
     const confirming = !!patch.relink || patch.confirmPosition || patch.startMs !== undefined || patch.endMs !== undefined
     if (next.videoId == null) {
       if (patch.startMs !== undefined || patch.endMs !== undefined || patch.coverMs !== undefined ||
@@ -171,9 +168,9 @@ function update(value: VideoNoteUpdate, operationId: string = randomUUID()): Vid
         .run(next.videoId, next.resourceId, id)
     }
     db.prepare(`UPDATE video_notes SET title = ?, body = ?, start_ms = ?, end_ms = ?, cover_ms = ?,
-      favorite = ?, needs_review = CASE WHEN ? THEN 0 ELSE needs_review END,
+      needs_review = CASE WHEN ? THEN 0 ELSE needs_review END,
       revision = revision + 1, updated_at = ? WHERE id = ?`)
-      .run(next.title, next.body, next.startMs, next.endMs, next.coverMs ?? null, Number(next.favorite), Number(confirming), new Date().toISOString(), id)
+      .run(next.title, next.body, next.startMs, next.endMs, next.coverMs ?? null, Number(confirming), new Date().toISOString(), id)
     if (patch.screenshots) saveScreenshots(id, patch.screenshots, operationId)
     if (patch.tags || next.tags !== current.tags) {
       const keep = new Set(next.tags)
@@ -261,10 +258,6 @@ function bulk(value: VideoNoteBulk) {
       }
       if (input.action === 'purge') {
         purge(ref)
-        continue
-      }
-      if (input.action === 'favorite') {
-        update({ id: ref.id, revision: ref.revision, patch: { favorite: input.favorite } })
         continue
       }
       if (current.endMs === null) throw structuredError('INVALID_INPUT', '只能为片段修改标签')

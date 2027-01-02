@@ -34,7 +34,7 @@ export const VERSION_SCOPE_MEANING: Record<VersionScope, string> = {
   C: 'One independently saved config record (library config or catalog settings snapshot)',
   G: 'One root-binding config; live file guard is checked separately',
   Q: 'One pending record or atomic confirmation group',
-  N: 'One video note, including labels, favorite and binding'
+  N: 'One video note, including labels and binding'
 }
 
 export function expectedVideoVersion(video: {

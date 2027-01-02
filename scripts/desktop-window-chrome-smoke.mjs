@@ -91,7 +91,8 @@ try {
   await page.keyboard.press('Escape')
   await modal.waitFor({ state: 'hidden' })
   await button('全局搜索').click()
-  await page.waitForFunction(() => document.activeElement?.id === 'home-global-search')
+  await page.waitForFunction(() => document.activeElement?.id === 'global-search-input')
+  await page.getByRole('group', { name: '搜索结果分类' }).waitFor()
   await checkBounds()
 
   await sidebar.getByRole('link', { name: '默认媒体库', exact: true }).click()
@@ -104,12 +105,15 @@ try {
     }
     for (const name of ['筛选', '封面显示']) {
       const trigger = toolbar.getByRole('button', { name, exact: true })
-      const panel = page.getByRole('dialog', { name, exact: true })
+      const panel = page.getByRole('dialog', { name: name === '筛选' ? '筛选影片' : name, exact: true })
       await trigger.click()
       await panel.waitFor()
       assert.equal(await drag(), 'no-drag', `${mode}: let title bar clicks dismiss ${name}`)
-      if (name === '筛选') await bar.getByText('默认媒体库', { exact: true }).click()
-      else await bar.click()
+      if (name === '筛选') {
+        // Click the modal backdrop at the title bar coordinates.
+        const title = await bar.getByText('默认媒体库', { exact: true }).boundingBox()
+        await page.mouse.click(title.x + title.width / 2, title.y + title.height / 2)
+      } else await bar.click()
       await panel.waitFor({ state: 'hidden' })
       assert.equal(await drag(), 'drag', `${mode}: restore window dragging after ${name} closes`)
     }

@@ -11,6 +11,7 @@ import SelectControl from '../components/SelectControl'
 import { noteVersion, useNoteRefresh } from './noteQueries'
 import { FilmPicker } from './NoteFilterDialog'
 import { TimeInput } from './VideoNoteEditor'
+import { editorText } from './screenshotDrafts'
 
 export default function RelinkNote({ catalogId, note, batch, close }: {
   catalogId: string; note: VideoNote; batch?: VideoNote[]; close(saved?: boolean): void
@@ -47,7 +48,7 @@ export default function RelinkNote({ catalogId, note, batch, close }: {
     <EditForm>
       <strong>{[target.code, target.title, resource?.version_label, resource?.part_number && 'CD' + resource.part_number].filter(Boolean).join(' · ')}</strong>
       {clip && <span>保留原时间。超出片长的条目需单独调整。</span>}
-      {batch.map(row => <div key={row.id}>{row.title || row.body.slice(0, 30)} · {noteTimes(row)}
+      {batch.map(row => <div key={row.id}>{row.title || editorText(row.body, row.screenshots ?? []).slice(0, 30)} · {noteTimes(row)}
         {outside(row) && <strong> · 超出片长</strong>}</div>)}
     </EditForm>
   </Modal>

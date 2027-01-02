@@ -155,7 +155,7 @@ for (const selected of [false, true]) {
   })
 }
 
-it('下一部播放 schedules every intentional click, without a selected state, playlist write or persistent toast', async () => {
+it('下一部播放 confirms each successful click with a single toast and no playlist write or selected state', async () => {
   const calls: unknown[] = []
   Object.assign(window.api, { filmQueue: {
     state: async () => ({ catalogId: 'device-a' }),
@@ -169,10 +169,29 @@ it('下一部播放 schedules every intentional click, without a selected state,
     assert.equal(button().props['aria-pressed'], undefined)
     assert.equal(button().findByType('svg'), icon)
     assert.equal(calls.length, n)
+    assert.deepEqual(messages(), ['TEST-007 已加入播放队列'])
   }
   assert.deepEqual(calls[0], { catalogId: 'device-a', action: 'schedule',
     selection: { source: { kind: 'snapshot', entries: [{ libraryId: 1, videoId: 7 }] } } })
-  assert.deepEqual(messages(), [])
   assert.deepEqual(writes, [])
   assert.equal(requests.length, 0)
+})
+
+it('下一部播放 waits for the queue result and only reports the error on failure', async () => {
+  let finish!: (result: { ok: boolean; error: string }) => void
+  Object.assign(window.api, { filmQueue: {
+    state: async () => ({ catalogId: 'device-a' }),
+    command: () => new Promise(resolve => { finish = resolve })
+  } })
+  await mount('next')
+  const button = renderer!.root.findAllByType('button').find(node => node.props['aria-label'] === '下一部播放')!
+  let pending!: Promise<void>
+  await act(async () => { pending = button.props.onClick({ stopPropagation() {} }) })
+  assert.deepEqual(messages(), [])
+  await act(async () => {
+    finish({ ok: false, error: '没有可安排的影片' })
+    await pending
+  })
+  assert.equal(messages().length, 1)
+  assert.match(messages()[0], /没有可安排的影片/)
 })

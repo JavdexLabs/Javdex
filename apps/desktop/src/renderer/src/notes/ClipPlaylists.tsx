@@ -1,4 +1,3 @@
-import { ExportClipLists } from './ExportNotes'
 import ListDetailShell from '../components/ListDetailShell'
 import { ROUTE_MATCH } from '../listView/routePaths'
 import { clipPlaylistPath } from '../listView/playlistRoutes'
@@ -45,7 +44,6 @@ function ClipPlaylists() {
   const navigate = useNavigate()
   const location = useLocation()
   const { session, catalogReadsEnabled } = useDesktopSession()
-  const [exporting, setExporting] = useState(false)
   const [creating, setCreating] = useState(false)
   const [params, setParams] = useSearchParams()
   const search = params.get(P.clipSearch) ?? ''
@@ -65,7 +63,6 @@ function ClipPlaylists() {
           <IconButton label="刷新片段清单" icon={<RefreshCw size={15} />} onClick={() => void lists.refetch()} />
         </>}
         actions={<>
-          <Button size="sm" disabled={!shown?.length} onClick={() => setExporting(true)}>导出清单</Button>
           <Button size="sm" variant="primary" onClick={() => setCreating(true)}>
             <Plus size={14} aria-hidden />新建片段清单
           </Button>
@@ -85,7 +82,6 @@ function ClipPlaylists() {
             </button>)}
           </div>}
     </ListSurface>
-    {exporting && <ExportClipLists catalogId={session.catalogId} items={shown ?? []} close={() => setExporting(false)} />}
     {creating && <ClipPlaylistDialog catalogId={session.catalogId} close={() => setCreating(false)} />}
   </ListPage>
 }

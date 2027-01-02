@@ -1,6 +1,5 @@
 import { commitManageImageMutation } from './catalogImageApply'
 import { mediaAssetStore } from '@library/mediaAssetStore'
-import { videoNoteTransfer } from '@library/catalog/videoNoteTransfer'
 import { structuredError } from '@shared/protocol/errors'
 import type { ManageOperationInput } from '@shared/manage/inputs'
 import type { VideoNoteInput } from '@shared/videoNotes'
@@ -44,12 +43,6 @@ export function purgeCatalogNote(input: { id: string }, context: CatalogWriteCon
 export function shiftCatalogNotes(input: ManageOperationInput<'notes.shift'>, context: CatalogWriteContext) {
   return commitCatalogMutation({ ...context, operation: 'notes.shift', input },
     () => videoNoteService.shift(input), context.database)
-}
-
-export function importCatalogNotes(input: ManageOperationInput<'notes.importNotes'>, context: CatalogWriteContext) {
-  const commit = input.uploads?.length ? commitManageImageMutation : commitCatalogMutation
-  return mediaAssetStore.coordinateDatabaseChange(() => commit({ ...context, operation: 'notes.importNotes', input },
-    () => videoNoteTransfer.importNotes(input, context.operationId), context.database))
 }
 
 export function bulkCatalogNotes(input: ManageOperationInput<'notes.bulk'>, context: CatalogWriteContext) {

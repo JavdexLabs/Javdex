@@ -1,6 +1,5 @@
 import type { NoteSource } from '@shared/noteTimeReference'
 import type { ClipPlaylist, ClipPlaylistRef, ClipQueueEntry } from '@shared/clipPlaylists'
-import type { NoteImportPreview, VideoNoteFile } from '@shared/videoNoteTransfer'
 import type {
   NoteBatchResult, NoteRemovalPreview, NoteShiftPreview, VideoNote, VideoNotePage, VideoNoteTags, VideoNoteVersion
 } from '@shared/videoNotes'
@@ -310,9 +309,6 @@ export interface CatalogOperationResults {
   'notes.tags': VideoNoteTags
   'notes.previewShift': NoteShiftPreview
   'notes.shift': NoteBatchResult
-  'notes.exportNotes': VideoNoteFile
-  'notes.previewImport': NoteImportPreview
-  'notes.importNotes': import('@shared/videoNoteTransfer').NoteImportResult
   'notes.playlists': ClipPlaylist[]
   'notes.changePlaylist': ClipPlaylistRef
   'notes.queue': ClipQueueEntry[]

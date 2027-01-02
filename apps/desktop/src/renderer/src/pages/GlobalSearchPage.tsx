@@ -32,10 +32,14 @@ import ListToolbar from '../components/ListToolbar'
 import VirtualPosterGrid from '../components/VirtualPosterGrid'
 import { UI_ICON_SM } from '../components/iconDefaults'
 import { useDebounce } from '../hooks/useDebounce'
+import { GLOBAL_SEARCH_ID } from '../globalSearchShortcut'
 import {
   GLOBAL_SEARCH_LIBRARY_PARAM,
   canonicalizeGlobalSearchParams,
+  globalSearchCategory,
   globalSearchInputFromParams,
+  searchNoteKinds,
+  type SearchCategory,
   globalSearchLibraryIdsParam,
   globalSearchQueryHash,
   parseGlobalSearchLibraryIds
@@ -46,6 +50,25 @@ import { homeKeys, mediaLibraryKeys } from '../query/queryKeys'
 import { mediaLibraryIdentityStyle } from '../components/mediaLibraryIdentity'
 
 const PAGE_SIZE = 120
+const categories = ['videos', 'clips', 'bookmarks', 'notes'] as const
+const emptyHints = {
+  clips: '可搜索片段标题、备注、标签、片名或番号。',
+  bookmarks: '可搜索书签备注、片名或番号。',
+  notes: '可搜索笔记标题、正文、片名或番号。'
+}
+
+function categoryParams(current: URLSearchParams, category: SearchCategory) {
+  const next = new URLSearchParams(current)
+  if (category === 'videos') {
+    next.delete(LIST_PARAM.searchCategory)
+    for (const key of filters) if (key !== GLOBAL_SEARCH_LIBRARY_PARAM) next.delete(key)
+  } else {
+    next.set(LIST_PARAM.searchCategory, category)
+    for (const key of hiddenNoteFilters(searchNoteKinds[category])) next.delete(key)
+  }
+  if (category !== globalSearchCategory(current)) next.delete(LIST_PARAM.noteOffset)
+  return next
+}
 
 export default function GlobalSearchPage(): JSX.Element {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -62,7 +85,7 @@ export default function GlobalSearchPage(): JSX.Element {
   const queryHash = useMemo(() => globalSearchQueryHash(searchParams), [searchParams])
 
   useEffect(() => {
-    const canonical = canonicalizeGlobalSearchParams(searchParams)
+    const canonical = categoryParams(canonicalizeGlobalSearchParams(searchParams), globalSearchCategory(searchParams))
     if (canonical.toString() !== searchParams.toString()) {
       setSearchParams(canonical, { replace: true })
     }
@@ -79,44 +102,64 @@ export default function GlobalSearchPage(): JSX.Element {
     )
   }, [debouncedSearch, setSearchParams, urlQ])
 
-  const includeArchived = searchParams.get(LIST_PARAM.searchCategory) === 'notes' && searchParams.get(LIST_PARAM.noteHidden) === '1'
+  const category = globalSearchCategory(searchParams)
+  const showNotes = category !== 'videos'
+  const includeArchived = showNotes && searchParams.get(LIST_PARAM.noteHidden) === '1'
   const librariesQuery = useQuery({
     queryKey: includeArchived ? mediaLibraryKeys.fullList() : mediaLibraryKeys.activeList(),
     queryFn: () => api.mediaLibraries.list({ includeArchived })
   })
   const resultsQuery = useWindowedCatalog<ScopedVideoCard, ScopedVideoCardPage>(
     homeKeys.search(queryHash), PAGE_SIZE,
-    async offset => toScopedVideoCardPage(await api.home.search(globalSearchInputFromParams(searchParams, { limit: PAGE_SIZE, offset }))), Boolean(urlQ.trim())
+    async offset => toScopedVideoCardPage(await api.home.search(globalSearchInputFromParams(searchParams, { limit: PAGE_SIZE, offset })))
   )
-  const showNotes = searchParams.get(LIST_PARAM.searchCategory) === 'notes'
   const offset = Math.max(0, Number.parseInt(searchParams.get(LIST_PARAM.noteOffset) ?? '0', 10) || 0)
   const catalogId = session.catalogId ?? ''
   const [filterOpen, setFilterOpen] = useState(false)
   const filterButton = useRef<HTMLButtonElement>(null)
   function filter(key: string, value: string | null) {
-    const remove = key === LIST_PARAM.noteKind ? hiddenNoteFilters(value) : []
-    setSearchParams(prev => patchSearchParams(prev, {
-      ...Object.fromEntries(remove.map(field => [field, null])), [key]: value, [LIST_PARAM.noteOffset]: null
-    }), { replace: true })
+    setSearchParams(prev => patchSearchParams(prev, { [key]: value, [LIST_PARAM.noteOffset]: null }), { replace: true })
   }
   function clearFilters() {
     setSearchParams(prev => patchSearchParams(prev, Object.fromEntries(
       [...filters, LIST_PARAM.noteOffset].map(field => [field, null]))), { replace: true })
   }
-  const { query, chips } = noteFilters(searchParams, filter, librariesQuery.data)
-  const criteria = { ...query, search: urlQ.trim(), global: true, libraryIds: selectedLibraryIds }
-  const selectedNotes = useNoteSelection(catalogId, JSON.stringify([catalogId, showNotes, criteria]), offset, false, true)
-  const notes = useNotePage(showNotes || urlQ.trim() ? catalogId : '', { ...criteria, offset, limit: notePageSize })
-  const { ref } = useScrollContainerMemory('global-search-notes:' + queryHash + ':' + offset)
-  function category(value: string | null) {
-    setSearchParams(prev => patchSearchParams(prev, { [LIST_PARAM.searchCategory]: value }), { replace: true })
+  const term = urlQ.trim()
+  const filtered = !!term || selectedLibraryIds.length > 0
+  const searchSettled = searchInput.trim() === term
+  function noteSearch(tab: keyof typeof searchNoteKinds) {
+    const params = categoryParams(searchParams, tab)
+    params.set(LIST_PARAM.noteKind, searchNoteKinds[tab])
+    const { query, chips } = noteFilters(params, filter, librariesQuery.data)
+    const criteria = { ...query, search: term, global: true, libraryIds: selectedLibraryIds }
+    // Inactive tabs only need a total, never a full page of note contents.
+    const request = { ...criteria, offset: tab === category ? offset : 0, limit: tab === category ? notePageSize : 1 }
+    return { params, chips, criteria, request }
+  }
+  const searches = { clips: noteSearch('clips'), bookmarks: noteSearch('bookmarks'), notes: noteSearch('notes') }
+  const pages = {
+    clips: useNotePage(catalogId, searches.clips.request),
+    bookmarks: useNotePage(catalogId, searches.bookmarks.request),
+    notes: useNotePage(catalogId, searches.notes.request)
+  }
+  const active = showNotes ? category : 'notes'
+  const { params, chips, criteria } = searches[active]
+  const notes = pages[active]
+  const label = noteKinds[searchNoteKinds[active]]
+  const listKey = JSON.stringify([catalogId, category, criteria])
+  const selectedNotes = useNoteSelection(catalogId, listKey, offset, false, true)
+  const { ref } = useScrollContainerMemory('global-search-notes:' + listKey + ':' + offset)
+  function selectCategory(value: SearchCategory) {
+    if (value === category) return
+    setFilterOpen(false)
+    setSearchParams(prev => categoryParams(prev, value), { replace: true })
   }
   const videos = resultsQuery.items
   const total = resultsQuery.total
   const source = useMemo<FilmQueueSource>(() => ({
     kind: 'catalog', scope: { kind: 'all', ...(selectedLibraryIds.length && { libraryIds: selectedLibraryIds }) },
-    query: { search: urlQ.trim(), sortBy: 'add_time', sortDir: 'desc' }
-  }), [selectedLibraryIds, urlQ])
+    query: { search: term || undefined, sortBy: 'add_time', sortDir: 'desc' }
+  }), [selectedLibraryIds, term])
   const selection = useRangeSelection(videos, queryHash + String(showNotes), { window: resultsQuery.window })
   const detailLibraryIds = useMemo(
     () => new Map(videos.map((video) => [video.id, video.preferredLibraryId])),
@@ -137,8 +180,6 @@ export default function GlobalSearchPage(): JSX.Element {
   }
 
   const searching = resultsQuery.loading || (resultsQuery.isFetching && total === 0)
-  const hasQuery = Boolean(urlQ.trim())
-  const searchSettled = searchInput.trim() === urlQ.trim()
 
   return (
     <ListPage >
@@ -147,15 +188,19 @@ export default function GlobalSearchPage(): JSX.Element {
           filter={showNotes && <FilterTrigger ref={filterButton} active={!!chips.length} open={filterOpen} onClick={() => setFilterOpen(true)} />}
           selection={showNotes ? selectedNotes.toolbar : selection.selectionMode && <FilmSelectionBar source={source} values={selection.selectedIds}
             clear={selection.clearSelection} reading={selection.selectingRange} />}
-          actions={hasQuery && !showNotes && total > 0 && <FilmPlayButtons selection={{ source }} filtered disabled={!searchSettled} />}
+          actions={!showNotes && total > 0 && <FilmPlayButtons selection={{ source }} filtered={filtered} disabled={!searchSettled} />}
           search={{
+            id: GLOBAL_SEARCH_ID,
             value: searchInput,
-            placeholder: '搜索番号、标题、演员或笔记…',
+            placeholder: '搜索影片、演员、片段、书签或笔记…',
+            endAdornment: <span className={styles.shortcut} aria-hidden>
+              {navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}
+            </span>,
             ariaLabel: '跨媒体库搜索',
             onChange: setSearchInput
           }}
           resultCount={
-            hasQuery && !showNotes ? (
+            !showNotes ? (
               <ResultCount width="media" aria-live="polite">
                 <CountLabel total={searchSettled ? resultsQuery.knownTotal : undefined} unit="部"
                   failed={searchSettled && Boolean(resultsQuery.error)} />
@@ -164,21 +209,15 @@ export default function GlobalSearchPage(): JSX.Element {
           }
         />
         {catalogId && <SegmentedControl aria-label="搜索结果分类" variant="subtle">
-          <SegmentedOption aria-label="影片结果" selected={!showNotes} onClick={() => category(null)}>
-            影片 {resultsQuery.knownTotal ?? '…'}
-          </SegmentedOption>
-          <SegmentedOption aria-label="笔记结果" selected={showNotes} onClick={() => category('notes')}>
-            笔记 {notes.data?.total ?? '…'}
-          </SegmentedOption>
+          {categories.map(tab => {
+            const name = tab === 'videos' ? '影片' : noteKinds[searchNoteKinds[tab]]
+            const count = tab === 'videos' ? resultsQuery.knownTotal : pages[tab].data?.total
+            return <SegmentedOption key={tab} aria-label={name + '结果'} selected={category === tab} onClick={() => selectCategory(tab)}>
+              {name}{searchSettled && count != null && <span>{count}</span>}
+            </SegmentedOption>
+          })}
         </SegmentedControl>}
-        {showNotes ? <>
-          <SegmentedControl aria-label="笔记分类" variant="subtle">
-            {Object.entries({ '': '全部', ...noteKinds }).map(([key, label]) =>
-              <SegmentedOption key={key} selected={(query.kind ?? '') === key}
-                onClick={() => filter(LIST_PARAM.noteKind, key || null)}>{label}</SegmentedOption>)}
-          </SegmentedControl>
-          <AppliedFilterBar items={chips} onClear={clearFilters} />
-        </> : <div className={styles.filters} role="group" aria-label="按媒体库筛选">
+        {showNotes ? <AppliedFilterBar items={chips} onClear={clearFilters} /> : <div className={styles.filters} role="group" aria-label="按媒体库筛选">
           <span className={styles.filterLabel}>媒体库</span>
           <Button
             className={styles.libraryFilter}
@@ -224,16 +263,16 @@ export default function GlobalSearchPage(): JSX.Element {
       </PageHeader>
 
       {showNotes && catalogId ? <>
-        {filterOpen && <NoteFilterDialog global params={searchParams} anchorRef={filterButton} close={() => setFilterOpen(false)}
+        {filterOpen && <NoteFilterDialog global params={params} anchorRef={filterButton} close={() => setFilterOpen(false)}
           setFilter={filter} reset={clearFilters} total={notes.data?.total} libraries={librariesQuery.data ?? []} />}
         {selectedNotes.modal}
         <ListSurface variant="scroll" scrollRef={ref}>
-          {notes.isLoading && <EmptyState loading title="正在搜索笔记…" />}
-          {notes.error && <EmptyState title="搜索笔记失败" description={notes.error.message}>
+          {notes.isLoading && <EmptyState loading title={`正在搜索${label}…`} />}
+          {notes.error && <EmptyState title={`搜索${label}失败`} description={notes.error.message}>
             <Button size="sm" onClick={() => notes.refetch()}>重新搜索</Button>
           </EmptyState>}
-          {notes.data?.total === 0 && <EmptyState title="没有匹配的笔记" description="可搜索笔记标题、正文和标签。" />}
-          {notes.data && <NoteList items={notes.data.items} catalogId={catalogId} selection={selectedNotes} center={{ mixed: true, updated: false, global: true }}
+          {notes.data?.total === 0 && <EmptyState title={`没有匹配的${label}`} description={emptyHints[active]} />}
+          {notes.data && <NoteList items={notes.data.items} catalogId={catalogId} selection={selectedNotes} center={{ mixed: false, updated: false, global: true }}
             onFilm={note => note.videoId && navigateToVideoDetail(navigate, location, note.videoId, {
               libraryId: note.libraryId ?? undefined
             })} />}
@@ -241,36 +280,28 @@ export default function GlobalSearchPage(): JSX.Element {
         {notes.data && <NotePager total={notes.data.total} offset={offset} move={next => setSearchParams(prev =>
           patchSearchParams(prev, { [LIST_PARAM.noteOffset]: next ? String(next) : null }), { replace: true })} />}
       </> : <ListSurface variant="fill" withInner={false}>
-        {!hasQuery ? (
+        {searching ? (
           <PageContent >
-            <EmptyState
-              icon={<LibraryBig {...UI_ICON_SM} aria-hidden />}
-              title="跨媒体库搜索"
-              description="输入番号、标题、演员名称或笔记关键词开始搜索。"
-            />
-          </PageContent>
-        ) : searching ? (
-          <PageContent >
-            <EmptyState loading title="搜索中…" />
+            <EmptyState loading title={filtered ? '搜索中…' : '正在加载影片…'} />
           </PageContent>
         ) : Boolean(resultsQuery.error) && total === 0 ? (
           <PageContent >
             <EmptyState
               icon={<SearchX {...UI_ICON_SM} aria-hidden />}
-              title="搜索失败"
+              title="影片加载失败"
               description="读取跨媒体库结果时发生错误。"
             >
               <Button size="sm" onClick={() => void resultsQuery.retry()}>
-                重新搜索
+                重试
               </Button>
             </EmptyState>
           </PageContent>
         ) : total === 0 ? (
           <PageContent >
             <EmptyState
-              icon={<SearchX {...UI_ICON_SM} aria-hidden />}
-              title="没有匹配的影片"
-              description="尝试其它关键词或放宽媒体库筛选。"
+              icon={filtered ? <SearchX {...UI_ICON_SM} aria-hidden /> : <LibraryBig {...UI_ICON_SM} aria-hidden />}
+              title={filtered ? '没有匹配的影片' : '暂无影片'}
+              description={filtered ? '尝试其他关键词或放宽媒体库筛选。' : '向媒体库添加影片后，就能在这里浏览。'}
             />
           </PageContent>
         ) : (

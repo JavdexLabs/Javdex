@@ -328,9 +328,6 @@ export interface CatalogBackend {
     tags: Query<'notes.tags'>
     previewShift: Query<'notes.previewShift'>
     shift: Command<'notes.shift'>
-    exportNotes: Query<'notes.exportNotes'>
-    previewImport: Query<'notes.previewImport'>
-    importNotes: Command<'notes.importNotes'>
     playlists: Query<'notes.playlists'>
     changePlaylist: Command<'notes.changePlaylist'>
     queue: Query<'notes.queue'>

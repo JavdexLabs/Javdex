@@ -44,7 +44,7 @@ function Lifecycle({ id = 1 }: { id?: number }) {
     onSuccess: message => messages.push(message), onError: message => messages.push(message) })
   const action = controller.deletion
   return <><button onClick={action.open}>open</button><button onClick={action.close}>close</button>
-    <button onClick={() => action.setNoteAction('export')}>export</button>
+    <button onClick={() => action.setNoteAction('purge')}>purge</button>
     <button disabled={!action.impact || action.busy} onClick={action.commit}>commit</button>
     <output>{action.isOpen ? action.loading ? 'loading' : action.busy ? 'busy' : action.impact?.revision : 'closed'}</output></>
 }
@@ -65,7 +65,7 @@ function Resources({ id = 1, sourceMembershipRemoved = false }: { id?: number; s
       canonicalVideoDeleted: false, sourceMembershipRemoved } satisfies VideoLifecycleResult)}>moved</button>
     <button onClick={() => c.openResourceRemoval({ ...resource, display_locator: '/file' })}>remove</button>
     <button onClick={() => c.doRemoveResource()}>commit</button>
-    <button disabled={!c.removal?.notes?.count} onClick={() => c.doRemoveResource(undefined, 'export')}>export</button>
+    <button disabled={!c.removal?.notes?.count} onClick={() => c.doRemoveResource(undefined, 'purge')}>purge</button>
     <output>{c.editResourceTarget ? c.localResourceLabel : c.moveResourceTarget ? 'moving' : c.removingResource ? 'busy' : 'closed'}</output></>
 }
 const button = (label: string) => renderer!.root.findAllByType('button').find(node => node.children[0] === label)!
@@ -224,7 +224,7 @@ test('move completion leaves a pruned affiliation but stale completions cannot l
   assert.equal(refreshes, 0)
 })
 
-test('the resource dialog waits for a note preview, then exports only against its current token', async () => {
+test('the resource dialog waits for a note preview, then purges only against its current token', async () => {
   const pending = deferred<{ token: string; count: number }>()
   fake.notes.previewRemoval = () => pending.promise
   const calls: unknown[][] = []
@@ -234,20 +234,20 @@ test('the resource dialog waits for a note preview, then exports only against it
   await click('commit')
   assert.equal(calls.length, 0)
   await act(async () => pending.resolve({ token: 'disc-preview', count: 2 }))
-  assert.equal(button('export').props.disabled, false)
-  await click('export')
-  assert.deepEqual(calls, [[1, 1, 7, undefined, { action: 'export', token: 'disc-preview' }]])
+  assert.equal(button('purge').props.disabled, false)
+  await click('purge')
+  assert.deepEqual(calls, [[1, 1, 7, undefined, { action: 'purge', token: 'disc-preview' }]])
 })
 
-test('detail deletion only exports affected notes when explicitly chosen for that preview', async () => {
+test('detail deletion only purges affected notes when explicitly chosen for that preview', async () => {
   fake.videos.previewDeleteGlobally = async () => ({ ...impact(), noteCount: 2 })
   const actions: string[] = []
   fake.videos.deleteGlobally = async input => { actions.push((input as { noteAction: string }).noteAction) }
   await mount(<Lifecycle />)
   await click('open')
-  await click('export')
+  await click('purge')
   await click('commit')
   await click('open')
   await click('commit')
-  assert.deepEqual(actions, ['export', 'keep'])
+  assert.deepEqual(actions, ['purge', 'keep'])
 })

@@ -85,7 +85,7 @@ export default function ClipPlaylistDialog({ catalogId, close, edit, rule, ids }
   }
   if (action === 'delete') return <Modal title="删除片段清单" danger onCancel={() => close()}
     confirmText="删除清单" onConfirm={submit}>
-    「{name}」将从所有设备直接删除，无法恢复。原笔记、附件和其他清单都会保留。
+    「{name}」将从所有设备直接删除，无法恢复。原片段和其他清单都会保留。
   </Modal>
   return <Modal title={rule ? action === 'create' ? '保存为智能清单' : '更新智能清单' : edit?.snapshot ? '另存为手动清单' : { create: '新建片段清单', edit: '编辑清单', copy: '复制清单' }[action]}
     hint={rule ? '仅收录符合当前筛选条件的片段，按当前排序展示。' :
@@ -100,7 +100,7 @@ export default function ClipPlaylistDialog({ catalogId, close, edit, rule, ids }
         <TextArea id="clip-description" rows={3} value={description} onChange={event => setDescription(event.target.value)} />
       </EditFormField>}
       {showCover && <ImageImportField key={base?.revision + ':' + automatic} label="清单封面" previewShape="square" layout="inline"
-        hint={base?.pinned && !automatic ? '已固定封面' : '默认使用笔记展示图或片段起点画面'}
+        hint={base?.pinned && !automatic ? '已固定封面' : '默认使用片段封面或起点画面'}
         currentUrl={automatic ? null : assetUrl(base?.coverPath, 320)}
         onSourcePathChange={path => { staged.current = undefined; setFile(path) }} extraActions={base?.pinned && <Button size="sm" variant="ghost"
           onClick={() => { setAutomatic(!automatic); setFile(null) }}>

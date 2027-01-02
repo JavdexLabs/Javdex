@@ -57,7 +57,7 @@ function seed() {
   try {
     db.exec('BEGIN; UPDATE video_resources SET duration_seconds=30')
     const insert = db.prepare(`INSERT INTO video_notes
-      (id,video_id,resource_id,start_ms,end_ms,title,body,favorite,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`)
+      (id,video_id,resource_id,start_ms,end_ms,title,body,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)`)
     const tag = db.prepare('INSERT INTO tags(name) VALUES (?)')
     const tags = ['转场', '对白', '构图', '色彩'].map(name => tag.run(name).lastInsertRowid)
     const link = db.prepare('INSERT INTO video_note_tag(note_id,tag_id) VALUES (?,?)')
@@ -71,7 +71,7 @@ function seed() {
         const range = !film && i % 3 !== 0
         insert.run(id, video.videoId, film ? null : video.resourceId, film ? null : start,
           range ? start + 900 : null, film || range ? '场景 ' + i : '', i === 911 ? '寒夜站台' : '夜景片段，记录这次拍摄中的机位和色调。',
-          Number((film || range) && i % 8 === 0), created, created)
+          created, created)
         if (!range) continue
         ranges.push(id)
         // Keep 100,000 tag links evenly spread over the same four labels.
@@ -164,7 +164,7 @@ try {
   })
   result.scroll = await frames(60, true)
   result.searchVisibleMs = await measure(async () => {
-    await page.getByLabel('搜索笔记', { exact: true }).fill('寒夜站台')
+    await page.getByLabel('搜索片段', { exact: true }).fill('寒夜站台')
     await page.waitForFunction(() => document.querySelector('article')?.textContent.includes('寒夜站台'))
   })
   const marker = await page.evaluate(async id => {
@@ -234,7 +234,7 @@ try {
   assert.ok(result.motion.count > 1 && result.motion.cachedMs != null)
   await prefs(false)
   assert.equal((await sampleMotion()).count, 0)
-  const track = page.getByRole('group', { name: '笔记标记轨' })
+  const track = page.getByRole('group', { name: '书签与片段标记轨' })
   for (const [kind, target] of [['empty', empty], ['dense', dense]]) {
     const openMs = await measure(async () => {
       const status = await page.evaluate(value => window.api.playback.open(value), target)
@@ -304,12 +304,12 @@ try {
     await window.api.playback.control(sessionId, { kind: 'seek', seconds: 6.5 })
   })
   await waitForState(page, s => s?.paused && !s.seeking && Math.abs(s.position - 6.5) < 0.1, 'marker near page end')
-  await button('笔记面板').click()
-  await page.getByRole('complementary', { name: '播放笔记' }).getByRole('article').first().waitFor()
-  const visibleHit = await page.getByRole('complementary', { name: '播放笔记' }).evaluate(panel => {
+  await button('书签面板').click()
+  await page.getByRole('complementary', { name: '书签与片段' }).locator('[data-note-id]').first().waitFor()
+  const visibleHit = await page.getByRole('complementary', { name: '书签与片段' }).evaluate(panel => {
     const { top, bottom } = panel.getBoundingClientRect()
-    return Array.from(panel.querySelectorAll('article[aria-current="time"]')).some(article => {
-      const bounds = article.getBoundingClientRect()
+    return Array.from(panel.querySelectorAll('[data-note-id][aria-current="time"]')).some(card => {
+      const bounds = card.getBoundingClientRect()
       return bounds.top >= top && bounds.bottom <= bottom
     })
   })
@@ -325,7 +325,7 @@ try {
   console.log('dense notes panel', result.panel, result.panelWithPreview)
   assert.ok(cadence.p95Ms < 50, 'the open notes panel stays responsive with previews')
   assert.ok(result.panel.p95Ms < 50, 'the open notes panel should not repeatedly stall frame delivery')
-  await button('关闭笔记面板').click()
+  await button('关闭书签面板').click()
   const timebar = await page.getByRole('slider', { name: '播放进度' }).boundingBox()
   const y = timebar.y + timebar.height / 2
   await page.mouse.move(timebar.x + timebar.width / 5, y)
@@ -335,14 +335,14 @@ try {
     await page.mouse.move(timebar.x + timebar.width * 0.7, y, { steps: 30 })
     await page.mouse.up()
     await page.keyboard.up('Shift')
-    await page.getByLabel('笔记标题', { exact: true }).waitFor()
+    await page.getByLabel('片段标题', { exact: true }).waitFor()
   })
   await button('丢弃草稿').click({ timeout: 1000 }).catch(() => {})
   await button('取消').click()
   const bounds = await track.boundingBox()
   result.chooseMs = await measure(async () => {
     await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + 2)
-    await page.getByLabel('查找重叠笔记').waitFor({ timeout: 4000 })
+    await page.getByLabel('查找重叠标记').waitFor({ timeout: 4000 })
   })
   await page.screenshot({ path: path.join(output, 'notes-dense-' + mode + '.png'), scale: 'css' })
   await page.keyboard.press('Escape')

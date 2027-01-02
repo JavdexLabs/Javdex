@@ -1,4 +1,3 @@
-import ExportNotes from './ExportNotes'
 import RelinkNote from './RelinkNote'
 import NoteDeleteDialog from './NoteDeleteDialog'
 import type { ClipQueueEntry, ClipRule } from '@shared/clipPlaylists'
@@ -14,7 +13,6 @@ import { searchNoteTags } from './VideoNoteEditor'
 import { useEffect, useRef, useState } from 'react'
 import type { VideoNote, VideoNoteBulk, VideoNoteVersion } from '@shared/videoNotes'
 import { api } from '../api'
-import { RowActionMenu } from '../components/RowActionMenu'
 import SelectionToolbar from '../components/SelectionToolbar'
 import { useToast } from '../components/Toast'
 import { noteVersion, useNoteRefresh } from './noteQueries'
@@ -24,7 +22,6 @@ interface Selected {
   index: number
   detached?: VideoNote
   interval?: ClipQueueEntry
-  bookmark: boolean
 }
 
 export function useNoteSelection(catalogId: string, list: string, offset: number, detached: boolean, global = false, rule?: ClipRule) {
@@ -34,7 +31,7 @@ export function useNoteSelection(catalogId: string, list: string, offset: number
   const play = usePlayNotes()
   const history = useClipHistory(catalogId, 'temporary')
   const refresh = useNoteRefresh()
-  const [dialog, setDialog] = useState<'tags' | 'purge' | 'export' | 'clips' | 'relink' | null>(null)
+  const [dialog, setDialog] = useState<'tags' | 'purge' | 'clips' | 'relink' | null>(null)
   const [tags, setTags] = useState<MetadataListDraft>({ input: '', values: [] })
   function close() {
     setDialog(null)
@@ -66,7 +63,7 @@ export function useNoteSelection(catalogId: string, list: string, offset: number
           const next = new Map(previous)
           for (let i = Math.min(from.index, at); i <= Math.max(from.index, at); i++) {
             const interval = rows[i]
-            next.set(interval.id, { index: i, ref: noteVersion(interval), interval, bookmark: false })
+            next.set(interval.id, { index: i, ref: noteVersion(interval), interval })
           }
           return next
         })
@@ -85,7 +82,7 @@ export function useNoteSelection(catalogId: string, list: string, offset: number
         const ref = noteVersion(note)
         const { videoId, libraryId, resourceId, startMs, endMs, title, videoTitle } = note
         const interval = endMs == null ? undefined : { ...ref, videoId, libraryId, resourceId, startMs, endMs, title, videoTitle }
-        next.set(note.id, { ref, index: offset + index, interval, bookmark: startMs != null && endMs == null, detached: detached ? note : undefined })
+        next.set(note.id, { ref, index: offset + index, interval, detached: detached ? note : undefined })
       }
       return next
     })
@@ -116,27 +113,18 @@ export function useNoteSelection(catalogId: string, list: string, offset: number
   const hint = overLimit ? ` · 单次编辑最多 ${DIRECT_ID_BATCH_MAX} 条` : ''
   const clips = !global && !detached
   const toolbar = !selected.size ? null : <SelectionToolbar countLabel={`已选 ${selected.size} 条${hint}`} onClear={clear}
-    more={clips && <RowActionMenu identity="所选片段" items={[
-      { label: '取消收藏', disabled: editDisabled, run: () => void apply({ notes, action: 'favorite', favorite: false }) },
-      { label: '导出', disabled: busy, run: () => setDialog('export') },
-      { label: '删除', disabled: editDisabled, danger: true, run: () => setDialog('purge') }
-    ]} />}
     actions={[
-      ...detached ? (batch.length > 1 ? [
+      ...detached && batch.length > 1 ? [
         { key: 'relink', label: '批量重新关联', title: canRelink ? '保留每条笔记的原时间' : '请选择原来属于同一来源的笔记',
           disabled: editDisabled || !canRelink, onClick: () => setDialog('relink') }
-      ] : []) : [
-      ...!global && intervals.length ? [
+      ] : [],
+      ...clips && intervals.length ? [
         { key: 'queue', label: '播放所选', primary: true, title: '按列表顺序播放所选片段',
           disabled: busy, onClick: () => { void play({ mode: 'queue', catalogId, notes: intervals, queueMode: history.mode }) } },
         { key: 'clips', label: '加入片段清单', disabled: busy, onClick: () => setDialog('clips') }
       ] : [],
-      ...!global && allClips ? [{ key: 'tags', label: '标签', onClick: () => setDialog('tags'), disabled: editDisabled }] : [],
-      ...ordered.some(item => item.bookmark) ? [] : [
-        { key: 'favorite', label: '收藏', onClick: () => void apply({ notes, action: 'favorite', favorite: true }), disabled: editDisabled },
-        ...clips ? [] : [{ key: 'unfavorite', label: '取消收藏', onClick: () => void apply({ notes, action: 'favorite', favorite: false }), disabled: editDisabled }]]],
-      ...clips ? [] : [{ key: 'export', label: '导出', onClick: () => setDialog('export'), disabled: busy },
-      { key: 'purge', label: '删除', danger: true, onClick: () => setDialog('purge'), disabled: editDisabled }]
+      ...clips && allClips ? [{ key: 'tags', label: '标签', onClick: () => setDialog('tags'), disabled: editDisabled }] : [],
+      { key: 'purge', label: '删除', danger: true, onClick: () => setDialog('purge'), disabled: editDisabled }
     ]} />
   const modal = dialog === 'relink' && canRelink ? <RelinkNote catalogId={catalogId} note={batch[0]} batch={batch}
     close={saved => saved ? clear() : close()} /> : dialog === 'clips' ? <ClipPlaylistPicker catalogId={catalogId}
@@ -147,7 +135,7 @@ export function useNoteSelection(catalogId: string, list: string, offset: number
     </>}>
     <MetadataListInput id="batch-note-tags" label="标签" value={tags} onChange={setTags} search={searchNoteTags} />
     {tagTooLong && <small role="alert">每个标签最多 {TAG_NAME_MAX} 个字符。</small>}
-  </Modal> : dialog === 'export' ? <ExportNotes catalogId={catalogId} selection={notes} close={close} /> : dialog === 'purge' ? <NoteDeleteDialog ids={notes.map(n => n.id)} onCancel={close}
+  </Modal> : dialog === 'purge' ? <NoteDeleteDialog ids={notes.map(n => n.id)} onCancel={close}
     busy={busy} onConfirm={() => apply({ notes, action: 'purge' })} /> : null
   return { selected, toggle, toolbar, modal }
 }

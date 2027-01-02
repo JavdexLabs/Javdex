@@ -19,6 +19,7 @@ export default function BuiltinPlaylistButton({ video, kind, libraryId }: Props)
 
 function NextButton({ video, libraryId }: Pick<Props, 'video' | 'libraryId'>) {
   const playNext = usePlayNext()
+  const toast = useToast()
   const [pulse, setPulse] = useState(false)
   return <PosterActionButton label="下一部播放" className={styles.next}
     data-pulse={pulse || undefined} onAnimationEnd={() => setPulse(false)}
@@ -26,7 +27,10 @@ function NextButton({ video, libraryId }: Pick<Props, 'video' | 'libraryId'>) {
     onClick={async event => {
       event.stopPropagation()
       setPulse(true)
-      await playNext(video.id, libraryId)
+      if (await playNext(video.id, libraryId)) {
+        const name = video.code || video.title || '影片 #' + video.id
+        toast.show(`${name} 已加入播放队列`, 'success', 'poster-play-next')
+      }
     }} />
 }
 

@@ -99,6 +99,8 @@
 
 .titleLink {
   display: block;
+  font-size: 14px;
+  font-weight: 600;
   min-height: var(--control-h-sm);
   padding-block: var(--focus-ring-space);
   border-radius: var(--radius-sm);
@@ -181,8 +183,27 @@ canvas.sharedTexture {
 }
 
 :where(.root[data-presentation='docked']) > :where(.middle) > .video {
-  border-radius: var(--radius-control, 0);
+  overflow: hidden;
+  border-radius: var(--radius-control, var(--radius-md));
 }
+
+.expandHint {
+  position: absolute;
+  right: var(--focus-ring-space);
+  top: var(--focus-ring-space);
+  width: var(--target-min);
+  height: var(--target-min);
+  padding: var(--focus-ring-space);
+  color: var(--text-on-media);
+  background: var(--surface-media-badge);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--motion-fast);
+}
+
+.video:where(:enabled:is(:hover, :focus-visible)) > .expandHint { opacity: 1; }
+.video:disabled { cursor: not-allowed; }
 
 .controls {
   display: flex;
@@ -251,16 +272,34 @@ canvas.sharedTexture {
   font-size: 12px;
 }
 
-.root[data-presentation='docked'] > .controls {
+.root > .dockControls {
   flex: 1;
   min-width: 0;
+  container: dock / inline-size;
   justify-content: center;
-  padding-inline: var(--form-label-gap);
+  padding: 0 var(--form-field-gap);
+  gap: 0;
   border-top: 0;
 }
 
-.root[data-presentation='docked'] > :where(.controls) > .transport {
+.dockControls > .transport {
   order: -1;
+  flex-wrap: nowrap;
+  min-height: var(--control-h-md);
+  margin-block-end: var(--focus-ring-space);
+}
+
+.dockMeta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--form-label-gap);
+}
+
+.dockMeta > button {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .root[data-presentation='docked'] > .resume {
@@ -377,6 +416,15 @@ canvas.sharedTexture {
   cursor: default;
 }
 
+.progress[data-waiting] > .timeline > :where(.range) {
+  opacity: 0.75;
+}
+
+.progress[data-waiting] > :where(.timeline) > :where(.range)::-webkit-slider-thumb {
+  width: 0;
+  height: 0;
+}
+
 .range:focus-visible {
   outline: none;
 }
@@ -429,6 +477,54 @@ canvas.sharedTexture {
 
 .status:empty {
   display: none;
+}
+
+.dockControls > :where(.transport) > [data-ui='icon-button'] {
+  --icon-glyph-size: 17px;
+
+  min-width: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+}
+
+.dockControls > .transport > :where([data-ui='icon-button']:enabled:not(.mainButton, [aria-pressed='true'])):hover,
+.transport > .volumeGroup > :where([data-ui='icon-button']:enabled):hover {
+  background: var(--surface-control-hover);
+  color: var(--text-accent);
+}
+
+.transport > .mainButton[data-ui] {
+  --icon-glyph-size: 18px;
+
+  width: var(--control-h-md);
+  height: var(--control-h-md);
+  border-radius: var(--radius-pill);
+  background: var(--surface-primary, var(--accent));
+  color: var(--text-on-accent);
+  box-shadow: var(--shadow-primary, none);
+}
+
+.mainButton:enabled:hover { background: var(--accent-hover); }
+.mainButton:enabled:active { transform: translateY(1px); }
+
+.dockControls > .progress > .time {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-h-sm);
+  padding-inline: var(--focus-ring-space);
+  border: 1px solid transparent;
+  font-weight: 400;
+}
+
+.dockControls > :where(.transport) > .volumeGroup {
+  padding-inline-end: var(--form-label-gap);
+}
+
+.dockControls > :where(.transport) > .volumeGroup::after {
+  content: '';
+  width: 1px;
+  height: var(--form-section-gap);
+  margin-inline-start: var(--form-label-gap);
+  background: var(--border-subtle);
 }
 
 .options {
@@ -583,6 +679,49 @@ canvas.sharedTexture {
   }
 }
 
+@container dock (width < 460px) {
+  .dockControls > .transport {
+    flex-wrap: wrap;
+    gap: 0 2px;
+    margin-block-end: 0;
+  }
+
+  .dockMeta {
+    flex-basis: 100%;
+    height: var(--target-min);
+  }
+
+  .dockMeta > .titleLink,
+  .dockMeta > button[data-ui],
+  .dockControls > .progress > .time {
+    min-height: var(--target-min);
+    padding-block: 0;
+  }
+
+  .transport > .mainButton[data-ui] {
+    width: var(--control-h-sm);
+    height: var(--control-h-sm);
+  }
+
+  .transport > .volumeGroup {
+    gap: 0;
+    margin-left: auto;
+    padding-inline-end: 0;
+  }
+
+  .transport > .volumeGroup::after { display: none; }
+  .volume { width: var(--control-h-md); }
+  .volumeValue { display: none; }
+  .dockControls > .transport > .queueButton { padding-inline: var(--focus-ring-space); }
+}
+
+/* Two 330px popovers need room for their outer insets and the gap between them. */
+@media (width < 700px) {
+  .root:has(> .middle > :where([data-docked][data-panel])) {
+    --queue-feedback-space: min(30vh, calc(var(--control-h-md) * 5));
+  }
+}
+
 @media (width <= 760px) {
   .options {
     --settings-inset: var(--form-label-gap);
@@ -672,11 +811,23 @@ canvas.sharedTexture {
   position: absolute;
   inset: 0;
   background: var(--waiting-cover-overlay, transparent);
+  pointer-events: none;
+  z-index: 0;
 }
+
+.video[data-waiting-cover] > .expandHint { z-index: var(--layer-step); }
 
 .transport > .queueButton {
   width: auto;
   padding-inline: var(--form-label-gap);
+  border-radius: var(--radius-nav, var(--radius-md));
+  color: var(--text-secondary);
+  background: var(--surface-control);
+}
+
+.transport > .queueButton[aria-pressed='true'] {
+  color: var(--text-accent);
+  background: var(--surface-selected);
 }
 
 .queueButton > span {
@@ -694,8 +845,10 @@ canvas.sharedTexture {
   font-variant-numeric: tabular-nums;
 }
 
+.dockMeta > .status,
 .issue {
-  max-width: 35%;
+  max-width: 65%;
+  margin-inline-end: var(--form-label-gap);
   text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;

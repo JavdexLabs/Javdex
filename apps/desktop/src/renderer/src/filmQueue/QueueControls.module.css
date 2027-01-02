@@ -6,7 +6,20 @@
 }
 
 .actions { min-height: var(--control-h-sm); }
-.manage { margin-inline-start: auto; }
+
+.manage {
+  margin-inline-start: auto;
+  gap: var(--form-label-gap);
+}
+
+.manage::after {
+  content: '';
+  width: 1px;
+  height: var(--form-section-gap);
+  background: var(--border-subtle);
+}
+
+.manage > .remove { order: 1; }
 
 .remove:is(:hover, :focus-visible):not(:disabled) {
   color: var(--text-danger);

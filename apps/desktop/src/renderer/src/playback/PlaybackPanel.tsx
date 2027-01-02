@@ -594,6 +594,7 @@ export default function PlaybackPanel(): JSX.Element | null {
           {sharedTextureSurface && <video ref={videoElement} key={sharedTextureSurface} className={styles.sharedTexture} data-playback-surface={sharedTextureSurface}
               muted playsInline disablePictureInPicture disableRemotePlayback tabIndex={-1} aria-hidden="true" />}
           {clipQueueId && <canvas key={clipQueueId} ref={clipFrame} className={styles.sharedTexture} hidden aria-hidden="true" />}
+          {docked && <Maximize className={styles.expandHint} aria-hidden />}
         </button>}
         {queue && (state.phase === 'ended' || state.phase === 'error' || queue.blocked || !!queue.failures.length) &&
           <FilmFeedback state={queue} docked={docked} fullscreen={rendererFullscreen}
@@ -704,7 +705,7 @@ export default function PlaybackPanel(): JSX.Element | null {
           onClick={() => transport({ kind: 'resume', choice: 'continue' })}>继续 {playbackTime(state.resumePosition)}</Button>
         <Button size="sm" disabled={disabled} onClick={() => transport({ kind: 'resume', choice: 'start' })}>从头播放</Button>
       </div>}
-      {state.phase !== 'error' && <div ref={toolbar} className={styles.controls} hidden={!chromeShown && !rendererFullscreen}
+      {state.phase !== 'error' && <div ref={toolbar} className={docked ? styles.controls + ' ' + styles.dockControls : styles.controls} hidden={!chromeShown && !rendererFullscreen}
         data-chrome-visible={chromeShown} aria-hidden={rendererFullscreen && !chromeShown || undefined} data-playback-overlay-surface={rendererFullscreen || undefined}>
         {!docked && state.clip && <ClipControls clip={state.clip} control={transport} />}
         <div className={styles.progress} data-markers={!!notes.track || undefined}>
@@ -753,14 +754,18 @@ export default function PlaybackPanel(): JSX.Element | null {
           </Button>
         </div>
         <div className={styles.transport} aria-label="播放控制">
-          {docked && <Link className={`${styles.title} ${styles.titleLink}`} draggable={false}
-            to={mediaLibraryVideoDetailPath(state.target.libraryId, state.target.videoId)}
-            title={playbackTitle} aria-label={`查看影片详情：${playbackTitle}`}>{playbackTitle}</Link>}
+          {docked && <div className={styles.dockMeta}>
+            <Link className={`${styles.title} ${styles.titleLink}`} draggable={false}
+              to={mediaLibraryVideoDetailPath(state.target.libraryId, state.target.videoId)}
+              title={playbackTitle} aria-label={`查看影片详情：${playbackTitle}`}>{playbackTitle}</Link>
+            <span className={styles.status} role="status" title={status}>{status}</span>
+          </div>}
           {docked && clipQueue && <IconButton size="control" label="上一段" icon={<SkipBack size={17} />}
             disabled={!clipQueue.index && clipQueue.queueMode !== 'all'} onClick={() => transport({ kind: 'clip', action: 'previous' })} />}
           {canStep && <IconButton size="control" label="上一部" title="上一部 (Shift + P)" icon={<SkipBack size={17} />}
             disabled={!canGoBack || notes.composing} onClick={() => stepFilm('previous')} />}
-          <IconButton size="control" tone="accent" icon={replay ? <RotateCcw size={18} /> : state.paused ? <Play size={18} /> : <Pause size={18} />}
+          <IconButton className={docked ? styles.mainButton : undefined} size="control" tone="accent"
+            icon={replay ? <RotateCcw size={18} /> : state.paused ? <Play size={18} fill={docked ? 'currentColor' : 'none'} /> : <Pause size={18} fill={docked ? 'currentColor' : 'none'} />}
             label={dockClip?.ended ? '重新播放' : replay ? '从头重播' : state.paused ? '播放' : '暂停'} disabled={disabled || waitingResume}
             onClick={() => transport(replay ? { kind: 'restart' } : { kind: 'pause', paused: !state.paused })} />
           {docked && clipQueue && <IconButton size="control" label="下一段" icon={<SkipForward size={17} />}
@@ -805,7 +810,6 @@ export default function PlaybackPanel(): JSX.Element | null {
             { label: '继续播放影片', run: () => transport({ kind: 'clip', action: 'continue' }) },
             { label: '停止回看', run: () => transport({ kind: 'stop' }) }
           ] : [{ label: '停止播放', run: () => transport({ kind: 'stop' }) }]} />}
-          {docked && <span className={styles.status} role="status">{status}</span>}
         </div>
       </div>}
       {dockQueue}

@@ -56,11 +56,19 @@ export async function checkFilmQueue(browser, url) {
         'show the whole reason when a version is unavailable')
       assert.ok(await surface.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'toolbar stays within window')
       const search = queue.getByRole('searchbox')
+      const positionLabel = queue.getByText('524 / 10,000', { exact: true })
+      const positionHeight = (await positionLabel.boundingBox()).height
+      const locateBefore = await button('定位当前影片').boundingBox()
       await search.fill('FILM-10000')
       await button('播放 FILM-10000').waitFor()
       await capture('search')
+      assert.equal((await positionLabel.boundingBox()).height, positionHeight, 'queue position stays on one line while filtering')
+      assert.deepEqual(await button('定位当前影片').boundingBox(), locateBefore, 'filtering cannot move panel actions')
       assert.ok(await queue.getByText('10000', { exact: true }).evaluate(el => el.scrollWidth <= el.clientWidth),
         'a five-digit position has its own space')
+      await button('清空搜索').click()
+      assert.equal(await search.inputValue(), '')
+      assert.ok(await search.evaluate(el => el === document.activeElement), 'clearing the filter keeps typing focus')
       await search.fill('FILM-9898')
       await button('播放 FILM-9898').waitFor()
       await search.press('Shift+N')
@@ -156,6 +164,22 @@ export async function checkFilmQueue(browser, url) {
         'docked preview and queue panel have space between them')
       assert.ok(await feedback.getByText('原版 · 1080p').evaluate(el => el.scrollWidth <= el.clientWidth),
         'the common version label fits in the docked preview')
+      const dock = page.getByRole('region', { name: '内置播放器' })
+      const resize = async width => {
+        await page.setViewportSize({ width, height })
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      }
+      await resize(480)
+      await capture('compact')
+      const title = await dock.getByRole('link').boundingBox()
+      assert.ok(title.width >= 80, 'keep the film title readable next to the queue count and playback status')
+      assert.ok(await dock.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight),
+        'compact dock stays within its allotted space')
+      const narrowCard = await feedback.boundingBox()
+      assert.ok(narrowCard.y + narrowCard.height + 8 <= (await queue.boundingBox()).y,
+        'the countdown stacks above the queue when they cannot fit side by side')
+      assert.ok(await feedback.evaluate(el => el.scrollWidth <= el.clientWidth), 'countdown actions fit')
+      await resize(width)
       await button('保存为清单').click()
       await page.getByText('周末', { exact: true }).waitFor()
       await checkDialog(/^保存为清单/, 'save')
@@ -177,6 +201,14 @@ export async function checkFilmQueue(browser, url) {
       await page.waitForFunction(() => window.queueCommands.at(-1).action === 'previous')
       await page.keyboard.press('Escape')
       await queue.waitFor({ state: 'hidden' })
+      const progress = page.getByRole('slider', { name: '播放进度' })
+      const playingTrack = await progress.boundingBox()
+      await button('播放 更多操作').click()
+      await page.getByRole('menuitem', { name: '停止播放' }).click()
+      await button('展开播放').waitFor()
+      await capture('waiting')
+      assert.ok(await progress.isDisabled())
+      assert.deepEqual(await progress.boundingBox(), playingTrack, 'the timeline stays aligned after stopping playback')
       assert.deepEqual(errors, [])
       console.log('Film queue', width, theme, 'PASS')
     } catch (error) {

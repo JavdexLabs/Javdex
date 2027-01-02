@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { GripVertical, ListMinus, LocateFixed, X } from 'lucide-react'
+import { Clock3, GripVertical, ListMinus, ListPlus, SearchX } from 'lucide-react'
 import type { ClipQueueMode, PlaybackClip, PlaybackControl } from '@shared/desktop/playback'
 import { formatNoteTime, noteTimes } from '@shared/videoNoteTime'
 import { api } from '../api'
@@ -8,7 +8,7 @@ import SelectControl from '../components/SelectControl'
 import Button from '../components/Button'
 import IconButton from '../components/IconButton'
 import ContinuousGrid from '../components/ContinuousGrid'
-import SearchInput from '../components/SearchInput'
+import { QueuePanelHeader, queueListLayout } from '../filmQueue/QueuePanelLayout'
 import EmptyState from '../components/EmptyState'
 import { useToast } from '../components/Toast'
 import { useDebounce } from '../hooks/useDebounce'
@@ -62,47 +62,41 @@ export default function ClipQueuePanel({ catalogId, clip, sessionId, close, dock
   })
   const failure = error ?? matches.error
   const loading = !data || !!term && matches.isPending
+  const layout = queueListLayout(docked, total, 60)
   return <aside ref={panel} data-queue-panel="" className={styles.panel} aria-label="播放队列"
     data-docked={docked || undefined} data-playback-overlay-surface={fullscreen || undefined}
     onKeyDown={event => { if (event.key.startsWith('Arrow')) event.stopPropagation() }}>
-    <div className={styles.header}>
-      <strong>片段队列</strong>
-      <span>{index + 1} / {total}</span>
-      {term && <span>匹配 {rows.length} 段</span>}
-      {search && <IconButton label="清空搜索" icon={<X />} onClick={() => setSearch('')} />}
-      <IconButton label="定位当前片段" icon={<LocateFixed />} onClick={() => {
+    <QueuePanelHeader clips index={index} total={total} matches={term && !loading ? rows.length : undefined}
+      search={search} setSearch={setSearch} close={close} locate={() => {
         initial.current = Math.max(0, index - 1)
         locate(n => n + 1)
         setSearch('')
-      }} />
-      <IconButton label="关闭队列" onClick={close} icon={<X />} />
-    </div>
-    <div className={styles.tools}>
-      <SearchInput aria-label="搜索队列片段" placeholder="搜索片段、备注、影片或番号" variant="toolbar" fullWidth
-        value={search} onChange={event => setSearch(event.target.value)} />
+      }}>
       <div className={styles.clipTools}>
         <SelectControl aria-label="片段播放模式" value={clip.queueMode ?? 'sequential'}
           onChange={event => void send({ kind: 'clip', action: 'mode', mode: event.target.value as ClipQueueMode })}>
           {Object.entries(clipModes).map(([mode, label]) => <option key={mode} value={mode}>{label}</option>)}
         </SelectControl>
-        {data && !data.playlistId && <Button variant="ghost" size="sm" onClick={() => setSaving(true)}>保存队列为清单</Button>}
+        {data && !data.playlistId && <Button variant="ghost" size="sm" onClick={() => setSaving(true)}><ListPlus size={16} />保存队列为清单</Button>}
+        <span className={styles.remaining}><Clock3 size={13} aria-hidden />剩余 {total - index - 1} 段
+          {clip.remainingMs != null && ' · ' + formatNoteTime(clip.remainingMs)}</span>
       </div>
-      <span className={styles.subtitle}>剩余 {total - index - 1} 段
-        {clip.remainingMs != null && ' · ' + formatNoteTime(clip.remainingMs)}</span>
-    </div>
-    <div className={styles.list} ref={reorder.scroll} {...reorder.handlers}>
+    </QueuePanelHeader>
+    <div className={styles.list} style={layout.style} ref={reorder.scroll} {...reorder.handlers}>
       {failure ? <span role="alert">{failure.message}</span> : !rows.length
-        ? <EmptyState variant="fill" loading={loading} title={loading ? '读取中' : '没有匹配的片段'} />
+        ? <EmptyState variant="fill" loading={loading} icon={<SearchX size={16} />}
+          title={loading ? '读取中' : '没有匹配的片段'} />
         : <ContinuousGrid scrollRef={reorder.scroll} remember={false} initialIndex={term ? 0 : initial.current}
-          scope={JSON.stringify([catalogId, term, location])} label="片段播放顺序" itemHeight={60} gap={2}
+          scope={JSON.stringify([catalogId, term, location])} label="片段播放顺序" {...layout.grid}
           window={{ total: rows.length, getItem: i => rows[i], findIndex: fn => rows.findIndex(fn),
             onVisibleRange() {}, retry() {}, loading: false, error: null }}
           itemKey={row => row.note.id} renderItem={({ note, at }) => {
             const title = ('title' in note && (note.title || note.videoTitle)) || '片段'
+            const source = 'videoTitle' in note && note.videoTitle !== title ? note.videoTitle : null
             const current = at === index
             const reason = clip.failures?.find(item => item.index === at)?.reason
             const last = at === total - 1
-            return <div className={styles.row} aria-current={current ? 'step' : undefined}
+            return <div className={styles.row} data-clip="" aria-current={current ? 'step' : undefined}
               data-film-row={at} data-last={last || undefined} data-filtered={!!search || undefined}
               data-drop={reorder.marker === at ? 'before' : last && reorder.marker === null ? 'after' : undefined}>
               <span className={styles.number} aria-hidden>
@@ -112,10 +106,16 @@ export default function ClipQueuePanel({ catalogId, clip, sessionId, close, dock
                 <GripVertical size={16} />
               </span>}
               <button type="button" className={styles.play} aria-label={'第 ' + (at + 1) + ' 段 ' + title}
+                aria-description={reason || [source, 'startMs' in note && noteTimes(note)].filter(Boolean).join(' · ')}
                 onClick={() => send({ kind: 'clip', action: 'pick', queueId, noteId: note.id })}>
                 <span className={styles.info}>
-                  <span className={styles.title}><strong>{title}</strong></span>
-                  <span className={styles.subtitle}>{reason || ('startMs' in note && noteTimes(note))}</span>
+                  <span className={styles.title} title={title}><strong>{title}</strong></span>
+                  <span className={styles.subtitle}>
+                    {reason ? <span className={styles.warning} title={reason}>{reason}</span> : <>
+                      {'startMs' in note && <time>{noteTimes(note)}</time>}
+                      {source && <span className={styles.version} title={source}>{source}</span>}
+                    </>}
+                  </span>
                 </span>
               </button>
               <IconButton label={'移出第 ' + (at + 1) + ' 段'} title="移出队列" icon={<ListMinus />}

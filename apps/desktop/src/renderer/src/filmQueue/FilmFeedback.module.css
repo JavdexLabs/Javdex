@@ -83,6 +83,16 @@
   --feedback-offset: calc(var(--film-panel-width) + var(--feedback-inset) * 2);
 }
 
+@media (width < 700px) {
+  .card[data-docked][data-panel] {
+    --feedback-offset: var(--feedback-inset);
+
+    bottom: calc(100% - var(--queue-feedback-space));
+    max-height: calc(var(--queue-feedback-space) - var(--feedback-inset));
+    overflow-y: auto;
+  }
+}
+
 /* The clear confirmation must cover the window, including the queue and player controls. */
 .card:has([aria-modal='true']) {
   backdrop-filter: none;

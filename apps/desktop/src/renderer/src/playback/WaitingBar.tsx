@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react'
-import { Film, ListVideo, Play, RotateCcw, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react'
+import { Film, ListVideo, Maximize, Play, RotateCcw, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { FilmQueueRow, FilmQueueState } from '@shared/desktop/filmQueue'
 import { api, assetUrl } from '../api'
@@ -119,10 +119,11 @@ export function WaitingBar({ queue, open, toggle }: {
     <div className={styles.middle}>
       <button className={styles.video} data-waiting-cover="" aria-label="展开播放" disabled={disabled} onClick={() => start('expanded')}>
         {cover && cover !== broken ? <GridImage src={cover} alt="" onError={() => setBroken(cover)} /> : <Film size={22} />}
+        <Maximize className={styles.expandHint} aria-hidden />
       </button>
     </div>
-    <div className={styles.controls}>
-      <div className={styles.progress}>
+    <div className={styles.controls + ' ' + styles.dockControls}>
+      <div className={styles.progress} data-waiting="">
         <span className={styles.currentTime}>{playbackTime(position)}</span>
         <div className={styles.timeline}>
           <input className={styles.range} type="range" aria-label="播放进度" disabled min={0} max={duration || 1} value={position}
@@ -131,15 +132,17 @@ export function WaitingBar({ queue, open, toggle }: {
         <span className={styles.time}>{duration == null ? '--:--' : playbackTime(duration)}</span>
       </div>
       <div className={styles.transport} aria-label="播放控制">
-        <Link className={styles.title + ' ' + styles.titleLink} draggable={false} to={path} title={title}>{title}</Link>
-        {message ? <>
-          <span role="status" className={styles.issue} title={message}>{message}</span>
-          {!offline && (allUnavailable ? <><Button size="sm" onClick={() => command({ action: 'recheck' })}>重新检查</Button><ClearQueueButton compact active={false} /></>
-            : <Button size="sm" onClick={() => manualFailure ? command({ action: 'pick', videoId: manualFailure.videoId }) : retry(n => n + 1)}>重试</Button>)}
-        </> : ended && <span className={styles.status} role="status">播放完毕</span>}
+        <div className={styles.dockMeta}>
+          <Link className={styles.title + ' ' + styles.titleLink} draggable={false} to={path} title={title}>{title}</Link>
+          {message ? <>
+            <span role="status" className={styles.issue} title={message}>{message}</span>
+            {!offline && (allUnavailable ? <><Button size="sm" onClick={() => command({ action: 'recheck' })}>重新检查</Button><ClearQueueButton compact active={false} /></>
+              : <Button size="sm" onClick={() => manualFailure ? command({ action: 'pick', videoId: manualFailure.videoId }) : retry(n => n + 1)}>重试</Button>)}
+          </> : ended && <span className={styles.status} role="status">播放完毕</span>}
+        </div>
         {total > 1 && <IconButton size="control" icon={<SkipBack size={17} />} label="上一部"
           disabled={offline || index <= 0 && repeat !== 'all'} onClick={() => command({ action: 'previous' })} />}
-        <IconButton size="control" tone="accent" icon={ended ? <RotateCcw size={18} /> : <Play size={18} />}
+        <IconButton className={styles.mainButton} size="control" tone="accent" icon={ended ? <RotateCcw size={18} /> : <Play size={18} fill="currentColor" />}
           label={ended ? '重新播放' : '播放'} disabled={disabled} onClick={() => start('docked')} />
         {total > 1 && <NextFilmButton queue={queue}
           disabled={!!offline || index >= total - 1 && repeat !== 'all'} onClick={() => command({ action: 'next' })} />}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Film, GripVertical, ListVideo, LocateFixed, Pause, Play, SearchX, TriangleAlert, X } from 'lucide-react'
+import { Film, GripVertical, ListVideo, Pause, Play, SearchX, TriangleAlert } from 'lucide-react'
 import { useInteractionLayer } from '../interaction/useInteractionLayer'
 import { useQueueItemActions } from './QueueItemActions'
 import { RowActionMenu } from '../components/RowActionMenu'
@@ -9,10 +9,8 @@ import ContinuousGrid from '../components/ContinuousGrid'
 import EmptyState from '../components/EmptyState'
 import Checkbox from '../../../../../../packages/ui/src/Checkbox'
 import { useDebounce } from '../hooks/useDebounce'
-import SearchInput from '../components/SearchInput'
+import { QueuePanelHeader, queueListLayout } from './QueuePanelLayout'
 import GridImage from '../components/GridImage'
-import IconButton from '../components/IconButton'
-import DetailIconButton from '../components/DetailIconButton'
 import { UI_ICON, UI_ICON_SM } from '../components/iconDefaults'
 import { assetUrl } from '../api'
 import { playbackTime } from '../playback/playbackTime'
@@ -37,7 +35,7 @@ export function FilmInfo({ row, preview }: { row: FilmQueueRow; preview?: boolea
         {row.code && row.title && <span>{row.title}</span>}
       </span>
       <span className={styles.subtitle}>
-        {row.unavailable && <span className={styles.warning} title={row.unavailable}><TriangleAlert {...UI_ICON_SM} />{row.unavailable}</span>}
+        {row.unavailable && <span className={styles.warning} title={row.unavailable}>{row.unavailable}</span>}
         {version && <span className={styles.version} title={version}>{version}</span>}
         {row.durationSeconds != null && <time>{playbackTime(row.durationSeconds).replace(/^00:/, '')}</time>}
       </span>
@@ -48,7 +46,7 @@ export function FilmInfo({ row, preview }: { row: FilmQueueRow; preview?: boolea
 export function QueuePosition({ current, phase, failure, position }: {
   current: boolean; phase?: string; failure?: string | null; position: number
 }) {
-  if (failure) return <TriangleAlert {...UI_ICON_SM} />
+  if (failure) return <TriangleAlert className={styles.warning} {...UI_ICON} />
   if (!current) return position
   if (phase === 'playing') return <span className={styles.wave}><i /><i /><i /></span>
   if (phase === 'paused') return <Pause {...UI_ICON_SM} fill="currentColor" />
@@ -81,29 +79,21 @@ export default function FilmQueuePanel({ state, docked, fullscreen, close, showD
     setLocation(value => value + 1)
     setSearch('')
   }
+  const layout = queueListLayout(docked, state.total, 64)
   return <aside ref={panel} data-queue-panel="" className={styles.panel} aria-label="影片播放队列" data-docked={docked || undefined}
     data-playback-overlay-surface={fullscreen || undefined} onKeyDown={event => {
       if (event.key.startsWith('Arrow')) event.stopPropagation()
     }}>
-    <div className={styles.header}>
-      <strong>正在播放</strong>
-      <span>{state.index >= 0 ? `${(state.index + 1).toLocaleString('zh-CN')} / ${state.total.toLocaleString('zh-CN')}` : `${state.total} 部`}</span>
-      {term && <span>匹配 {page.total} 部</span>}
-      {search && <IconButton label="清空搜索" onClick={() => setSearch('')} icon={<X {...UI_ICON_SM} />} />}
-      <DetailIconButton compact icon={<LocateFixed {...UI_ICON} />} label="定位当前影片" onClick={locate} />
-      <IconButton label="关闭正在播放" icon={<X {...UI_ICON} />} onClick={close} />
-    </div>
-    <div className={styles.tools}>
-      <SearchInput aria-label="搜索队列影片" value={search} onChange={event => setSearch(event.target.value)}
-        variant="toolbar" fullWidth placeholder="搜索番号或片名" />
+    <QueuePanelHeader index={state.index} total={state.total} matches={term ? page.total : undefined}
+      search={search} setSearch={setSearch} locate={locate} close={close}>
       <QueueControls active={!!phase} state={state} selection={selection} />
-    </div>
-    <div ref={reorder.scroll} className={styles.list} {...reorder.handlers}>
+    </QueuePanelHeader>
+    <div ref={reorder.scroll} className={styles.list} style={layout.style} {...reorder.handlers}>
       {empty ? <EmptyState variant="fill" icon={term ? <SearchX {...UI_ICON} /> : <ListVideo {...UI_ICON} />}
         title={<span role="status">{term ? '没有匹配的影片' : '暂无待播放影片'}</span>}
         description={term ? '可以换个番号或片名试试。' : undefined} />
         : <ContinuousGrid scrollRef={reorder.scroll} remember={false} scope={JSON.stringify([scope, term, location])} initialIndex={first} window={page.window}
-          label="播放顺序" itemKey={row => row.id} itemHeight={64} gap={2}
+          label="播放顺序" itemKey={row => row.id} {...layout.grid}
           renderItem={(row, index) => {
             const current = state.current?.videoId === row.id
             const failure = row.unavailable || (state.manualFailure?.videoId === row.id ? state.manualFailure.reason

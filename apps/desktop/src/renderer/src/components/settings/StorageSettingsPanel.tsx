@@ -209,7 +209,7 @@ function NoteStorage() {
   const peak = Math.max(1, ...data?.trend.map(row => row.bytes) ?? [])
   return <SettingsDisclosure title="笔记截图占用" revealOnOpen>
     {data ? <>
-      <p>{data.files} 张原图 · {formatFileSize(data.bytes)} · {data.attachments} 个附件。含回收站，重复使用的原图只算一次，本机草稿另计。</p>
+      <p>{data.files} 张原图 · {formatFileSize(data.bytes)} · {data.attachments} 个附件。重复使用的原图只算一次，本机草稿另计。</p>
       {!!data.trend.length && <div className={styles.usage}>
         <strong>占用趋势 · 最近 {data.trend.length} 个有变化的日期</strong>
         <div className={styles.history}>

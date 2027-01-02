@@ -16,7 +16,7 @@ export function CompactPlaylistSkeleton(): JSX.Element {
 }
 
 export default function PlaylistCard({ item, active, onOpen, compact = false }: {
-  item: PlaylistBrowseItem & { local_kind?: 'recently_played' | 'now_playing' }
+  item: PlaylistBrowseItem & { local_kind?: 'recently_played' }
   active: boolean
   onOpen: () => void
   compact?: boolean

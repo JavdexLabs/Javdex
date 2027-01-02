@@ -93,6 +93,13 @@ export function createPlaybackSourceResolver(backend: CatalogBackend) {
     return { resource, identityKey, stream }
   }
   const resolver = {
+    // Read the progress key for the selected film without opening a decoder or granting a stream.
+    async resumeKey(target: PlaybackTarget) {
+      const { resource, stream } = await inspect(target, 'media')
+      const revision = resource.locatorRevision ?? resourceLocatorRevision(resource)
+      const identity = !stream && backend.mode === 'local' ? inspectFile(resource).fileIdentity : undefined
+      return playbackResumeKey(backend.identity, target.resourceId, identity ? JSON.stringify([revision, identity]) : revision)
+    },
     async discs(source: PlaybackSource) {
       const { libraryId, videoId, resourceId } = source.target
       const detail = await backend.queries.getVideo({ scope: { kind: 'library', libraryId }, videoId })

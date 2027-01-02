@@ -17,8 +17,9 @@ const catalogId = z.string().min(1)
 export const filmRangeSchema = z.strictObject({ catalogId, source: filmSourceSchema.optional(), anchor: id, end: id })
 export const filmQueuePageSchema = z.strictObject({
   catalogId, offset: z.int().nonnegative().optional(), limit: id.max(200).optional(),
-  search: z.string().max(500).optional(), videoId: id.optional()
+  search: z.string().max(500).optional(), videoId: id.optional(), waiting: z.boolean().optional(), next: z.boolean().optional()
 })
+const presentation = z.enum(['expanded', 'docked']).optional()
 const videoIds = z.array(id).min(1)
 export const filmQueueSaveSchema = z.strictObject({
   catalogId, videoIds: videoIds.optional(),
@@ -28,14 +29,16 @@ export const filmQueueSaveSchema = z.strictObject({
   ])
 })
 export const filmQueueCommandSchema = z.discriminatedUnion('action', [
+  z.strictObject({ catalogId, action: z.literal('audio'), volume: z.number().min(0).max(100), muted: z.boolean() }),
   z.strictObject({ catalogId, action: z.literal('schedule'), selection }),
   z.strictObject({ catalogId, action: z.literal('move'), videoIds, beforeId: z.union([id, z.literal('start')]).nullable() }),
   z.strictObject({ catalogId, action: z.enum(['remove', 'playNext']), videoIds }),
   z.strictObject({ catalogId, action: z.literal('version'), entry: filmEntrySchema.strict() }),
   z.strictObject({ catalogId, action: z.literal('mode'), repeat: z.enum(['off', 'all', 'one']).optional(), shuffle: z.boolean().optional() }),
-  z.strictObject({ catalogId, action: z.literal('start'), selection, shuffle: z.boolean().optional() }),
-  z.strictObject({ catalogId, action: z.literal('pick'), videoId: id }),
-  z.strictObject({ catalogId, action: z.enum(['clear', 'next', 'previous', 'restart', 'random', 'refresh', 'cancelBuild', 'cancelCountdown', 'playNow']) })
+  z.strictObject({ catalogId, action: z.literal('start'), selection }),
+  z.strictObject({ catalogId, action: z.literal('pick'), videoId: id, presentation }),
+  z.strictObject({ catalogId, action: z.literal('restart'), presentation }),
+  z.strictObject({ catalogId, action: z.enum(['clear', 'next', 'previous', 'recheck', 'refresh', 'cancelBuild', 'cancelCountdown', 'playNow']) })
 ])
 const restorable = z.union([
   videoSelectionSourceSchema, recentAdded

@@ -268,7 +268,6 @@ const settingsPatch = z
     showVideoUnscrapedBadge: z.boolean().optional(),
     showVideoScrapeIssues: z.boolean().optional(),
     showVideoEditionBadges: z.boolean().optional(),
-    showVideoNoteCount: z.boolean().optional(),
     showVideoQualityBadge: z.boolean().optional(),
     showVideoVrBadge: z.boolean().optional(),
     showVideoVersionCount: z.boolean().optional(),
@@ -495,7 +494,7 @@ export const videoIpcSchemas = {
     id,
     id,
     z.literal('retain-video').optional(),
-    z.strictObject({ token: z.string().length(64), action: z.enum(['keep', 'trash', 'export']) }).optional()
+    z.strictObject({ token: z.string().length(64), action: z.enum(['keep', 'purge', 'export']) }).optional()
   ]),
   [IPC.VIDEO_REMOVE_FROM_LIBRARY_PREVIEW]: z.tuple([id, id]),
   [IPC.VIDEO_REMOVE_FROM_LIBRARY]: z.tuple([
@@ -518,7 +517,7 @@ export const videoIpcSchemas = {
   [IPC.VIDEO_DELETE_GLOBAL]: z.tuple([
     z.object({
       ...lifecycleCommit,
-      noteAction: z.enum(['keep', 'trash', 'export']).optional(),
+      noteAction: z.enum(['keep', 'purge', 'export']).optional(),
       videoId: id
     }).strict()
   ]),
@@ -1111,12 +1110,9 @@ export const appIpcSchemas = {
       selection: z.strictObject({ sessionId: playbackSessionIdSchema, startMs: z.int().nonnegative(), endMs: z.int().positive() })
     }),
     z.strictObject({
-      mode: z.literal('queue'), catalogId: z.string().min(1), playlistId: z.uuid(), startId: z.uuid().optional(),
+      mode: z.literal('queue'), catalogId: z.string().min(1), playlistId: z.uuid().optional(), startId: z.uuid().optional(),
       queueMode: z.enum(['sequential', 'all', 'one', 'shuffle']).optional(),
       notes: z.array(clipQueueEntrySchema).min(1).refine(rows => new Set(rows.map(row => row.id)).size === rows.length)
-    }),
-    z.strictObject({
-      mode: z.literal('queue'), catalogId: z.string().min(1), notes: z.array(clipQueueEntrySchema).min(1).max(DIRECT_ID_BATCH_MAX)
     }),
     z.strictObject({
       mode: z.enum(['jump', 'once', 'loop', 'queue']), catalogId: z.string().min(1),

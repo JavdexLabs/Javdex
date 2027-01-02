@@ -126,11 +126,43 @@ try {
       return all
     }, { playlistId: saved.playlistId, size })
     assert.deepEqual(members, ids)
+    const metrics = {}
+    if (size === 10000) {
+      const dock = page.getByRole('region', { name: '内置播放器' })
+      const panel = page.getByRole('complementary', { name: '影片播放队列' })
+      const current = panel.locator('[data-film-row][aria-current]')
+      const open = performance.now()
+      await dock.getByRole('button', { name: '正在播放' }).click()
+      await current.waitFor()
+      metrics.panelMs = elapsed(open)
+      metrics.visibleRows = await panel.locator('[data-film-row]').count()
+      assert.ok(metrics.visibleRows > 0 && metrics.visibleRows < 30)
+      const filter = performance.now()
+      await panel.getByRole('searchbox').fill('Q10000')
+      await panel.getByText('匹配 1 部').waitFor()
+      await panel.locator('[data-film-row="10000"]').waitFor()
+      metrics.filterMs = elapsed(filter)
+      const locate = performance.now()
+      await panel.getByRole('button', { name: '定位当前影片' }).click()
+      await current.waitFor()
+      metrics.locateMs = elapsed(locate)
+      const edit = async action => {
+        const begin = performance.now()
+        const result = await page.evaluate(command => window.api.filmQueue.command(command), { catalogId, ...action })
+        assert.ok(result.ok, result.error)
+        return elapsed(begin)
+      }
+      metrics.moveMs = await edit({ action: 'move', videoIds: [2], beforeId: size })
+      assert.deepEqual(await range(), [1, ...ids.slice(2, -1), 2, size])
+      metrics.removeMs = await edit({ action: 'remove', videoIds: [2] })
+      assert.deepEqual(await range(), [1, ...ids.slice(2)])
+      assert.equal((await state()).current.videoId, 1)
+    }
     assert.equal(await page.evaluate(() => window.api.playback.snapshot()), null)
     await closeAcceptance(app)
     app = undefined
     const deviceBytes = fs.statSync(path.join(directory, 'film-queues.json')).size
-    const resultRow = { size, pages, firstMs, cancelMs, searchMs, nextSearchMs, tailMs, reopenMs, saveMs, rssBeforeMiB, rssPlayingMiB, summaryBytes, deviceBytes }
+    const resultRow = { size, pages, firstMs, cancelMs, searchMs, nextSearchMs, tailMs, reopenMs, saveMs, rssBeforeMiB, rssPlayingMiB, summaryBytes, deviceBytes, ...metrics }
     reports.push(resultRow)
     console.log(JSON.stringify(resultRow))
   }

@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Outlet, useLocation, useMatch, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Navigate, Outlet, useLocation, useMatch, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Filter, Import, Inbox, Pencil, SearchX, Trash2 } from 'lucide-react'
 import { RECENT_PLAYBACK_LIST_ID } from '@shared/desktop/recentPlayback'
-import { NOW_PLAYING_ID } from '../filmQueue/useFilmQueue'
-import NowPlayingPage from '../filmQueue/NowPlayingPage'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
 import type { SortDir } from '@shared/commonTypes'
 import type { PlaylistMetadata, PlaylistUpdateInput, PlaylistVideoSortBy } from '@shared/playlistTypes'
@@ -53,7 +51,8 @@ const PLAYLIST_VIDEO_SORT_OPTIONS: SortSwitchOption<PlaylistVideoSortBy>[] = [
 
 export default function PlaylistDetailPage(): JSX.Element {
   const { playlistId } = useParams()
-  return Number(playlistId) === NOW_PLAYING_ID ? <NowPlayingPage /> : <PlaylistContents />
+  const id = Number(playlistId)
+  return Number.isSafeInteger(id) && id >= 0 ? <PlaylistContents /> : <Navigate to="/playlists" replace />
 }
 
 function PlaylistContents(): JSX.Element {

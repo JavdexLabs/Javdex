@@ -295,7 +295,7 @@ function videoCommands(backend: ReturnType<typeof createLocalCatalogBackend>, sa
     await commands.get(channel)!(undefined as never, ...args) as VideoIpcContract[C]['result']
 }
 
-it('aborts removal on export failure or cancellation, then exports only this resource and keeps a recoverable copy', async () => {
+it('aborts removal on export failure or cancellation, then exports only this resource and permanently deletes the exported notes', async () => {
   const { root, videoId, libraryId } = setupLibrary()
   const backend = createLocalCatalogBackend({ identity: loadOrCreateLocalCatalogIdentity(localCatalogIdentityPath(root)) })
   const media = path.join(root, 'media-root', 'S02D-001.mp4')
@@ -314,7 +314,7 @@ it('aborts removal on export failure or cancellation, then exports only this res
   assert.deepEqual((await readNoteZip(file)).manifest.notes.map((n: { body: string }) => n.body), ['导出内容'])
   assert.equal(fs.existsSync(media), false)
   assert.equal((await backend.notes.list({ videoId })).total, 1)
-  assert.equal((await backend.notes.list({ section: 'trash' })).items[0].id, saved.id)
+  assert.equal(await backend.notes.get({ id: saved.id }), null)
 })
 
 it('rechecks the film preview after exporting, including edits made while the save dialog was open', async () => {
@@ -340,7 +340,7 @@ it('rechecks the film preview after exporting, including edits made while the sa
   addClip = false
   await remove()
   assert.equal((await readNoteZip(file)).manifest.notes.length, 2)
-  assert.equal((await backend.notes.list({ section: 'trash' })).total, 2)
+  assert.equal((await backend.notes.list({})).total, 0)
 })
 
 it('the desktop writes a quick marker once, reads it back and rejects writes from an earlier catalog', async () => {
@@ -367,10 +367,8 @@ it('the desktop edits with the displayed revision, finds labels and can undo or 
   const edited = await invoke(IPC.NOTE_UPDATE, id, saved, { body: '终稿', tags: ['剧情'] })
   await assert.rejects(invoke(IPC.NOTE_UPDATE, id, saved, { body: '冲突' }), { code: 'VERSION_CONFLICT' })
   assert.equal((await invoke(IPC.NOTE_TAGS, { search: '剧情' })).items[0].noteCount, 1)
-  const trashed = await invoke(IPC.NOTE_TRASH, id, edited)
-  const restored = await invoke(IPC.NOTE_RESTORE, id, trashed)
   assert.equal((await invoke(IPC.NOTE_GET, saved.id))?.body, '终稿')
-  await invoke(IPC.NOTE_PURGE, id, await invoke(IPC.NOTE_TRASH, id, restored))
+  await invoke(IPC.NOTE_PURGE, id, edited)
   assert.equal(await invoke(IPC.NOTE_GET, saved.id), null)
 })
 
@@ -582,7 +580,7 @@ it('round-trips a large local Markdown note without applying the remote HTTP req
   const body = '第一场\n'.repeat(110_000)
   const ref = await invoke(IPC.NOTE_CREATE, id, { videoId, body })
   await invoke(IPC.NOTE_EXPORT, id, [ref], 'zip')
-  await invoke(IPC.NOTE_PURGE, id, await invoke(IPC.NOTE_TRASH, id, ref))
+  await invoke(IPC.NOTE_PURGE, id, ref)
   const preview = await invoke(IPC.NOTE_PREVIEW_IMPORT, id)
   assert.equal(preview?.counts.added, 1)
   await invoke(IPC.NOTE_IMPORT, id, preview!.token, 'skip')
@@ -724,27 +722,13 @@ it('purging one screenshot note retains a copy’s images and releases just the 
   const { invoke, backend, catalogId, videoId, saved, refs, original } = await picturedNote()
   const copy = await invoke(IPC.NOTE_CREATE, catalogId, { videoId, screenshots: refs.slice(0, 2) })
   const read = (index: number) => backend.assets.readImage({ relPath: original.screenshots![index].imagePath! })
-  const trashed = await invoke(IPC.NOTE_TRASH, catalogId, saved)
   assert.equal((await read(2)).mime, 'image/jpeg')
-  await invoke(IPC.NOTE_PURGE, catalogId, trashed)
+  await invoke(IPC.NOTE_PURGE, catalogId, saved)
   await assert.rejects(read(2))
   assert.equal((await read(1)).mime, 'image/jpeg')
   await invoke(IPC.NOTE_UPDATE, catalogId, copy, { screenshots: [{ ...refs[0], fromNoteId: copy.id }] })
   await assert.rejects(read(1))
   assert.equal((await read(0)).mime, 'image/jpeg')
-})
-
-it('expires screenshot files with their last trashed note when the desktop reopens after 30 days', async () => {
-  const { invoke, backend, catalogId, saved, original } = await picturedNote()
-  await invoke(IPC.NOTE_TRASH, catalogId, saved)
-  getDb().prepare("UPDATE video_notes SET deleted_at='2001-01-01T00:00:00.000Z' WHERE id=?").run(saved.id)
-  const file = getDb().name
-  await backend.dispose()
-  closeDatabase()
-  initDatabaseAtPath(file)
-  const reopened = createLocalCatalogBackend({ identity: { mode: 'local', catalogId } })
-  assert.equal(await reopened.notes.get({ id: saved.id }), null)
-  await assert.rejects(reopened.assets.readImage({ relPath: original.screenshots![0].imagePath! }))
 })
 
 it('uses a matching clip as the playlist cover until a private image is pinned', async () => {
@@ -763,7 +747,7 @@ it('uses a matching clip as the playlist cover until a private image is pinned',
     action: 'edit', playlist: list, name: '窗口', cover: { noteId: original.id, screenshotId: refs[2].id }
   })
   for (const ref of [selected, { id: original.id, revision: original.revision, generation: original.generation }]) {
-    await invoke(IPC.NOTE_PURGE, catalogId, await invoke(IPC.NOTE_TRASH, catalogId, ref))
+    await invoke(IPC.NOTE_PURGE, catalogId, ref)
   }
   assert.deepEqual([(await current()).coverPath, (await current()).total], [paths[2], 0])
   assert.equal((await backend.assets.readImage({ relPath: paths[2]! })).mime, 'image/jpeg')
@@ -837,16 +821,15 @@ it('keeps the same private cover on a clip playlist copy after deleting the orig
   await backend.dispose()
 })
 
-it('reports private screenshot storage only once per original including trash, daily change and largest attachments', async () => {
+it('reports private screenshot storage only once per original including daily change and largest attachments', async () => {
   const { invoke, catalogId, videoId, saved, refs, original } = await picturedNote()
   await invoke(IPC.NOTE_CREATE, catalogId, { videoId, screenshots: refs.slice(1) })
-  const trash = await invoke(IPC.NOTE_TRASH, catalogId, saved)
   const stats = () => invoke(IPC.NOTE_STORAGE, {})
   const all = await stats()
   const bytes = original.screenshots!.reduce((total, item) => total + item.bytes, 0)
   assert.deepEqual([all.files, all.bytes, all.attachments, all.largest.length], [3, bytes, 5, 3])
   assert.equal(all.trend.at(-1)?.bytes, bytes)
-  await invoke(IPC.NOTE_PURGE, catalogId, trash)
+  await invoke(IPC.NOTE_PURGE, catalogId, saved)
   const after = await stats()
   assert.equal(after.files, 2)
   assert.equal(after.trend.at(-1)?.bytes, bytes - original.screenshots![0].bytes)
@@ -1042,7 +1025,7 @@ it('writes a note package atomically only after all JPEG uploads arrive, preserv
   const ctx = () => ({ operationId: randomUUID(), expectedVersions: {} })
   const file = await backend.notes.exportNotes({ notes: [saved] })
   const body = (await backend.assets.readImage({ relPath: original.screenshots![0].imagePath! })).body
-  await invoke(IPC.NOTE_PURGE, catalogId, await invoke(IPC.NOTE_TRASH, catalogId, saved))
+  await invoke(IPC.NOTE_PURGE, catalogId, saved)
   const { token } = await backend.notes.previewImport({ file })
   const uploads = []
   for (const { id } of file.notes[0].screenshots!) {
@@ -1102,7 +1085,7 @@ it('previews and restores a ZIP note package from its reviewed originals, skippi
   const invoke = videoCommands(backend, async () => target)
   await invoke(IPC.NOTE_EXPORT, catalogId, [saved], 'zip')
   const jpeg = (await backend.assets.readImage({ relPath: original.screenshots![1].imagePath! })).body
-  await invoke(IPC.NOTE_PURGE, catalogId, await invoke(IPC.NOTE_TRASH, catalogId, saved))
+  await invoke(IPC.NOTE_PURGE, catalogId, saved)
   const preview = () => invoke(IPC.NOTE_PREVIEW_IMPORT, catalogId)
   const first = await preview()
   assert.equal(first?.counts.added, 1)
@@ -1129,7 +1112,7 @@ it('refuses a ZIP archive changed after preview before importing any note or scr
   const bytes = fs.readFileSync(target)
   const start = bytes.indexOf(jpeg)
   assert.ok(start > 0)
-  await invoke(IPC.NOTE_PURGE, catalogId, await invoke(IPC.NOTE_TRASH, catalogId, saved))
+  await invoke(IPC.NOTE_PURGE, catalogId, saved)
   const preview = await invoke(IPC.NOTE_PREVIEW_IMPORT, catalogId)
   bytes[start + 100] ^= 1
   fs.writeFileSync(target, bytes)
@@ -1223,7 +1206,7 @@ it('restores ZIP playlists as manual lists with stable order, including an empty
   ]
   await invoke(IPC.NOTE_EXPORT, catalogId, { playlists: lists }, 'zip')
   for (const playlist of lists) await invoke(IPC.NOTE_CHANGE_PLAYLIST, catalogId, { action: 'delete', playlist })
-  for (const ref of [a, b]) await invoke(IPC.NOTE_PURGE, catalogId, await invoke(IPC.NOTE_TRASH, catalogId, ref))
+  for (const ref of [a, b]) await invoke(IPC.NOTE_PURGE, catalogId, ref)
   const preview = await invoke(IPC.NOTE_PREVIEW_IMPORT, catalogId)
   assert.equal(preview?.playlists?.added, 3)
   assert.deepEqual(await invoke(IPC.NOTE_IMPORT, catalogId, preview!.token, 'skip'), { changed: 2, skipped: 0, playlists: 3 })
@@ -1375,7 +1358,7 @@ it('rejects screenshot uploads that do not match the previewed ZIP checksums wit
   const file = await backend.notes.exportNotes({ notes: [saved] })
   const contentType = 'image/jpeg'
   const body = (await backend.assets.readImage({ relPath: original.screenshots![0].imagePath! })).body
-  await invoke(IPC.NOTE_PURGE, catalogId, await invoke(IPC.NOTE_TRASH, catalogId, saved))
+  await invoke(IPC.NOTE_PURGE, catalogId, saved)
   const ctx = () => ({ operationId: randomUUID(), expectedVersions: {} })
   const uploads = []
   for (const shot of file.notes[0].screenshots!) {

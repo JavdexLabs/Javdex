@@ -1,0 +1,357 @@
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--form-field-gap);
+  min-width: 0;
+  padding: 10px 6px;
+  border-bottom: 1px solid var(--border-subtle);
+  transition: background var(--motion-fast), border-color var(--motion-fast);
+}
+
+.row:where(:hover, :focus-within) {
+  background: var(--surface-control);
+}
+
+.row[data-selected] {
+  background: var(--surface-selected);
+  box-shadow: inset 2px 0 var(--text-accent);
+}
+
+.select,
+.symbol {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.symbol {
+  width: var(--target-min);
+  align-self: flex-start;
+  height: var(--target-min);
+}
+
+.cover {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(96px, 12%, 128px);
+  flex: none;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--surface-control);
+  color: var(--text-muted);
+}
+
+.duration {
+  position: absolute;
+  bottom: 5px;
+  right: 5px;
+  padding: 2px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-media-badge);
+  color: var(--text-on-media);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: 3px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.heading,
+.meta,
+.position,
+.write,
+.actions,
+.tags {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+}
+
+.heading,
+.meta {
+  gap: 2px var(--form-label-gap);
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.heading:empty {
+  display: none;
+}
+
+.headline,
+.clock,
+.film,
+.add,
+.tag {
+  min-height: var(--target-min);
+  border: none;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: inherit;
+  text-align: start;
+  color: inherit;
+}
+
+.headline,
+.film,
+.source,
+.tag {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.headline {
+  display: block;
+  font-size: 14px;
+  line-height: var(--target-min);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.add,
+.meta {
+  color: var(--text-muted);
+}
+
+.type {
+  flex: none;
+}
+
+.origin {
+  display: flex;
+  align-items: center;
+  gap: var(--form-label-gap);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.source {
+  max-width: 48%;
+  flex: none;
+}
+
+.source::before,
+.type::after {
+  content: '';
+  display: inline-block;
+  width: 1px;
+  height: 0.85em;
+  vertical-align: middle;
+  background: var(--border-strong);
+}
+
+.source::before {
+  margin-right: var(--form-label-gap);
+}
+
+.type::after {
+  margin-left: var(--form-label-gap);
+}
+
+.clock {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-accent);
+  overflow-wrap: anywhere;
+}
+
+.clock:disabled {
+  color: var(--text-muted);
+}
+
+:is(.headline, .clock, .film, .tag, .add):enabled:hover {
+  color: var(--text-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.write {
+  flex: 1 1 190px;
+}
+
+.write > input {
+  flex: 1;
+  min-width: 0;
+  padding-block: 4px;
+}
+
+.motion {
+  opacity: var(--motion-button-opacity, 1);
+  display: inline-flex;
+  color: var(--text-muted);
+}
+
+.warning {
+  color: var(--warning);
+  font-size: 12px;
+}
+
+.tags {
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.tag {
+  padding-inline: 6px;
+  background: var(--surface-control);
+  color: var(--text-secondary);
+}
+
+.actions {
+  flex: none;
+  justify-content: flex-end;
+  gap: 2px;
+  color: var(--text-secondary);
+}
+
+.actions > :where([data-ui='icon-button']):hover {
+  background: var(--surface-control-hover);
+  color: var(--text-primary);
+}
+
+.date {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.row[data-grid] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--form-label-gap);
+  background: var(--surface-sheet, var(--surface-panel));
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--form-field-gap) var(--form-field-gap) var(--form-label-gap);
+}
+
+.row[data-grid]:is(:hover, :focus-within) {
+  border-color: var(--border-strong);
+}
+
+.row[data-grid][data-selected] {
+  border-color: var(--border-accent);
+  box-shadow: none;
+  background: var(--surface-selected);
+}
+
+.row[data-grid] > .cover {
+  --note-thumbnail-radius: 0;
+
+  width: auto;
+  margin: calc(-1 * var(--form-field-gap)) calc(-1 * var(--form-field-gap)) 0;
+  border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
+}
+
+.row[data-grid] > .select {
+  position: absolute;
+  z-index: 1;
+  inset: 6px auto auto 6px;
+  padding-inline: 4px;
+  background: var(--surface-popover, var(--surface-elevated));
+  border-radius: var(--radius-sm);
+}
+
+.row[data-grid]:where(:not([data-cover])) > .content {
+  padding-inline-start: var(--control-h-sm);
+}
+
+.meta[data-grid] > .position {
+  flex-basis: 100%;
+}
+
+.meta[data-grid] > .origin {
+  flex: 1;
+}
+
+.actions > .tags {
+  flex: 1;
+  margin-inline-end: auto;
+}
+
+@media (hover: hover) {
+  .row:where(:not(:hover, :focus-within)) {
+    --motion-button-opacity: 0;
+  }
+
+  .row[data-grid]:where([data-cover]:not([data-selecting], :hover, :focus-within)) > .select {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+@container (width < 800px) {
+  .date {
+    display: none;
+  }
+}
+
+@container (width >= 800px) {
+  .row:not([data-grid]) > .actions {
+    min-width: 236px;
+  }
+
+  .date {
+    margin-inline-end: auto;
+  }
+}
+
+.row[data-grid] > .actions {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-popover, var(--surface-elevated));
+}
+
+.content > .tags {
+  flex-wrap: nowrap;
+  overflow: hidden;
+  margin-top: var(--form-label-gap);
+}
+.content > .tags > .tag { flex: none; }
+
+@media (hover: hover) {
+  .row[data-grid]:where(:not(:hover, :focus-within, [data-selecting])) > .actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+.order {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-secondary);
+}
+
+.row[data-grid] > .order {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 1;
+  padding: 4px;
+  background: var(--surface-popover, var(--surface-elevated));
+  border-radius: var(--radius-sm);
+}

@@ -1,7 +1,7 @@
-import { type VideoNoteQuery } from '@shared/videoNotes'
+import type { getDb } from '@library/db/database'
+import type { VideoNoteQuery } from '@shared/videoNotes'
 import { clipRuleSchema, type ClipRule } from '@shared/clipPlaylists'
 import { structuredError } from '@shared/protocol/errors'
-import { type getDb, noteTrashCutoff } from '@library/db/database'
 
 export const sources = `FROM video_notes n LEFT JOIN videos v ON v.id = n.video_id
   LEFT JOIN video_resources r ON r.id = n.resource_id`
@@ -47,12 +47,9 @@ function narrow(query: VideoNoteQuery, where: string[], args: (string | number)[
       return `instr(lower(${column}), lower(?)) > 0`
     }
     const fields = [contains('n.title'), contains('n.body')]
-    if (query.global) {
-      fields.push(`EXISTS (SELECT 1 FROM video_note_tag nt JOIN tags t ON t.id = nt.tag_id
-        WHERE nt.note_id = n.id AND ${contains('t.name')})`)
-    } else {
-      fields.push(contains('COALESCE(v.title, n.original_title)'), contains('COALESCE(v.code, n.original_code)'))
-    }
+    fields.push(`EXISTS (SELECT 1 FROM video_note_tag nt JOIN tags t ON t.id = nt.tag_id
+      WHERE nt.note_id = n.id AND ${contains('t.name')})`)
+    fields.push(contains('COALESCE(v.title, n.original_title)'), contains('COALESCE(v.code, n.original_code)'))
     where.push('(' + fields.join(' OR ') + ')')
   }
   if (query.kind === 'film') where.push('n.start_ms IS NULL')
@@ -70,7 +67,7 @@ function narrow(query: VideoNoteQuery, where: string[], args: (string | number)[
     if (!query.hasText) where.push('n.start_ms IS NOT NULL')
     // Match String.trim() in the editor, including the full-width space used by CJK input methods.
     const spaces = 'char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279)'
-    where.push(`(trim(n.title, ${spaces}) <> '' OR trim(n.body, ${spaces}) <> '') = ?`)
+    where.push(`(trim(n.body, ${spaces}) <> '') = ?`)
     args.push(Number(query.hasText))
   }
   if (query.status === 'missing') where.push('r.is_missing = 1')
@@ -91,7 +88,7 @@ function narrow(query: VideoNoteQuery, where: string[], args: (string | number)[
     where.push(`EXISTS (SELECT 1 FROM library_video_memberships m
       JOIN media_libraries library ON library.id = m.library_id
       WHERE m.video_id = n.video_id AND (n.start_ms IS NULL OR m.library_id = r.library_id)
-        AND m.is_hidden = 0 AND library.status = 'active' ${selection})`)
+        ${query.includeHidden ? '' : "AND m.is_hidden = 0 AND library.status = 'active'"} ${selection})`)
     if (query.libraryIds?.length) args.push(JSON.stringify(query.libraryIds))
   }
 }
@@ -103,7 +100,7 @@ function sortOrder(query: VideoNoteQuery) {
     created: `n.created_at ${dir}, n.generation ${dir}`,
     updated: `n.updated_at ${dir}, n.generation ${dir}`,
     video: `COALESCE(v.title, n.original_title, v.code, n.original_code) COLLATE NOCASE ${query.direction === 'desc' ? 'DESC' : 'ASC'},
-      n.video_id, n.original_title, n.original_code, n.created_at DESC, n.generation DESC`,
+      n.video_id, n.original_code, r.library_id, r.version_key, CASE WHEN r.version_key IS NULL THEN r.id END, COALESCE(r.part_number, 1), n.start_ms, n.generation`,
     duration: `n.end_ms IS NULL, n.end_ms - n.start_ms ${dir}, n.generation DESC`,
     position: query.resourceId ? position : `r.library_id, n.video_id,
       CASE WHEN r.version_key IS NULL THEN r.is_primary ELSE
@@ -122,22 +119,18 @@ export function noteSelection(db: Catalog, query: VideoNoteQuery) {
   const where: string[] = []
   const args: (string | number)[] = []
   if (rule) {
-    where.push('n.deleted_at IS NULL', 'n.video_id IS NOT NULL', 'n.end_ms IS NOT NULL')
+    where.push('n.video_id IS NOT NULL', 'n.end_ms IS NOT NULL')
     if (invalidRule) where.push('0')
-    else narrow(rule, where, args)
+    else narrow({ ...rule, global: true }, where, args)
   } else if (query.playlistId) {
-    where.push('member.playlist_id = ?', '(n.deleted_at IS NULL OR n.deleted_at > ?)')
-    args.push(query.playlistId, noteTrashCutoff())
+    where.push('member.playlist_id = ?')
+    args.push(query.playlistId)
   } else if (query.section === 'attention') {
-    where.push(`((n.deleted_at IS NULL AND (n.video_id IS NULL OR n.needs_review OR r.is_missing))
-      OR ((n.deleted_at > ? OR (n.deleted_at IS NULL AND n.end_ms IS NULL))
-        AND EXISTS (SELECT 1 FROM clip_playlist_notes members WHERE members.note_id = n.id)))`)
-    args.push(noteTrashCutoff())
-  } else if (query.section === 'trash') {
-    where.push('n.deleted_at > ?')
-    args.push(noteTrashCutoff())
+    where.push('(n.video_id IS NULL OR n.needs_review OR r.is_missing)')
+  } else if (query.section === 'all') {
+    where.push('1')
   } else {
-    where.push('n.deleted_at IS NULL', query.section === 'detached' ? 'n.video_id IS NULL' : 'n.video_id IS NOT NULL')
+    where.push(query.section === 'detached' ? 'n.video_id IS NULL' : 'n.video_id IS NOT NULL')
   }
   narrow(query, where, args)
   const manual = query.playlistId && !rule

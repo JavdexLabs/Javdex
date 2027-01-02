@@ -5,13 +5,8 @@
   min-width: 0;
 }
 
-.actions { flex-wrap: wrap; }
-
-.manage {
-  margin-inline-start: var(--form-label-gap);
-  padding-inline-start: var(--form-label-gap);
-  border-inline-start: 1px solid var(--border-subtle);
-}
+.actions { min-height: var(--control-h-sm); }
+.manage { margin-inline-start: auto; }
 
 .remove:is(:hover, :focus-visible):not(:disabled) {
   color: var(--text-danger);
@@ -27,7 +22,8 @@
   color: var(--text-accent);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  margin-inline: var(--form-label-gap);
+  margin-inline: 0 auto;
+  white-space: nowrap;
 }
 
 .actions > button, .manage > button { gap: var(--form-label-gap); }
@@ -86,20 +82,4 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.actions[data-compact] {
-  min-height: var(--control-h-sm);
-  flex-wrap: nowrap;
-}
-
-.actions[data-compact] > .manage {
-  margin-inline-start: auto;
-  padding-inline-start: 0;
-  border-inline-start: none;
-}
-
-.actions[data-compact] > .count {
-  margin-inline: 0 auto;
-  white-space: nowrap;
 }

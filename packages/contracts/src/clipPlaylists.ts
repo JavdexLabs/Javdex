@@ -6,7 +6,7 @@ export const clipRuleSchema = videoNoteQuerySchema.omit({
 })
 export type ClipRule = z.infer<typeof clipRuleSchema>
 
-export const clipQueueQuerySchema = clipRuleSchema.extend({ playlistId: z.uuid() })
+export const clipQueueQuerySchema = clipRuleSchema.extend({ playlistId: z.uuid().optional() })
 export type ClipQueueQuery = z.infer<typeof clipQueueQuerySchema>
 export const clipQueueEntrySchema = videoNoteSchema.pick({
   id: true, generation: true, revision: true, videoId: true, resourceId: true, libraryId: true,

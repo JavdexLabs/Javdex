@@ -2,7 +2,7 @@ import { recoverCatalogImages } from '@library/catalog/catalogImageRecovery'
 import { completeCatalogUploadFromBuffer, createCatalogUpload } from '@library/catalog/catalogUploads'
 import { videoNoteTransfer } from '@library/catalog/videoNoteTransfer'
 import { videoNoteService } from '@library/catalog/videoNoteService'
-import { changeCatalogClipPlaylist, shiftCatalogNotes, importCatalogNotes, bulkCatalogNotes, createCatalogNote, moveCatalogNote, purgeCatalogNote, updateCatalogNote } from '@library/catalog/catalogVideoNotes'
+import { changeCatalogClipPlaylist, shiftCatalogNotes, importCatalogNotes, bulkCatalogNotes, createCatalogNote, purgeCatalogNote, updateCatalogNote } from '@library/catalog/catalogVideoNotes'
 import { fillMissingResourceQuality, organizeVideo } from '@library/catalog/playbackOrganization'
 import { createLocalBackup } from './localBackup'
 import { applyDesktopManagedDraft, findReadyDesktopManagedDraft, discardDesktopManagedDraft } from '../../services/agentMetadata/desktopDraftStore'
@@ -1184,8 +1184,6 @@ export function createLocalCatalogBackend(
       previewRemoval: async input => videoNoteService.previewRemoval(input),
       get: async input => videoNoteService.get(input.id),
       list: input => reads.videoNotes(input),
-      trash: async (input, ctx) => moveCatalogNote('trash', input, { ...ctx, writerEpoch: 0 }).data,
-      restore: async (input, ctx) => moveCatalogNote('restore', input, { ...ctx, writerEpoch: 0 }).data,
       purge: async (input, ctx) => purgeCatalogNote(input, { ...ctx, writerEpoch: 0 }).data,
       update: async (input, ctx) => updateCatalogNote(input, { ...ctx, writerEpoch: 0 }).data,
       create: async (input, ctx) => createCatalogNote(input, { ...ctx, writerEpoch: 0 }).data

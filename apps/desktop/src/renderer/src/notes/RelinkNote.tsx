@@ -31,7 +31,7 @@ export default function RelinkNote({ catalogId, note, batch, close }: {
     enabled: !!target && clip, gcTime: 0, retry: false
   })
   const invalid = !target || (clip && (!disc || !detail.data?.resources.some(r => r.id === disc) ||
-    startMs === null || (!!end.trim() && (endMs === null || endMs <= startMs))))
+    startMs === null || (note.endMs != null && (endMs === null || endMs <= startMs))))
   const resource = detail.data?.resources.find(row => row.id === disc)
   const limit = resource?.duration_seconds && resource.duration_seconds * 1000
   const outside = (row: VideoNote) => Boolean(limit && row.startMs != null &&
@@ -85,7 +85,7 @@ export default function RelinkNote({ catalogId, note, batch, close }: {
         {detail.error && <p role="alert">{detail.error.message}</p>}
         {!batch && <>
           <TimeInput label="起点" value={start} change={setStart} />
-          <TimeInput label="终点" value={end} change={setEnd} />
+          {note.endMs != null && <TimeInput label="终点" value={end} change={setEnd} />}
         </>}
       </>}
     </EditForm>

@@ -1,9 +1,8 @@
 import { createContext } from 'react'
 import SelectionToolbar from '../components/SelectionToolbar'
-import { ListStart, Play, Shuffle } from 'lucide-react'
+import { ListStart, Play } from 'lucide-react'
 import type { FilmQueueSource, FilmSelection } from '@shared/desktop/filmQueue'
 import Button from '../components/Button'
-import IconButton from '../components/IconButton'
 import { UI_ICON_SM } from '../components/iconDefaults'
 import { useFilmCommand } from './useFilmCommand'
 import styles from './FilmPlayButtons.module.css'
@@ -17,27 +16,25 @@ export function FilmPlayButtons({ selection, filtered, disabled, onStarted }: {
   onStarted?: () => void
 }) {
   const command = useFilmCommand()
-  const start = async (shuffle = false) => {
-    if (await command({ action: 'start', selection, ...(shuffle && { shuffle }) })) onStarted?.()
+  const start = async () => {
+    if (await command({ action: 'start', selection })) onStarted?.()
   }
   return <div className={styles.group} role="group" aria-label="影片播放">
     <Button size="sm" variant="ghost" disabled={disabled} onClick={() => start()}>
       <Play {...UI_ICON_SM} fill="currentColor" aria-hidden />
       {selection.selection?.length ? '播放所选' : filtered ? '播放结果' : '全部播放'}
     </Button>
-    <IconButton disabled={disabled} icon={<Shuffle {...UI_ICON_SM} />} label="随机播放" onClick={() => start(true)} />
   </div>
 }
 
 export function useFilmSelectionActions(source: FilmQueueSource, values: Set<number>, clear: () => void, disabled: boolean) {
   const command = useFilmCommand()
-  const run = async (action: 'start' | 'schedule', shuffle = false) => {
+  const run = async (action: 'start' | 'schedule') => {
     const selection = { source, selection: [...values] }
-    if (await command({ action, selection, ...(shuffle && { shuffle }) })) clear()
+    if (await command({ action, selection })) clear()
   }
   return [
     { key: 'play', label: '播放所选', icon: <Play {...UI_ICON_SM} fill="currentColor" aria-hidden />, disabled, primary: true, onClick: () => run('start') },
-    { key: 'shuffle', label: '随机播放', icon: <Shuffle {...UI_ICON_SM} aria-hidden />, disabled, onClick: () => run('start', true) },
     { key: 'next', label: '下一部播放', icon: <ListStart {...UI_ICON_SM} aria-hidden />, disabled, onClick: () => run('schedule') }
   ]
 }

@@ -116,9 +116,8 @@ describe('poster badge policy', () => {
   })
 })
 
-it('shows the scoped note count on cards only if the user enables the badge and there are notes', () => {
+it('keeps private note counts off film posters', () => {
   const card = toVideoCard({ id: 1, title: '夜车', code: 'TEST-001', cover_path: null, scraped_status: 1, note_count: 3 })
-  assert.equal(videoCardBadges(card, DEFAULT_VIDEO_BADGES).summary, '3 条笔记')
-  assert.equal(videoCardBadges(card, { ...DEFAULT_VIDEO_BADGES, showVideoNoteCount: false }).summary, '')
+  assert.equal(videoCardBadges(card, DEFAULT_VIDEO_BADGES).summary, '')
   assert.equal(videoCardBadges({ ...card, note_count: 0 }, DEFAULT_VIDEO_BADGES).summary, '')
 })

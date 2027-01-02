@@ -61,7 +61,7 @@ async function main(): Promise<void> {
       assert.equal(range.status, 'available')
       assert.deepEqual([range.startMs, range.endMs, range.tags], [1105, 4950, ['站台']])
       assert.equal(readVideoNotes(db, { kind: 'film' }).items[0].id, expected.film)
-      assert.equal(readVideoNotes(db, { section: 'trash' }).items[0].id, expected.trashed)
+      assert.ok(!readVideoNotes(db, {}).items.some(note => note.id === expected.deleted))
     } finally { db.close() }
     return
   }
@@ -90,9 +90,10 @@ async function main(): Promise<void> {
     savePlaylistSelection({ name: '已保存的选片', videoIds: [video.videoId] }, {})
     const film = videoNoteService.create({ videoId: video.videoId, body: '跨设备手记' })
     const range = videoNoteService.create({ videoId: video.videoId, resourceId: video.fileId, startMs: 1105, endMs: 4950, tags: ['站台'] })
-    const trashed = videoNoteService.trash(videoNoteService.create({ videoId: video.videoId, title: '已移入回收站' }))
+    const deleted = videoNoteService.create({ videoId: video.videoId, title: '已永久删除' })
+    videoNoteService.purge(deleted)
     fs.writeFileSync(path.join(dir, 'note-ids.json'), JSON.stringify({
-      film: film.id, range: range.id, disc: video.fileId, trashed: trashed.id
+      film: film.id, range: range.id, disc: video.fileId, deleted: deleted.id
     }))
   } finally { closeDatabase() }
   const worker = new Worker(path.resolve('out/main/backupSourceWorker.js'), {

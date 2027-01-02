@@ -1,6 +1,6 @@
 import { useNoteMotion } from './NoteMotion'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Pin, ImageOff, NotebookPen, RefreshCw } from 'lucide-react'
+import { Pin, ImageOff, Play, RefreshCw } from 'lucide-react'
 import type { VideoNote, VideoNoteVersion } from '@shared/videoNotes'
 import { api, assetUrl } from '../api'
 import { useTheme } from '../components/ThemeProvider'
@@ -11,12 +11,15 @@ import styles from './NoteList.module.css'
 type ThumbnailProps = {
   catalogId: string
   note: VideoNote
+  playLabel?: string
+  onPlay?(): void
+  openShot?(index: number): void
   pin?: { label: string; save(source: { frame: string }): void }
 }
 
-export default function NoteThumbnail({ catalogId, note, pin }: ThumbnailProps) {
+export default function NoteThumbnail({ catalogId, note, pin, playLabel, onPlay, openShot }: ThumbnailProps) {
   const { privacyMode } = useTheme()
-  const motion = useNoteMotion(catalogId, note.startMs != null && !note.deletedAt && note.status === 'available' ? note : undefined)
+  const motion = useNoteMotion(catalogId, note.startMs != null && note.status === 'available' ? note : undefined)
   const [failed, setFailed] = useState<string[]>([])
   const shots = note.startMs == null ? note.screenshots?.filter(item => item.imagePath && !failed.includes(item.imagePath)) : undefined
   const choice = shots?.find(item => item.display) ?? shots?.[0]
@@ -26,24 +29,30 @@ export default function NoteThumbnail({ catalogId, note, pin }: ThumbnailProps) 
     {motion.overlay}
     <img loading="lazy" alt="笔记展示图" className={styles.frame} draggable={false}
       src={src} onError={() => setFailed(paths => [...paths, path])} />
+    {openShot && <button type="button" aria-label="打开笔记展示图" className={styles.openShot}
+      onClick={() => openShot(note.screenshots!.indexOf(choice))} />}
   </div>
   if (privacyMode.privacyModeEnabled) return null
-  return <NoteFrame motion={motion} catalogId={catalogId} note={note} pin={pin} />
+  return <NoteFrame motion={motion} catalogId={catalogId} note={note} pin={pin} playLabel={playLabel} onPlay={onPlay} />
 }
 
-function NoteFrame({ catalogId, note, pin, motion }: ThumbnailProps & { motion: ReturnType<typeof useNoteMotion> }) {
-  const hidden = note.status !== 'available' || !!note.deletedAt || note.startMs == null
+function NoteFrame({ catalogId, note, pin, motion, onPlay, playLabel }: ThumbnailProps & { motion: ReturnType<typeof useNoteMotion> }) {
+  const hidden = note.status !== 'available' || note.startMs == null
   const { root, frame, setRefresh } = useNoteFrame(catalogId, hidden ? undefined : note)
   if (note.startMs === null) return <div className={styles.thumbnail}>
-    <NotebookPen size={28} aria-hidden />
-    <span>全片感想</span>
+    <ImageOff size={20} aria-hidden />
+    <span>截图缺失</span>
   </div>
   if (hidden) return null
   return <div data-motion-thumb="" {...motion.hover} className={styles.thumbnail} ref={root}>
     {motion.overlay}
     {frame ? <img alt={note.endMs != null ? '片段封面' : '书签画面'} draggable={false} className={styles.frame} src={frame} /> :
       frame === null ? <ImageOff size={20} aria-label={note.coverMs != null ? '暂无片段封面' : '暂无起点缩略图'} /> : <span>读取画面…</span>}
-    <div className={styles.regenerate}>
+    {onPlay && <button className={styles.playCover} type="button" title={playLabel ?? (note.endMs != null ? '仅播放此段' : '跳到书签')}
+      aria-label={playLabel ?? (note.endMs != null ? '仅播放此段' : '跳到书签')} onClick={onPlay}>
+      <Play size={20} fill="currentColor" aria-hidden />
+    </button>}
+    <div className={styles.regenerate} data-cover={onPlay ? '' : undefined}>
       {pin && frame && <IconButton size="sm" label={pin.label} icon={<Pin size={14} />}
         onClick={() => pin.save({ frame })} />}
       <IconButton size="sm" label={note.coverMs != null ? '重新读取片段封面' : '重新生成起点缩略图'} icon={<RefreshCw size={14} />}
@@ -53,7 +62,7 @@ function NoteFrame({ catalogId, note, pin, motion }: ThumbnailProps & { motion: 
 }
 
 export function ClipSummary({ catalogId, note, children }: ThumbnailProps & { children: ReactNode }) {
-  const hidden = useTheme().privacyMode.privacyModeEnabled || note.status !== 'available' || !!note.deletedAt
+  const hidden = useTheme().privacyMode.privacyModeEnabled || note.status !== 'available'
   const { root, frame } = useNoteFrame(catalogId, hidden ? undefined : note)
   if (hidden) return <>{children}</>
   return <div className={styles.clipSummary} ref={root}>

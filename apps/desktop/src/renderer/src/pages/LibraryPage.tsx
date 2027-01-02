@@ -659,7 +659,7 @@ export default function LibraryPage({ libraryId }: { libraryId: number }): JSX.E
             typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
               ? crypto.randomUUID()
               : `delete-${video.id}-${Date.now()}`,
-          ...(impact.noteCount && noteAction !== 'keep' ? { noteAction: 'trash' as const } : {}),
+          ...(impact.noteCount && noteAction !== 'keep' ? { noteAction: 'purge' as const } : {}),
           expectedRevision: impact.revision
         })
         deleted += 1

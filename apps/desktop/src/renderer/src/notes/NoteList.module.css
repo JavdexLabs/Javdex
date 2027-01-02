@@ -40,7 +40,6 @@
   background: var(--surface-control);
 }
 
-.note[data-selected],
 .note[aria-current='time'] {
   background: var(--surface-selected);
   box-shadow: inset 2px 0 var(--text-accent);
@@ -248,7 +247,7 @@
 }
 
 .list[data-grid] {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--clip-width, 240px)), 1fr));
   gap: var(--form-field-gap);
 }
 
@@ -261,48 +260,6 @@
 
 .group:first-child {
   margin-top: 0;
-}
-
-.note[data-grid] {
-  flex-direction: column;
-  align-items: stretch;
-  padding: var(--form-label-gap) var(--form-label-gap) 4px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-sheet, var(--surface-panel));
-}
-
-.note[data-grid]:where(:hover, :focus-within) {
-  border-color: var(--border-strong);
-}
-
-.note[data-grid][data-selected] {
-  border-color: var(--border-accent);
-  background: var(--surface-selected);
-  box-shadow: none;
-}
-
-.note[data-grid] > .main {
-  padding-inline: 4px;
-}
-
-.meta[data-grid] {
-  order: 1;
-  display: grid;
-  margin-top: auto;
-  grid-template-columns: minmax(0, 1fr) fit-content(42%);
-  column-gap: var(--form-label-gap);
-}
-
-.meta[data-grid] > :where(.play, .time, .warning) {
-  grid-column: 1 / -1;
-  justify-content: space-between;
-}
-
-.actions[data-grid] {
-  justify-content: flex-end;
-  padding-top: 4px;
-  border-top: 1px solid var(--border-subtle);
 }
 
 .shiftSummary {
@@ -345,7 +302,7 @@
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  border-radius: var(--radius-sm);
+  border-radius: var(--note-thumbnail-radius, var(--radius-sm));
   background: var(--surface-control);
   overflow: hidden;
   color: var(--text-muted);
@@ -376,4 +333,47 @@
   .thumbnail:where(:not(:hover, :focus-within)) > .regenerate {
     opacity: 0;
   }
+}
+
+.openShot {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+  border: none;
+  cursor: zoom-in;
+}
+
+.playCover {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  inset: 0;
+  color: var(--text-on-media);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.playCover > svg {
+  opacity: 0;
+  padding: 6px;
+  box-sizing: content-box;
+  border-radius: 50%;
+  background: var(--surface-media-badge);
+  transition: opacity var(--motion-fast);
+}
+
+.playCover:is(:hover, :focus-visible) > svg {
+  opacity: 1;
+}
+
+.openShot:focus-visible,
+.playCover:focus-visible {
+  outline-offset: -3px;
+}
+
+.regenerate[data-cover] {
+  bottom: 4px;
+  left: 4px;
+  right: auto;
 }

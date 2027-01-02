@@ -14,7 +14,7 @@ import columns from '../components/CatalogFilterColumns.module.css'
 import TextInput from '../components/TextInput'
 import Button from '../components/Button'
 import SelectControl from '../components/SelectControl'
-import { filterParam, filterValues, hiddenNoteFilters, noteKinds, noteStatuses } from './noteFilters'
+import { filterParam, filterValues, hiddenNoteFilters, noteStatuses } from './noteFilters'
 import styles from './NotesPage.module.css'
 
 export function FilmPicker({ choose }: { choose(film: ScopedVideo): void }) {
@@ -37,6 +37,7 @@ export function FilmPicker({ choose }: { choose(film: ScopedVideo): void }) {
 }
 
 interface Props {
+  global?: boolean
   rangesOnly?: boolean
   anchorRef: RefObject<HTMLButtonElement>
   params: URLSearchParams
@@ -47,9 +48,11 @@ interface Props {
   reset(): void
 }
 
-export default function NoteFilterDialog({ rangesOnly, params, setFilter, libraries, anchorRef, close, reset, total }: Props) {
+export default function NoteFilterDialog({ global, rangesOnly, params, setFilter, libraries, anchorRef, close, reset, total }: Props) {
   const detached = params.get(P.noteSection) === 'detached'
-  const hidden = hiddenNoteFilters(rangesOnly ? 'range' : params.get(P.noteKind))
+  const kind = rangesOnly ? 'range' : params.get(P.noteKind)
+  const hidden = hiddenNoteFilters(kind)
+  const attention = params.get(P.noteSection) === 'attention'
   const showTags = !hidden.includes(P.tags)
   const [tag, setTag] = useState('')
   const search = useDebounce(tag.trim(), 180)
@@ -80,10 +83,10 @@ export default function NoteFilterDialog({ rangesOnly, params, setFilter, librar
       <section className={showTags ? columns.criteria : `${columns.criteria} ${styles.basicFilters}`} aria-label="笔记条件">
         <div className={layout.heading}><h3><NotebookPen {...UI_ICON} />笔记信息</h3></div>
         <div className={columns.fields}>
-          {!rangesOnly && select(P.noteKind, '笔记类型', noteKinds)}
-          {!detached && select(P.status, '资源状态', noteStatuses)}
+          {!global && !detached && !attention && select(P.status, '资源状态', noteStatuses)}
           {select(P.noteFavorite, '收藏', { yes: '已收藏', no: '未收藏' })}
-          {select(P.noteText, '文字内容', { yes: '有文字', no: '仅标记位置' })}
+          {kind === 'point' ? select(P.noteText, '书签备注', { yes: '有备注', no: '无备注' })
+            : select(P.noteText, '片段备注', { yes: '有备注', no: '无备注' })}
           {select(P.noteShots, '全片感想截图', { yes: '有截图', no: '无截图' })}
           {!hidden.includes(P.noteMin) && [[P.noteMin, '最短时长（秒）'], [P.noteMax, '最长时长（秒）']].map(([key, label]) =>
             <FilterField key={key} label={label}><TextInput variant="filter" type="number" step="0.001"
@@ -94,6 +97,11 @@ export default function NoteFilterDialog({ rangesOnly, params, setFilter, librar
               aria-label={label} onChange={e => setFilter(key, e.target.value || null)} /></FilterField>)}
         </div>
         {!detached && <>
+          {!attention && <label className={styles.check}>
+            <Checkbox checked={params.get(P.noteHidden) === '1'} aria-label="包含隐藏影片和已归档媒体库"
+              onChange={() => setFilter(P.noteHidden, params.has(P.noteHidden) ? null : '1')} />
+            包含隐藏影片和已归档媒体库
+          </label>}
           <div className={layout.caption}>影片{params.get(P.noteVideo) && ' #' + params.get(P.noteVideo)}</div>
           <FilmPicker choose={film => setFilter(P.noteVideo, String(film.id))} />
           <div className={layout.caption}>媒体库</div>

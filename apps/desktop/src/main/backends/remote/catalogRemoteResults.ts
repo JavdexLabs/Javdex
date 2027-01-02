@@ -114,8 +114,6 @@ const complexResultSchemas: CatalogResultSchemas = {
   'notes.list': videoNotePageSchema,
   'notes.create': videoNoteVersionSchema,
   'notes.update': videoNoteVersionSchema,
-  'notes.trash': videoNoteVersionSchema,
-  'notes.restore': videoNoteVersionSchema,
   'playlists.get': playlistDetailSchema.nullable(),
   'playlists.metadata': playlistMetadataSchema.nullable(),
   'playlists.getPage': playlistPageSchema.nullable(),

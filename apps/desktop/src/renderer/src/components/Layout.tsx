@@ -40,7 +40,7 @@ type NavItem = { to: string; label: string; icon: NavIconName; end?: boolean }
 
 const NAV_MAIN: NavItem[] = [
   { to: ROUTE_PATH.home, label: '首页', icon: 'home', end: true },
-  { to: ROUTE_PATH.notes, label: '笔记', icon: 'notes' },
+  { to: ROUTE_PATH.notes, label: '片段', icon: 'notes' },
   { to: ROUTE_PATH.playlists, label: '清单', icon: 'playlist' },
   { to: ROUTE_PATH.actresses, label: '演员', icon: 'actress' }
 ]

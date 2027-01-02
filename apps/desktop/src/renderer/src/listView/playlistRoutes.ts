@@ -24,7 +24,7 @@ export function parsePlaylistVideoPath(pathname: string): {
   if (!m) return null
   const params = m.params as Record<string, string | undefined>
   const playlistId = Number(params.playlistId)
-  if (Number.isNaN(playlistId)) return null
+  if (!Number.isSafeInteger(playlistId) || playlistId < 0) return null
   const videoId = params.id ? Number(params.id) : undefined
   const actressId = params.actressId ? Number(params.actressId) : undefined
   return {

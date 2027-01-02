@@ -32,9 +32,11 @@ const LIBRARY_SEARCH_KEYS = [
 const SEARCH_KEYS_BY_ROOT: Record<string, readonly string[]> = {
   '/': [],
   '/notes': [LIST_PARAM.q, LIST_PARAM.noteKind, LIST_PARAM.noteOffset, LIST_PARAM.noteFavorite, LIST_PARAM.tags,
-    LIST_PARAM.noteLibraries, LIST_PARAM.status, LIST_PARAM.sort, LIST_PARAM.noteView, LIST_PARAM.noteVideo,
-    LIST_PARAM.noteFrom, LIST_PARAM.noteUntil, LIST_PARAM.noteText, LIST_PARAM.noteSection],
-  '/search': [LIST_PARAM.q, GLOBAL_SEARCH_LIBRARY_PARAM, LIST_PARAM.searchCategory, LIST_PARAM.noteOffset],
+    LIST_PARAM.noteLibraries, LIST_PARAM.status, LIST_PARAM.sort, LIST_PARAM.noteView, LIST_PARAM.noteSize, LIST_PARAM.dir, LIST_PARAM.noteHidden, LIST_PARAM.noteVideo,
+    LIST_PARAM.noteFrom, LIST_PARAM.noteUntil, LIST_PARAM.noteText, LIST_PARAM.noteShots, LIST_PARAM.noteMin, LIST_PARAM.noteMax, LIST_PARAM.noteSection],
+  '/search': [LIST_PARAM.q, GLOBAL_SEARCH_LIBRARY_PARAM, LIST_PARAM.searchCategory, LIST_PARAM.noteOffset,
+    LIST_PARAM.noteKind, LIST_PARAM.noteFavorite, LIST_PARAM.tags, LIST_PARAM.noteHidden, LIST_PARAM.noteVideo,
+    LIST_PARAM.noteFrom, LIST_PARAM.noteUntil, LIST_PARAM.noteText, LIST_PARAM.noteShots, LIST_PARAM.noteMin, LIST_PARAM.noteMax],
   '/actresses': [
     LIST_PARAM.q,
     LIST_PARAM.gender,

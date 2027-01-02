@@ -121,7 +121,7 @@ const memberVersions = `(SELECT COUNT(DISTINCT COALESCE(vr.version_key,vr.id))
 
 const scopedNotes = `FROM video_notes note
   LEFT JOIN video_resources source ON source.id = note.resource_id
-  WHERE note.video_id = v.id AND note.deleted_at IS NULL
+  WHERE note.video_id = v.id
     AND (note.start_ms IS NULL OR source.library_id = scope_m.preferred_library_id)`
 
 function listProjection(): string {

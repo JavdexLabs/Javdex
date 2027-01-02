@@ -1024,7 +1024,7 @@ it('a studio clip keeps its missing resource and stays in its library even when 
   assert.equal(videoNoteService.list({ libraryIds: [libraryId] }).total, 1)
 })
 
-it('trash releases scan protection and recovery preserves the original title, disc and time without a target', async () => {
+it('permanent removal releases scan protection without leaving detached notes', async () => {
   const { libraryId, mount } = fixture()
   const first = path.join(mount, '旅行-CD1.mp4')
   const last = path.join(mount, '旅行-CD2.mp4')
@@ -1034,16 +1034,12 @@ it('trash releases scan protection and recovery preserves the original title, di
   const { id: videoId } = createScopedVideoCatalogRepo().list({ kind: 'library', libraryId }).items[0]
   const resourceId = listVideoResources(libraryId, videoId).find(r => r.part_number === 2)!.id
   const note = videoNoteService.create({ videoId, resourceId, startMs: 500, endMs: 805, body: '海边' })
-  videoNoteService.trash(note)
+  videoNoteService.purge(note)
   fs.unlinkSync(first)
   fs.unlinkSync(last)
   assert.equal((await scan()).removed, 2)
-  const [trashed] = videoNoteService.list({ section: 'trash' }).items
-  const restored = videoNoteService.restore(trashed)
-  assert.equal(restored.status, 'detached')
-  assert.deepEqual([restored.videoTitle, restored.partNumber, restored.startMs, restored.body], ['旅行', 2, 500, '海边'])
-  assert.equal(videoNoteService.list({}).total, 0)
-  assert.deepEqual(videoNoteService.list({ section: 'detached' }).items, [restored])
+  assert.equal(videoNoteService.get(note.id), null)
+  assert.equal(videoNoteService.list({ section: 'detached' }).total, 0)
 })
 
 it('a film note protects a resource-less studio membership during both scan cleanup modes', async () => {
@@ -1067,7 +1063,7 @@ it('a film note protects a resource-less studio membership during both scan clea
     await scan(mode)
     assert.deepEqual(videoNoteService.list({ libraryIds: [libraryId] }).items, [saved])
   }
-  videoNoteService.trash(saved)
+  videoNoteService.purge(saved)
   await scan('entries')
   assert.equal(createScopedVideoCatalogRepo().list({ kind: 'library', libraryId }).total, 0)
 })

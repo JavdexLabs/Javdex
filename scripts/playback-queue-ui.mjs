@@ -147,6 +147,8 @@ export async function checkFilmQueue(browser, url) {
       }), 'fullscreen controls cannot cover the countdown buttons')
       await dockPlayback(page)
       await page.getByRole('region', { name: '内置播放器' }).waitFor()
+      await queue.waitFor({ state: 'hidden' })
+      await button('正在播放').click()
       await queue.waitFor()
       await capture('docked')
       const card = await feedback.boundingBox()

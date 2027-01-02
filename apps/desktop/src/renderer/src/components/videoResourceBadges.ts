@@ -37,10 +37,9 @@ export function videoCardBadges(video: VideoCard, settings: VideoBadgeSettings) 
   // Older servers send only the ordered kinds. An explicit null means there is no primary.
   const primaryKind = video.primary_resource_kind === undefined ? video.resource_kinds?.[0] : video.primary_resource_kind
   const resource = settings.showVideoResourceTypeBadges && primaryKind ? VIDEO_RESOURCE_KIND_BADGE_LABELS[primaryKind] : undefined
-  const notes = settings.showVideoNoteCount && video.note_count ? video.note_count : undefined
   const summary = [
-    status?.label, edition, quality, vr, notes && `${notes} 条笔记`,
+    status?.label, edition, quality, vr,
     count && `${count} 个版本`, resource && `资源类型：${resource}`
   ].filter(Boolean).join(' · ')
-  return { status, edition, quality, vr, count, resource, notes, summary }
+  return { status, edition, quality, vr, count, resource, summary }
 }

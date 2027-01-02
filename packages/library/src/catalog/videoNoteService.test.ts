@@ -161,16 +161,13 @@ it('retains a shared word through film tag removal and bulk unused-tag cleanup',
   assert.deepEqual(tagQueryService.manualOptions({}).items, [])
 })
 
-it('can extend a point, favorite the note and remove its end without changing identity or creation time', () => {
-  const original = notes.create({ videoId, resourceId, startMs: 0 })
-  const extended = notes.update({ id: original.id, revision: original.revision,
-    patch: { startMs: 500, endMs: 2500, body: '补写', tags: ['声音'], favorite: true } })
-  assert.deepEqual([extended.startMs, extended.endMs, extended.revision], [500, 2500, 2])
-  notes.update({ id: original.id, revision: extended.revision, patch: { endMs: null } })
-  const point = notes.get(original.id)!
-  assert.ok(Date.parse(original.createdAt) > 0 && point.updatedAt >= original.createdAt)
-  assert.deepEqual([point.createdAt, point.startMs, point.endMs, point.favorite, point.body, point.tags],
-    [original.createdAt, 500, null, false, '补写', []])
+it('keeps bookmarks and clips independent at the same position when editing', () => {
+  const point = notes.create({ videoId, resourceId, startMs: 0 })
+  const range = notes.create({ videoId, resourceId, startMs: 0, endMs: 2500, tags: ['声音'], coverMs: 100 })
+  for (const [note, endMs] of [[point, 2500], [range, null]] as const) {
+    assert.throws(() => notes.update({ id: note.id, revision: note.revision, patch: { endMs } }), { code: 'INVALID_INPUT' })
+    assert.deepEqual(notes.get(note.id), note)
+  }
 })
 
 it('rejects a stale edit without overwriting the first device’s words or tags', () => {
@@ -192,51 +189,17 @@ it('validates the resulting note before an edit and keeps the last valid revisio
   assert.deepEqual(notes.get(clip.id), clip)
 })
 
-it('moves a note to shared trash and restores its contents, disc and labels using the current revision', () => {
-  const saved = notes.create({ videoId, resourceId, startMs: 21, endMs: 1000, tags: ['保留'] })
-  const deleted = notes.trash({ id: saved.id, revision: saved.revision })
-  assert.equal(notes.list({}).total, 0)
-  assert.deepEqual(notes.list({ section: 'trash' }).items, [deleted])
-  assert.ok(deleted.deletedAt)
-  assert.throws(() => notes.restore({ id: saved.id, revision: saved.revision }), { code: 'VERSION_CONFLICT' })
-  const restored = notes.restore({ id: saved.id, revision: deleted.revision })
-  assert.deepEqual([restored.id, restored.resourceId, restored.tags, restored.deletedAt], [saved.id, resourceId, ['保留'], null])
-  assert.deepEqual(notes.list({}).items, [restored])
-})
-
-it('only permanently deletes a trashed note and never updates its contents while trashed', () => {
+it('permanently deletes a current revision and its labels, including after restart', () => {
   const saved = notes.create({ videoId, resourceId, startMs: 0, endMs: 1000, title: '保留', tags: ['只在笔记'] })
-  const ref = { id: saved.id, revision: saved.revision }
-  assert.throws(() => notes.purge(ref), { code: 'VERSION_CONFLICT' })
-  const deleted = notes.trash(ref)
-  assert.throws(() => notes.update({ id: saved.id, revision: deleted.revision, patch: { title: '替换' } }),
-    { code: 'VERSION_CONFLICT' })
-  notes.purge({ id: saved.id, revision: deleted.revision })
+  assert.equal('deletedAt' in saved, false)
+  const edited = notes.update({ id: saved.id, revision: saved.revision, patch: { title: '替换' } })
+  assert.throws(() => notes.purge(saved), { code: 'VERSION_CONFLICT' })
+  notes.purge(edited)
   assert.equal(notes.get(saved.id), null)
   assert.equal(tagQueryService.list().length, 0)
-})
-
-it('expires only notes whose 30-day trash retention has ended, even across restart', t => {
-  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) })
-  const early = notes.create({ videoId, body: '过期' })
-  notes.trash(early)
-  t.mock.timers.tick(86_400_000)
-  const later = notes.create({ videoId, body: '仍可恢复' })
-  notes.trash(later)
-  t.mock.timers.tick(29 * 86_400_000)
   closeDatabase()
   initDatabaseAtPath(path.join(root, 'catalog.db'))
-  assert.equal(notes.get(early.id), null)
-  assert.deepEqual(notes.list({ section: 'trash' }).items.map(note => note.id), [later.id])
-})
-
-it('does not let a continuously running host restore expired trash', t => {
-  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) })
-  const deleted = notes.trash(notes.create({ videoId, body: '旧记录' }))
-  t.mock.timers.tick(30 * 86_400_000)
-  assert.equal(notes.list({ section: 'trash' }).total, 0)
-  assert.equal(notes.get(deleted.id), null)
-  assert.throws(() => notes.restore(deleted), { code: 'VERSION_CONFLICT' })
+  assert.equal(notes.list({}).total, 0)
 })
 
 it('pages notes newest first with a stable tie-breaker when timestamps coincide', t => {
@@ -254,7 +217,7 @@ it('offers the full tag vocabulary to notes with separate counts, and hides note
   addManualVideoTag(videoId, 'both')
   notes.create({ videoId, resourceId, startMs: 0, endMs: 1000, tags: ['both', 'clip'] })
   notes.create({ videoId, resourceId, startMs: 0, endMs: 1000, tags: ['both'] })
-  notes.trash(notes.create({ videoId, resourceId, startMs: 0, endMs: 1000, tags: ['clip'] }))
+  notes.purge(notes.create({ videoId, resourceId, startMs: 0, endMs: 1000, tags: ['clip'] }))
   assert.deepEqual(tagQueryService.filterOptions({}).items.map(row => row.label), ['both', 'film'])
   assert.deepEqual(notes.tags({}).items.map(({ name, videoCount, noteCount }) => [name, videoCount, noteCount]),
     [['both', 1, 2], ['clip', 0, 1], ['film', 1, 0]])
@@ -269,13 +232,13 @@ it('does not replace an existing tag identity when changing the other labels on 
   assert.equal(notes.tags({ search: '去掉' }).items.length, 0)
 })
 
-it('preserves a resource-less film with active notes during cleanup, then permits cleanup after trashing', () => {
+it('preserves a resource-less film with active notes during cleanup, then permits cleanup after deletion', () => {
   const id = Number(getDb().prepare("INSERT INTO videos(code) VALUES ('EMPTY-NOTE')").run().lastInsertRowid)
   const saved = notes.create({ videoId: id, body: '留存' })
   assert.equal(deleteResourceLessVideos(), 0)
-  notes.trash(saved)
+  notes.purge(saved)
   assert.equal(deleteResourceLessVideos(), 1)
-  assert.equal(notes.get(saved.id)?.status, 'detached')
+  assert.equal(notes.get(saved.id), null)
 })
 
 it('merges same-code films without collapsing identical notes and keeps markers on the original disc', () => {
@@ -390,7 +353,7 @@ it('imports the exported records back onto the original disc and skips repeat im
   const first = notes.create({ videoId, resourceId, title: '细节', startMs: 500, endMs: 1350, coverMs: 985, tags: ['镜头', '夜景'] })
   const saved = notes.update({ id: first.id, revision: 1, patch: { favorite: true } })
   const file = portable(saved)
-  notes.purge(notes.trash(saved))
+  notes.purge(saved)
   const preview = transfer.previewImport({ file })
   assert.equal(transfer.importNotes({ file, token: preview.token, conflict: 'skip' }).changed, 1)
   const found = notes.get(first.id)!
@@ -404,7 +367,7 @@ it('imports the exported records back onto the original disc and skips repeat im
 it('invalidates a preview on catalog swap and imports the old record detached even if all numeric IDs coincide', () => {
   const original = notes.create({ videoId, resourceId, body: '原资料库', startMs: 15123, endMs: 16000, tags: ['转场'] })
   const file = portable(original)
-  notes.purge(notes.trash(original))
+  notes.purge(original)
   const preview = transfer.previewImport({ file })
   closeDatabase()
   const db = initDatabaseAtPath(path.join(root, 'other.db'))
@@ -467,7 +430,7 @@ it('adds and removes labels across pages without changing existing text or time'
 it('previews only active notes and stops deletion if another device adds a marker after the preview', () => {
   const lifecycle = createVideoLifecycleRepo(getDb(), { isLocalAccessible: fs.existsSync })
   notes.create({ videoId, body: '保留' })
-  notes.trash(notes.create({ videoId, body: '已删除' }))
+  notes.purge(notes.create({ videoId, body: '已删除' }))
   const plan = lifecycle.previewDeleteGlobally(videoId)
   assert.equal(plan.noteCount, 1)
   const added = notes.create({ videoId, resourceId, startMs: 555 })
@@ -480,17 +443,17 @@ it('previews only active notes and stops deletion if another device adds a marke
   assert.equal(notes.list({ section: 'detached' }).total, 2)
 })
 
-it('finds both CD2 transitions as separate hits, with film name and code limited to the notes center and tags to global search', () => {
+it('finds both CD2 transitions as separate hits, by tag, film name or code in either search', () => {
   const first = notes.create({ videoId, resourceId, startMs: 135000, endMs: 136000, title: '转场到车站' })
   const second = notes.create({ videoId, resourceId, startMs: 1120000, endMs: 1123000, body: '转场到夜景', tags: ['光影'] })
   notes.create({ videoId, body: '其他段落' })
   const search = (text: string, global = false) => notes.list({ search: text, global }).items.map(note => note.id)
   assert.deepEqual(search('转场', true), [second.id, first.id])
   assert.deepEqual(search('光影', true), [second.id])
-  assert.deepEqual(search('光影'), [])
+  assert.deepEqual(search('光影'), [second.id])
   assert.equal(search('夜车').length, 3)
   assert.equal(search('test-001').length, 3)
-  assert.deepEqual(search('夜车', true), [])
+  assert.equal(search('夜车', true).length, 3)
   assert.deepEqual(search('%'), [])
 })
 
@@ -499,7 +462,7 @@ it('combines type, all tags, favorite, text, date and source state in each query
   const range = notes.create({ videoId, resourceId, startMs: 10, endMs: 8000, title: '声音', tags: ['镜头', '声音'] })
   const film = notes.create({ videoId, body: '整片' })
   notes.update({ ...{ id: range.id, revision: 1 }, patch: { favorite: true } })
-  const match = notes.list({ kind: 'range', tags: ['声音', '镜头'], favorite: true, hasText: true, status: 'available',
+  const match = notes.list({ kind: 'range', tags: ['声音', '镜头'], favorite: true, hasText: false, status: 'available',
     createdFrom: '2000-01-01T00:00:00.000Z', createdBefore: '2100-01-01T00:00:00.000Z', limit: 1 })
   assert.equal(match.total, 1)
   assert.equal(match.items[0].id, range.id)
@@ -583,28 +546,27 @@ it('keeps a pending position review in the note manifest when the same resource 
   assert.equal(hidden.status, 'missing')
   const file = portable(hidden)
   assert.equal(file.notes[0].needsReview, true)
-  const trashed = notes.trash({ id: hidden.id, revision: hidden.revision })
-  notes.purge({ id: trashed.id, revision: trashed.revision })
+  notes.purge(hidden)
   const { token } = transfer.previewImport({ file })
   transfer.importNotes({ file, token, conflict: 'skip' })
   db.prepare('UPDATE video_resources SET is_missing = 0 WHERE id = ?').run(resourceId)
   assert.equal(notes.get(point.id)?.status, 'review')
 })
 
-it('can reimport an expired marker without restarting, giving it a new generation and invalidating the old editor', t => {
+it('can reimport a deleted marker without restarting, giving it a new generation and invalidating the old editor', t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) })
   const marker = notes.create({ videoId, resourceId, startMs: 700, endMs: 1800, tags: ['夜景'] })
   const file = portable(marker)
-  notes.trash(marker)
-  t.mock.timers.tick(31 * 86_400_000)
+  notes.purge(marker)
   const preview = transfer.previewImport({ file })
   assert.equal(preview.counts.added, 1)
   assert.equal(transfer.importNotes({ file, token: preview.token, conflict: 'skip' }).changed, 1)
   const restored = notes.get(marker.id)!
   assert.notEqual(restored.generation, marker.generation)
   assert.deepEqual(restored.tags, marker.tags)
+  assert.throws(() => notes.purge(marker), { code: 'VERSION_CONFLICT' })
   assert.throws(() => notes.bulk({ notes: [{ id: marker.id, generation: marker.generation, revision: marker.revision }],
-    action: 'trash' }), { code: 'VERSION_CONFLICT' })
+    action: 'purge' }), { code: 'VERSION_CONFLICT' })
 })
 
 it('preserves an imported out-of-bounds range for correction without labelling it playable', () => {
@@ -612,7 +574,7 @@ it('preserves an imported out-of-bounds range for correction without labelling i
   db.prepare('UPDATE video_resources SET duration_seconds = 60 WHERE id = ?').run(resourceId)
   const saved = notes.create({ videoId, resourceId, startMs: 55000, endMs: 59000 })
   const file = portable(saved)
-  notes.purge(notes.trash(saved))
+  notes.purge(saved)
   db.prepare('UPDATE video_resources SET duration_seconds = 56 WHERE id = ?').run(resourceId)
   const { token } = transfer.previewImport({ file })
   transfer.importNotes({ file, token, conflict: 'skip' })
@@ -645,15 +607,14 @@ it('retains each original version number when deleting an entire multi-version f
   assert.deepEqual([first, second].map(note => notes.get(note.id)?.versionLabel), ['版本 1', '版本 2'])
 })
 
-it('preserves the visible version and disc on removing just CD2, including for notes restored from trash', () => {
+it('preserves the visible version and disc on removing just CD2', () => {
   const db = getDb()
   const other = insertTestVideoWithFile(db, { code: 'ALT-B', filePath: path.join(root, 'other.mp4') })
   db.prepare("UPDATE video_resources SET video_id = ?, is_primary = 0, version_key = 'pair', part_number = 2 WHERE id = ?")
     .run(videoId, other.fileId)
   const marker = notes.create({ videoId, resourceId: other.fileId, startMs: 6500 })
-  notes.trash(marker)
   removeVideoResourceRecord(1, other.fileId)
-  const restored = notes.restore(notes.get(marker.id)!)
+  const restored = notes.get(marker.id)!
   assert.deepEqual([restored.versionLabel, restored.partNumber, restored.startMs, restored.status],
     ['版本 2', 2, 6500, 'detached'])
 })
@@ -669,6 +630,8 @@ it('keeps hidden and archived memberships out of library-scoped and global searc
   assert.equal(notes.list({ libraryIds: [1] }).total, 0)
   db.exec("UPDATE media_libraries SET status = 'archived' WHERE id = 2")
   assert.equal(notes.list({ global: true, search: '场景', libraryIds: [1, 2] }).total, 0)
+  assert.equal(notes.list({ global: true, includeHidden: true }).total, 2)
+  assert.equal(notes.list({ global: true, kind: 'range', includeHidden: true, libraryIds: [2] }).total, 0)
   assert.equal(notes.get(clip.id)?.startMs, 100)
 })
 
@@ -727,4 +690,14 @@ it('uses the same whitespace rules for the text filter and the editor without ch
   assert.deepEqual(notes.list({ hasText: false }).items.map(note => note.id), [marker.id])
   assert.deepEqual(notes.list({ hasText: true }).items.map(note => note.id), [comment.id])
   assert.equal(notes.get(marker.id)?.body, spacing)
+})
+
+it('edits a detached clip without inventing a new source or losing its original interval', () => {
+  const saved = notes.create({ videoId, resourceId, startMs: 15, endMs: 1000 })
+  getDb().prepare('DELETE FROM video_resources WHERE id = ?').run(resourceId)
+  const lost = notes.get(saved.id)!
+  const ref = { id: lost.id, revision: lost.revision }
+  const edited = notes.update({ ...ref, patch: { title: '线索', body: '寻找原片' } })
+  assert.deepEqual([edited.status, edited.startMs, edited.endMs, edited.body], ['detached', 15, 1000, '寻找原片'])
+  assert.throws(() => notes.update({ id: lost.id, revision: edited.revision, patch: { startMs: 2 } }), { code: 'INVALID_INPUT' })
 })

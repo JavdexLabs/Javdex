@@ -12,7 +12,9 @@ import { getDb } from '@library/db/database'
 export function queue(input: ClipQueueQuery): ClipQueueEntry[] {
   const db = getDb()
   return db.transaction(() => {
-    const { filter, order, args, invalidRule } = noteSelection(db, clipQueueQuerySchema.parse(input))
+    const query = clipQueueQuerySchema.parse(input)
+    const { filter, order, args, invalidRule } = noteSelection(db, query.playlistId ? query :
+      { ...query, kind: 'range', global: true })
     if (invalidRule) throw structuredError('INVALID_INPUT', '请先修复已失效的筛选条件')
     return db.prepare<unknown[], ClipQueueEntry>(`SELECT n.id, n.generation, n.revision, n.video_id AS videoId,
       r.library_id AS libraryId, n.resource_id AS resourceId, n.start_ms AS startMs, n.end_ms AS endMs,
@@ -32,8 +34,8 @@ export function playlists(query: ClipPlaylistQuery = {}): ClipPlaylist[] {
       const { filter, args, order, rule, invalidRule } = selection
       const stats = db.prepare<unknown[], Pick<ClipPlaylist, 'total' | 'durationMs' | 'unavailable'>>(`
         SELECT count(*) AS total,
-          coalesce(sum(n.end_ms - n.start_ms) FILTER (WHERE n.deleted_at IS NULL), 0) AS durationMs,
-          count(*) FILTER (WHERE n.deleted_at IS NOT NULL OR n.end_ms IS NULL OR n.needs_review
+          coalesce(sum(n.end_ms - n.start_ms), 0) AS durationMs,
+          count(*) FILTER (WHERE n.end_ms IS NULL OR n.needs_review
             OR r.id IS NULL OR r.is_missing) AS unavailable ${filter}`).get(...args)!
       const included = query.ids?.length ? db.prepare<unknown[], { id: string }>(
         `SELECT n.id ${filter} AND n.id IN (SELECT value FROM json_each(?))`
@@ -43,7 +45,7 @@ export function playlists(query: ClipPlaylistQuery = {}): ClipPlaylist[] {
           SELECT n.resource_id, n.start_ms, n.end_ms, m.note_id IS NULL AS incoming
           FROM video_notes n
           LEFT JOIN clip_playlist_notes m ON m.note_id = n.id AND m.playlist_id = ?
-          WHERE n.deleted_at IS NULL AND n.end_ms IS NOT NULL AND n.resource_id IS NOT NULL
+          WHERE n.end_ms IS NOT NULL AND n.resource_id IS NOT NULL
             AND n.id IN (SELECT note_id FROM clip_playlist_notes WHERE playlist_id = ? UNION SELECT value FROM json_each(?))
           UNION ALL SELECT ?, ?, ?, 1 WHERE ? IS NOT NULL
         )
@@ -51,7 +53,7 @@ export function playlists(query: ClipPlaylistQuery = {}): ClipPlaylist[] {
       `).get(entry.id, entry.id, JSON.stringify(query.ids ?? []), query.range?.resourceId ?? null,
         query.range?.startMs ?? null, query.range?.endMs ?? null, query.range?.resourceId ?? null) : undefined
       const coverFrame = entry.coverPath ? undefined : db.prepare<unknown[], NonNullable<ClipPlaylist['coverFrame']>>(
-        `SELECT n.id, n.revision, n.generation ${filter} AND n.deleted_at IS NULL AND n.end_ms IS NOT NULL
+        `SELECT n.id, n.revision, n.generation ${filter} AND n.end_ms IS NOT NULL
           AND NOT n.needs_review AND r.is_missing = 0 ORDER BY ${order} LIMIT 1`
       ).get(...args)
       return { ...entry, rule, invalidRule, ...stats, included, sameRange, coverFrame, pinned: !!entry.coverPath }
@@ -66,7 +68,7 @@ function playlistConflict() {
 function appendRanges(id: string, ids: string): number {
   const db = getDb()
   const invalid = db.prepare(`SELECT 1 FROM json_each(?) selected LEFT JOIN video_notes n ON n.id = selected.value
-    WHERE n.end_ms IS NULL OR n.deleted_at IS NOT NULL OR n.resource_id IS NULL LIMIT 1`).get(ids)
+    WHERE n.end_ms IS NULL OR n.resource_id IS NULL LIMIT 1`).get(ids)
   if (invalid) throw structuredError('INVALID_INPUT', '请选择有起点和终点且已关联播放资源的片段')
   const added = db.prepare(`INSERT INTO clip_playlist_notes(playlist_id, note_id, position)
     SELECT ?, value, key + (SELECT coalesce(max(position), -1) + 1 FROM clip_playlist_notes WHERE playlist_id = ?)

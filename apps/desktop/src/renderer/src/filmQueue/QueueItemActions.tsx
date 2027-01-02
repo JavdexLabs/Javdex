@@ -1,12 +1,10 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Check, Film, Settings2 } from 'lucide-react'
-import { useLocation, useNavigate } from 'react-router-dom'
 import { groupPlayback, playbackTitle } from '@shared/playbackVersions'
 import { canPlayBuiltinResource } from '@shared/desktop/playback'
 import type { FilmQueueRow } from '@shared/desktop/filmQueue'
 import { api } from '../api'
-import { navigateToVideoDetail } from '../listView/listNavigation'
 import { UI_ICON, UI_ICON_MD } from '../components/iconDefaults'
 import type { RowMenuItem } from '../components/RowActionMenu'
 import { formatVideoQuality } from '../components/videoResourcePresentation'
@@ -15,18 +13,15 @@ import EmptyState from '../components/EmptyState'
 import { useFilmCommand } from './useFilmCommand'
 import controls from './QueueControls.module.css'
 
-export function useQueueItemActions(catalogId: string, showDetail?: (row: FilmQueueRow) => void) {
+export function useQueueItemActions(catalogId: string, showDetail: (row: FilmQueueRow) => void) {
   const [version, setVersion] = useState<FilmQueueRow>()
   const command = useFilmCommand()
-  const navigate = useNavigate()
-  const location = useLocation()
   function menu(row: FilmQueueRow): RowMenuItem[] {
     const videoIds = [row.videoId]
     return [
       { label: '播放', run: () => void command({ action: 'pick', videoId: row.videoId }) },
       { label: '下一部播放', run: () => void command({ action: 'playNext', videoIds }) },
-      { label: '查看详情', run: () => showDetail ? showDetail(row)
-        : navigateToVideoDetail(navigate, location, row.videoId, { libraryId: row.libraryId ?? undefined }) },
+      { label: '查看详情', run: () => showDetail(row) },
       { label: '更换版本', run: () => setVersion(row) },
       { label: '移至队首', run: () => void command({ action: 'move', videoIds, beforeId: 'start' }) },
       { label: '移至队尾', run: () => void command({ action: 'move', videoIds, beforeId: null }) },

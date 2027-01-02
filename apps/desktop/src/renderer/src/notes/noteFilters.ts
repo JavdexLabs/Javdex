@@ -4,19 +4,19 @@ import { LIST_PARAM as P } from '../listView/listQueryParams'
 
 export const noteKinds = { film: '全片感想', point: '书签', range: '片段' }
 export const noteStatuses = { available: '正常', review: '位置待确认', missing: '缺失' }
-export const noteSorts = { created: '创建时间', updated: '修改时间', video: '按影片分组', duration: '片段时长' }
+export const noteSorts = { created: '创建时间', updated: '修改时间', video: '来源影片', duration: '片段时长' }
 export const filters = [P.noteKind, P.noteFavorite, P.tags, P.noteLibraries, P.status, P.noteText, P.noteVideo, P.noteFrom, P.noteUntil,
-  P.noteShots, P.noteMin, P.noteMax]
+  P.noteShots, P.noteMin, P.noteMax, P.noteHidden]
 export function hiddenNoteFilters(kind: string | null): string[] {
   switch (kind) {
     case 'film': return [P.tags, P.noteMin, P.noteMax, P.noteText, P.status]
     case 'point': return [P.tags, P.noteMin, P.noteMax, P.noteFavorite, P.noteShots]
     case 'range': return [P.noteShots]
-    default: return []
+    default: return [P.noteFavorite, P.tags, P.noteMin, P.noteMax, P.noteShots, P.noteText]
   }
 }
 
-const preferences = [...filters, P.sort, P.noteView]
+const preferences = [...filters, P.sort, P.dir, P.noteView, P.noteSize]
 
 export function preferenceParams(params: URLSearchParams) {
   const saved = new URLSearchParams()
@@ -70,18 +70,22 @@ export function noteFilters(params: URLSearchParams, set: (key: string, value: s
     hasScreenshots: shots === 'yes' ? true : shots === 'no' ? false : undefined,
     hasText: text === 'yes' ? true : text === 'no' ? false : undefined,
     kind, sort, status, tags, libraryIds,
+    direction: params.get(P.dir) === 'asc' ? 'asc' : 'desc',
+    includeHidden: params.get(P.noteHidden) === '1' || undefined,
     favorite: favorite === 'yes' ? true : favorite === 'no' ? false : undefined
   }
   const chip = (key: string, label: string) => ({ key, label, onRemove: () => set(key, null) })
   const chips = []
+  if (query.includeHidden) chips.push(chip(P.noteHidden, '包含隐藏影片和已归档媒体库'))
   if (query.videoId) chips.push(chip(P.noteVideo, '影片 #' + query.videoId))
   if (query.createdFrom) chips.push(chip(P.noteFrom, '从 ' + params.get(P.noteFrom)))
   if (query.createdBefore) chips.push(chip(P.noteUntil, '至 ' + params.get(P.noteUntil)))
-  if (query.hasText !== undefined) chips.push(chip(P.noteText, query.hasText ? '有文字' : '仅标记位置'))
+  if (query.hasText !== undefined) chips.push(chip(P.noteText, kind === 'point' || kind === 'range'
+    ? query.hasText ? '有备注' : '无备注'
+    : query.hasText ? '有文字' : '仅标记位置'))
   if (query.hasScreenshots !== undefined) chips.push(chip(P.noteShots, query.hasScreenshots ? '有截图' : '无截图'))
   if (query.minDurationMs !== undefined) chips.push(chip(P.noteMin, '至少 ' + query.minDurationMs / 1000 + ' 秒'))
   if (query.maxDurationMs !== undefined) chips.push(chip(P.noteMax, '至多 ' + query.maxDurationMs / 1000 + ' 秒'))
-  if (kind) chips.push(chip(P.noteKind, noteKinds[kind]))
   if (query.favorite !== undefined) chips.push(chip(P.noteFavorite, query.favorite ? '已收藏' : '未收藏'))
   if (status) chips.push(chip(P.status, noteStatuses[status]))
   for (const tag of tags ?? []) {
@@ -103,6 +107,8 @@ function localDate(iso: string, preceding: boolean) {
 export function ruleSearch(item: ClipPlaylist) {
   const rule = item.rule!
   const params = new URLSearchParams({ [P.editingRule]: item.id, [P.ruleRevision]: String(item.revision), [P.noteKind]: 'range' })
+  if (rule.includeHidden) params.set(P.noteHidden, '1')
+  if (rule.direction) params.set(P.dir, rule.direction)
   if (rule.search) params.set(P.q, rule.search)
   if (rule.sort) params.set(P.sort, rule.sort)
   if (rule.status) params.set(P.status, rule.status)

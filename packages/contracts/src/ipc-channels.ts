@@ -121,8 +121,6 @@ export const IPC = {
   NOTE_GET: 'notes:get',
   NOTE_TAGS: 'notes:tags',
   NOTE_UPDATE: 'notes:update',
-  NOTE_TRASH: 'notes:trash',
-  NOTE_RESTORE: 'notes:restore',
   NOTE_PURGE: 'notes:purge',
   NOTE_EXPORT: 'notes:export',
   NOTE_PREVIEW_IMPORT: 'notes:previewImport',

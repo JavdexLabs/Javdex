@@ -33,7 +33,7 @@ export class FilmQueue {
   constructor(private readonly random: () => number = Math.random) {}
 
   get entries(): readonly FilmQueueEntry[] { return this.order }
-  get current() { return this.order.find(item => item.videoId === this.currentId) }
+  get current() { return this.order[this.index] }
   get index() { return this.order.findIndex(item => item.videoId === this.currentId) }
   get repeat() { return this.loop }
   get ended() { return this.completed }
@@ -56,6 +56,7 @@ export class FilmQueue {
       this.arranged = this.order
       this.order = saved.round.map(id => entries.get(id)!)
     }
+    this.currentId ??= this.order[0]?.videoId ?? null
     this.completed = saved.ended
     this.nextTail = saved.nextTail && entries.has(saved.nextTail) ? saved.nextTail : null
   }
@@ -120,10 +121,11 @@ export class FilmQueue {
 
   releaseRetained() {
     if (this.retained === null) return false
+    const index = this.index
     const keep = (item: FilmQueueEntry) => item.videoId !== this.retained
     this.order = this.order.filter(keep)
     if (this.arranged) this.arranged = this.arranged.filter(keep)
-    if (this.currentId === this.retained) this.currentId = null
+    if (this.currentId === this.retained) this.currentId = (this.order[index] ?? this.order.at(-1))?.videoId ?? null
     this.retained = null
     this.nextRound = null
     return true
@@ -144,7 +146,7 @@ export class FilmQueue {
     this.nextRound = null
     if (this.nextTail && ids.has(this.nextTail)) this.nextTail = null
     if (removedCurrent) {
-      this.currentId = following?.videoId ?? null
+      this.currentId = following?.videoId ?? retained.at(-1)?.videoId ?? null
       this.completed = false
       this.nextTail = null
     }
@@ -179,7 +181,15 @@ export class FilmQueue {
     return index > 0 ? this.order[index - 1] : this.loop === 'all' ? this.order.at(-1) : undefined
   }
 
+  previewNext() {
+    return this.upcoming('manual', 0, true)
+  }
+
   next(reason: 'manual' | 'ended' = 'manual', skip = 0) {
+    return this.upcoming(reason, skip, false)
+  }
+
+  private upcoming(reason: 'manual' | 'ended', skip: number, preview: boolean) {
     if (reason === 'ended' && this.loop === 'one') return skip === 0 ? this.current : undefined
     if (skip >= this.order.length) return
     const index = this.index + 1 + skip
@@ -189,15 +199,17 @@ export class FilmQueue {
     if (!this.nextRound) {
       const entries = this.shuffled(this.arranged)
       if (entries[0].videoId === this.currentId) entries.push(entries.shift()!)
-      this.nextRound = { entries, index: 0 }
+      // Only a requested handoff can commit the prepared round.
+      this.nextRound = { entries, index: -1 }
     }
-    this.nextRound.index = index - this.order.length
-    return this.nextRound.entries[this.nextRound.index]
+    const at = index - this.order.length
+    if (!preview) this.nextRound.index = at
+    return this.nextRound.entries[at]
   }
 
-  select(videoId: number) {
+  select(videoId: number, automatic = false) {
     if (!this.order.some(item => item.videoId === videoId)) return
-    if (this.nextTail === videoId || this.order[this.index + 1]?.videoId !== videoId) this.nextTail = null
+    if (!automatic || this.nextTail === videoId || this.order[this.index + 1]?.videoId !== videoId) this.nextTail = null
     if (this.nextRound?.entries[this.nextRound.index]?.videoId === videoId) this.order = this.nextRound.entries
     this.nextRound = null
     this.currentId = videoId
@@ -233,8 +245,14 @@ export class FilmQueue {
         this.retained = playingId
         const previous = this.arranged ?? this.order
         next.splice(previous.findIndex(item => item.videoId === playingId), 0, current)
-      } else this.currentId = null
+      } else {
+        const ids = new Set(next.map(item => item.videoId))
+        const survives = (item: FilmQueueEntry) => ids.has(item.videoId)
+        this.currentId = (this.order.slice(this.index + 1).find(survives)
+          ?? this.order.slice(0, this.index).reverse().find(survives))?.videoId ?? null
+      }
     }
+    this.currentId ??= next[0]?.videoId ?? null
     const base = this.arranged ?? this.order
     if (base.length === next.length && base.every((item, i) => sameFilm(item, next[i]))) return
     if (this.arranged) {
@@ -283,7 +301,7 @@ export class FilmQueue {
       if (this.arranged) this.arranged = insert(this.arranged)
     }
     this.nextTail = requested.at(-1)!.videoId
-    if (this.completed) {
+    if (this.completed || this.currentId == null) {
       this.currentId = requested[0].videoId
       this.completed = false
     }

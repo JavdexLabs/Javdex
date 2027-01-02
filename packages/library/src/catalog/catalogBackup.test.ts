@@ -118,7 +118,6 @@ async function historicalBackup(source: ReturnType<typeof fixture>, version: num
       DROP TRIGGER video_note_source_changed;
       DROP TABLE video_note_sources;
       DROP TABLE video_note_detached_sources;
-      DROP TABLE video_note_review_offsets;
       DROP TABLE video_note_screenshots;
       DROP TABLE video_note_storage_history;
       DROP TABLE clip_playlist_notes;
@@ -764,7 +763,7 @@ function openNotes(host: ReturnType<typeof fixture>) {
   return notes
 }
 
-test('a protected personal file missing before backup can restore with its notes and trash intact', async () => {
+test('a protected personal file missing before backup can restore with its notes intact', async () => {
   const source = fixture()
   const target = fixture()
   const root = fs.realpathSync(source.dir)
@@ -774,7 +773,8 @@ test('a protected personal file missing before backup can restore with its notes
   source.db.prepare('UPDATE video_resources SET is_missing = 1 WHERE id = ?').run(film.fileId)
   const service = openNotes(source)
   const saved = service.create({ videoId: film.videoId, resourceId: film.fileId, startMs: 0, endMs: 400, tags: ['旅行'] })
-  const deleted = service.trash(service.create({ videoId: film.videoId, body: '已删除' }))
+  const deleted = service.create({ videoId: film.videoId, body: '已删除' })
+  service.purge(deleted)
   closeDatabase()
   const { file } = await exported(source)
   const id = await received(target, file)
@@ -786,7 +786,7 @@ test('a protected personal file missing before backup can restore with its notes
   const restored = openNotes(target)
   assert.equal(restored.get(saved.id)?.status, 'missing')
   assert.deepEqual(restored.get(saved.id)?.tags, ['旅行'])
-  assert.equal(restored.list({ section: 'trash' }).items[0].id, deleted.id)
+  assert.equal(restored.get(deleted.id), null)
 })
 
 test('restore previews only clips affected by an omitted studio root and preserves film and other disc notes', async () => {
@@ -821,7 +821,7 @@ test('restore previews only clips affected by an omitted studio root and preserv
   assert.equal(restored.get(clip.id)?.partNumber, 2)
 })
 
-test('film notes, favorite disc ranges and trash round trip through server and desktop backups', async () => {
+test('film notes, favorite disc ranges round trip through server and desktop backups', async () => {
   const source = fixture()
   const server = fixture('remote')
   const desktop = fixture()
@@ -833,7 +833,8 @@ test('film notes, favorite disc ranges and trash round trip through server and d
   const film = service.create({ videoId, body: '**影片**' })
   const range = service.create({ videoId, resourceId: fileId, startMs: 1030, endMs: 4760, coverMs: 2200, tags: ['取景'] })
   const favorite = service.update({ id: range.id, revision: range.revision, patch: { favorite: true } })
-  const removed = service.trash(service.create({ videoId, title: '备忘' }))
+  const removed = service.create({ videoId, title: '备忘' })
+  service.purge(removed)
   closeDatabase()
 
   for (const [from, to] of [[source, server], [server, desktop]]) {
@@ -846,7 +847,7 @@ test('film notes, favorite disc ranges and trash round trip through server and d
     const restored = openNotes(to)
     assert.deepEqual(restored.get(film.id), film)
     assert.deepEqual(restored.list({ favorite: true }).items, [favorite])
-    assert.deepEqual(restored.list({ section: 'trash' }).items, [removed])
+    assert.equal(restored.get(removed.id), null)
     closeDatabase()
   }
 })
@@ -902,10 +903,10 @@ async function savedScreenshot(encrypted: boolean) {
   return { source, service, ref, body }
 }
 
-test('an encrypted screenshot survives startup recovery and a round trip in note trash to another host', async () => {
+test('an encrypted screenshot survives startup recovery and a round trip to another host', async () => {
   const { source, service, ref, body } = await savedScreenshot(true)
   const target = fixture('remote')
-  const saved = service.trash(ref)
+  const saved = service.get(ref.id)!
   const rel = saved.screenshots![0].imagePath!
   recoverCatalogImages()
   assert.ok(isEncryptedBlob(fs.readFileSync(mediaAssetStore.resolve(rel))))
@@ -919,7 +920,7 @@ test('an encrypted screenshot survives startup recovery and a round trip in note
   await wait(target, id, 'completed')
   const restored = openNotes(target)
   assert.equal(restored.storage().trend.at(-1)?.bytes, body.length)
-  const [shot] = restored.restore(saved).screenshots!
+  const [shot] = restored.get(saved.id)!.screenshots!
   assert.deepEqual([shot.caption, shot.origin.timeMs], ['窗外', 139000])
   assert.deepEqual(fs.readFileSync(path.join(target.host.imagesDir!, shot.imagePath!)), body)
 })

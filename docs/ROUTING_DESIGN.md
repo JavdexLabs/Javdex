@@ -17,7 +17,7 @@
 - `/`: 首页，展示跨媒体库即时搜索、随机推荐与近期添加；存在 `q` 时原地切换为搜索结果列表。
 - `/home/video/:videoId`: 从首页打开影片详情。
 - `/home/video/:videoId/actress/:actressId`: 从首页影片详情继续打开演员详情。
-- `/notes` 打开笔记中心，`/notes/video/:videoId` 打开对应的影片详情，继续进入演员详情时追加 `/actress/:actressId`。
+- `/notes` 打开片段页，`/notes/video/:videoId` 打开对应的影片详情，继续进入演员详情时追加 `/actress/:actressId`。
 - `/search`: 跨媒体库搜索结果列表。
 - `/search/video/:videoId`: 从全局搜索打开影片详情。
 - `/search/video/:videoId/actress/:actressId`: 从全局搜索影片详情继续打开演员详情。
@@ -34,7 +34,7 @@
 - `/playlists`: 清单列表。
 - `/playlists/:playlistId`: 清单详情。
 - `/playlists/:playlistId/:id`: 从清单详情打开影片详情。
-- `/playlists/-1` 打开本机「正在播放」，复用清单详情和嵌套影片返回栈。队列由桌面专用接口读取，`-1` 不得传给资料库清单接口。播放来源按资料库和影片身份暂存在渲染进程，导航状态只携带不透明索引。失效时仅播放当前影片，网址和返回栈不携带队列成员或授权信息。
+- [常驻底栏改版](PLAYBACK_BAR_DESIGN.md#导航和交付范围)移除了本机队列专用路由。旧地址 `/playlists/-1` 返回清单页。「正在播放」统一由右侧面板展示，不增加历史项。查看影片详情时收起面板，在当前业务页面的返回栈中导航。返回恢复原页和滚动位置，不重开面板。队列由桌面专用接口读取，`-1` 不得传给资料库清单接口。播放来源按资料库和影片身份暂存在渲染进程，导航状态只携带不透明索引。失效时仅播放当前影片，网址和返回栈不携带队列成员或授权信息。
 - `/playlists/0`：桌面本机“最近播放”虚拟清单，复用详情与嵌套影片返回栈；`0` 不是资料库清单 ID，只调用独立的桌面历史接口，不传给资料库清单读写或选择器。
 - `/pending`: 待确认收件箱，收拢扫描资源归属、影片刮削候选与演员名称冲突三类决定。扫描组合队列使用 `scanOffset`，刮削队列使用 `scrapeOffset`，演员队列使用 `actressOffset` 保存分页位置；扫描 `item=scan:<id>` / `item=scan:identity-<id>` 在所选 `lib` 的活动库范围内定位。`item=scrape:<id>` 或 `videoId` 深链接由服务端定位所在页，删除后的越界页回退到最后一页。演员 `item=actress:<normalizedName>` 使用完整名称定位所在页；`queue` 标记翻页目标领域，避免全部视图跳到其他队列。列表只读概要，URL 选中项及分页偏移规范化后才加载单项候选详情。
 - `/actresses/conflicts`: 旧的演员冲突入口，重定向到 `/pending?type=actress`。
@@ -67,17 +67,18 @@
 
 演员页通过 `listView/actressFilters.ts` 读写演员资料筛选。范围使用 `min-max`，允许单侧为空，保留零值。多选使用逗号分隔的字段值。规范化后的条件参与查询和滚动位置标识。切换到男性时移除罩杯、三围及对应的缺失项。
 
-首页、笔记中心和全局搜索的影片详情路径不含媒体库 ID，因此用 detail-only `lib` query 保存本次打开时选中的资源作用域。`lib` 不改变列表结果，返回列表前必须移除；`/libraries/:libraryId/...` 由 pathname 持有作用域，不应保留冗余 `lib`。全局搜索的 `libraries` query 则是可共享的结果集筛选。
+首页、片段页和全局搜索的影片详情路径不含媒体库 ID，因此用 detail-only `lib` query 保存本次打开时选中的资源作用域。`lib` 不改变列表结果，返回列表前必须移除；`/libraries/:libraryId/...` 由 pathname 持有作用域，不应保留冗余 `lib`。全局搜索的 `libraries` query 则是可共享的结果集筛选。
 
 待确认收件箱把队列筛选和当前选中项也放在 URL：`type` 是领域筛选（`all`/`scan`/`scrape`/`actress`），`item` 是 `domain:id` 形式的选中项。两者由 `pendingRoutes.ts` 统一构造与解析，页面不拼接 key。
 
 ### 视频笔记
 
-- 媒体库影片列表使用 `notes=yes|no` 筛选有无笔记。关闭卡片上的数量显示时，列表筛选仍生效。
-- 笔记中心用 `section` 切换全部、需要处理、失去关联和回收站。搜索词写入 `q`，筛选用 `kind`、`film`、`libraries`、`tags`、`from`、`until`、`favorite`、`text`、`shots`、`minSec`、`maxSec` 和 `status`。日期按本地日界线换算，失去关联时跳过影片、媒体库和资源状态条件。名称含逗号的标签通过 [noteFilters.ts](../apps/desktop/src/renderer/src/notes/noteFilters.ts) 编解码。
-- `sort` 控制排序或影片分组，`view=grid` 切换网格。无查询参数首次进入时读取当前资料库在本机的筛选、排序和视图偏好。编辑内容和多选状态不写入 URL。
+- 媒体库影片列表使用 `notes=yes|no` 筛选有无笔记，海报不展示数量。
+- `/notes` 固定为片段。搜索词写入 `q`，筛选用 `film`、`libraries`、`tags`、`from`、`until`、`favorite`、`text`、`minSec`、`maxSec` 和 `status`。默认排除隐藏影片和已归档媒体库，`includeHidden=1` 可包含它们。日期按本地日界线换算，名称含逗号的标签通过 [noteFilters.ts](../apps/desktop/src/renderer/src/notes/noteFilters.ts) 编解码。
+- `section=attention` 进入需要处理，`section=detached` 查看失去关联的笔记，`status=missing|review` 筛选来源缺失或位置待确认。管理页独立查询，返回恢复浏览上下文。
+- `sort`、`dir` 控制排序，`view=grid|list` 切换封面网格和紧凑列表，`size` 控制网格大小。片段页连续滚动，按当前窗口加载数据。按资料库保存本机偏好，滚动位置、编辑内容和多选状态不写入 URL。参见[状态记忆](CLIPS_PAGE_DESIGN.md#状态记忆和空状态)。
 - `/playlists/clips` 与 `/playlists/clips/:clipId` 共用片段清单布局。`clipSearch`、`clipView` 保留清单首页状态，详情复用笔记筛选和 `noteOffset`。部分结果不能覆盖完整顺序。队列与编辑草稿不写入路由。
-- 全局搜索通过 `category=notes` 逐条显示笔记结果。两个入口都用 `noteOffset` 保存页首偏移，搜索或筛选变化回到首页，打开影片再返回保留原页和滚动位置。
+- 全局搜索 `/search?category=notes` 支持空关键词，默认显示全部类型。`kind=point|range|film` 分别限定书签、片段和全片感想。切换时保留适用条件，移除不适用条件，重置分页。全局搜索和片段清单详情仍用 `noteOffset` 保存页首偏移。
 
 ### Query Scope
 

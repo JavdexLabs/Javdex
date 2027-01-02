@@ -82,10 +82,16 @@ export interface NativePlaybackState {
   'chapter-list'?: string
 
 }
+/** Hidden, paused and without a viewport. Activation transfers ownership to the engine. */
+export interface PreparedClip {
+  activate(): NativePlaybackState | undefined
+  dispose(): void
+}
 export interface NativePlayback {
   /** False only for a self-driven host; normal state/fault observation remains. */
   renderPolling?: boolean
   create(): void
+  preloadClip?(locator: string, startMs: number): PreparedClip | undefined
   load(locator: string, options?: { paused: boolean; startMs?: number }): void
   captureCover?(note?: (seconds: number) => void): Promise<Buffer>
   command(command: PlaybackControl): void

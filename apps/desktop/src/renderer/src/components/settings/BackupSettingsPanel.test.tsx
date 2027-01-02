@@ -207,7 +207,7 @@ test('missing image paths are shown before explicit confirmation and remain visi
   try {
     const { default: Panel } = await import('./BackupSettingsPanel')
     await act(async () => { renderer = TestRenderer.create(<Panel />) })
-    assert.match(text(renderer!.root), /视频笔记和笔记回收站/)
+    assert.match(text(renderer!.root), /视频笔记和片段清单/)
     assert.match(text(renderer!.root), /不包含本机草稿和缩略图缓存/)
     assert.match(text(renderer!.root), /缺少 2 张图片/)
     assert.match(text(renderer!.root), /covers\/缺失图片.png/)

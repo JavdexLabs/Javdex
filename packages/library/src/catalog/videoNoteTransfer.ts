@@ -6,7 +6,7 @@ import type { VideoNote } from '@shared/videoNotes'
 import { ensureTag } from '@library/db/tagRepo'
 import { structuredError } from '@shared/protocol/errors'
 import { noteFileHeader, noteImportIds, videoNoteFileSchema, type VideoNoteRecord, type ImportNotes, exportNotesSchema, type ExportNotes, type VideoNoteFile } from '@shared/videoNoteTransfer'
-import { getDb, noteTrashCutoff } from '@library/db/database'
+import { getDb } from '@library/db/database'
 import { ensureCatalogIdentity } from './catalogIdentity'
 import { digestRequest } from './catalogSecrets'
 import { videoNoteService } from './videoNoteService'
@@ -95,7 +95,7 @@ function importPlaylists({ lists }: ReturnType<typeof classifyPlaylists>, confli
   const db = getDb()
   const insert = db.prepare('INSERT INTO clip_playlists(id, name, description, updated_at) VALUES (?, ?, ?, ?)')
   const member = db.prepare(`INSERT INTO clip_playlist_notes(playlist_id, note_id, position)
-    SELECT ?, n.id, j.key FROM json_each(?) j JOIN video_notes n ON n.id = j.value WHERE n.start_ms IS NOT NULL`)
+    SELECT ?, n.id, j.key FROM json_each(?) j JOIN video_notes n ON n.id = j.value WHERE n.end_ms IS NOT NULL`)
   let count = 0
   for (const { row, kind } of lists) {
     if (kind === 'conflict' && conflict === 'skip') continue
@@ -158,7 +158,6 @@ function importNotes(input: ImportNotes, operationId?: string) {
     }
     const uploads = new Map(input.uploads?.map(item => [item.noteId + '/' + item.id, item.uploadId]))
     if (token !== input.token) throw structuredError('VERSION_CONFLICT', '笔记或资料库已发生变化，请重新预览')
-    db.prepare('DELETE FROM video_notes WHERE deleted_at <= ?').run(noteTrashCutoff())
     const insert = db.prepare(`INSERT INTO video_notes
       (id, video_id, resource_id, title, body, start_ms, end_ms, cover_ms, favorite, needs_review, created_at, updated_at,
        original_title, original_code, original_version, original_part)

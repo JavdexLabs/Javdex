@@ -102,7 +102,7 @@ function cardSourceSelect(videoAlias: string): string {
   return `${personalVideoSql(videoAlias)} AS is_personal,
     ${cardPlaybackSelect(videoAlias)},
     (SELECT COUNT(*) FROM video_notes n LEFT JOIN video_resources r ON n.resource_id = r.id
-      WHERE n.video_id = ${videoAlias}.id AND n.deleted_at IS NULL
+      WHERE n.video_id = ${videoAlias}.id
         AND (n.start_ms IS NULL OR r.library_id = ${preferredLibrary(videoAlias)})) AS note_count,
     (SELECT group_concat(resource_kind, ',')
      FROM (

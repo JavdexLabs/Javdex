@@ -745,7 +745,7 @@ export const MANAGE_OPERATION_INPUTS = {
     .extend(planCommitSchema.shape)
     .strict(),
   'videos.previewDeleteGlobal': z.object({ videoId: idSchema }).strict(),
-  'videos.deleteGlobal': z.object({ videoId: idSchema, noteAction: z.enum(['keep', 'trash']).optional() }).extend(planCommitSchema.shape).strict(),
+  'videos.deleteGlobal': z.object({ videoId: idSchema, noteAction: z.enum(['keep', 'purge']).optional() }).extend(planCommitSchema.shape).strict(),
   'videos.merge': z
     .object({
       retainedVideoId: idSchema,
@@ -1142,8 +1142,6 @@ export const MANAGE_OPERATION_INPUTS = {
   'notes.previewRemoval': noteRemovalTargetSchema,
   'notes.get': z.strictObject({ id: z.uuid() }),
   'notes.list': videoNoteQuerySchema,
-  'notes.trash': z.strictObject({ id: z.uuid() }),
-  'notes.restore': z.strictObject({ id: z.uuid() }),
   'notes.purge': z.strictObject({ id: z.uuid() }),
   'notes.update': videoNoteUpdateSchema.omit({ revision: true }),
   'notes.create': videoNoteInputSchema,

@@ -34,6 +34,8 @@ export const LIST_PARAM = {
   noteFavorite: 'favorite',
   noteLibraries: 'libraries',
   noteView: 'view',
+  noteSize: 'size',
+  noteHidden: 'includeHidden',
   noteVideo: 'film',
   noteFrom: 'from',
   noteUntil: 'until',

@@ -1904,10 +1904,9 @@ CREATE TABLE IF NOT EXISTS video_notes (
     favorite INTEGER NOT NULL DEFAULT 0 CHECK(favorite IN (0,1)),
     revision INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    deleted_at TEXT
+    updated_at TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_video_notes_deleted ON video_notes(deleted_at, created_at DESC, generation DESC);
+CREATE INDEX IF NOT EXISTS idx_video_notes_created ON video_notes(created_at DESC, generation DESC);
 CREATE INDEX IF NOT EXISTS idx_video_notes_video ON video_notes(video_id);
 CREATE INDEX IF NOT EXISTS idx_video_notes_resource ON video_notes(resource_id, start_ms);
 
@@ -1949,15 +1948,6 @@ END;
 CREATE TRIGGER IF NOT EXISTS video_note_forget_source AFTER UPDATE OF video_id ON video_notes
 WHEN NEW.video_id IS NOT NULL AND OLD.video_id IS NULL BEGIN
   DELETE FROM video_note_detached_sources WHERE note_id = NEW.id;
-END;
-
-CREATE TABLE IF NOT EXISTS video_note_review_offsets (
-  note_id TEXT PRIMARY KEY REFERENCES video_notes(id) ON DELETE CASCADE,
-  offset_ms INTEGER NOT NULL
-);
-CREATE TRIGGER IF NOT EXISTS video_note_clear_offset AFTER UPDATE OF needs_review ON video_notes
-WHEN NEW.needs_review = 0 BEGIN
-  DELETE FROM video_note_review_offsets WHERE note_id = NEW.id;
 END;
 
 CREATE TABLE IF NOT EXISTS video_note_screenshots (

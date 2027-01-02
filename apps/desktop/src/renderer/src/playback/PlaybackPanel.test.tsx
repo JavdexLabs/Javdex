@@ -41,7 +41,7 @@ let sendControl = async (_id: string, _command: PlaybackControl): Promise<void> 
 let currentLocation = ''
 function LocationProbe(): null {
   const location = useLocation()
-  currentLocation = location.pathname + location.hash
+  currentLocation = location.pathname + location.search + location.hash
   return null
 }
 const queried: unknown[][] = []
@@ -169,8 +169,8 @@ for (const presentation of ['expanded', 'fullscreen'] as const) test(`header Bac
   await act(async () => changed({ ...snapshot(), presentation: 'docked' }))
   assert.equal(currentLocation, '/libraries/1/video/2')
   assert.equal(renderer!.root.findAllByType('header').length, 0)
-  await act(async () => button('停止播放').props.onClick())
-  assert.deepEqual(controls.at(-1), { id: 'first', command: { kind: 'stop' } })
+  assert.equal(button('播放 更多操作').props['aria-haspopup'], 'menu')
+  assert.equal(renderer!.root.findAllByProps({ 'aria-label': '停止播放' }).length, 0)
 })
 
 test('header Back closes a failed session that cannot dock', async () => {
@@ -1327,6 +1327,29 @@ test('shared-texture video stays in the playback control and binds only to the c
   assert.deepEqual(releasedSurfaces, ['first-surface', 'second-surface', 'third-surface'])
 })
 
+test('a clip handoff holds one frame across the hidden GPU probe and clears it on real video', async () => {
+  let shown!: () => void
+  let copies = 0
+  const video = { videoWidth: 3840, videoHeight: 2160, readyState: 4, style: { opacity: '' },
+    requestVideoFrameCallback(callback: () => void) { shown = callback; return 1 }, cancelVideoFrameCallback() {} }
+  const canvas = { hidden: true, width: 0, height: 0, getContext: () => ({ drawImage() { copies++ } }) }
+  await mount({ createNodeMock: node => node.type === 'video' ? video : node.type === 'canvas' ? canvas : null })
+  const clip = { mode: 'queue' as const, queueId: 'queue', startMs: 1000, endMs: 3000, index: 0, total: 2, canReturn: false, ended: false }
+  await act(async () => changed({ ...snapshot(), clip, sharedTextureSurface: 'first' }))
+  await act(async () => changed({ ...snapshot('second'), clip: { ...clip, index: 1 }, sharedTextureSurface: 'second' }))
+  assert.equal(copies, 1)
+  assert.equal(canvas.width, 1920)
+  video.style.opacity = '0'
+  shown()
+  assert.equal(canvas.hidden, false)
+  video.style.opacity = ''
+  shown()
+  assert.equal(canvas.hidden, true)
+  assert.equal(canvas.width, 0)
+  await act(async () => changed({ ...snapshot('another'), clip: { ...clip, queueId: 'other' }, sharedTextureSurface: 'third' }))
+  assert.equal(copies, 1, 'the last image cannot cross queue boundaries')
+})
+
 test('CPU recovery replaces the GPU video within the same playback session', async () => {
   await mount()
   await act(async () => changed({ ...snapshot(), sharedTextureSurface: 'gpu-surface' }))
@@ -1665,7 +1688,7 @@ test('playback notes mark the actual current disc and position without interrupt
   const writes: unknown[] = []
   setupNotes({
     async create(catalog, input) { writes.push([catalog, input]); return markerRef },
-    async trash(catalog, ref) { writes.push([catalog, ref]); return { ...ref, revision: 2 } }
+    async purge(catalog, ref) { writes.push([catalog, ref]); return true }
   })
   await mount()
   await act(async () => changed({ ...snapshot(), position: 756.123, duration: 1800 }))
@@ -1685,7 +1708,7 @@ test('playback notes mark the actual current disc and position without interrupt
 const savedMarker = (overrides: Partial<VideoNote> = {}): VideoNote => ({
   ...markerRef, ...target, title: '', body: '', tags: [], startMs: 756000, endMs: null, partNumber: 2,
   versionKey: 'edition', versionLabel: '原版', videoTitle: '夜车', code: 'TEST-001', status: 'available',
-  favorite: false, deletedAt: null, createdAt: '2026-12-30T12:00:00Z', updatedAt: '2026-12-30T12:00:00Z', ...overrides
+  favorite: false, createdAt: '2026-12-30T12:00:00Z', updatedAt: '2026-12-30T12:00:00Z', ...overrides
 })
 
 test('playback notes pause for a delayed comment at the saved time and resume on save', async () => {
@@ -1751,7 +1774,7 @@ test('playback notes I and O create an interval on the same disc, preserving the
   assert.deepEqual(controls.map(entry => entry.command), [{ kind: 'pause', paused: false }])
 })
 
-test('playback notes keep an unfinished start once on its original disc at switch or stop, including a start at zero', async () => {
+test('playback notes discard an unfinished start at switch or stop, including a start at zero', async () => {
   const writes: unknown[] = []
   setupNotes({ async create(catalog, input) { writes.push([catalog, input]); return markerRef } })
   await mount()
@@ -1760,11 +1783,11 @@ test('playback notes keep an unfinished start once on its original disc at switc
   await act(async () => changed({ ...snapshot(), position: 12, presentation: 'docked' }))
   assert.deepEqual(writes, [])
   await act(async () => changed({ ...snapshot('second'), target: { ...target, resourceId: 4 }, position: 2 }))
-  assert.deepEqual(writes, [['catalog', { videoId: 2, resourceId: 3, startMs: 0 }]])
+  assert.deepEqual(writes, [])
   await noteKey('i')
   await act(async () => changed(null))
-  assert.deepEqual(writes[1], ['catalog', { videoId: 2, resourceId: 4, startMs: 2000 }])
-  assert.equal(writes.length, 2)
+  assert.deepEqual(writes, [])
+  assert.equal(writes.length, 0)
 })
 
 test('playback notes Escape cancels an unfinished selection without closing fullscreen or leaving a marker', async () => {
@@ -1942,17 +1965,17 @@ test('playback notes ask which overlapping interval to edit before pausing and s
   assert.deepEqual(updated, [items[1].id])
 })
 
-test('playback notes require explicit confirmation before moving a marker to shared trash', async () => {
+test('playback notes require explicit confirmation before permanently deleting a marker', async () => {
   const removed: unknown[] = []
   setupNotes({ async list() { return { items: [savedMarker({ startMs: 200 })], total: 1 } },
     async playlists() { return [] },
-    async trash(catalog, ref) { removed.push([catalog, ref]); return { ...ref, revision: 2 } } })
+    async purge(catalog, ref) { removed.push([catalog, ref]); return true } })
   await mount()
   await markerMenu()
   await noteClick('删除笔记')
   assert.equal(removed.length, 0)
   await waitForPlayer(() => renderedText(renderer!.root).includes('不影响片段清单'))
-  await noteClick('移入回收站')
+  await noteClick('永久删除')
   assert.deepEqual(removed, [['catalog', markerRef]])
 })
 
@@ -2029,7 +2052,7 @@ test('playback notes at the end of a temporary queue show the range, failed item
   assert.match(body, /片段连播.*3.*3.*00:15.*00:45/)
   assert.match(body, /第 2 段.*位置待确认/)
   assert.ok(button('下一段').props.disabled)
-  for (const label of ['上一段', '重新播放此段', '继续播放影片', '返回原位置', '退出片段模式']) await noteClick(label)
+  for (const label of ['上一段', '重新播放', '继续播放影片', '返回原位置', '退出片段模式']) await noteClick(label)
   assert.deepEqual(controls.map(call => call.command), [
     { kind: 'clip', action: 'previous' }, { kind: 'restart' }, { kind: 'clip', action: 'continue' },
     { kind: 'clip', action: 'return' }, { kind: 'clip', action: 'exit' }
@@ -2151,7 +2174,7 @@ function withFilmQueue(initial: Partial<FilmQueueState> = {}) {
   const calls: FilmQueueCommand[] = []
   let publish = (_state: FilmQueueState) => {}
   const rows = [1, 2, 3].map((id, index) => ({ id, videoId: id, libraryId: 1, position: index + 1,
-    code: 'AB-' + id, title: '影片' + id, durationSeconds: 81, versionName: '原版', unavailable: null })) as FilmQueueRow[]
+    resourceId: id === 2 ? target.resourceId : undefined, code: 'AB-' + id, title: '影片' + id, durationSeconds: 81, versionName: '原版', unavailable: null })) as FilmQueueRow[]
   const pages: unknown[] = []
   fake.filmQueue = {
     state: async () => state,
@@ -2159,7 +2182,7 @@ function withFilmQueue(initial: Partial<FilmQueueState> = {}) {
     command: async command => { calls.push(command); return { ok: true } },
     page: async query => {
       pages.push(query)
-      const items = rows.filter(row => (!query.videoId || row.id === query.videoId) && (!query.search || row.code?.includes(query.search)))
+      const items = rows.filter(row => (!query.next || row.id === 3) && (!query.videoId || row.id === query.videoId) && (!query.search || row.code?.includes(query.search)))
       return { items, total: items.length, offset: 0 }
     }
   } as ElectronApi['filmQueue']
@@ -2267,8 +2290,8 @@ test('the next-film preview reads the target only once per version, updates seco
   await act(async () => change({ ended: true }))
   assert.match(renderedText(renderer!.root), /播放完毕/)
   await act(async () => button('重新播放').props.onClick())
-  await act(async () => button('随机播放').props.onClick())
-  assert.deepEqual(calls.slice(-2).map(c => c.action), ['restart', 'random'])
+  assert.equal(renderer!.root.findAllByProps({ 'aria-label': '随机播放' }).length, 0)
+  assert.equal(calls.at(-1)?.action, 'restart')
   button('清空队列')
 })
 
@@ -2280,7 +2303,8 @@ test('building a selection can be cancelled before any decoder exists, with no s
   await act(async () => button('取消建立').props.onClick())
   assert.deepEqual(calls, [{ catalogId: 'catalog', action: 'cancelBuild' }])
   await act(async () => change({ build: undefined }))
-  assert.equal(renderedText(renderer!.root), '')
+  assert.doesNotMatch(renderedText(renderer!.root), /正在建立播放队列/)
+  button('正在播放')
 })
 
 test('skipped films show causes and a five-skip pause, while a disconnected catalog has a distinct notice', async () => {
@@ -2323,4 +2347,168 @@ test('a film playback error leaves the queue reachable without automatically cha
     window.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'N', shiftKey: true }))
   })
   assert.equal(calls.at(-1)?.action, 'next')
+})
+
+test('without a session the selected film stays visible until the last removal, with separate docked and expanded starts', async () => {
+  const { calls, change } = withFilmQueue()
+  await mount()
+  await act(async () => changed(null))
+  assert.match(renderedText(renderer!.root), /AB-2/)
+  assert.ok(renderer!.root.findByProps({ 'aria-label': '播放进度' }).props.disabled)
+  assert.match(button('正在播放').props.title, /2.*3/)
+  await act(async () => button('播放').props.onClick())
+  await act(async () => button('展开播放').props.onClick())
+  assert.deepEqual(calls, ['docked', 'expanded'].map(presentation =>
+    ({ catalogId: 'catalog', action: 'pick', videoId: 2, presentation })))
+  await act(async () => change({ total: 0, current: null, index: -1 }))
+  assert.equal(renderer!.root.findAllByProps({ 'aria-label': '内置播放器' }).length, 0)
+})
+
+test('P opens the waiting queue from the page and closes it without touching playback', async () => {
+  withFilmQueue()
+  await mount()
+  await act(async () => changed(null))
+  for (const open of [true, false]) {
+    await noteKey('p')
+    assert.equal(button('正在播放').props['aria-expanded'], open)
+  }
+  assert.deepEqual(controls, [])
+})
+
+test('a video click dismisses the queue before toggling playback, ordinary outside clicks keep their default action', async () => {
+  withFilmQueue()
+  await mount()
+  await noteKey('p')
+  const picture = renderer!.root.findAllByType('button').find(node => node.props['aria-label']?.startsWith('视频画面'))!
+  await act(async () => picture.props.onClick({ detail: 0 }))
+  assert.equal(button('正在播放').props['aria-expanded'], false)
+  assert.deepEqual(controls, [])
+  await noteKey('p')
+  const outside = new Event('click', { cancelable: true })
+  await act(async () => { window.dispatchEvent(outside) })
+  assert.equal(button('正在播放').props['aria-expanded'], false)
+  assert.equal(outside.defaultPrevented, false)
+})
+
+test('the queue distinguishes playing, paused, waiting and failed rows and reports matches independently', async () => {
+  const { change } = withFilmQueue()
+  await mount()
+  await noteKey('p')
+  const info = () => button('播放 AB-2').props['aria-description']
+  assert.match(info(), /播放中/)
+  await act(async () => changed({ ...snapshot(), paused: true, phase: 'paused' }))
+  assert.match(info(), /已暂停/)
+  await act(async () => changed(null))
+  assert.match(info(), /待播/)
+  await act(async () => change({ manualFailure: { videoId: 2, reason: '文件缺失' } }))
+  assert.match(info(), /文件缺失/)
+  const search = renderer!.root.findByProps({ 'aria-label': '搜索队列影片' })
+  await act(async () => search.props.onChange({ target: { value: 'AB-1' } }))
+  await waitForPlayer(() => renderedText(renderer!.root).includes('匹配 1 部'))
+  await act(async () => button('清空搜索').props.onClick())
+  button('播放 AB-3')
+})
+
+test('the dock switches to clip transport and opens only its queue even with an empty film list', async () => {
+  setupNotes()
+  await mount()
+  const clip = { mode: 'queue' as const, index: 1, total: 3, queueId: 'one', startMs: 2000, endMs: 4500, ended: false, canReturn: false }
+  fake.playback.noteQueue = async () => ({ mode: 'queue', catalogId: 'catalog', notes: [markerRef] })
+  await act(async () => changed({ ...snapshot(), presentation: 'docked', clip }))
+  const range = renderer!.root.findByProps({ 'aria-label': '播放进度' })
+  assert.deepEqual([range.props.min, range.props.max], [2, 4.5])
+  await noteClick('下一段')
+  assert.deepEqual(controls.at(-1)?.command, { kind: 'clip', action: 'next' })
+  assert.match(button('播放队列').props.title, /2.*3/)
+  await noteKey('p')
+  button('关闭队列')
+  await noteKey('Escape')
+  assert.equal(button('播放队列').props['aria-expanded'], false)
+  await act(async () => changed({ ...snapshot(), presentation: 'docked', phase: 'paused', paused: true, clip: { ...clip, ended: true } }))
+  await noteClick('重新播放')
+  assert.deepEqual(controls.at(-1)?.command, { kind: 'restart' })
+  await act(async () => changed({ ...snapshot(), clip: { ...clip, mode: 'once' } }))
+  assert.equal(renderer!.root.findAllByProps({ 'aria-label': '播放队列' }).length, 0)
+})
+
+test('clip search filters the displayed round, keeping the full index and using identity for removal', async () => {
+  const rows = ['开场', '对白', '尾声'].map((title, i) => ({
+    ...markerRef, id: String(i) + markerRef.id.slice(1), title, libraryId: 1, videoId: 2, resourceId: 3,
+    videoTitle: '影片', startMs: 2000, endMs: 5000
+  }))
+  setupNotes({ queue: async () => [rows[2]] })
+  fake.playback.noteQueue = async () => ({ mode: 'queue', catalogId: 'catalog', notes: rows })
+  await mount()
+  const clip = { mode: 'queue' as const, index: 1, total: 3, queueId: 'round', startMs: 2000, endMs: 5000, ended: false, canReturn: false }
+  await act(async () => changed({ ...snapshot(), clip }))
+  await noteKey('p')
+  const search = renderer!.root.findByProps({ 'aria-label': '搜索队列片段' })
+  await act(async () => search.props.onChange({ target: { value: '备注内容' } }))
+  await waitForPlayer(() => renderedText(renderer!.root).includes('匹配 1 段'))
+  assert.doesNotMatch(renderedText(renderer!.root), /开场/)
+  await noteClick('第 3 段 尾声')
+  assert.deepEqual(controls.at(-1)?.command, { kind: 'clip', action: 'pick', queueId: 'round', noteId: rows[2].id })
+  await noteClick('移出第 3 段')
+  assert.deepEqual(controls.at(-1)?.command, { kind: 'clip', action: 'remove', queueId: 'round', noteId: rows[2].id })
+})
+
+test('a disconnected waiting queue keeps its bar, disables start and ignores stale cover reads until reconnect', async () => {
+  const { change, pages } = withFilmQueue({ offline: true })
+  await mount()
+  await act(async () => changed(null))
+  assert.ok(button('播放').props.disabled)
+  assert.match(renderedText(renderer!.root), /连接异常/)
+  assert.equal(pages.length, 0)
+  await act(async () => change({ offline: false, revision: 2 }))
+  assert.equal(button('播放').props.disabled, false)
+  assert.match(renderedText(renderer!.root), /AB-2/)
+  assert.equal(controls.length, 0)
+})
+
+test('viewing a waiting row from search keeps the underlying search and dismisses the queue', async () => {
+  withFilmQueue()
+  await mount(undefined, '/search?q=AB')
+  await act(async () => changed(null))
+  await act(async () => button('正在播放').props.onClick())
+  const { RowActionMenu } = await import('../components/RowActionMenu')
+  const menu = renderer!.root.findAllByType(RowActionMenu).find(node => node.props.identity === 'AB-3')!
+  await act(async () => menu.props.items.find((item: { label: string }) => item.label === '查看详情').run())
+  assert.match(currentLocation, /^\/search\/video\/3\?q=AB/)
+  assert.equal(button('正在播放').props['aria-expanded'], false)
+  assert.deepEqual(controls, [])
+})
+
+test('hover reveals the next film without starting it or fetching a page of covers', async () => {
+  const { pages, calls } = withFilmQueue()
+  await mount()
+  await act(async () => changed(null))
+  assert.equal(pages.length, 1)
+  await act(async () => button('下一部').props.onMouseEnter())
+  assert.match(button('下一部').props.title, /AB-3.*影片3/)
+  assert.deepEqual(pages.at(-1), { catalogId: 'catalog', next: true })
+  assert.deepEqual(calls, [])
+})
+
+test('starting playback from the waiting panel keeps the search until dismissal', async () => {
+  withFilmQueue()
+  await mount()
+  await act(async () => changed(null))
+  await act(async () => button('正在播放').props.onClick())
+  const search = () => renderer!.root.findByProps({ 'aria-label': '搜索队列影片' })
+  await act(async () => search().props.onChange({ target: { value: 'AB' } }))
+  await waitForPlayer(() => renderedText(renderer!.root).includes('匹配 3 部'))
+  await act(async () => button('播放 AB-2').props.onClick())
+  await act(async () => changed({ ...snapshot(), presentation: 'docked' }))
+  assert.equal(search().props.value, 'AB')
+  await act(async () => changed(null))
+  assert.equal(search().props.value, 'AB')
+})
+
+test('a failed manual pick names the other film and retries that film without moving the waiting selection', async () => {
+  const { calls } = withFilmQueue({ manualFailure: { videoId: 3, reason: '文件缺失' } })
+  await mount()
+  await act(async () => changed(null))
+  assert.match(renderedText(renderer!.root), /AB-2.*AB-3.*文件缺失/)
+  await act(async () => button('重试').props.onClick())
+  assert.deepEqual(calls, [{ catalogId: 'catalog', action: 'pick', videoId: 3 }])
 })

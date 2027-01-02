@@ -1,10 +1,11 @@
+import NoteThumbnail from './NoteThumbnail'
 import ScreenshotViewer from './ScreenshotViewer'
 import { useToast } from '../components/Toast'
 import type { VideoNote } from '@shared/videoNotes'
 import { noteVersion, useNoteRefresh } from './noteQueries'
 import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, GripVertical, ImageOff, ImagePlus, Star, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Images, GripVertical, ImageOff, ImagePlus, Star, Trash2 } from 'lucide-react'
 import { formatNoteTime } from '@shared/videoNoteTime'
 import { api, assetUrl } from '../api'
 import { useTheme } from '../components/ThemeProvider'
@@ -121,7 +122,7 @@ export default function NoteAttachments({ videoId, catalogId, shots, body, setBo
   </details>
 }
 
-export function SavedAttachments({ catalogId, note }: { catalogId: string; note: VideoNote }) {
+export function SavedAttachments({ catalogId, note, mode }: { catalogId: string; note: VideoNote; mode?: 'cover' | 'count' }) {
   const { privacyMode } = useTheme()
   const toast = useToast()
   const refresh = useNoteRefresh()
@@ -136,15 +137,19 @@ export function SavedAttachments({ catalogId, note }: { catalogId: string; note:
     } catch (error) { toast.show((error as Error).message, 'error') }
   }
   return <>
-    <div className={styles.strip}>
+    {mode === 'cover' ? <NoteThumbnail catalogId={catalogId} note={note} openShot={view} /> :
+      mode === 'count' ? <button className={styles.count} type="button" aria-label={'查看 ' + shots.length + ' 张截图'}
+      onClick={() => view(Math.max(0, shots.findIndex(shot => shot.display)))}>
+      <Images size={14} aria-hidden />{shots.length} 张
+    </button> : <div className={styles.strip}>
       {shots.map((shot, i) => <button className={styles.open} aria-label={'查看截图 ' + (i + 1)} type="button"
         key={shot.id} title={[shot.origin.videoId !== note.videoId && '来自其他影片 · ' + shot.origin.videoTitle,
           shot.caption, formatNoteTime(shot.origin.timeMs)].filter(Boolean).join(' · ')} onClick={() => view(i)}>
         <ShotImage shot={shot} catalogId={catalogId} alt={shot.caption || '截图 ' + (i + 1)} />
       </button>)}
-    </div>
+    </div>}
     {viewer !== undefined && <ScreenshotViewer catalogId={catalogId} shots={shots} initial={viewer} close={() => view(undefined)}
-      display={note.deletedAt ? undefined : display} />}
+      display={display} />}
   </>
 }
 

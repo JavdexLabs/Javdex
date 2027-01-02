@@ -179,8 +179,8 @@ try {
   const expected = JSON.parse(fs.readFileSync(path.join(fixtureDir, 'note-ids.json'), 'utf8'))
   const [film] = (await post('notes.list', { kind: 'film' })).items
   const [range] = (await post('notes.list', { kind: 'range' })).items
-  const [deleted] = (await post('notes.list', { section: 'trash' })).items
-  assert.deepEqual([film.id, film.body, deleted.id], [expected.film, '跨设备手记', expected.trashed])
+  assert.equal(await post('notes.get', { id: expected.deleted }), null)
+  assert.deepEqual([film.id, film.body], [expected.film, '跨设备手记'])
   assert.equal(range.id, expected.range)
   assert.equal(range.resourceId, expected.disc)
   assert.equal(range.status, 'available')
@@ -205,7 +205,7 @@ try {
     encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 45000
   })
   assert.equal(roundtrip.status, 0, roundtrip.stderr || roundtrip.error?.message)
-  console.log('PASS: desktop film note, tagged range and trash survived both restores, including the favorite set on the server.')
+  console.log('PASS: desktop film note, tagged range and deletion survived both restores, including the favorite set on the server.')
   // The server reserves 30 seconds after a download for chunk/resume requests.
   await delay(31_000)
   await post('backup.control', { action: 'removeRecord', id: returnId, deleteFiles: false })

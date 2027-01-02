@@ -1,7 +1,6 @@
-import NoteTrashDialog from '../notes/NoteTrashDialog'
+import NoteDeleteDialog from '../notes/NoteDeleteDialog'
 import { useTheme } from '../components/ThemeProvider'
 import { fromFrame, type Attachment } from '../notes/screenshotDrafts'
-import ClipQueuePanel from './ClipQueuePanel'
 import { useRememberClip } from '../notes/clipHistory'
 import NotePlayback, { usePlayNotes } from '../notes/NotePlayback'
 import MarkerChoices from './MarkerChoices'
@@ -70,9 +69,6 @@ export function usePlaybackNotes(state: PlaybackSnapshot | null, seekRange: Reac
   const toast = useToast()
   const refresh = useNoteRefresh()
   useRememberClip(catalogReadsEnabled ? catalogId : null, state?.clip)
-  const [queueOpen, setQueueOpen] = useState(false)
-  const showQueue = queueOpen && state?.clip?.mode === 'queue'
-  useEffect(() => { if (state?.clip?.mode !== 'queue') setQueueOpen(false) }, [state?.clip?.mode])
   const [panel, setPanel] = useNotePreference('panel', false)
   const [view, setView] = useState<NoteView>({ film: false })
   const toggle = useRef<HTMLButtonElement>(null)
@@ -133,7 +129,6 @@ export function usePlaybackNotes(state: PlaybackSnapshot | null, seekRange: Reac
         setView({ film: false })
         setSaved({ mark, ref })
         setShowFeedback(true)
-        setQueueOpen(false)
       }
     } catch (cause) { toast.show((cause as Error).message, 'error') }
   }
@@ -147,15 +142,10 @@ export function usePlaybackNotes(state: PlaybackSnapshot | null, seekRange: Reac
   }, [state?.sessionId, catalogId])
 
   useEffect(() => {
-    if (!begin || begin.mark.sessionId === state?.sessionId) return
-    const { mark } = begin
-    setBegin(undefined)
-    const { videoId, resourceId, startMs } = mark
-    void api.notes.create(mark.catalogId, { videoId, resourceId, startMs }).then(() => {
-      refresh()
-      toast.show('已保留起点 ' + description(mark), 'success')
-    }, cause => toast.show('起点保存失败 · ' + (cause as Error).message, 'error'))
-  }, [begin, state?.sessionId, refresh, toast])
+    if (begin && (begin.mark.sessionId !== state?.sessionId || begin.mark.resourceId !== state.target.resourceId)) {
+      setBegin(undefined)
+    }
+  }, [begin, state?.sessionId, state?.target.resourceId])
 
   async function comment() {
     if (!saved || !state) return
@@ -165,7 +155,7 @@ export function usePlaybackNotes(state: PlaybackSnapshot | null, seekRange: Reac
       if (!paused) await api.playback.control(mark.sessionId, { kind: 'pause', paused: true })
       const note = await api.notes.get(ref.id)
       if (active.current !== mark.sessionId) return
-      if (!note || note.deletedAt || note.resourceId !== mark.resourceId) throw new Error('原标记已变更，请重新打开')
+      if (!note || note.resourceId !== mark.resourceId) throw new Error('原标记已变更，请重新打开')
       setEditing({ mark, paused, note })
       setSaved(undefined)
     } catch (cause) {
@@ -189,7 +179,6 @@ export function usePlaybackNotes(state: PlaybackSnapshot | null, seekRange: Reac
   function start() {
     const mark = current()
     if (mark && state) {
-      setQueueOpen(false)
       setSaved(undefined)
       setView({ film: false })
       setBegin({ mark, paused: state.paused })
@@ -210,7 +199,6 @@ export function usePlaybackNotes(state: PlaybackSnapshot | null, seekRange: Reac
   }
 
   function closePanel() {
-    setQueueOpen(false)
     setSaved(undefined)
     setPanel(false)
     toggle.current?.focus({ preventScroll: true })
@@ -252,7 +240,7 @@ export function usePlaybackNotes(state: PlaybackSnapshot | null, seekRange: Reac
   async function undo() {
     if (!saved) return
     try {
-      await api.notes.trash(saved.mark.catalogId, saved.ref)
+      await api.notes.purge(saved.mark.catalogId, saved.ref)
       setSaved(old => old === saved ? undefined : old)
       refresh()
     } catch (cause) { toast.show((cause as Error).message, 'error') }
@@ -267,10 +255,11 @@ export function usePlaybackNotes(state: PlaybackSnapshot | null, seekRange: Reac
       : undefined
   return {
     selection,
+    catalogId,
     composing: Boolean(drag || editing || begin || capturing),
-    dialog: visible && deleting ? <NoteTrashDialog ids={[deleting.id]} label={deleting.title || noteTimes(deleting)}
+    dialog: visible && deleting ? <NoteDeleteDialog ids={[deleting.id]} label={deleting.title || noteTimes(deleting)}
       onCancel={() => setDeleting(undefined)} onConfirm={async () => {
-        await api.notes.trash(catalogId, noteVersion(deleting))
+        await api.notes.purge(catalogId, noteVersion(deleting))
         refresh()
         setDeleting(undefined)
       }} /> : visible && choices.length > 0 && <Modal title={selectedMarker ? selectedMarker.endMs == null ? '书签' : '片段' : '选择笔记'}
@@ -317,7 +306,6 @@ export function usePlaybackNotes(state: PlaybackSnapshot | null, seekRange: Reac
     dismiss() {
       if (drag) { setDrag(undefined); return true }
       if (editing) { if (!busy && !capturing) finish(); return true }
-      if (showQueue) { setQueueOpen(false); return true }
       if (begin) setBegin(undefined)
       else if (panel) closePanel()
       else return false
@@ -332,13 +320,10 @@ export function usePlaybackNotes(state: PlaybackSnapshot | null, seekRange: Reac
       return true
     },
     panelOpen: visible && !audition && (!!editing || panel),
-    panel: visible && showQueue && !editing && state.clip
-      ? <ClipQueuePanel clip={state.clip} sessionId={state.sessionId} close={() => setQueueOpen(false)} />
-      : visible && panel && !editing && !audition
+    panel: visible && panel && !editing && !audition
       ? <PlaybackNotePanel onEdit={enabled && !capturing ? edit : undefined} key={state.sessionId} catalogId={catalogId} state={state}
         showTrack={showTrack} showSummary={showSummary} setTrack={setTrack} setSummary={setSummary}
-        part={part} view={view} setView={setView} openQueue={state.clip?.mode === 'queue' ? () => setQueueOpen(true) : undefined}
-        resources={resources ?? []} close={closePanel}>
+        part={part} view={view} setView={setView} resources={resources ?? []} close={closePanel}>
         <PlaybackNoteActions enabled={enabled} bookmark={quick} start={start} writeFilm={() => edit()}
           saved={saved && { time: description(saved.mark), comment: () => void comment(), undo: () => void undo() }}
           selection={begin && { time: description(begin.mark), canEnd: positionMs > begin.mark.startMs,
@@ -377,7 +362,7 @@ export function usePlaybackNotes(state: PlaybackSnapshot | null, seekRange: Reac
         else setPanel(true)
       }} />,
     notice: drag && selection ? <div className={styles.notice}>选段 {noteTimes(selection)}</div> :
-      visible && !editing && (!panel || showQueue) && (
+      visible && !editing && !panel && (
         begin ? <div className={styles.notice} role="status">
           已设起点 {description(begin.mark)} · O 设为终点 · Esc 取消
         </div> : showFeedback && saved && <div className={styles.notice} role="status">已存书签 {description(saved.mark)} · 打开笔记面板可添加备注或撤销</div>

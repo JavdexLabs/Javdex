@@ -1,3 +1,5 @@
+import { SegmentedControl, SegmentedOption } from '../components/SegmentedControl'
+import { useQueryClient } from '@tanstack/react-query'
 import NoteAssociations from './NoteAssociations'
 import ClipCoverField from './ClipCoverField'
 import { isStructuredError } from '@shared/protocol/errors'
@@ -29,7 +31,6 @@ import MetadataListInput from '../components/MetadataListInput'
 import { metadataListValues, type MetadataListDraft } from '../components/metadataListDraft'
 import { memo, useCallback, useEffect, useLayoutEffect, useId, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
-import { SegmentedControl, SegmentedOption } from '../components/SegmentedControl'
 import TextArea from '../components/TextArea'
 import styles from './VideoNoteEditor.module.css'
 
@@ -73,6 +74,7 @@ export interface NoteBounds {
 }
 
 interface Props {
+  orphan?: boolean
   capture?(): void
   captureDisabled?: boolean
   capturePending?: boolean
@@ -87,6 +89,7 @@ interface Props {
   /** Omitted outside playback, null while the player is locating a frame. */
   positionMs?: number | null
   playerResourceId?: number
+  range?: boolean
   initialRange?: { startMs: number; endMs?: number }
   storageKey?: string
   resourceId?: number
@@ -127,7 +130,7 @@ export function TimeInput({ label, value, change, positionMs, placeholder }: {
 export function unfinishedClips(catalogId: string, videoId: number, resources: VideoResourceDetail[]) {
   const prefix = draftPrefix + JSON.stringify([catalogId, videoId, null]).slice(0, -1) + ','
   const keyFields = z.tuple([z.string(), z.number(), z.null(), z.int().positive(),
-    z.object({ startMs: z.int(), endMs: z.int() }).nullable()])
+    z.object({ startMs: z.int(), endMs: z.int().optional() }).nullable(), z.boolean()])
   const items = []
   try {
     for (let i = 0; i < localStorage.length; i++) {
@@ -139,7 +142,7 @@ export function unfinishedClips(catalogId: string, videoId: number, resources: V
       const fields = keyFields.safeParse(JSON.parse(key.slice(draftPrefix.length))).data
       if (!fields) continue
       const version = resource.part_number ? 'CD' + resource.part_number : resource.version_label || resource.display_name
-      items.push({ key, resourceId: fields[3], initialRange: fields[4] ?? undefined,
+      items.push({ key, range: fields[5], resourceId: fields[3], initialRange: fields[4] ?? undefined,
         label: ['恢复草稿', version, [draft.start, draft.end].filter(Boolean).join('–'), draft.title].filter(Boolean).join(' · ') })
     }
   } catch { /* Storage can be disabled on this device. */ }
@@ -147,7 +150,12 @@ export function unfinishedClips(catalogId: string, videoId: number, resources: V
 }
 
 export default function VideoNoteEditor(props: Props) {
-  const key = props.storageKey ?? draftPrefix + JSON.stringify([props.catalogId, props.videoId, props.note?.id, props.resourceId, props.initialRange])
+  const client = useQueryClient()
+  const { catalogId } = props
+  useEffect(() => () => {
+    void client.invalidateQueries({ queryKey: ['videoNotes', catalogId, 'drafts'] })
+  }, [client, catalogId])
+  const key = props.storageKey ?? draftPrefix + JSON.stringify([props.catalogId, props.videoId, props.note?.id, props.resourceId, props.initialRange, !!(props.range || props.initialRange?.endMs != null)])
   return <EditSession key={key} {...props} draftKey={key} />
 }
 
@@ -174,7 +182,7 @@ function EditSession({ draftKey, ...props }: Props & { draftKey: string }) {
     }} />
 }
 
-function Editor({ capture, captureDisabled, capturePending, addition, initialShots, audition, catalogId, videoId, resourceId, resources, initialRange, positionMs, playerResourceId, onBounds, onBusyChange, onCancel, onSaved, draftKey, note: initialNote, back, comparison, reedit }: Props & {
+function Editor({ orphan, capture, captureDisabled, capturePending, addition, initialShots, audition, catalogId, videoId, resourceId, resources, initialRange, range: createRange, positionMs, playerResourceId, onBounds, onBusyChange, onCancel, onSaved, draftKey, note: initialNote, back, comparison, reedit }: Props & {
   draftKey: string; back?(): void; comparison?: VideoNote; reedit(note: VideoNote): void
 }) {
   const [note] = useState(initialNote)
@@ -207,8 +215,8 @@ function Editor({ capture, captureDisabled, capturePending, addition, initialSho
     })
   }
   const shotsChanged = film && JSON.stringify(shots) !== JSON.stringify(fromSaved(note))
-  const [conflict, setConflict] = useState(!!comparison)
-  const [latest, setLatest] = useState<VideoNote | null | undefined>(comparison)
+  const [conflict, setConflict] = useState(!!comparison || !!orphan)
+  const [latest, setLatest] = useState<VideoNote | null | undefined>(orphan ? null : comparison)
   const initial = note ?? initialRange
   const firstStart = initial?.startMs == null ? '' : formatNoteTime(initial.startMs)
   const firstEnd = initial?.endMs == null ? '' : formatNoteTime(initial.endMs)
@@ -227,7 +235,7 @@ function Editor({ capture, captureDisabled, capturePending, addition, initialSho
     (basis.key !== source.data.key || basis.offsetMs !== source.data.offsetMs)
   const correction = changed && source.data && basis ? source.data.offsetMs - basis.offsetMs : undefined
   const [start, setStart] = useState(draft?.start ?? firstStart)
-  const [range, setRange] = useState(!film && (draft?.range ?? !!firstEnd))
+  const range = !film && (note ? note.endMs != null : createRange ?? draft?.range ?? !!firstEnd)
   const [cover, setCover] = useState<number | null>(draft ? draft.coverMs ?? null : note?.coverMs ?? null)
   const [endInput, setEnd] = useState(draft?.end ?? firstEnd)
   const end = range ? endInput : ''
@@ -252,7 +260,7 @@ function Editor({ capture, captureDisabled, capturePending, addition, initialSho
   const [storageError, setStorageError] = useState(false)
   const [keepSelection, setKeepSelection] = useState(!!initialRange)
   const dirty = Boolean(keepSelection || shotsChanged || removed.some(shot => shot.draftId) ||
-    start !== firstStart || range !== !!firstEnd || end !== firstEnd || cover !== (note?.coverMs ?? null) ||
+    start !== firstStart || end !== firstEnd || cover !== (note?.coverMs ?? null) ||
     title !== (note?.title ?? '') || body !== (note?.body ?? '') ||
     JSON.stringify(tags.values) !== JSON.stringify(note?.tags ?? []) || tags.input)
   const stored = useRef(!!draft)
@@ -280,7 +288,6 @@ function Editor({ capture, captureDisabled, capturePending, addition, initialSho
     setKeepSelection(false)
     setDraft(undefined)
     setStart(firstStart)
-    setRange(!!firstEnd)
     setCover(note?.coverMs ?? null)
     setEnd(firstEnd)
     setTitle(note?.title ?? '')
@@ -299,7 +306,7 @@ function Editor({ capture, captureDisabled, capturePending, addition, initialSho
   useEffect(() => {
     onBounds?.({ range, startMs, endMs, setStart, setEnd })
   }, [range, startMs, endMs, onBounds])
-  const suggested = changed ? correction : note?.reviewOffsetMs
+  const suggested = correction
   const offsetButton = !!suggested && (changed || start === firstStart && end === firstEnd) && startMs != null &&
     <Button size="sm" disabled={startMs + suggested < 0 || busy || conflict} onClick={() => {
       acceptSource()
@@ -383,10 +390,6 @@ function Editor({ capture, captureDisabled, capturePending, addition, initialSho
       {storageError && <span role="alert" className={styles.error}>本机草稿保存失败，请在关闭前保存笔记。</span>}
       {disc && <div className={styles.timing}>
         <div className={styles.mode}>
-          <SegmentedControl aria-label="记录方式" variant="subtle">
-            <SegmentedOption selected={!range} onClick={() => setRange(false)}>书签</SegmentedOption>
-            <SegmentedOption selected={range} onClick={() => setRange(true)}>片段</SegmentedOption>
-          </SegmentedControl>
           <span>{range ? '选好起点和终点，可单独回放。' : '记住一个位置，方便跳回来。'}</span>
         </div>
         <div className={styles.times}>
@@ -451,25 +454,23 @@ function Editor({ capture, captureDisabled, capturePending, addition, initialSho
           placeholder={range ? '可选，记下这段内容值得回看的原因' : '可选，例如「从这里继续看」'}
           onChange={event => setBody(event.target.value)} />
       </EditFormField>}
-      {!film && !range && (title.trim() || tags.values.length || cover != null) && <small className={styles.placeholder}>
-        保存为书签只保留位置和备注，片段标题、标签和封面将移除。
-      </small>}
       {error && <div ref={conflict ? undefined : feedback} role="alert" className={styles.error}>{error}</div>}
       {conflict && <div ref={feedback} className={styles.conflict}>
         <div className={styles.row}>
-          <Button size="sm" onClick={showLatest}>查看最新版</Button>
-          <Button size="sm" disabled={!valid} busy={busy} onClick={() => save(true)}>另存为新笔记</Button>
+          {note && <Button size="sm" onClick={showLatest}>查看最新版</Button>}
+          <Button size="sm" disabled={!valid || (latest === null && shots.some(shot => shot.fromNoteId))} busy={busy} onClick={() => save(true)}>另存为新笔记</Button>
         </div>
-        {latest === null && <span>原笔记已删除</span>}
+        {latest === null && <span>原笔记已删除，本机草稿仍可复制或另存。
+          {shots.some(shot => shot.fromNoteId) && '原截图缺失，请先移除失效的附件。本机新截图会保留。'}</span>}
         {latest && <>
           <div className={styles.latest}>
-            <span>{[latest.deletedAt && '已移入回收站', latest.versionLabel, latest.partNumber && 'CD' + latest.partNumber,
+            <span>{[latest.versionLabel, latest.partNumber && 'CD' + latest.partNumber,
               noteTimes(latest)].filter(Boolean).join(' · ')}</span>
             {latest.title && <strong>{latest.title}</strong>}
             {latest.tags.length > 0 && <span>{latest.tags.join(' · ')}</span>}
             {latest.startMs == null ? <NoteMarkdown body={latest.body} shots={latest.screenshots} catalogId={catalogId} /> : <span>{latest.body}</span>}
             {!!latest.screenshots?.length && <span>截图附件 · {latest.screenshots.length}</span>}
-            {latest.videoId && !latest.deletedAt && <Button size="sm" onClick={() => reedit(latest)}>按最新版重新编辑</Button>}
+            {latest.videoId && <Button size="sm" onClick={() => reedit(latest)}>按最新版重新编辑</Button>}
           </div>
         </>}
       </div>}

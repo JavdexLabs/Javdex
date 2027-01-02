@@ -25,13 +25,14 @@ export interface FilmPlaybackCatalog {
   changed?(state: FilmQueueState): void
 }
 
-export interface FilmHandoff { start: FilmAutomaticStart; paused?: boolean }
+export interface FilmHandoff { start: FilmAutomaticStart; paused?: boolean; presentation?: 'docked' | 'expanded' }
 
 interface PlaybackPort {
   open(target: PlaybackTarget, valid: () => boolean, handoff?: FilmHandoff): Promise<boolean>
   current(): PlaybackSnapshot | null
   started(): boolean
   now(): number
+  resume(): void
   stop(): void
 }
 
@@ -50,12 +51,16 @@ export class FilmPlayback {
   private progress?: FilmQueueState['build']
   private refreshing?: AbortController
   private labels?: { entries: readonly FilmQueueEntry[]; task: AbortController; result: Promise<Map<number, string>> }
+  private offline = false
   private request = 0
   private advancing?: number
   private revision = 0
   failures: Array<{ videoId: number; reason: string }> = []
   blocked = false
   private blockedReason?: string
+  audio?: FilmQueueState['audio']
+  private manualFailure?: FilmQueueState['manualFailure']
+  private readonly unavailable = new Set<number>()
 
   constructor(private readonly port: PlaybackPort, private readonly catalog?: FilmPlaybackCatalog) {}
 
@@ -63,11 +68,13 @@ export class FilmPlayback {
     this.cancel()
     this.failures = []
     this.blocked = false
+    this.resetFailures()
     this.dropLabels()
     this.device = undefined
     this.activeQueue = new FilmQueue()
     if (state === 'authInvalid' && identity.mode === 'remote') store.forget(identity)
-    if (state === 'available') {
+    this.offline = state === 'disconnected' && identity.mode === 'remote'
+    if (state === 'available' || this.offline) {
       this.device = { store, identity: { ...identity } }
       this.activeQueue = store.get(identity)
     }
@@ -81,8 +88,36 @@ export class FilmPlayback {
       revision: this.revision, total: queue.entries.length, index: queue.index, current: queue.current ?? null,
       shuffle: queue.shuffle, repeat: queue.repeat, ended: queue.ended, countdown: this.countdown,
       failures: this.failures.slice(), blocked: this.blocked, blockedReason: this.blocked ? this.blockedReason : undefined,
+      offline: this.offline, serverId: this.device?.identity.serverId ?? undefined,
+      audio: this.audio, manualFailure: this.manualFailure,
+      allUnavailable: !!queue.entries.length && this.unavailable.size === queue.entries.length,
       build: this.progress
     }
+  }
+
+  private resetFailures() {
+    this.unavailable.clear()
+    this.manualFailure = undefined
+  }
+
+  private recordFailure(videoId: number, reason: string) {
+    if (!this.queue.entries.some(entry => entry.videoId === videoId)) return
+    this.manualFailure = { videoId, reason }
+    this.unavailable.add(videoId)
+    this.publish()
+  }
+
+  async recheck() {
+    const revision = this.revision
+    const missing = new Set<number>()
+    for (let offset = 0; offset < this.queue.entries.length; offset += DIRECT_ID_BATCH_MAX) {
+      const page = await this.page({ offset, limit: DIRECT_ID_BATCH_MAX })
+      if (revision !== this.revision) return
+      for (const row of page.items) if (row.unavailable) missing.add(row.videoId)
+    }
+    this.resetFailures()
+    for (const id of missing) this.unavailable.add(id)
+    this.invalidatePages()
   }
 
   private publish() {
@@ -147,8 +182,15 @@ export class FilmPlayback {
     this.cancelCountdown()
   }
 
+  setAudio(volume: number, muted: boolean) {
+    this.audio = { volume, muted }
+    this.publish()
+  }
+
   stopped() {
     this.cancel()
+    const state = this.port.current()
+    if (state) this.setAudio(state.volume, state.muted)
     if (this.queue.releaseRetained()) this.save()
   }
 
@@ -187,13 +229,17 @@ export class FilmPlayback {
     return result
   }
 
-  async page({ offset = 0, limit = 60, search = '', videoId }: FilmQueuePageQuery): Promise<FilmQueuePage> {
+  async page({ offset = 0, limit = 60, search = '', videoId, next }: FilmQueuePageQuery): Promise<FilmQueuePage> {
     if (!this.catalog) throw new PlaybackFailure('connection')
     const entries = this.queue.entries
     const term = search.trim().toLocaleLowerCase()
     const items: FilmQueueRow[] = []
     let total = entries.length
     let positions: number[]
+    if (next) {
+      videoId = this.queue.previewNext()?.videoId
+      if (!videoId) return { items, total: 0, offset }
+    }
     if (videoId != null) {
       const index = entries.findIndex(item => item.videoId === videoId)
       if (index < 0) return { items, total: 0, offset }
@@ -222,6 +268,14 @@ export class FilmPlayback {
         if (card) items.push({ ...card, ...entry, position: index + 1 })
       }
     }
+    // Learn from the cards already read for the dock and visible rows. A manual
+    // decoder failure requires an explicit recheck even when its metadata is valid.
+    const wasUnavailable = this.unavailable.size === entries.length
+    for (const row of items) {
+      if (row.unavailable) this.unavailable.add(row.videoId)
+      else if (this.manualFailure?.videoId !== row.videoId) this.unavailable.delete(row.videoId)
+    }
+    if (wasUnavailable !== (this.unavailable.size === entries.length)) this.publish()
     return { items, total, offset }
   }
 
@@ -265,7 +319,10 @@ export class FilmPlayback {
       this.dropLabels()
       const entries = this.queue.entries
       this.queue.refresh(list?.entries ?? null, state && !state.clip ? state.target.videoId : undefined)
-      if (this.queue.entries !== entries || this.queue.source !== source) this.save()
+      if (this.queue.entries !== entries || this.queue.source !== source) {
+        this.resetFailures()
+        this.save()
+      }
       else this.invalidatePages()
       this.retarget()
     } catch {
@@ -352,6 +409,8 @@ export class FilmPlayback {
       && state.phase !== 'ended' && (state.target.resourceId !== entry.resourceId || state.phase === 'error')) {
       return this.switchTo(entry, { start: 'ask', paused: state.phase === 'paused' }, false, () => this.queue.setVersion(entry))
     }
+    this.unavailable.delete(entry.videoId)
+    if (this.manualFailure?.videoId === entry.videoId) this.manualFailure = undefined
     this.queue.setVersion(entry)
     this.save()
     this.retarget()
@@ -364,6 +423,8 @@ export class FilmPlayback {
     const removingActive = state && !state.clip && videoIds.includes(state.target.videoId)
       && state.target.videoId === this.queue.current?.videoId
     const next = this.queue.remove(videoIds)
+    for (const id of videoIds) this.unavailable.delete(id)
+    if (this.manualFailure && videoIds.includes(this.manualFailure.videoId)) this.manualFailure = undefined
     this.save()
     if (removingActive) {
       if (next) {
@@ -385,6 +446,7 @@ export class FilmPlayback {
     this.port.stop()
     this.failures = []
     this.blocked = false
+    this.resetFailures()
     this.queue.clear()
     this.save()
   }
@@ -429,6 +491,7 @@ export class FilmPlayback {
         || (this.failures.length && this.queue.current?.videoId === next.videoId)) {
         this.queue.finish()
         this.save()
+        if (this.port.current()?.presentation === 'docked') this.port.stop()
         return
       }
       const start = this.queue.current?.videoId === next.videoId ? 'start' : this.automaticStart
@@ -461,11 +524,14 @@ export class FilmPlayback {
     this.publish()
   }
 
-  async pick(videoId: number) {
+  async pick(videoId: number, presentation: FilmHandoff['presentation'] = 'docked') {
     const entry = this.queue.entries.find(item => item.videoId === videoId)
     const state = this.port.current()
-    if (state && !state.clip && state.target.videoId === videoId && state.phase !== 'error' && state.phase !== 'ended') return true
-    return entry ? this.switchTo(entry, { start: 'ask' }) : false
+    if (state && !state.clip && state.target.videoId === videoId && state.phase !== 'error' && state.phase !== 'ended') {
+      if (state.phase === 'paused' && state.resumePosition == null) this.port.resume()
+      return true
+    }
+    return entry ? this.switchTo(entry, { start: 'ask', presentation }) : false
   }
 
   async step(direction: 1 | -1) {
@@ -473,14 +539,22 @@ export class FilmPlayback {
     if (direction === 1 && this.queue.source) await this.refresh()
     if (request !== this.request) return false
     const entry = direction === 1 ? this.queue.next() : this.queue.previous()
+    if (entry && !this.port.current()) {
+      this.cancel()
+      this.manualFailure = undefined
+      this.queue.select(entry.videoId)
+      this.save()
+      return true
+    }
     return entry ? this.switchTo(entry, { start: 'ask' }) : false
   }
 
-  async restart(shuffle: boolean) {
+  async restart(presentation: FilmHandoff['presentation'] = 'docked') {
+    const shuffle = this.queue.shuffle
     const entries = this.queue.snapshot().entries
     const entry = entries[shuffle ? Math.floor(Math.random() * entries.length) : 0]
     if (!entry) return false
-    return this.switchTo(entry, { start: 'ask' }, false, () => {
+    return this.switchTo(entry, { start: 'ask', presentation }, false, () => {
       this.queue.setShuffle(false)
       this.queue.select(entry.videoId)
       this.queue.setShuffle(shuffle)
@@ -490,15 +564,24 @@ export class FilmPlayback {
   private async switchTo(entry: FilmQueueEntry, handoff: FilmHandoff, automatic = false, commit?: () => void) {
     if (!automatic) this.cancel()
     const request = this.request
-    const { libraryId, videoId, resourceId } = this.catalog ? await filmPlaybackTarget(this.catalog.backend, entry) : entry
-    if (request !== this.request) return false
-    if (!libraryId || !resourceId) throw new PlaybackFailure('resource')
-    if (!await this.port.open({ libraryId, videoId, resourceId }, () => request === this.request, handoff) || request !== this.request) return false
-    const state = this.port.current()
-    if (!state) return false
-    this.pending = { sessionId: state.sessionId, automatic, commit: commit ?? (() => this.queue.select(videoId)) }
-    if (this.port.started()) this.started(state)
-    return true
+    try {
+      const { libraryId, videoId, resourceId } = this.catalog ? await filmPlaybackTarget(this.catalog.backend, entry) : entry
+      if (request !== this.request) return false
+      if (!libraryId || !resourceId) throw new PlaybackFailure('resource')
+      if (!await this.port.open({ libraryId, videoId, resourceId }, () => request === this.request, handoff) || request !== this.request) return false
+      const state = this.port.current()
+      if (!state) return false
+      this.pending = { sessionId: state.sessionId, automatic, commit: commit ?? (() => this.queue.select(videoId, automatic)) }
+      if (this.port.started()) this.started(state)
+      return true
+    } catch (error) {
+      if (request !== this.request) return false
+      const failure = playbackFailure(error)
+      if (!automatic && !['connection', 'identity', 'authorization', 'version'].includes(failure.code)) {
+        this.recordFailure(entry.videoId, failure.message)
+      }
+      throw error
+    }
   }
 
   async play(target: PlaybackTarget, options: FilmOpenOptions = {}) {
@@ -544,7 +627,10 @@ export class FilmPlayback {
     const { automatic } = this.pending
     this.pending.settle?.(false)
     this.pending = undefined
-    if (!automatic) return false
+    if (!automatic) {
+      this.recordFailure(state.target.videoId, reason)
+      return false
+    }
     this.failures.push({ videoId: state.target.videoId, reason })
     void this.advance()
     return true
@@ -567,6 +653,7 @@ export class FilmPlayback {
       this.blocked = false
     }
     commit()
+    this.resetFailures()
     this.save()
     settle?.(true)
   }

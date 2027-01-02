@@ -195,8 +195,6 @@ export const IPC_DISPOSITION = {
   NOTE_GET: query('notes.get'),
   NOTE_TAGS: query('notes.tags'),
   NOTE_UPDATE: mutate('notes.update', ['N']),
-  NOTE_TRASH: mutate('notes.trash', ['N']),
-  NOTE_RESTORE: mutate('notes.restore', ['N']),
   NOTE_PURGE: mutate('notes.purge', ['N']),
   NOTE_EXPORT: workflow('exportVideoNotes', 'notes.exportNotes', []),
   NOTE_PREVIEW_IMPORT: workflow('previewNoteFile', 'notes.previewImport', []),

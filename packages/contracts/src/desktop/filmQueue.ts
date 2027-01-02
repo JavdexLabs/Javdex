@@ -32,8 +32,8 @@ export type FilmRange = { catalogId: string; source?: FilmQueueSource; anchor: n
 
 export type FilmAutomaticStart = 'start' | 'resume' | 'ask'
 
-export type FilmQueueRow = FilmQueueEntry & import('../catalogTypes').VideoSelectionCard & { position: number }
-export type FilmQueuePageQuery = { offset?: number; limit?: number; search?: string; videoId?: number }
+export type FilmQueueRow = FilmQueueEntry & import('../catalogTypes').VideoSelectionCard & { position: number; resumeSeconds?: number; posterPath?: string | null }
+export type FilmQueuePageQuery = { offset?: number; limit?: number; search?: string; videoId?: number; waiting?: boolean; next?: boolean }
 export type FilmQueuePage = { items: FilmQueueRow[]; total: number; offset: number }
 
 /** Queue observations are independent of the much faster playback clock. */
@@ -49,18 +49,25 @@ export interface FilmQueueState {
   countdown?: { target: FilmQueueEntry; seconds: number }
   build?: { done: number; total: number }
   failures: { videoId: number; reason: string }[]
+  offline?: boolean
+  serverId?: string
+  audio?: { volume: number; muted: boolean }
+  manualFailure?: { videoId: number; reason: string }
+  allUnavailable?: boolean
   blocked: boolean
   blockedReason?: string
 }
 
 export type FilmQueueCommand = { catalogId: string } & FilmQueueAction
 export type FilmQueueAction = (
+  | { action: 'audio'; volume: number; muted: boolean }
   | { action: 'schedule'; selection: FilmSelection }
   | { action: 'move'; videoIds: number[]; beforeId: number | null | 'start' }
   | { action: 'remove' | 'playNext'; videoIds: number[] }
   | { action: 'version'; entry: FilmQueueEntry }
   | { action: 'mode'; repeat?: FilmRepeat; shuffle?: boolean }
-  | { action: 'start'; selection: FilmSelection; shuffle?: boolean }
-  | { action: 'pick'; videoId: number }
-  | { action: 'clear' | 'next' | 'previous' | 'restart' | 'random' | 'refresh' | 'cancelBuild' | 'cancelCountdown' | 'playNow' }
+  | { action: 'start'; selection: FilmSelection }
+  | { action: 'pick'; videoId: number; presentation?: 'expanded' | 'docked' }
+  | { action: 'restart'; presentation?: 'expanded' | 'docked' }
+  | { action: 'clear' | 'next' | 'previous' | 'recheck' | 'refresh' | 'cancelBuild' | 'cancelCountdown' | 'playNow' }
 )

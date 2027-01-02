@@ -925,7 +925,7 @@ describe('settings route contract', () => {
 it('returns through an actress and a scoped film to the same filtered page of notes', () => {
   const destinations: unknown[] = []
   const navigate = ((to: unknown) => { destinations.push(to) }) as NavigateFunction
-  const root = { pathname: '/notes', search: '?q=cd2&kind=range&noteOffset=50', hash: '', state: null, key: 'a' }
+  const root = { pathname: '/notes', search: '?q=cd2&kind=range&noteOffset=50&view=list&minSec=1&maxSec=60', hash: '', state: null, key: 'a' }
   const video = { ...root, pathname: '/notes/video/7', search: root.search + '&lib=4' }
   const actress = { ...video, pathname: '/notes/video/7/actress/11' }
   navigateToVideoDetail(navigate, root, 7, { libraryId: 4 })

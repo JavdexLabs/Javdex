@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { FilmQueueStore } from './filmQueueStore'
 import { createPlaybackSession } from './playbackSession'
 import { createPlaybackSourceResolver } from './playbackSource'
 import { createRecentPlayback } from './recentPlayback'
@@ -455,7 +456,7 @@ test('explicit stop releases a current film removed by its source without starti
   assert.equal(films.state().current?.videoId, 4)
   session.stop()
   assert.deepEqual(films.queue.saveIds(), [3, 2, 1])
-  assert.equal(films.state().current, null)
+  assert.equal(films.state().current?.videoId, 3)
   assert.equal(session.snapshot(), null)
 })
 
@@ -465,7 +466,7 @@ test('rapid Next clicks keep their request order even if the first membership ne
     films.schedule({ source: { kind: 'snapshot', entries: [{ videoId, libraryId }] } })
   assert.deepEqual(await Promise.all([schedule(4, null), schedule(2, 1), schedule(1, null)]), [true, true, true])
   assert.deepEqual(films.queue.entries, [4, 2, 1].map(videoId => ({ videoId, libraryId: 1 })))
-  assert.equal(films.state().current, null)
+  assert.equal(films.state().current?.videoId, 4)
 })
 
 test('clearing a queue cancels both a pending membership lookup and the next scheduled insertion', async t => {
@@ -525,4 +526,81 @@ test('a later failed save batch reports the confirmed count and can resume by ap
   assert.equal(resumed.incomplete, undefined)
   assert.equal(resumed.added, 204)
   assert.deepEqual(await order(), ids.filter(id => id !== 10))
+})
+
+test('stepping between scheduled films before playback remembers the selection without opening a session', async t => {
+  const { films, session, backend, dir } = listening(t)
+  const file = path.join(dir, 'queue.json')
+  films.connect(new FilmQueueStore(file), backend.identity, 'available')
+  for (const videoId of [1, 2, 3]) films.playNext([{ videoId, libraryId: 1 }])
+  assert.equal(films.state().current?.videoId, 1)
+  await films.step(1)
+  assert.equal(session.snapshot(), null)
+  films.connect(new FilmQueueStore(file), backend.identity, 'available')
+  assert.equal(films.state().current?.videoId, 2)
+  await films.step(-1)
+  assert.equal(films.state().current?.videoId, 1)
+  assert.equal(session.snapshot(), null)
+})
+
+test('manual failures keep the previous selection and allow a metadata-only recheck without starting playback', async t => {
+  const { films, db, session } = listening(t)
+  films.playNext([1, 2].map(videoId => ({ videoId, libraryId: 1 })))
+  db.exec('UPDATE video_resources SET is_missing=1')
+  await assert.rejects(films.pick(2))
+  assert.equal(films.state().current?.videoId, 1)
+  assert.equal(films.state().manualFailure?.videoId, 2)
+  await assert.rejects(films.pick(1))
+  assert.equal(films.state().allUnavailable, true)
+  db.exec('UPDATE video_resources SET is_missing=0 WHERE id=2')
+  await films.recheck()
+  assert.equal(films.state().allUnavailable, false)
+  assert.equal(session.snapshot(), null)
+  assert.equal(films.state().current?.videoId, 1)
+})
+
+test('waiting progress uses the same local file identity as playback, without a granted stream', async t => {
+  const { backend } = listening(t)
+  const resolver = createPlaybackSourceResolver(backend)
+  const target = { libraryId: 1, videoId: 1, resourceId: 1 }
+  const source = await resolver.resolve(target)
+  assert.equal(await resolver.resumeKey(target), source.resumeKey)
+})
+
+test('a disconnected device keeps only its own queue and revocation erases its local selection', t => {
+  const { films, dir } = listening(t)
+  const filename = path.join(dir, 'offline.json')
+  const store = new FilmQueueStore(filename)
+  const a = { mode: 'remote', catalogId: 'cat', serverId: 'alpha' } as const
+  const b = { ...a, serverId: 'beta' }
+  films.connect(store, a, 'available')
+  films.playNext([{ videoId: 3, libraryId: 1 }])
+  films.connect(store, a, 'disconnected')
+  assert.equal(films.state().current?.videoId, 3)
+  assert.equal(films.state().offline, true)
+  films.connect(store, b, 'available')
+  assert.equal(films.state().total, 0)
+  films.connect(store, a, 'available')
+  assert.equal(films.state().offline, false)
+  assert.equal(films.state().current?.videoId, 3)
+  films.connect(store, a, 'authInvalid')
+  assert.equal(films.state().total, 0)
+  films.connect(new FilmQueueStore(filename), a, 'available')
+  assert.equal(films.state().total, 0)
+})
+
+test('reading unavailable rows marks a fully checked queue without probing the rest or moving playback', async t => {
+  const { films, db, session } = listening(t)
+  films.playNext([1, 2].map(videoId => ({ videoId, libraryId: 1 })))
+  db.exec('UPDATE video_resources SET is_missing=1')
+  await films.page({ videoId: 1, waiting: true })
+  assert.equal(films.state().allUnavailable, false)
+  const next = await films.page({ next: true })
+  assert.deepEqual(next.items.map(row => row.videoId), [2])
+  assert.equal(films.state().allUnavailable, true)
+  db.exec('UPDATE video_resources SET is_missing=0 WHERE id=1')
+  await films.page({ videoId: 1, waiting: true })
+  assert.equal(films.state().allUnavailable, false)
+  assert.equal(films.state().current?.videoId, 1)
+  assert.equal(session.snapshot(), null)
 })

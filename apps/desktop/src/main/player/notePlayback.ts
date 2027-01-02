@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import type { NotePlaybackCommand, PlaybackClip, PlaybackTarget } from '@shared/desktop/playback'
+import type { ClipQueueMode, NotePlaybackCommand, PlaybackClip, PlaybackTarget } from '@shared/desktop/playback'
 import type { VideoNote } from '@shared/videoNotes'
 import { PlaybackFailure, playbackFailure } from './playbackFailure'
 
 export function notePosition(note: VideoNote | null | undefined, ref: NotePlaybackCommand['notes'][number]) {
-  if (!note || note.deletedAt) throw new PlaybackFailure('noteDeleted')
+  if (!note) throw new PlaybackFailure('noteDeleted')
   if (note.status === 'detached') throw new PlaybackFailure('noteDetached')
   if (note.status === 'review') throw new PlaybackFailure('noteReview')
   if (note.status === 'missing') throw new PlaybackFailure('noteMissing')
@@ -21,7 +21,8 @@ export function notePosition(note: VideoNote | null | undefined, ref: NotePlayba
 }
 
 export class NoteQueue {
-  readonly id = randomUUID()
+  id = randomUUID()
+  private original: NotePlaybackCommand['notes']
   readonly command: NotePlaybackCommand
   readonly start: number
   private remainingMs: number[] = []
@@ -29,19 +30,90 @@ export class NoteQueue {
   constructor(command: NotePlaybackCommand) {
     this.command = structuredClone(command)
     const rows = this.command.notes
+    this.original = rows.slice()
     this.start = command.startId ? rows.findIndex(note => note.id === command.startId) : 0
     if (this.start < 0) throw new PlaybackFailure('clipRemoved')
     if (command.queueMode === 'shuffle') {
       const fixed = command.startId ? 1 : 0
       if (fixed) rows.unshift(...rows.splice(this.start, 1))
-      for (let i = rows.length - 1; i > fixed; i--) {
-        const j = fixed + Math.floor(Math.random() * (i + 1 - fixed))
-        const saved = rows[i]
-        rows[i] = rows[j]
-        rows[j] = saved
-      }
+      this.shuffle(fixed)
       this.start = 0
     }
+    this.measure()
+  }
+
+  snapshot() {
+    return { ...structuredClone(this.command), originalIds: this.original.map(row => row.id) }
+  }
+
+  restart() {
+    return new NoteQueue({ ...this.command, notes: this.original, startId: undefined })
+  }
+
+  setMode(mode: ClipQueueMode, clip: PlaybackClip) {
+    if (clip.index == null || mode === this.command.queueMode) return
+    const failures = new Map(this.skipped().map(item => [this.command.notes[item.index].id, item.reason]))
+    if (mode === 'shuffle') this.shuffle(clip.index + 1)
+    else if (this.command.queueMode === 'shuffle') this.command.notes = this.original.slice()
+    this.command.queueMode = mode
+    this.update(clip, failures)
+  }
+
+  private update(clip: PlaybackClip, failures: Map<string, string>) {
+    this.failures.clear()
+    this.command.notes.forEach((row, index) => {
+      const reason = failures.get(row.id)
+      if (reason) this.failures.set(index, reason)
+    })
+    this.measure()
+    clip.index = this.command.notes.findIndex(row => row.id === clip.noteId)
+    clip.queueId = this.id = randomUUID()
+    clip.queueMode = this.command.queueMode
+    clip.total = this.command.notes.length
+    clip.remainingMs = this.remainingMs[clip.index]
+    clip.nextTitle = this.nextTitle(clip.index)
+    clip.failures = this.skipped()
+  }
+
+  edit(clip: PlaybackClip, noteId: string, beforeId?: string | null) {
+    const rows = this.command.notes
+    const entry = rows.find(row => row.id === noteId)
+    if (!entry || beforeId === noteId) return false
+    const updated = rows.filter(row => row !== entry)
+    if (beforeId !== undefined) {
+      const target = beforeId === null ? updated.length : updated.findIndex(row => row.id === beforeId)
+      if (target < 0 || rows[target] === entry) return false
+      updated.splice(target, 0, entry)
+      if (this.command.queueMode === 'shuffle') this.command.queueMode = 'sequential'
+      this.original = updated.slice()
+    } else {
+      this.original = this.original.filter(row => row.id !== noteId)
+      if (this.command.startId === noteId) delete this.command.startId
+    }
+    const failures = new Map(this.skipped().map(item => [rows[item.index].id, item.reason]))
+    this.command.notes = updated
+    this.update(clip, failures)
+    return true
+  }
+
+  private shuffle(fixed: number) {
+    const rows = this.command.notes
+    for (let i = rows.length - 1; i > fixed; i--) {
+      const j = fixed + Math.floor(Math.random() * (i + 1 - fixed))
+      const saved = rows[i]
+      rows[i] = rows[j]
+      rows[j] = saved
+    }
+  }
+
+  private nextTitle(index: number) {
+    const { notes, queueMode } = this.command
+    const next = notes[index + 1] ?? (queueMode === 'all' ? notes[0] : undefined)
+    return next && 'title' in next ? next.title || next.videoTitle || undefined : undefined
+  }
+
+  private measure() {
+    const rows = this.command.notes
     let duration = 0
     for (let i = rows.length - 1; i >= 0; i--) {
       const row = rows[i]
@@ -83,7 +155,7 @@ export class NoteQueue {
         this.failures.delete(index)
         return await open(target, {
           queueId: this.id, queueMode: this.command.queueMode,
-          playlistId: this.command.playlistId, noteId: ref.id, remainingMs: this.remainingMs[index],
+          playlistId: this.command.playlistId, noteId: ref.id, remainingMs: this.remainingMs[index], nextTitle: this.nextTitle(index),
           mode: 'queue', index, total: notes.length, startMs, endMs, ended: false, canReturn, failures: this.skipped()
         })
       } catch (error) {

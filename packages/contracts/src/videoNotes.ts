@@ -89,7 +89,6 @@ export const videoNoteSchema = z.strictObject({
   coverMs: z.int().nonnegative().nullable().optional(),
   status: z.enum(['available', 'missing', 'detached', 'review']),
   detachedSource: z.string().nullable().optional(),
-  reviewOffsetMs: z.int().nullable().optional(),
   videoTitle: z.string().nullable(),
   code: z.string(),
   libraryId: z.int().positive().nullable(),
@@ -104,8 +103,7 @@ export const videoNoteSchema = z.strictObject({
   favorite: z.boolean(),
   createdAt: z.string(),
   updatedAt: z.string(),
-  screenshots: z.array(noteScreenshotSchema).optional(),
-  deletedAt: z.string().nullable()
+  screenshots: z.array(noteScreenshotSchema).optional()
 })
 
 export type VideoNote = z.infer<typeof videoNoteSchema>
@@ -126,7 +124,8 @@ export const videoNoteQuerySchema = z.strictObject({
   maxDurationMs: z.int().positive().optional(),
   createdFrom: z.iso.datetime().optional(),
   createdBefore: z.iso.datetime().optional(),
-  section: z.enum(['active', 'trash', 'detached', 'attention']).optional(),
+  includeHidden: z.boolean().optional(),
+  section: z.enum(['all', 'active', 'detached', 'attention']).optional(),
   limit: z.int().positive().max(PAGE_SIZE_MAX).optional(),
   offset: z.int().nonnegative().optional(),
   libraryIds: z.array(z.int().positive()).optional(),
@@ -166,8 +165,6 @@ export const videoNoteUpdateSchema = z.strictObject({
 
 export type VideoNoteUpdate = z.infer<typeof videoNoteUpdateSchema>
 
-export const videoNoteRefSchema = videoNoteUpdateSchema.pick({ id: true, revision: true })
-export type VideoNoteRef = z.infer<typeof videoNoteRefSchema>
 
 export const videoNoteVersionSchema = videoNoteSchema.pick({ id: true, generation: true, revision: true })
 export type VideoNoteVersion = z.infer<typeof videoNoteVersionSchema>
@@ -206,7 +203,7 @@ export const videoNoteBulkSchema = z.discriminatedUnion('action', [
   z.strictObject({ notes: batchNotes, action: z.literal('favorite'), favorite: z.boolean() }),
   z.strictObject({ notes: batchNotes, action: z.literal('relink'), videoId: z.int().positive(),
     resourceId: z.int().positive().optional() }),
-  z.strictObject({ notes: batchNotes, action: z.literal('trash') })
+  z.strictObject({ notes: batchNotes, action: z.literal('purge') })
 ])
 export type VideoNoteBulk = z.infer<typeof videoNoteBulkSchema>
 
@@ -214,7 +211,7 @@ export const noteRemovalTargetSchema = z.strictObject({ videoId: z.int().positiv
 export type NoteRemovalTarget = z.infer<typeof noteRemovalTargetSchema>
 export const noteRemovalPreviewSchema = z.strictObject({ count: z.int().nonnegative(), token: z.string().length(64) })
 export type NoteRemovalPreview = z.infer<typeof noteRemovalPreviewSchema>
-export const noteRemovalPlanSchema = z.strictObject({ token: z.string().length(64), action: z.enum(['keep', 'trash']) })
+export const noteRemovalPlanSchema = z.strictObject({ token: z.string().length(64), action: z.enum(['keep', 'purge']) })
 export type NoteRemovalPlan = z.infer<typeof noteRemovalPlanSchema>
 
 export const noteStorageSchema = z.strictObject({

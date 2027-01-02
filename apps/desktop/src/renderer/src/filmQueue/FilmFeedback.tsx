@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Play, RotateCcw, Shuffle, X } from 'lucide-react'
+import { Play, RotateCcw, X } from 'lucide-react'
 import IconButton from '../components/IconButton'
 import type { FilmQueueRow, FilmQueueState } from '@shared/desktop/filmQueue'
 import { api } from '../api'
@@ -59,7 +59,6 @@ export function FilmFeedback({ state, docked, fullscreen, panel }: {
       <strong role="status">播放完毕</strong>
       <div className={styles.actions}>
         <Button size="sm" variant="primary" onClick={() => command({ action: 'restart' })}><RotateCcw {...UI_ICON_SM} />重新播放</Button>
-        <Button size="sm" variant="ghost" onClick={() => command({ action: 'random' })}><Shuffle {...UI_ICON_SM} />随机播放</Button>
         <ClearQueueButton />
       </div>
     </>}

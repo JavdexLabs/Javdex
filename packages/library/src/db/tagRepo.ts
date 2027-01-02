@@ -164,7 +164,7 @@ export function listNoteTagOptions(query: Omit<TagOptionsQuery, 'libraryId'>, db
           SELECT 1 FROM library_video_memberships m JOIN media_libraries l ON l.id = m.library_id
           WHERE m.video_id = vt.video_id AND m.is_hidden = 0 AND l.status = 'active')) AS videoCount,
        (SELECT count(*) FROM video_note_tag nt JOIN video_notes n ON n.id = nt.note_id
-          WHERE nt.tag_id = t.id AND n.deleted_at IS NULL) AS noteCount
+          WHERE nt.tag_id = t.id) AS noteCount
      FROM tags t ${search ? 'WHERE tag_name_contains_folded(t.name, ?)' : ''}
      ORDER BY t.name, t.id LIMIT ? OFFSET ?`
   ).all(...(search ? [search] : []), limit + 1, offset)

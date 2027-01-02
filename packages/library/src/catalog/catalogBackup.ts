@@ -430,7 +430,7 @@ function prepareRestore(host: BackupHost, job: StoredJob, db: Database.Database,
   let removed = 0
   let detachedNotes = 0
   try {
-    const detached = copy.prepare("SELECT count(*) FROM video_notes WHERE video_id IS NULL AND deleted_at IS NULL").pluck()
+    const detached = copy.prepare("SELECT count(*) FROM video_notes WHERE video_id IS NULL").pluck()
     const alreadyDetached = Number(detached.get())
     const before = (copy.prepare("SELECT count(*) AS n FROM video_resources WHERE kind = 'local'").get() as { n: number }).n
     const disabled = new Set(roots.filter(r => mappings.some(m => m.sourceRootId === r.id && m.target.kind === 'omit')).map(r => r.libraryId))

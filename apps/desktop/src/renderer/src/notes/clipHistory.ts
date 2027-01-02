@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { ClipQueueMode, PlaybackClip } from '@shared/desktop/playback'
 
-export const clipModes = { sequential: '顺序播放', all: '清单循环', one: '单段循环', shuffle: '随机播放' }
+export const clipModes = { sequential: '顺序播放', all: '队列循环', one: '单片段循环', shuffle: '随机播放' }
 const changed = 'clip-history-changed'
 
 function key(catalogId: string, playlistId: string) {
@@ -40,8 +40,12 @@ export function useClipHistory(catalogId: string, playlistId: string) {
 export function useRememberClip(catalogId: string | null | undefined, clip?: PlaybackClip) {
   const { playlistId, noteId, queueMode, ended, index, total } = clip ?? {}
   useEffect(() => {
-    if (!catalogId || !playlistId || !noteId) return
+    if (!catalogId || !noteId || clip?.mode !== 'queue') return
+    if (!playlistId) {
+      save(key(catalogId, 'temporary'), queueMode ?? 'sequential')
+      return
+    }
     const completed = ended && index !== undefined && index + 1 === total && queueMode !== 'all'
     save(key(catalogId, playlistId), queueMode ?? 'sequential', completed ? undefined : noteId)
-  }, [catalogId, playlistId, noteId, queueMode, ended, index, total])
+  }, [catalogId, playlistId, noteId, queueMode, ended, index, total, clip?.mode])
 }

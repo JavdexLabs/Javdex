@@ -8,7 +8,8 @@ export async function dockPlayback(page) {
 export async function stopPlayback(page) {
   await dockPlayback(page)
   const dock = page.getByRole('region', { name: '内置播放器', exact: true })
-  await dock.getByRole('button', { name: '停止播放', exact: true }).click()
+  await dock.getByRole('button', { name: '播放 更多操作', exact: true }).click()
+  await page.getByRole('menuitem', { name: '停止播放', exact: true }).click()
 }
 
 export async function revealFullscreenControls(page) {

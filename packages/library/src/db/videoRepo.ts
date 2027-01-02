@@ -688,7 +688,7 @@ export function purgeResourceLessVideos(): { deleted: number; obsoletePaths: str
            AND NOT EXISTS (
              SELECT 1 FROM playlist_video pv WHERE pv.video_id = v.id
            )
-           AND NOT EXISTS (SELECT 1 FROM video_notes n WHERE n.video_id = v.id AND n.deleted_at IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM video_notes n WHERE n.video_id = v.id)
          ORDER BY id ASC`
       )
       .all() as Array<{ id: number; cover_path: string | null }>
@@ -700,7 +700,7 @@ export function purgeResourceLessVideos(): { deleted: number; obsoletePaths: str
        WHERE id = ?
          AND NOT EXISTS (SELECT 1 FROM video_resources WHERE video_id = videos.id)
          AND NOT EXISTS (SELECT 1 FROM playlist_video WHERE video_id = videos.id)
-         AND NOT EXISTS (SELECT 1 FROM video_notes WHERE video_id = videos.id AND deleted_at IS NULL)`
+         AND NOT EXISTS (SELECT 1 FROM video_notes WHERE video_id = videos.id)`
     )
     for (const candidate of candidates) {
       const stagedPaths = (

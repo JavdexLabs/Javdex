@@ -4,7 +4,7 @@ import type { useFilmSelection } from './useFilmSelection'
 
 interface Drag {
   pointerId: number
-  videoIds: number[]
+  from: number
   y: number
   frame?: number
   beforeId?: number | null
@@ -13,6 +13,13 @@ interface Drag {
 /** Capture on the scrolling list so the handle can leave the virtual window during a drag. */
 export function useQueueReorder(selection: ReturnType<typeof useFilmSelection>, scope: string) {
   const command = useFilmCommand()
+  return useQueueDrag(scope, selection.reading, (id, beforeId) => {
+    const videoIds = selection.values.has(id) ? [...selection.values] : [id]
+    void command({ action: 'move', videoIds, beforeId }).then(moved => { if (moved) selection.clear() })
+  })
+}
+
+export function useQueueDrag(scope: string, disabled: boolean, move: (id: number, beforeId: number | null) => void) {
   const scroll = useRef<HTMLDivElement>(null)
   const active = useRef<Drag>()
   const [marker, setMarker] = useState<number | null>()
@@ -48,11 +55,10 @@ export function useQueueReorder(selection: ReturnType<typeof useFilmSelection>, 
     if (speed) drag.frame = requestAnimationFrame(measure)
   }
   function begin(event: PointerEvent, id: number) {
-    if (!scroll.current || event.button !== 0 || selection.reading) return
+    if (!scroll.current || event.button !== 0 || disabled) return
     event.preventDefault()
     scroll.current.setPointerCapture(event.pointerId)
-    const videoIds = selection.values.has(id) ? [...selection.values] : [id]
-    active.current = { pointerId: event.pointerId, videoIds, y: event.clientY }
+    active.current = { pointerId: event.pointerId, from: id, y: event.clientY }
   }
   return { scroll, begin, marker, handlers: {
     onPointerMove(event: PointerEvent) {
@@ -66,8 +72,7 @@ export function useQueueReorder(selection: ReturnType<typeof useFilmSelection>, 
       if (!drag || drag.pointerId !== event.pointerId) return
       reset()
       if (drag.beforeId === undefined) return
-      void command({ action: 'move', videoIds: drag.videoIds, beforeId: drag.beforeId })
-        .then(moved => { if (moved) selection.clear() })
+      move(drag.from, drag.beforeId)
     },
     onLostPointerCapture: reset,
     onPointerCancel: reset

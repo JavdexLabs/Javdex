@@ -203,7 +203,7 @@ test('requires a successful single export for the whole batch before deleting ei
     failNoteExport = false
     await act(async () => modal().props.onConfirm())
     await wait(() => commits.length === 2)
-    assert.deepEqual(commits.map(row => row.noteAction), ['trash', 'trash'])
+    assert.deepEqual(commits.map(row => row.noteAction), ['purge', 'purge'])
   } finally { affectedNotes = 0; failNoteExport = false }
 })
 

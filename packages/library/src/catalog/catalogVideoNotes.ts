@@ -24,23 +24,16 @@ function requireNoteVersion(id: string, context: CatalogWriteContext) {
     throw structuredError('VERSION_CONFLICT', '笔记已被修改，请查看最新版或另存为新笔记',
       { entityKind: 'videoNote', entityId: id }, context.operationId)
   }
-  return { id, revision: expected.revision }
+  return { id, revision: expected.revision, generation: expected.generation }
 }
 
 export function updateCatalogNote(input: ManageOperationInput<'notes.update'>, context: CatalogWriteContext) {
   const commit = input.patch.screenshots ? commitManageImageMutation : commitCatalogMutation
   return mediaAssetStore.coordinateDatabaseChange(() => commit({ ...context, operation: 'notes.update', input }, () => {
     const target = requireNoteVersion(input.id, context)
-    const { id, generation, revision } = videoNoteService.update({ ...target, patch: input.patch }, context.operationId)
+    const { id, generation, revision } = videoNoteService.update({ id: target.id, revision: target.revision, patch: input.patch }, context.operationId)
     return { id, generation, revision }
   }, context.database))
-}
-
-export function moveCatalogNote(action: 'trash' | 'restore', input: { id: string }, context: CatalogWriteContext) {
-  return commitCatalogMutation({ ...context, operation: 'notes.' + action, input }, () => {
-    const { id, generation, revision } = videoNoteService[action](requireNoteVersion(input.id, context))
-    return { id, generation, revision }
-  }, context.database)
 }
 
 export function purgeCatalogNote(input: { id: string }, context: CatalogWriteContext) {
@@ -60,7 +53,8 @@ export function importCatalogNotes(input: ManageOperationInput<'notes.importNote
 }
 
 export function bulkCatalogNotes(input: ManageOperationInput<'notes.bulk'>, context: CatalogWriteContext) {
-  return commitCatalogMutation({ ...context, operation: 'notes.bulk', input },
+  const commit = input.action === 'purge' ? commitManageImageMutation : commitCatalogMutation
+  return commit({ ...context, operation: 'notes.bulk', input },
     () => videoNoteService.bulk(input), context.database)
 }
 

@@ -64,26 +64,20 @@ it('acknowledges simultaneous duplicate adds but rolls back any new member from 
   assert.deepEqual(notes.list({ playlistId: playlist.id }).items.map(n => n.id), [a.id])
 })
 
-it('reserves a trashed clip’s position, restores its live duration and drops it only on purge', () => {
+it('permanently deletes a clip from all playlists after checking the current revision', () => {
   const disc = film()
   const a = notes.create(disc)
   const b = notes.create(disc)
-  const list = notes.changePlaylist({ action: 'create', name: '列车' })
-  notes.changePlaylist({ action: 'add', playlist: list, ids: [b.id, a.id] })
-  const deleted = notes.trash(b)
-  const rows = () => notes.list({ playlistId: list.id }).items
-  assert.deepEqual(rows().map(n => [n.id, !!n.deletedAt]), [[b.id, true], [a.id, false]])
-  function stats() {
-    const [entry] = notes.playlists()
-    return [entry.total, entry.durationMs, entry.unavailable]
+  const playlists = ['列车', '风景'].map(name => notes.changePlaylist({ action: 'create', name, ids: [b.id, a.id] }))
+  const shorter = notes.update({ id: b.id, revision: b.revision, patch: { startMs: 139000 } })
+  assert.equal(notes.playlists()[0].durationMs, 20000)
+  assert.throws(() => notes.purge(b), { code: 'VERSION_CONFLICT' })
+  notes.purge(shorter)
+  assert.equal(notes.get(b.id), null)
+  for (const playlist of playlists) {
+    assert.deepEqual(notes.list({ playlistId: playlist.id }).items.map(n => n.id), [a.id])
   }
-  assert.deepEqual(stats(), [2, 12000, 1])
-  const restored = notes.restore(deleted)
-  const shorter = notes.update({ id: b.id, revision: restored.revision, patch: { startMs: 139000 } })
-  assert.deepEqual(stats(), [2, 20000, 0])
-  assert.equal(rows()[0].startMs, 139000)
-  notes.purge(notes.trash(shorter))
-  assert.deepEqual(stats(), [1, 12000, 0])
+  assert.equal(notes.playlists()[0].durationMs, 12000)
 })
 
 it('upgrades the released schema 26 to 27 with playable clips and pending image work intact', () => {
@@ -118,7 +112,6 @@ it('upgrades the released schema 26 to 27 with playable clips and pending image 
   assert.deepEqual(notes.playlists(), [])
   const item = notes.get(id)!
   assert.deepEqual([item.startMs, item.endMs, item.favorite, item.tags, item.revision], [135000, 147000, true, ['转场'], 2])
-  assert.equal(notes.list({ section: 'trash' }).total, 0)
 })
 
 it('re-evaluates a saved range filter in its saved order and intersects temporary filters on every page', () => {
@@ -258,15 +251,13 @@ it('applies all the picker changes together, including explicit removals', () =>
   assert.deepEqual(notes.playlists({ ids: [id] }).find(item => item.id === next.id)?.included, [id])
 })
 
-it('adds the point being extended only if the range and the destination commit together', () => {
+it('rejects converting a bookmark even when saving it to a manual list', () => {
   const point = notes.create({ ...film(), endMs: undefined })
   const list = notes.changePlaylist({ action: 'create', name: '初版' })
-  const edited = notes.changePlaylist({ action: 'edit', playlist: list, name: '新版' })
-  const ref = { id: point.id, revision: point.revision }
-  assert.throws(() => notes.update({ ...ref, patch: { endMs: 140000, playlists: [list] } }), { code: 'VERSION_CONFLICT' })
-  assert.equal(notes.get(point.id)?.endMs, null)
-  const range = notes.update({ ...ref, patch: { endMs: 140000, playlists: [edited] } })
-  assert.equal(notes.queue({ playlistId: list.id })[0].endMs, range.endMs)
+  assert.throws(() => notes.update({ id: point.id, revision: point.revision,
+    patch: { endMs: 140000, playlists: [list] } }), { code: 'INVALID_INPUT' })
+  assert.deepEqual(notes.get(point.id), point)
+  assert.deepEqual(notes.queue({ playlistId: list.id }), [])
 })
 
 it('keeps a fixed time target after moving and deleting the copied note, but never follows a replaced source', () => {
@@ -278,7 +269,7 @@ it('keeps a fixed time target after moving and deleting the copied note, but nev
   assert.match(source.key, /^[a-f0-9]{32}$/)
   assert.equal(JSON.stringify(source).includes(root), false)
   const moved = notes.update({ id: ref.id, revision: ref.revision, patch: { startMs: 136000 } })
-  notes.trash(moved)
+  notes.purge(moved)
   const fixed = { ...input, key: source.key }
   assert.equal(notes.source(fixed)?.resourceId, resourceId)
   assert.equal(notes.source({ ...fixed, key: '0'.repeat(32) }), null)
@@ -292,7 +283,7 @@ it('selects the first playable range for automatic artwork when notes have no di
   const other = notes.create(film('TEST-2'))
   notes.changePlaylist({ action: 'create', name: '封面', ids: [start.id, other.id] })
   assert.equal(notes.playlists()[0].coverFrame?.id, start.id)
-  notes.trash(start)
+  notes.purge(start)
   const { id, revision, generation } = notes.get(other.id)!
   assert.deepEqual(notes.playlists()[0].coverFrame, { id, revision, generation })
 })
@@ -313,25 +304,6 @@ it('warns about distinct notes sharing a range in a picker without treating them
   assert.equal(match([a.id, b.id]), true)
 })
 
-it('keeps the original range in trash and offers the cumulative offset when it is restored', () => {
-  const train = film()
-  const a = notes.create(train)
-  const past = notes.trash(notes.create({ ...train, body: '02:19 保持原样' }))
-  for (const offsetMs of [31000, -1000]) {
-    const query = { resourceId: train.resourceId, offsetMs }
-    const { items, token } = notes.previewShift(query)
-    assert.deepEqual(items.map(row => row.id), [a.id])
-    notes.shift({ ...query, token })
-  }
-  const trashed = notes.get(past.id)!
-  const restored = notes.restore(trashed)
-  assert.deepEqual([restored.startMs, restored.endMs, restored.status, restored.reviewOffsetMs, restored.body],
-    [135000, 147000, 'review', 30000, '02:19 保持原样'])
-  const fixed = notes.update({ id: restored.id, revision: restored.revision, patch: { startMs: 165000, endMs: 177000 } })
-  assert.equal(fixed.status, 'available')
-  assert.ok(fixed.reviewOffsetMs == null)
-})
-
 it('tracks the time basis for unfinished clips without invalidating fixed references', () => {
   const train = film()
   notes.create(train)
@@ -344,7 +316,7 @@ it('tracks the time basis for unfinished clips without invalidating fixed refere
   assert.equal(current.key, before.key)
 })
 
-it('collects broken ranges and manual tombstones in one attention view without ordinary points', () => {
+it('lists detached, missing and review notes without deleted members or ordinary points', () => {
   const disc = film()
   const broken = notes.create(disc)
   notes.create({ ...disc, endMs: undefined })
@@ -352,17 +324,16 @@ it('collects broken ranges and manual tombstones in one attention view without o
   const missing = notes.create(film('TEST-3'))
   const deleted = notes.create(disc)
   const review = notes.create(film('TEST-4'))
-  notes.trash(notes.create(disc))
+  notes.purge(notes.create(disc))
   for (const name of ['拾遗', '备选']) {
     notes.changePlaylist({ action: 'create', name, ids: [broken.id, deleted.id, lost.id, review.id] })
   }
-  notes.update({ id: broken.id, revision: 1, patch: { endMs: null } })
-  notes.trash(deleted)
+  notes.purge(deleted)
   getDb().prepare('UPDATE video_resources SET is_missing = 1 WHERE id = ?').run(missing.resourceId)
   getDb().prepare('UPDATE video_resources SET duration_seconds = 44 WHERE id = ?').run(review.resourceId)
   getDb().prepare('DELETE FROM video_resources WHERE id = ?').run(lost.resourceId)
   const page = notes.list({ section: 'attention' })
-  assert.deepEqual(page.items.map(item => item.id).sort(), [broken, lost, missing, deleted, review].map(item => item.id).sort())
+  assert.deepEqual(page.items.map(item => item.id).sort(), [lost, missing, review].map(item => item.id).sort())
 })
 
 it('batch relinks only detached clips from one original resource and checks all versions atomically', () => {
@@ -386,4 +357,17 @@ it('batch relinks only detached clips from one original resource and checks all 
   assert.deepEqual(notes.list({ resourceId: target.resourceId, sort: 'position' }).items.map(row =>
     [row.id, row.startMs, row.endMs, row.status]), [[b.id, 22, null, 'available'], [a.id, 135000, 147000, 'available']])
   assert.equal(notes.get(c.id)!.status, 'detached')
+})
+
+it('takes a complete ordered snapshot of all matching ranges without saving a playlist', () => {
+  const train = film()
+  const rows = Array.from({ length: 350 }, (_, i) => notes.create({ ...train, startMs: 100 + i, tags: ['实景'] }))
+  notes.create({ ...train, endMs: undefined })
+  notes.create({ ...train, tags: ['其他'] })
+  const snapshot = notes.queue({ search: '实景', sort: 'duration', direction: 'desc' })
+  assert.deepEqual(snapshot.map(row => row.id), rows.map(row => row.id))
+  assert.equal(notes.playlists().length, 0)
+  assert.equal(notes.queue({}).length, 351)
+  notes.purge(rows[2])
+  assert.equal(snapshot[2].id, rows[2].id)
 })

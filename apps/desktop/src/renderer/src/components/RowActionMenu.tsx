@@ -6,7 +6,7 @@ import { UI_ICON } from './iconDefaults'
 import { moveMenuItemFocus } from '../lib/menuNavigation'
 import poster from './PosterCard.module.css'
 
-export interface RowMenuItem { label: string; run: () => void; danger?: boolean }
+export interface RowMenuItem { label: string; run: () => void; danger?: boolean; disabled?: boolean; separate?: boolean }
 
 export function RowActionMenu({ identity, items }: { identity: string; items: RowMenuItem[] }) {
   const [open, setOpen] = useState(false)
@@ -14,6 +14,7 @@ export function RowActionMenu({ identity, items }: { identity: string; items: Ro
   const first = useRef<HTMLButtonElement>(null)
   const id = useId()
   const close = () => setOpen(false)
+  const firstActive = items.findIndex(item => !item.disabled)
   return <>
     <IconButton ref={anchor} label={identity + ' 更多操作'} icon={<Ellipsis {...UI_ICON} />}
       aria-expanded={open} aria-haspopup="menu" aria-controls={open ? id : undefined} onClick={() => setOpen(!open)} />
@@ -27,8 +28,9 @@ export function RowActionMenu({ identity, items }: { identity: string; items: Ro
         } else moveMenuItemFocus(event)
         if (event.defaultPrevented) event.stopPropagation()
       }}>
-        {items.map((item, index) => <button type="button" key={item.label} role="menuitem" tabIndex={-1}
-          ref={index === 0 ? first : undefined} data-danger={item.danger}
+        {items.map((item, index) => <button type="button" key={item.label} role="menuitem" tabIndex={-1} disabled={item.disabled}
+          style={item.separate ? { borderTop: '1px solid var(--border-subtle)' } : undefined}
+          ref={index === firstActive ? first : undefined} data-danger={item.danger}
           onClick={() => { anchor.current?.focus({ preventScroll: true }); close(); item.run() }}>
           {item.label}
         </button>)}

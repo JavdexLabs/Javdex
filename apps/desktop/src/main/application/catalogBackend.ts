@@ -342,8 +342,6 @@ export interface CatalogBackend {
     list: Query<'notes.list'>
     create: Command<'notes.create'>
     update: Command<'notes.update'>
-    trash: Command<'notes.trash'>
-    restore: Command<'notes.restore'>
     purge: Command<'notes.purge'>
   }
   playlists: CatalogPlaylistCommands

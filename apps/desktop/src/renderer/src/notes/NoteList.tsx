@@ -1,11 +1,16 @@
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { visit } from 'unist-util-visit'
-import NoteTrashDialog from './NoteTrashDialog'
+import CenterNote, { type CenterOptions } from './CenterNote'
+import NoteDeleteDialog from './NoteDeleteDialog'
 import { SavedAttachments } from './NoteAttachments'
 import ClipPlaylistPicker from './ClipPlaylistPicker'
-import NotePlayback, { useCopyNoteTime } from './NotePlayback'
-import NoteThumbnail, { ClipSummary } from './NoteThumbnail'
+import NotePlayback, { useCopyNoteTime, usePlayNotes } from './NotePlayback'
+import { ClipSummary } from './NoteThumbnail'
 import ShiftNotes from './ShiftNotes'
+import Modal from '../components/Modal'
+import TextArea from '../components/TextArea'
+import TextInput from '../components/TextInput'
+import ExportNotes from './ExportNotes'
 import RelinkNote from './RelinkNote'
 import Checkbox from '../../../../../../packages/ui/src/Checkbox'
 import { Fragment, memo, useState } from 'react'
@@ -56,29 +61,25 @@ function sameFilm(a: VideoNote, b: VideoNote) {
   return a.videoId === b.videoId && (a.videoId !== null || (a.code === b.code && a.videoTitle === b.videoTitle))
 }
 
-export default function NoteList({ items, catalogId, onFilm, grid, grouped, selection, active, onEdit, inPlayer, attention }: {
+export default function NoteList({ items, catalogId, onFilm, grid, grouped, selection, active, onEdit, inPlayer, attention, center }: {
+  center?: CenterOptions
   attention?: boolean
   inPlayer?: boolean
   onEdit?(note: VideoNote): void
   active?(note: VideoNote): boolean
-  selection?: { selected: ReadonlyMap<string, unknown>; toggle(note: VideoNote, index: number): void }
+  selection?: { selected: ReadonlyMap<string, unknown>; toggle(note: VideoNote, index: number, shift?: boolean): void }
   items: VideoNote[]; catalogId: string; onFilm?(note: VideoNote): void; grid?: boolean; grouped?: boolean
 }) {
   const refresh = useNoteRefresh()
   const copyTime = useCopyNoteTime()
+  const play = usePlayNotes()
   const toast = useToast()
+  const [exporting, setExporting] = useState<VideoNote>()
   const [collect, setCollect] = useState<string>()
   const [shift, setShift] = useState<number>()
   const [relink, setRelink] = useState<VideoNote | null>(null)
   const [editing, setEditing] = useState<VideoNote | null>(null)
   const [deleting, setDeleting] = useState<VideoNote | null>(null)
-  async function restore(note: VideoNote) {
-    try {
-      await api.notes.restore(catalogId, noteVersion(note))
-      refresh()
-      toast.show(note.status === 'detached' ? '已恢复至「失去关联」' : '笔记已恢复', 'success')
-    } catch (error) { toast.show((error as Error).message, 'error') }
-  }
   async function toggleFavorite(note: VideoNote) {
     try {
       await api.notes.update(catalogId, noteVersion(note), { favorite: !note.favorite })
@@ -88,10 +89,10 @@ export default function NoteList({ items, catalogId, onFilm, grid, grouped, sele
     }
   }
   function checkbox(note: VideoNote, index: number) {
-    if (attention && (note.deletedAt || note.status !== 'detached')) return null
+    if (attention && note.status !== 'detached') return null
     return selection && <label className={styles.check}>
       <Checkbox aria-label={'选择 ' + (noteLabel(note))}
-        checked={selection.selected.has(note.id)} onChange={() => selection.toggle(note, index)} />
+        checked={selection.selected.has(note.id)} onChange={event => selection.toggle(note, index, (event.nativeEvent as MouseEvent)?.shiftKey)} />
     </label>
   }
   function details(note: VideoNote) {
@@ -104,81 +105,136 @@ export default function NoteList({ items, catalogId, onFilm, grid, grouped, sele
       {note.startMs == null && !!note.screenshots?.length && <SavedAttachments catalogId={catalogId} note={note} />}
       {!!note.tags.length && <div className={styles.tags}>{note.tags.map(tag => <span key={tag}>#{tag}</span>)}</div>}
     </>
-    return !grid && note.coverMs != null
+    return note.coverMs != null
       ? <ClipSummary note={note} catalogId={catalogId}>{content}</ClipSummary>
       : content
   }
-  function playerMenu(note: VideoNote) {
+  function moreActions(note: VideoNote, includeEdit = false) {
     const items: RowMenuItem[] = []
-    if (note.startMs == null || note.endMs != null) items.push({ label: note.favorite ? '取消收藏' : '收藏笔记', run: () => void toggleFavorite(note) })
-    if (note.endMs != null) items.push({ label: '管理片段清单', run: () => setCollect(note.id) })
+    if (note.status !== 'available') items.push({ label: '导出笔记', run: () => setExporting(note) })
+    if (center && note.endMs != null && !center.global) {
+      const launch = (mode: 'once' | 'loop' | 'jump') => void play({ catalogId, mode, notes: [noteVersion(note)] })
+      if (note.status === 'available') items.push(
+        { label: '播放片段', run: () => launch('once') },
+        { label: '循环播放此段', run: () => launch('loop') },
+        { label: '从起点播放原片', run: () => launch('jump') }
+      )
+      items.push({ label: '加入片段清单', run: () => setCollect(note.id) },
+        { label: '编辑片段', run: () => setEditing(note) })
+      if (onFilm && note.videoId) items.push({ label: '查看来源影片', run: () => onFilm(note) })
+      if (note.status === 'available') items.push({ label: '复制时间引用', run: () => void copyTime(note) })
+      if (note.resourceId && !grid) items.push({ label: '批量校时', run: () => setShift(note.resourceId!) })
+      items.push({ label: '删除片段', danger: true, run: () => setDeleting(note) })
+      return <RowActionMenu identity={noteLabel(note)} items={items} />
+    }
+    if (includeEdit) items.push({ label: '编辑笔记', run: () => setEditing(note) })
+    if (center && note.endMs != null && note.status === 'available') {
+      items.push({ label: '循环播放', run: () => void play({ catalogId, mode: 'loop', notes: [noteVersion(note)] }) })
+    }
+    if (!center || note.status !== 'available') {
+      if (note.startMs == null || note.endMs != null) items.push({ label: note.favorite ? '取消收藏' : '收藏笔记', run: () => void toggleFavorite(note) })
+      if (!center?.global && note.endMs != null) items.push({ label: '管理片段清单', run: () => setCollect(note.id) })
+    }
     if (note.startMs != null && note.status === 'available') items.push({ label: '复制时间引用', run: () => void copyTime(note) })
     if (note.resourceId) items.push({ label: '批量校时', run: () => setShift(note.resourceId!) })
     items.push({ label: '删除笔记', danger: true, run: () => setDeleting(note) })
     return <RowActionMenu identity={noteLabel(note)} items={items} />
   }
+  function actions(note: VideoNote) {
+    if (inPlayer && note.status !== 'detached') return <>
+      {note.favorite && <Star size={13} fill="currentColor" className={styles.favorite} aria-label="已收藏" />}
+      <Button size="sm" variant="ghost" aria-label="编辑笔记" onClick={() => onEdit ? onEdit(note) : setEditing(note)}>编辑</Button>
+      {moreActions(note)}
+    </>
+    if (center && note.status === 'review') return <>
+      <Button size="sm" variant="ghost" onClick={() => setEditing(note)}>核对位置</Button>
+      {moreActions(note)}
+    </>
+    if (center && note.status === 'missing' && onFilm && note.videoId) return <>
+      <Button size="sm" variant="ghost" onClick={() => onFilm(note)}>查看来源</Button>
+      {moreActions(note, true)}
+    </>
+    const detached = note.status === 'detached'
+    const compact = !!center && (!!grid || !!center.start) && note.endMs != null
+    return <>
+      {detached ? <>
+        <Button size="sm" onClick={() => setRelink(note)}>重新关联</Button>
+        <Button size="sm" variant="ghost" onClick={() => setEditing(note)}>编辑笔记</Button>
+      </> : <>
+        {(note.startMs == null || note.endMs != null) && <IconButton label={note.favorite ? '取消收藏' : '收藏笔记'} aria-pressed={note.favorite}
+          tone={note.favorite ? 'accent' : 'default'} icon={<Star size={14} fill={note.favorite ? 'currentColor' : 'none'} />}
+          onClick={() => toggleFavorite(note)} />}
+        {!center && note.endMs != null && <IconButton label="管理片段清单" icon={<ListPlus size={15} />}
+          onClick={() => setCollect(note.id)} />}
+        {!center && note.resourceId && <IconButton label="批量校时" icon={<ClockArrowUp size={14} />}
+          onClick={() => setShift(note.resourceId!)} />}
+        {!compact && <IconButton label="编辑笔记" icon={<Pencil size={14} />} onClick={() => onEdit ? onEdit(note) : setEditing(note)} />}
+      </>}
+      {detached && <Button size="sm" variant="ghost" onClick={() => setExporting(note)}>导出笔记</Button>}
+      {center && !detached ? moreActions(note, compact) :
+        <IconButton className={styles.remove} label="删除笔记" icon={<Trash2 size={14} />} onClick={() => setDeleting(note)} />}
+    </>
+  }
+
   return <div className={styles.list} data-grid={grid || undefined} data-player={inPlayer || undefined}>
     {items.map((note, i) => <Fragment key={note.id}>
       {grouped && (!i || !sameFilm(note, items[i - 1])) &&
         <h3 className={styles.group}>{note.videoTitle || note.code || '失去关联'}</h3>}
-      <article data-motion-row="" aria-current={active?.(note) ? 'time' : undefined} className={styles.note}
-        data-selected={selection?.selected.has(note.id) || undefined} data-grid={grid || undefined}>
-        {!grid && checkbox(note, i)}
-        {grid && <NoteThumbnail key={note.id + ':' + note.revision} note={note} catalogId={catalogId} />}
+      {center ? <CenterNote catalogId={catalogId} note={note} options={center} grid={grid} index={i}
+        onFilm={onFilm} checkbox={checkbox(note, i)} selected={selection?.selected.has(note.id)}
+        selecting={!!selection?.selected.size} select={selection && (shift => selection.toggle(note, i, shift))} actions={actions(note)}>
+        <NoteContent note={note} catalogId={catalogId} />
+      </CenterNote> : <article data-motion-row="" aria-current={active?.(note) ? 'time' : undefined} className={styles.note}>
         <div className={styles.main} data-player={inPlayer || undefined}>
-          <div className={styles.meta} data-grid={grid || undefined}>
+          <div className={styles.meta}>
             {onFilm && <Button className={styles.link} size="sm" variant="ghost" disabled={!note.videoId} onClick={() => onFilm(note)}>
               <span className={styles.film} title={note.videoTitle ?? undefined}>
                 {[note.code, note.videoTitle].filter(Boolean).join(' · ') || '未命名影片'}
               </span>
             </Button>}
-            {note.startMs !== null && <NotePlayback catalogId={catalogId} note={note} discContext={inPlayer} grid={grid} />}
-            {attention && (note.deletedAt || note.status === 'available') && <span className={styles.warning}>
-              {note.deletedAt ? '笔记已删除' : '需要补充终点'}
-            </span>}
+            {note.startMs !== null && <NotePlayback catalogId={catalogId} note={note} discContext={inPlayer} />}
             {note.status !== 'available' && <span className={styles.warning}>
               {note.status === 'missing' ? '来源缺失' : note.status === 'review' ? '位置待确认' : '失去关联'}
             </span>}
           </div>
           {details(note)}
         </div>
-        <div className={styles.actions} data-grid={grid || undefined} data-player={inPlayer || undefined}>
-          {grid && checkbox(note, i)}
-          {inPlayer && !note.deletedAt && note.status !== 'detached' ? <>
-            {note.favorite && <Star size={13} fill="currentColor" className={styles.favorite} aria-label="已收藏" />}
-            <Button size="sm" variant="ghost" aria-label="编辑笔记" onClick={() => onEdit ? onEdit(note) : setEditing(note)}>编辑</Button>
-            {playerMenu(note)}
-          </> : note.deletedAt ? <>
-            <Button size="sm" onClick={() => restore(note)}>恢复笔记</Button>
-            <IconButton label="永久删除笔记" tone="danger" icon={<Trash2 size={14} />} onClick={() => setDeleting(note)} />
-          </> : <>
-            {note.status === 'detached' ? <Button size="sm" onClick={() => setRelink(note)}>重新关联</Button> : <>
-              {(note.startMs == null || note.endMs != null) && <IconButton label={note.favorite ? '取消收藏' : '收藏笔记'} aria-pressed={note.favorite}
-                tone={note.favorite ? 'accent' : 'default'} icon={<Star size={14} fill={note.favorite ? 'currentColor' : 'none'} />}
-                onClick={() => toggleFavorite(note)} />}
-              {note.endMs != null && <IconButton label="管理片段清单" icon={<ListPlus size={15} />}
-                onClick={() => setCollect(note.id)} />}
-              {note.resourceId && <IconButton label="批量校时" icon={<ClockArrowUp size={14} />}
-                onClick={() => setShift(note.resourceId!)} />}
-              <IconButton label="编辑笔记" icon={<Pencil size={14} />} onClick={() => onEdit ? onEdit(note) : setEditing(note)} />
-            </>}
-            <IconButton className={styles.remove} label="删除笔记" icon={<Trash2 size={14} />} onClick={() => setDeleting(note)} />
-          </>}
+        <div className={styles.actions} data-player={inPlayer || undefined}>
+          {actions(note)}
         </div>
-      </article>
+      </article>}
     </Fragment>)}
     {collect && <ClipPlaylistPicker catalogId={catalogId} ids={[collect]} close={() => setCollect(undefined)} />}
     {shift && <ShiftNotes catalogId={catalogId} resourceId={shift} close={() => setShift(undefined)} />}
     {relink && <RelinkNote catalogId={catalogId} note={relink} close={() => setRelink(null)} />}
-    {editing?.videoId && <NoteEditorModal catalogId={catalogId} videoId={editing.videoId} note={editing}
+    {exporting && <ExportNotes catalogId={catalogId} selection={[noteVersion(exporting)]} close={() => setExporting(undefined)} />}
+    {editing?.status === 'detached' && <DetachedEditor catalogId={catalogId} note={editing} close={() => setEditing(null)} />}
+    {editing?.videoId && editing.status !== 'detached' && <NoteEditorModal catalogId={catalogId} videoId={editing.videoId} note={editing}
       onCancel={() => setEditing(null)} />}
-    {deleting && <NoteTrashDialog ids={[deleting.id]} purge={!!deleting.deletedAt}
+    {deleting && <NoteDeleteDialog ids={[deleting.id]}
       label={noteLabel(deleting)} onCancel={() => setDeleting(null)}
       onConfirm={async () => {
-        if (deleting.deletedAt) await api.notes.purge(catalogId, noteVersion(deleting))
-        else await api.notes.trash(catalogId, noteVersion(deleting))
+        await api.notes.purge(catalogId, noteVersion(deleting))
         refresh()
         setDeleting(null)
       }} />}
   </div>
+}
+
+function DetachedEditor({ catalogId, note, close }: { catalogId: string; note: VideoNote; close(): void }) {
+  const [title, setTitle] = useState(note.title)
+  const [body, setBody] = useState(note.body)
+  const refresh = useNoteRefresh()
+  return <Modal title="编辑笔记" layout="form" onCancel={close} confirmText="保存笔记"
+    hint="重新关联前可修改文字，保留原时间和附件。"
+    confirmDisabled={note.startMs == null && !(title.trim() || body.trim() || note.screenshots?.length)}
+    onConfirm={async () => {
+      await api.notes.update(catalogId, noteVersion(note), { title, body })
+      refresh()
+      close()
+    }}>
+    {(note.startMs == null || note.endMs != null) &&
+      <TextInput aria-label="笔记标题" placeholder="标题" value={title} onChange={e => setTitle(e.target.value)} />}
+    <TextArea aria-label="笔记正文" placeholder="正文或备注" rows={6} value={body} onChange={e => setBody(e.target.value)} />
+  </Modal>
 }

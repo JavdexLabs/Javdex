@@ -324,8 +324,6 @@ export interface CatalogOperationResults {
   'notes.list': VideoNotePage
   'notes.create': VideoNoteVersion
   'notes.update': VideoNoteVersion
-  'notes.trash': VideoNoteVersion
-  'notes.restore': VideoNoteVersion
   'notes.purge': boolean
 
   'playlists.list': PlaylistListItem[]

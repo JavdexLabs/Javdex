@@ -7,11 +7,11 @@ import { groupPlayback, playbackTitle, type PlaybackRow } from '@shared/playback
 import { structuredError } from '@shared/protocol/errors'
 import { PAGE_SIZE_DEFAULT } from '@shared/protocol/limits'
 import {
-  noteShiftSchema, validNoteCover, videoNoteBulkSchema, videoNoteInputSchema, videoNoteQuerySchema, videoNoteUpdateSchema,
+  noteShiftSchema, validNoteFields, validNoteCover, videoNoteBulkSchema, videoNoteInputSchema, videoNoteQuerySchema, videoNoteUpdateSchema,
   type NoteRemovalTarget, type NoteShift, type NoteShiftCommit, type VideoNote, type VideoNoteBulk,
-  type VideoNoteInput, type VideoNotePage, type VideoNoteQuery, type VideoNoteRef, type VideoNoteUpdate
+  type VideoNoteInput, type VideoNotePage, type VideoNoteQuery, type VideoNoteVersion, type VideoNoteUpdate
 } from '@shared/videoNotes'
-import { getDb, noteTrashCutoff } from '@library/db/database'
+import { getDb } from '@library/db/database'
 import { ensureTag, listNoteTagOptions } from '@library/db/tagRepo'
 import { previewNoteRemoval } from '@library/db/videoNoteProtection'
 import { readCatalogIdentity } from './catalogIdentity'
@@ -46,8 +46,7 @@ const columns = `n.id, n.video_id AS videoId, n.resource_id AS resourceId,
   n.start_ms AS startMs, n.end_ms AS endMs, n.cover_ms AS coverMs, n.title, n.body,
   CASE WHEN n.video_id IS NULL THEN (SELECT source_key FROM video_note_detached_sources WHERE note_id = n.id)
     END AS detachedSource,
-  (SELECT offset_ms FROM video_note_review_offsets WHERE note_id = n.id) AS reviewOffsetMs,
-  n.favorite, n.generation, n.revision, n.created_at AS createdAt, n.updated_at AS updatedAt, n.deleted_at AS deletedAt,
+  n.favorite, n.generation, n.revision, n.created_at AS createdAt, n.updated_at AS updatedAt,
   (SELECT json_group_array(t.name ORDER BY t.name) FROM video_note_tag nt
     JOIN tags t ON t.id = nt.tag_id WHERE nt.note_id = n.id) AS labels,
   CASE WHEN n.video_id IS NULL THEN 'detached' WHEN r.is_missing THEN 'missing'
@@ -72,7 +71,7 @@ function get(id: string): VideoNote | null {
   const row = getDb().prepare<[string], NoteRow>(
     `SELECT ${columns} ${sources} WHERE n.id = ?`
   ).get(id)
-  return row && (!row.deletedAt || row.deletedAt > noteTrashCutoff()) ? toNotes(getDb(), [row])[0] : null
+  return row ? toNotes(getDb(), [row])[0] : null
 }
 
 function checkTarget(input: VideoNoteInput): void {
@@ -121,7 +120,7 @@ function update(value: VideoNoteUpdate, operationId: string = randomUUID()): Vid
   return db.transaction(() => {
     const current = get(id)
     if (!current) throw structuredError('INVALID_INPUT', '笔记不存在')
-    if (current.deletedAt || current.revision !== parsed.data.revision) {
+    if (current.revision !== parsed.data.revision) {
       throw structuredError('VERSION_CONFLICT', '笔记已被修改，请查看最新版或另存为新笔记', { entityKind: 'videoNote', entityId: id })
     }
     const next = { ...current, ...patch }
@@ -136,27 +135,33 @@ function update(value: VideoNoteUpdate, operationId: string = randomUUID()): Vid
       next.startMs = target.startMs ?? null
       next.endMs = target.endMs ?? null
     }
+    if ((current.endMs == null) !== (next.endMs == null)) {
+      throw structuredError('INVALID_INPUT', '书签和片段不能相互转换')
+    }
     if (!validNoteCover(next)) {
       if (patch.coverMs != null) throw structuredError('INVALID_INPUT', '封面位置须在片段内')
       next.coverMs = null
     }
     if (next.startMs !== null && next.endMs === null) {
       if (patch.favorite) throw structuredError('INVALID_INPUT', '书签只支持位置和备注')
-      if (current.endMs !== null) {
-        next.title = ''
-        next.tags = []
-        next.favorite = false
-      }
     }
-    const checked = videoNoteInputSchema.safeParse({
-      videoId: next.videoId, resourceId: next.resourceId ?? undefined,
-      startMs: next.startMs ?? undefined, endMs: next.endMs ?? undefined,
-      title: next.title, body: next.body, tags: next.tags,
-      screenshots: patch.screenshots ?? current.screenshots?.map(shot => ({ id: shot.id, caption: shot.caption, fromNoteId: id }))
-    })
-    if (!checked.success) throw structuredError('INVALID_INPUT', '请保留笔记内容或设置有效的片段时间')
     const confirming = !!patch.relink || patch.confirmPosition || patch.startMs !== undefined || patch.endMs !== undefined
-    if (confirming) checkTarget(checked.data)
+    if (next.videoId == null) {
+      if (patch.startMs !== undefined || patch.endMs !== undefined || patch.coverMs !== undefined ||
+        patch.confirmPosition || patch.playlists || patch.screenshots || !validNoteFields(next) ||
+        (next.startMs == null && !(next.title || next.body.trim() || next.screenshots?.length))) {
+        throw structuredError('INVALID_INPUT', '请保留笔记内容，修改位置前需重新关联')
+      }
+    } else {
+      const checked = videoNoteInputSchema.safeParse({
+        videoId: next.videoId, resourceId: next.resourceId ?? undefined,
+        startMs: next.startMs ?? undefined, endMs: next.endMs ?? undefined,
+        title: next.title, body: next.body, tags: next.tags,
+        screenshots: patch.screenshots ?? current.screenshots?.map(shot => ({ id: shot.id, caption: shot.caption, fromNoteId: id }))
+      })
+      if (!checked.success) throw structuredError('INVALID_INPUT', '请保留笔记内容或设置有效的片段时间')
+      if (confirming) checkTarget(checked.data)
+    }
     if (patch.confirmPosition && (current.status !== 'review' || !current.resourceId)) {
       throw structuredError('INVALID_INPUT', '当前片段无法确认位置')
     }
@@ -184,22 +189,10 @@ function update(value: VideoNoteUpdate, operationId: string = randomUUID()): Vid
   })()
 }
 
-function setTrashed({ id, revision }: VideoNoteRef, deleted: boolean): VideoNote {
-  const db = getDb()
-  return db.transaction(() => {
-    const now = new Date().toISOString()
-    const result = db.prepare(`UPDATE video_notes SET deleted_at = ?, updated_at = ?, revision = revision + 1
-      WHERE id = ? AND revision = ? AND (deleted_at IS NULL) = ? AND (deleted_at IS NULL OR deleted_at > ?)`)
-      .run(deleted ? now : null, now, id, revision, Number(deleted), noteTrashCutoff())
-    if (!result.changes) throw structuredError('VERSION_CONFLICT', '笔记状态已改变，请刷新后重试')
-    return get(id)!
-  })()
-}
-
-function purge({ id, revision }: VideoNoteRef): boolean {
-  const result = getDb().prepare('DELETE FROM video_notes WHERE id = ? AND revision = ? AND deleted_at IS NOT NULL')
-    .run(id, revision)
-  if (!result.changes) throw structuredError('VERSION_CONFLICT', '回收站中的笔记已改变，请刷新后重试')
+function purge({ id, revision, generation }: VideoNoteVersion): boolean {
+  const result = getDb().prepare('DELETE FROM video_notes WHERE id = ? AND revision = ? AND generation = ?')
+    .run(id, revision, generation)
+  if (!result.changes) throw structuredError('VERSION_CONFLICT', '笔记已改变，请刷新后重试')
   return true
 }
 
@@ -213,7 +206,7 @@ function previewShift(value: NoteShift) {
   const durationMs = source.seconds ? Math.round(source.seconds * 1000) : null
   const items = db.prepare<[number], Pick<VideoNote, 'id' | 'generation' | 'revision' | 'endMs'> & { startMs: number }>(
     `SELECT id, generation, revision, start_ms AS startMs, end_ms AS endMs FROM video_notes
-      WHERE resource_id = ? AND deleted_at IS NULL ORDER BY start_ms, generation`
+      WHERE resource_id = ? ORDER BY start_ms, generation`
   ).all(resourceId).map(row => {
     const nextStartMs = row.startMs + offsetMs
     const nextEndMs = row.endMs === null ? null : row.endMs + offsetMs
@@ -241,11 +234,6 @@ function shift({ resourceId, offsetMs, token }: NoteShiftCommit) {
     }
     if (changed && offsetMs) {
       db.prepare('UPDATE video_note_sources SET offset_ms = offset_ms + ? WHERE resource_id = ?').run(offsetMs, resourceId)
-      db.prepare(`INSERT INTO video_note_review_offsets(note_id, offset_ms)
-        SELECT id, ? FROM video_notes WHERE resource_id = ? AND deleted_at IS NOT NULL
-        ON CONFLICT(note_id) DO UPDATE SET offset_ms = offset_ms + excluded.offset_ms`).run(offsetMs, resourceId)
-      db.prepare(`UPDATE video_notes SET needs_review = 1, revision = revision + 1
-        WHERE resource_id = ? AND deleted_at IS NOT NULL`).run(resourceId)
     }
     return { changed, skipped: preview.items.length - changed }
   })()
@@ -257,7 +245,7 @@ function bulk(value: VideoNoteBulk) {
     let original: string | undefined
     for (const ref of input.notes) {
       const current = get(ref.id)
-      if (!current || current.generation !== ref.generation || current.revision !== ref.revision || current.deletedAt) {
+      if (!current || current.generation !== ref.generation || current.revision !== ref.revision) {
         throw structuredError('VERSION_CONFLICT', '所选笔记已变化，请刷新后重试')
       }
       if (input.action === 'relink') {
@@ -271,8 +259,8 @@ function bulk(value: VideoNoteBulk) {
         } } })
         continue
       }
-      if (input.action === 'trash') {
-        setTrashed(ref, true)
+      if (input.action === 'purge') {
+        purge(ref)
         continue
       }
       if (input.action === 'favorite') {
@@ -294,7 +282,5 @@ export const videoNoteService = {
   bulk,
   previewShift, shift,
   list: (query: VideoNoteQuery) => readVideoNotes(getDb(), query),
-  create, get, update, purge, tags: listNoteTagOptions,
-  trash: (input: VideoNoteRef) => setTrashed(input, true),
-  restore: (input: VideoNoteRef) => setTrashed(input, false)
+  create, get, update, purge, tags: listNoteTagOptions
 }

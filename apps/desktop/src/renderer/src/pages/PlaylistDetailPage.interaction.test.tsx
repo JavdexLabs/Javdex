@@ -64,6 +64,8 @@ function page(id: number, offset = 0, total = 120): PlaylistPage {
 }
 async function mount(initial = '/playlists/1'): Promise<void> {
   viewport = continuousViewport()
+  const Panel = (await import('../filmQueue/FilmQueuePanel')).default
+  const queue = initial === '/panel' ? await fakeApi.filmQueue.state() : null
   const PlaylistDetailPage = (await import('./PlaylistDetailPage')).default
   const { PlaylistImportProvider } = await import('../components/playlistImport/PlaylistImportContext')
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -74,6 +76,9 @@ async function mount(initial = '/playlists/1'): Promise<void> {
           <PlaylistImportProvider>
             <NavigationProbe />
             <Routes>
+              <Route path="/playlists" element={<div>Playlists</div>} />
+              {queue && <Route path="/panel" element={<Panel state={queue} docked fullscreen={false}
+                close={() => {}} showDetail={() => {}} />} />}
               <Route path="/playlists/:playlistId" element={<PlaylistDetailPage />}>
                 <Route path=":id" element={<div>Nested video</div>} />
               </Route>
@@ -424,31 +429,24 @@ function deviceQueue(total: number) {
   return { state, commands }
 }
 
-it('opens an empty device queue without requesting a shared playlist or offering metadata and history actions', async () => {
-  const { commands } = deviceQueue(0)
+it('the retired queue route returns to playlists without querying a negative catalog identity', async () => {
   await mount('/playlists/-1')
-  assert.match(text(renderer!.root), /正在播放/)
-  assert.match(text(renderer!.root), /暂无待播放影片/)
-  assert.match(text(renderer!.root), /下一部播放/)
-  assert.doesNotMatch(text(renderer!.root), /清空历史|编辑|删除播放清单|从网页导入/)
+  assert.equal(url, '/playlists')
   assert.deepEqual(metadataRequests, [])
   assert.equal(requests.length, 0)
-  assert.deepEqual(commands.map(item => item.action), ['refresh'])
 })
 
-it('the now playing grid highlights the current film and issues in-queue actions, with an explicit clear confirmation', async () => {
+it('the waiting panel highlights the selected film and requires confirmation before clearing', async () => {
   const { commands } = deviceQueue(2)
-  await mount('/playlists/-1')
-  assert.match(text(renderer!.root), /第 1 部.*共 2 部/)
-  const cards = renderer!.root.findAllByProps({ 'data-video-card': true })
-  assert.equal(cards.length, 2)
-  assert.equal(cards[0].props['aria-current'], 'true')
-  await act(async () => cards[1].props.onClick())
+  await mount('/panel')
+  assert.match(text(renderer!.root), /1 \/ 2/)
+  assert.equal(renderer!.root.findByProps({ 'data-film-row': 11 }).props['aria-current'], true)
+  await click('播放 QUE-12')
   assert.deepEqual(commands.at(-1), { action: 'pick', catalogId: 'test', videoId: 12 })
   await click('清空队列')
   const Modal = (await import('../components/Modal')).default
   const dialog = () => renderer!.root.findByType(Modal)
-  assert.equal(dialog().props.title, '清空播放队列并停止播放？')
+  assert.equal(dialog().props.title, '清空播放队列？')
   await act(async () => dialog().props.onCancel())
   assert.equal(commands.at(-1)?.action, 'pick')
   await click('清空队列')
@@ -460,15 +458,15 @@ it('the now playing grid highlights the current film and issues in-queue actions
 
 it('now playing offers continue, shuffle, repeat and group editing without marking played items', async () => {
   const { commands } = deviceQueue(2)
-  await mount('/playlists/-1')
-  await click('继续播放')
+  await mount('/panel')
+  await click('播放 QUE-11')
   assert.deepEqual(commands.at(-1), { action: 'pick', catalogId: 'test', videoId: 11 })
   await click('随机播放')
   assert.deepEqual(commands.at(-1), { action: 'mode', catalogId: 'test', shuffle: true })
   await click('循环播放')
   assert.deepEqual(commands.at(-1), { action: 'mode', catalogId: 'test', repeat: 'all' })
   for (const id of [12, 11]) {
-    const button = renderer!.root.findAllByType('button').find(node => node.props['aria-label'] === '选择 QUE-' + id)
+    const button = renderer!.root.findAllByType('input').find(node => node.props['aria-label'] === '选择 QUE-' + id)
     assert.ok(button)
     await act(async () => { button.props.onClick({ stopPropagation() {} }) })
   }
@@ -488,8 +486,8 @@ it('saves the chosen films only to a custom playlist with its observed revision,
     assert.equal(kind, 'custom')
     return { items: [{ id: 21, name: '周末', revision: 7, generation: 3, video_count: 2 }], offset: 0, total: 1 }
   } })
-  await mount('/playlists/-1')
-  const select = renderer!.root.findAllByType('button').find(node => node.props['aria-label'] === '选择 QUE-12')!
+  await mount('/panel')
+  const select = renderer!.root.findAllByType('input').find(node => node.props['aria-label'] === '选择 QUE-12')!
   await act(async () => select.props.onClick({ stopPropagation() {} }))
   await click('保存为清单')
   assert.doesNotMatch(text(renderer!.root), /收藏|最近播放/)

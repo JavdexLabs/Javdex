@@ -56,7 +56,7 @@ export function createNotePreview(backend: CatalogBackend, settings: () => Promi
     } else {
       const { ref } = command
       const note = await backend.notes.get({ id: ref.id })
-      if (!note || note.deletedAt || note.revision !== ref.revision || note.generation !== ref.generation ||
+      if (!note || note.revision !== ref.revision || note.generation !== ref.generation ||
         note.status !== 'available' || note.startMs == null || !note.resourceId || !note.videoId || !note.libraryId) return null
       target = { resourceId: note.resourceId, videoId: note.videoId, libraryId: note.libraryId }
       timeMs = note.coverMs ?? note.startMs

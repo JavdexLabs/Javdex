@@ -7,9 +7,9 @@ import type {
   PlaybackTrack, VideoResolution
 } from '@shared/desktop/playback'
 import { adjacentDisc, discSeekOffset, discSeekPosition, type PlaybackDisc } from '@shared/playbackDiscs'
-import type { VideoNote } from '@shared/videoNotes'
 import { notePosition, NoteQueue } from './notePlayback'
-import type { NativePlayback, NativePlaybackState } from './nativePlayback'
+import { createClipPreloader, type ClipPreloadDependencies } from './clipPreloader'
+import type { NativePlaybackState, PreparedClip } from './nativePlayback'
 import type { PlaybackSource } from './playbackSource'
 import type { ResumePoint } from './playbackResumeStore'
 import { PlaybackFailure, playbackFailure } from './playbackFailure'
@@ -54,17 +54,13 @@ interface DiscSeek {
   paused: boolean
   duration: number | null
 }
-interface Dependencies {
+interface Dependencies extends ClipPreloadDependencies {
   films?: FilmPlaybackCatalog
-  native: NativePlayback
   prepareNative?(): Promise<void>
   readNoteSource?(catalogId: string, input: NonNullable<NotePlaybackCommand['reference']>):
     Promise<{ target: PlaybackTarget; revision: string } | null>
-  readNote?(catalogId: string, id: string): Promise<VideoNote | null>
-  resolve(target: PlaybackTarget): Promise<PlaybackSource>
   discs?(source: PlaybackSource): Promise<PlaybackDisc[]>
   validate(source: PlaybackSource): Promise<void>
-  release?(source: PlaybackSource): void
   ending?(nextDiscSessionId?: string): void
   changed(state: PlaybackSnapshot | null): void
   presentation(value: PlaybackSnapshot['presentation']): void
@@ -104,6 +100,7 @@ export function createPlaybackSession(deps: Dependencies) {
   let noteSeek: { startMs: number; paused: boolean; restore?: PlaybackOrigin } | undefined
   let origin: PlaybackOrigin | undefined
   let queue: NoteQueue | undefined
+  const preloader = createClipPreloader(deps)
   let viewAdjusted = false
   let subtitleRefresh: { id: number; target: number; requestedAt: number } | null = null
   let openedAt = 0
@@ -112,6 +109,7 @@ export function createPlaybackSession(deps: Dependencies) {
   const now = deps.now ?? Date.now
   const publish = (): void => { deps.changed(snapshot ? structuredClone(snapshot) : null) }
   function destroySource(nextDiscSessionId?: string): void {
+    preloader.clear()
     discSeek = null
     noteSeek = undefined
     if (!source || !sourceOwned) { deps.native.destroy(); return }
@@ -242,22 +240,23 @@ export function createPlaybackSession(deps: Dependencies) {
       }
     }
   }
-  async function runQueue(entries: NoteQueue, index: number, previous: PlaybackOrigin | undefined, step: 1 | -1 = 1) {
+  async function runQueue(entries: NoteQueue, index: number, previous: PlaybackOrigin | undefined, step: 1 | -1 = 1, pauseOnStart = false) {
     const request = ++generation
     const priorClip = snapshot?.clip
     opening = true
     try {
       if (!deps.readNote) throw new PlaybackFailure('connection')
       const ok = await entries.play(index, step, !!previous, () => generation === request, deps.readNote,
-        (target, clip) => open(target, request, { startMs: clip.startMs, clip }))
+        (target, clip) => open(target, request, { startMs: clip.startMs, clip, pauseOnStart }))
       if (request !== generation) return false
+      preloader.clear()
       if (ok) {
         origin = previous
         queue = entries
       } else if (queue === entries && snapshot?.clip) {
         snapshot.clip.failures = entries.skipped()
         publish()
-      } else if (entries.skipped().length === entries.command.notes.length) {
+      } else if (entries.skipped().length) {
         // A decoder may throw during load after it has already replaced the old session.
         if (snapshot?.clip && snapshot.clip !== priorClip) {
           origin = previous
@@ -303,6 +302,7 @@ export function createPlaybackSession(deps: Dependencies) {
     if (command.kind === 'stop') { stop(); return }
     if (command.kind === 'presentation') {
       if (state.resumePosition != null && command.value === 'fullscreen') return
+      if (command.value === 'docked' && state.phase === 'ended' && !state.clip && films.queue.ended) return stop()
       if (state.presentation === command.value) return
       state.presentation = command.value
       state.presentationRevision++
@@ -319,9 +319,38 @@ export function createPlaybackSession(deps: Dependencies) {
     if (state.phase === 'error') throw new Error('请关闭后重新检查所选资源')
     if (command.kind === 'clip') {
       if (!state.clip) return
+      if (command.action === 'move' || command.action === 'remove') {
+        if (!queue || opening || state.clip.mode !== 'queue' || queue.id !== command.queueId) return
+        const removing = command.action === 'remove' && state.clip.noteId === command.noteId
+        const index = state.clip.index ?? 0
+        if (!queue.edit(removing ? { ...state.clip } : state.clip, command.noteId,
+          command.action === 'move' ? command.beforeId : undefined)) return
+        preloader.clear()
+        if (!removing) { publish(); return }
+        const count = queue.command.notes.length
+        if (!count) return stop()
+        const last = index === count
+        const pause = last || state.paused || state.clip.ended
+        const updated = queue
+        void runQueue(updated, last ? index - 1 : index, origin, last ? -1 : 1, pause).then(played => {
+          if (!played && queue === updated && snapshot === state && !opening) stop()
+        })
+        return
+      }
+      if (command.action === 'mode') {
+        if (queue && state.clip.mode === 'queue' && !opening) {
+          preloader.clear()
+          queue.setMode(command.mode, state.clip)
+          publish()
+        }
+        return
+      }
       if (command.action === 'pick') {
-        if (queue && state.clip.mode === 'queue' && !opening && command.index < queue.command.notes.length) {
-          void runQueue(queue, command.index, origin)
+        if (queue && state.clip.mode === 'queue' && !opening && queue.id === command.queueId) {
+          const index = queue.command.notes.findIndex(row => row.id === command.noteId)
+          if (index === state.clip.index && !state.clip.ended) {
+            if (state.paused) control(id, { kind: 'pause', paused: false })
+          } else if (index >= 0) void runQueue(queue, index, origin)
         }
         return
       }
@@ -389,6 +418,7 @@ export function createPlaybackSession(deps: Dependencies) {
       }
     }
     if (command.kind === 'seek' || command.kind === 'restart' || command.kind === 'pause') {
+      if (command.kind !== 'pause' || command.paused) preloader.clear()
       films.cancelCountdown()
       cancelDiscChange()
       state.discNotice = null
@@ -401,6 +431,17 @@ export function createPlaybackSession(deps: Dependencies) {
         seek(Math.max(state.clip.point ? 0 : state.clip.startMs / 1000, Math.min(state.clip.endMs / 1000, seconds)))
       } else seek(Math.max(0, Math.min(state.duration ?? seconds, seconds)))
     } else if (command.kind === 'restart' || (state.clip?.ended && command.kind === 'pause' && !command.paused)) {
+      if (state.clip?.mode === 'queue' && state.clip.ended && queue && !opening) {
+        const next = queue.restart()
+        void runQueue(next, next.start, origin).catch(error => {
+          if (snapshot === state && state.clip) {
+            state.clip.failures = next.skipped()
+            state.discNotice = playbackFailure(error).message
+            publish()
+          }
+        })
+        return
+      }
       if (state.clip) state.clip.ended = false
       seek(state.clip ? state.clip.startMs / 1000 : 0)
       commandNative({ kind: 'pause', paused: false })
@@ -427,6 +468,7 @@ export function createPlaybackSession(deps: Dependencies) {
     }
   }
   function leaveReview(state: PlaybackSnapshot): void {
+    preloader.clear()
     queue = undefined
     origin = undefined
     delete state.clip
@@ -435,10 +477,25 @@ export function createPlaybackSession(deps: Dependencies) {
     sample = null
   }
 
+  function startNote(state: PlaybackSnapshot, raw: NativePlaybackState): boolean {
+    if (!noteSeek || !raw.loadedFiles) return true
+    const { startMs, paused, restore } = noteSeek
+    const seconds = startMs / 1000
+    if (!state.seekable || (state.duration != null && (seconds >= state.duration ||
+      state.clip && !state.clip.point && state.clip.endMs > state.duration * 1000))) return false
+    noteSeek = undefined
+    if (restore) restoreTracks(restore.tracks, tracks(parsedList(raw['track-list'])))
+    // Compare at note precision so a rounded mpv clock cannot trigger a second seek.
+    if (!state.clip || state.position == null || Math.round(state.position * 1000) !== startMs) seek(seconds)
+    if (!paused) commandNative({ kind: 'pause', paused: false })
+    return true
+  }
+
   async function open(target: PlaybackTarget, request: number, options: {
     change?: { previous: PlaybackSnapshot; disc: PlaybackDisc; automatic: boolean; step?: DiscSeek }
     startMs?: number
     clip?: PlaybackClip
+    pauseOnStart?: boolean
     restore?: PlaybackOrigin
     expectedRevision?: string
     filmHandoff?: FilmHandoff
@@ -451,6 +508,7 @@ export function createPlaybackSession(deps: Dependencies) {
       && source.target.libraryId === target.libraryId && source.target.videoId === target.videoId) {
       await deps.validate(source)
       if (stale() || !snapshot) return false
+      preloader.clear()
       if (expectedRevision && source.revision !== expectedRevision) throw new PlaybackFailure('reference')
       if (restore && (source.identityKey !== restore.identityKey || source.resumeKey !== restore.resumeKey)) {
         throw new PlaybackFailure('identity')
@@ -478,10 +536,10 @@ export function createPlaybackSession(deps: Dependencies) {
         if (clip?.point && snapshot.duration != null) clip.endMs = Math.round(snapshot.duration * 1000)
         snapshot.clip = clip
         snapshot.recordingProgress = !clip && recordingAllowed
-        if (snapshot.phase === 'opening') noteSeek = { startMs, paused: !!restore?.paused, restore }
+        if (snapshot.phase === 'opening') noteSeek = { startMs, paused: !!restore?.paused || !!options.pauseOnStart, restore }
         else {
           seek(startMs / 1000)
-          commandNative({ kind: 'pause', paused: !!restore?.paused })
+          commandNative({ kind: 'pause', paused: !!restore?.paused || !!options.pauseOnStart })
         }
         publish()
         if (queueTransition || snapshot.presentation !== 'docked') return true
@@ -492,7 +550,18 @@ export function createPlaybackSession(deps: Dependencies) {
       await deps.prepareNative()
       if (stale()) return false
     }
-    const resolved = await deps.resolve(target)
+    let candidate = preloader.match(target, clip)
+    if (candidate) {
+      try { await deps.validate(candidate.source) }
+      catch {
+        if (stale()) return false
+        preloader.clear()
+        candidate = undefined
+      }
+      if (stale()) return false
+    } else preloader.clear()
+    const resolved = candidate?.source ?? await deps.resolve(target)
+    let prepared: PreparedClip | undefined
     let adopted = false
     try {
       if (stale()) return false
@@ -523,6 +592,8 @@ export function createPlaybackSession(deps: Dependencies) {
         && source.target.videoId === target.videoId && source.disc.version === resolved.disc.version
         ? snapshot : null
       const carriedView = viewAdjusted ? previousDisc?.vrView : undefined
+      prepared = candidate && preloader.take(candidate)
+      if (candidate && !prepared) return false
       destroySource(previousDisc ? sessionId : undefined); deps.awake(false)
       viewAdjusted = !!carriedView
       source = resolved; sequence = -1; started = restore?.started ?? false; initializing = false; sample = null; validation = null; lastValidation = now(); openedAt = now()
@@ -531,15 +602,15 @@ export function createPlaybackSession(deps: Dependencies) {
       lastProgressSave = now(); savedProgress = ''; pendingSeek = null; subtitleRefresh = null
       const previous = change?.previous ?? (queueTransition || filmHandoff ? snapshot : previousDisc)
       const volume = previous?.volume ?? rememberedVolume ?? 50
-      const muted = previous?.muted ?? false
+      const muted = previous?.muted ?? films.audio?.muted ?? false
       const speed = restore?.speed ?? previous?.speed ?? 1
       const presentation = previous?.presentation === 'docked' && startMs != null && !queueTransition
-        ? 'expanded' : previous?.presentation ?? 'expanded'
+        ? 'expanded' : previous?.presentation ?? filmHandoff?.presentation ?? 'expanded'
       const point = startMs == null && progress.enabled && !change?.automatic ? progress.point?.position ?? null : null
       const resumePosition = !filmHandoff || filmHandoff.start === 'ask' ? point : null
       // Load paused so a backward step cannot briefly play the beginning of the previous disc.
       discSeek = change?.step ?? null
-      noteSeek = startMs == null ? undefined : { startMs, paused: !!restore?.paused, restore }
+      noteSeek = startMs == null ? undefined : { startMs, paused: !!restore?.paused || !!options.pauseOnStart, restore }
       if (point != null && filmHandoff?.start === 'resume') noteSeek = { startMs: point * 1000, paused: false }
       const paused = resumePosition != null || discSeek != null || noteSeek != null || !!filmHandoff?.paused
       snapshot = {
@@ -558,10 +629,16 @@ export function createPlaybackSession(deps: Dependencies) {
         info: { videoCodec: null, audioCodec: null, width: null, height: null, hardwareDecoder: null, audioOutput: null, droppedFrames: null }
       }
       try {
-        deps.native.create()
+        let initial: NativePlaybackState | undefined
+        if (prepared) {
+          try { initial = prepared.activate() }
+          catch { /* A lost standby must not fail the foreground open. */ }
+          if (!initial) prepared.dispose()
+        }
+        if (!initial) deps.native.create()
         deps.native.command({ kind: 'volume', value: volume })
         // A paused decoder can present a frame before the first session tick.
-        deps.native.load(resolved.locator, {
+        if (!initial) deps.native.load(resolved.locator, {
           paused: paused || muted || speed !== 1,
           ...(clip && { startMs: clip.startMs })
         })
@@ -573,16 +650,33 @@ export function createPlaybackSession(deps: Dependencies) {
         // tick. The async host initialization has its own bounded deadline.
         openedAt = now()
         if (!change) deps.presentation(presentation)
+        if (initial && clip) {
+          snapshot.sharedTextureSurface = initial.sharedTextureSurface
+          if (initial.loadedFiles && !initial.seeking && initial.seekable) {
+            snapshot.position = finite(initial['time-pos'])
+            snapshot.duration = finite(initial.duration)
+            snapshot.seekable = true
+            if (startNote(snapshot, initial)) {
+              snapshot.paused = false
+              snapshot.phase = initial['paused-for-cache'] ? 'buffering' : 'playing'
+            }
+          }
+        }
         publish(); return true
       } catch {
         const error = new PlaybackFailure('runtime')
         fail(error.message)
         throw error
       }
-    } finally { if (!adopted) deps.release?.(resolved) }
+    } finally {
+      if (!adopted && (!candidate || prepared)) {
+        try { prepared?.dispose() } finally { deps.release?.(resolved) }
+      }
+    }
   }
   const films = new FilmPlayback({
     now, stop,
+    resume: () => { if (snapshot) control(snapshot.sessionId, { kind: 'pause', paused: false }) },
     current: () => snapshot,
     started: () => started,
     async open(target, valid, filmHandoff) {
@@ -596,7 +690,7 @@ export function createPlaybackSession(deps: Dependencies) {
   return {
     films,
     noteQueue(id: string): NotePlaybackCommand | null {
-      return current(id).clip?.mode === 'queue' && queue ? structuredClone(queue.command) : null
+      return current(id).clip?.mode === 'queue' && queue ? queue.snapshot() : null
     },
     snapshot: (): PlaybackSnapshot | null => snapshot ? structuredClone(snapshot) : null,
     setNetworkSeekPreview(enabled = DEFAULT_NETWORK_SEEK_PREVIEW): void {
@@ -611,6 +705,7 @@ export function createPlaybackSession(deps: Dependencies) {
       else films.cancel()
       const leavingQueue = command.reference && snapshot?.clip?.mode === 'queue'
       if (leavingQueue && !command.exitQueue) throw new PlaybackFailure('exitQueue')
+      preloader.clear()
       cancelDiscChange()
       const request = ++generation
       opening = true
@@ -724,20 +819,7 @@ export function createPlaybackSession(deps: Dependencies) {
       if (pendingSeek != null && now() - pendingSeek.requestedAt >= 20000) { fail(new PlaybackFailure('seekTimeout').message); return }
       state.seeking = raw.seeking === true || pendingSeek != null
       state.seekable = raw.seekable === true
-      if (noteSeek != null && raw.loadedFiles) {
-        const { startMs, paused, restore } = noteSeek
-        const seconds = startMs / 1000
-        if (restore) restoreTracks(restore.tracks, tracks(parsedList(raw['track-list'])))
-        noteSeek = undefined
-        if (!state.seekable || (state.duration != null && (seconds >= state.duration ||
-          state.clip && !state.clip.point && state.clip.endMs > state.duration * 1000))) {
-          fail(new PlaybackFailure('notePosition').message)
-          return
-        }
-        // Compare at note precision so a rounded mpv clock cannot trigger a second seek.
-        if (!state.clip || state.position == null || Math.round(state.position * 1000) !== startMs) seek(seconds)
-        if (!paused) commandNative({ kind: 'pause', paused: false })
-      }
+      if (!startNote(state, raw)) { fail(new PlaybackFailure('notePosition').message); return }
       if (discSeek && raw.loadedFiles) {
         const step = discSeek
         discSeek = null
@@ -796,6 +878,7 @@ export function createPlaybackSession(deps: Dependencies) {
         } } : {}),
         audioOutput: raw['current-ao'] ?? null, droppedFrames: finite(raw['frame-drop-count']) }
       state.sharedTextureSurface = raw.sharedTextureSurface
+      if (queue && !opening) preloader.update(queue, state, activeSource)
       deps.awake(state.phase === 'playing')
       // Rendering a paused first frame and jumping the clock cannot prove actual playback.
       const frames = raw.submittedFrames ?? raw.presentedFrames ?? 0

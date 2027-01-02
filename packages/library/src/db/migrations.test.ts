@@ -1030,7 +1030,6 @@ describe('database schema', () => {
         DROP TRIGGER video_note_source_changed;
         DROP TABLE video_note_sources;
         DROP TABLE video_note_detached_sources;
-        DROP TABLE video_note_review_offsets;
         DROP TABLE video_note_screenshots;
         DROP TABLE video_note_storage_history;
         DROP TABLE clip_playlist_notes;
@@ -2096,6 +2095,19 @@ describe('database schema', () => {
       db.close()
     }
   })
+})
+
+it('refuses a development notes snapshot that would expose deleted records as active', () => {
+  const db = new Database(':memory:')
+  try {
+    migrateDatabase(db)
+    db.exec(`ALTER TABLE video_notes ADD COLUMN deleted_at TEXT;
+      INSERT INTO videos(id, code) VALUES(42, 'TEST-042');
+      INSERT INTO video_notes(id, video_id, title, body, created_at, updated_at, deleted_at)
+        VALUES ('archived', 42, 'old', '', '2026-01-01', '2026-01-01', '2026-01-02');`)
+    assert.throws(() => migrateDatabase(db), /incomplete schema 27/)
+    assert.equal(db.prepare('SELECT deleted_at FROM video_notes').pluck().get(), '2026-01-02')
+  } finally { db.close() }
 })
 
 it('refuses an incomplete notes schema without writing to its existing records', () => {

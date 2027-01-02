@@ -37,8 +37,6 @@ export const noteIpcSchemas = {
   [IPC.NOTE_EXPORT]: z.tuple([z.string().min(1), noteExportSelectionSchema, z.enum(['zip', 'md']), z.string().length(64).optional()]),
   [IPC.NOTE_TAGS]: z.tuple([MANAGE_OPERATION_INPUTS['notes.tags']]),
   [IPC.NOTE_UPDATE]: z.tuple([z.string().min(1), N.videoNoteVersionSchema, N.videoNoteUpdateSchema.shape.patch, z.uuid().optional()]),
-  [IPC.NOTE_TRASH]: z.tuple([z.string().min(1), N.videoNoteVersionSchema]),
-  [IPC.NOTE_RESTORE]: z.tuple([z.string().min(1), N.videoNoteVersionSchema]),
   [IPC.NOTE_PURGE]: z.tuple([z.string().min(1), N.videoNoteVersionSchema]),
   [IPC.NOTE_CREATE]: z.tuple([z.string().min(1), N.videoNoteInputSchema, z.uuid().optional()]),
   [IPC.NOTE_LIST]: z.tuple([N.videoNoteQuerySchema]),
@@ -96,8 +94,6 @@ export function registerNoteHandlers(backend: CatalogBackend,
   })
   adapter.register(IPC.NOTE_TAGS, input => notes.tags(input))
   adapter.register(IPC.NOTE_UPDATE, (catalogId, ref, patch, op) => notes.update({ id: ref.id, patch }, mutation(catalogId, op, ref)))
-  adapter.register(IPC.NOTE_TRASH, (catalogId, ref) => notes.trash({ id: ref.id }, mutation(catalogId, undefined, ref)))
-  adapter.register(IPC.NOTE_RESTORE, (catalogId, ref) => notes.restore({ id: ref.id }, mutation(catalogId, undefined, ref)))
   adapter.register(IPC.NOTE_PURGE, (catalogId, ref) => notes.purge({ id: ref.id }, mutation(catalogId, undefined, ref)))
   adapter.register(IPC.NOTE_CREATE, (catalogId, input, operationId) => notes.create(input, mutation(catalogId, operationId)))
   adapter.register(IPC.NOTE_LIST, input => notes.list(input))

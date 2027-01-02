@@ -20,6 +20,51 @@ function producer() {
 }
 
 describe('shared playback modes', () => {
+  test('the hidden producer stays paused and takes over only after teardown, retaining CPU recovery', () => {
+    const gpu = producer(), cpu = producer(), next = producer()
+    const loads: unknown[] = []
+    next.native.load = (locator, options) => { loads.push([locator, options]); next.state.pause = options?.paused }
+    const engine = createPlaybackEngine(gpu.native, cpu.native, {
+      mode: () => 'auto', gpuAvailable: () => true, standby: () => next.native
+    }, 'darwin')
+    engine.create()
+    engine.load('first')
+    const prepared = engine.preloadClip!('second', 7140)!
+    assert.deepEqual(loads, [['second', { paused: true, startMs: 7140 }]])
+    assert.equal(engine.read().pause, false)
+    engine.destroy()
+    assert.equal(prepared.activate()?.pause, true)
+    assert.equal(engine.read().playbackMode, 'gpu')
+    assert.deepEqual(next.calls, ['create'])
+    next.fail(graphicsPlaybackFailure('FRAME_RENDER_FAILED'))
+    assert.equal(engine.read().playbackMode, 'cpu')
+    assert.deepEqual(cpu.calls, ['create', 'load'])
+    engine.destroy()
+  })
+
+  test('a failed preparation or changed renderer never affects the active producer or its fallback status', () => {
+    const gpu = producer(), cpu = producer(), next = producer()
+    let mode: PlaybackRenderMode = 'auto'
+    const engine = createPlaybackEngine(gpu.native, cpu.native, {
+      mode: () => mode, gpuAvailable: () => true, standby: () => next.native
+    }, 'linux')
+    engine.create()
+    next.fail(graphicsPlaybackFailure('FRAME_RENDER_FAILED'))
+    assert.equal(engine.preloadClip!('next', 1000), undefined)
+    assert.equal(engine.read().playbackMode, 'gpu')
+    next.fail()
+    const prepared = engine.preloadClip!('next', 1000)!
+    next.state.pause = true
+    engine.destroy()
+    mode = 'cpu'
+    assert.equal(prepared.activate(), undefined)
+    prepared.dispose()
+    engine.create()
+    assert.equal(engine.read().playbackMode, 'cpu')
+    assert.equal(engine.read().playbackFallback, false)
+    assert.deepEqual(next.calls, ['create', 'destroy', 'create', 'load', 'destroy'])
+    engine.destroy()
+  })
   function fixture(initial: PlaybackRenderMode = 'auto', available = true) {
     const gpu = producer(), cpu = producer()
     let mode = initial

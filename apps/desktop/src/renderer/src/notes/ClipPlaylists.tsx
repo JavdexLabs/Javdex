@@ -75,7 +75,7 @@ function ClipPlaylists() {
       {lists.error ? <EmptyState title="片段清单读取失败" description={lists.error.message} /> :
         !shown?.length ? <EmptyState icon={<Film size={22} />} title={lists.isLoading ? '正在读取清单…' :
           search ? '没有匹配的片段清单' : '暂无片段清单'}
-          description={search ? '调整搜索词后再试。' : '新建清单后，可从笔记中心或播放器添加片段。'} /> :
+          description={search ? '调整搜索词后再试。' : '新建清单后，可从片段页或播放器添加片段。'} /> :
           <div className={styles.lists} data-grid={grid || undefined}>
             {shown.map(item => <button type="button" className={card.root} key={item.id}
               onClick={() => navigate({ pathname: clipPlaylistPath(item.id), search: location.search })}

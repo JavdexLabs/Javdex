@@ -153,6 +153,10 @@
   pointer-events: none;
 }
 
+canvas.sharedTexture {
+  background: var(--surface-video);
+}
+
 .failure {
   flex: 1;
   min-width: 0;
@@ -637,4 +641,88 @@
   border-inline: 2px solid var(--text-accent);
   border-radius: 3px;
   box-sizing: border-box;
+}
+
+.video[data-waiting-cover] {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--surface-control);
+  color: var(--text-muted);
+}
+
+.video[data-waiting-cover] > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: var(--waiting-cover-filter, none);
+  scale: var(--waiting-cover-scale, 1);
+}
+
+[data-privacy-mode='true'][data-privacy-covers='true'] {
+  --waiting-cover-filter: var(--privacy-image-filter);
+  --waiting-cover-scale: var(--privacy-image-scale-compact);
+  --waiting-cover-overlay: var(--privacy-glass-background);
+}
+
+.video[data-waiting-cover]:has(img)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--waiting-cover-overlay, transparent);
+}
+
+.transport > .queueButton {
+  width: auto;
+  padding-inline: var(--form-label-gap);
+}
+
+.queueButton > span {
+  width: auto;
+  gap: var(--focus-ring-space);
+}
+
+.queueButton > span > svg {
+  width: var(--icon-glyph-size);
+}
+
+.queueCount {
+  font-size: 12px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.issue {
+  max-width: 35%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+@keyframes show-dock {
+  from {
+    opacity: 0;
+    translate: 0 var(--form-field-gap);
+  }
+
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes hide-dock {
+  to {
+    opacity: 0;
+    translate: 0 var(--form-field-gap);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .root[data-dock-motion='enter'] { animation: show-dock 160ms ease-out; }
+  .root[data-dock-motion='leave'] { animation: hide-dock 160ms ease-in both; }
 }

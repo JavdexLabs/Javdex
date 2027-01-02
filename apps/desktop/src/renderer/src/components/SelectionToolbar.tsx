@@ -20,6 +20,7 @@ export type SelectionToolbarAction = {
 interface SelectionToolbarProps {
   countLabel: string
   actions: SelectionToolbarAction[]
+  more?: ReactNode
   clearLabel?: string
   onClear: () => void
 }
@@ -27,6 +28,7 @@ interface SelectionToolbarProps {
 export default function SelectionToolbar({
   countLabel,
   actions,
+  more,
   clearLabel = '\u53d6\u6d88\u9009\u62e9',
   onClear
 }: SelectionToolbarProps): JSX.Element {
@@ -50,6 +52,7 @@ export default function SelectionToolbar({
             <span>{action.label}</span>
           </Button>
         ))}
+        {more}
       </div>
       <IconButton
         className={styles.clear}

@@ -56,18 +56,22 @@ async function drafts(catalogId: string) {
   return { rows: [...rows.values()], bytes: frames.reduce((sum, frame) => sum + frame.bytes, 0), count: frames.length }
 }
 
-export default function NoteDrafts({ catalogId, close }: { catalogId: string; close(): void }) {
-  const { data, error, refetch } = useQuery({
+export function useNoteDrafts(catalogId: string) {
+  return useQuery({
     queryKey: ['videoNotes', catalogId, 'drafts'], queryFn: () => drafts(catalogId), gcTime: 0, retry: false
   })
+}
+
+export default function NoteDrafts({ catalogId, close }: { catalogId: string; close(): void }) {
+  const { data, error, refetch } = useNoteDrafts(catalogId)
   const [editing, edit] = useState<ComponentProps<typeof NoteEditorModal>>()
   const [deleting, discard] = useState<Row>()
   const toast = useToast()
   async function open(row: Row) {
     try {
       const note = row.noteId ? await api.notes.get(row.noteId) : undefined
-      if (note === null) throw new Error('原笔记已删除，请先检查回收站')
-      edit({ catalogId, videoId: row.videoId, note, resourceId: row.disc,
+      edit({ catalogId, videoId: row.videoId, note: note ?? undefined, orphan: note === null,
+        range: readDraft(row.key)?.range, resourceId: row.disc,
         storageKey: row.key, initialShots: row.shots, onCancel: close })
     } catch (cause) { toast.show((cause as Error).message, 'error') }
   }

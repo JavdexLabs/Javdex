@@ -138,3 +138,22 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+.count {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  min-height: var(--target-min);
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+}
+
+.count:hover {
+  color: var(--text-accent);
+  background: var(--surface-control-hover);
+}

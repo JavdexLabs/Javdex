@@ -67,7 +67,7 @@ export function createMovingNotePreview(backend: CatalogBackend, settings: () =>
   async function prepare(session: Session) {
     const { ref } = session.command
     const note = await backend.notes.get({ id: ref.id })
-    if (session !== active || !note || note.deletedAt || note.revision !== ref.revision || note.generation !== ref.generation ||
+    if (session !== active || !note || note.revision !== ref.revision || note.generation !== ref.generation ||
       note.status !== 'available' || note.startMs == null || !note.resourceId || !note.videoId || !note.libraryId) return false
     const target = { resourceId: note.resourceId, videoId: note.videoId, libraryId: note.libraryId }
     const source = await resolver.resolve(target)

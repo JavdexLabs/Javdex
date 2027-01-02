@@ -169,23 +169,23 @@ describe('HomePage', () => {
       )
     })
     const cards = () => renderer!.root.findByProps({ 'aria-label': '内置清单' }).findAllByProps({ 'data-playlist-card': true })
-    await waitFor(() => cards().length === 3)
-    assert.deepEqual(cards().map(nodeText), ['收藏1 部影片', '正在播放2 部影片 · 仅此设备', '最近播放1 部影片 · 仅此设备'])
+    await waitFor(() => cards().length === 2)
+    assert.deepEqual(cards().map(nodeText), ['收藏1 部影片', '最近播放1 部影片 · 仅此设备'])
     assert.equal(renderer!.root.findAllByType('section').at(-1)!.props['aria-label'], '内置清单')
     await act(async () => queueUpdate?.({ catalogId: 'home', total: 0 }))
-    assert.equal(nodeText(cards()[1]), '正在播放0 部影片 · 仅此设备')
+    assert.equal(cards().length, 2)
     favoritesCount = 2
     await act(async () => { windowEvents.dispatchEvent(new CustomEvent('builtin-playlist-changed', { detail: { videoId: 1, kind: 'favorites', selected: true } })) })
     await waitFor(() => nodeText(cards()[0]) === '收藏2 部影片')
     recentCount = 0
     const { invalidateVideoLibraryQueries } = await import('../query/invalidateLibraryQueries')
     await act(async () => invalidateVideoLibraryQueries(queryClient!))
-    await waitFor(() => nodeText(cards()[2]) === '最近播放0 部影片 · 仅此设备')
-    for (const [index, id] of [48, -1, 0].entries()) {
+    await waitFor(() => nodeText(cards()[1]) === '最近播放0 部影片 · 仅此设备')
+    for (const [index, id] of [48, 0].entries()) {
       await act(async () => cards()[index].props.onClick())
       assert.equal(currentLocation, `/playlists/${id}`)
       await act(async () => renderer!.root.findByType(ReturnHomeButton).findByType('button').props.onClick())
-      await waitFor(() => currentLocation === '/' && cards().length === 3)
+      await waitFor(() => currentLocation === '/' && cards().length === 2)
     }
   })
 
@@ -324,8 +324,9 @@ describe('HomePage', () => {
     assert.notEqual(replacedDiscoveryCode, initialDiscoveryCode)
     assert.equal(commands.length, 1)
     const random = discovery().findAllByType('button').find(node => node.props['aria-label'] === '随机播放')!
-    await act(async () => { await random.props.onClick() })
-    assert.deepEqual(commands[1], { catalogId: 'home', action: 'start', shuffle: true,
+    assert.equal(Boolean(random), false)
+    await act(async () => { await playAll().props.onClick() })
+    assert.deepEqual(commands[1], { catalogId: 'home', action: 'start',
       selection: { source: { kind: 'snapshot', entries: [{ videoId: 3, libraryId: 1 }] } } })
 
     await act(async () => renderer?.unmount())

@@ -24,10 +24,10 @@ export default function ClipControls({ clip, control }: {
     {clip.mode === 'queue' && <>
       <IconButton label="上一段" size="sm" icon={<SkipBack size={14} />} disabled={!index && clip.queueMode !== 'all'}
         onClick={() => control({ kind: 'clip', action: 'previous' })} />
-      <IconButton label="下一段" size="sm" icon={<SkipForward size={14} />} disabled={index >= total - 1 && clip.queueMode !== 'all'}
+      <IconButton label="下一段" title={clip.nextTitle && '下一段 · ' + clip.nextTitle} size="sm" icon={<SkipForward size={14} />} disabled={index >= total - 1 && clip.queueMode !== 'all'}
         onClick={() => control({ kind: 'clip', action: 'next' })} />
     </>}
-    {clip.ended && <Button size="sm" onClick={() => control({ kind: 'restart' })}>{clip.point ? '重新回看' : '重新播放此段'}</Button>}
+    {clip.ended && <Button size="sm" onClick={() => control({ kind: 'restart' })}>{clip.point ? '重新回看' : clip.mode === 'queue' ? '重新播放' : '重新播放此段'}</Button>}
     <Button size="sm" variant={clip.ended ? 'primary' : 'default'}
       onClick={() => control({ kind: 'clip', action: 'continue' })}>{clip.reference ? '继续正常播放' : '继续播放影片'}</Button>
     {clip.canReturn && <Button size="sm" onClick={() => control({ kind: 'clip', action: 'return' })}>返回原位置</Button>}

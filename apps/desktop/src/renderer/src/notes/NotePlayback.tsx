@@ -40,9 +40,8 @@ export function useCopyNoteTime() {
   }
 }
 
-export default function NotePlayback({ catalogId, note, close, discContext, grid, markerSessionId }: {
+export default function NotePlayback({ catalogId, note, close, discContext, markerSessionId }: {
   markerSessionId?: string
-  grid?: boolean
   discContext?: boolean
   catalogId: string; note: VideoNote; close?(): void
 }) {
@@ -57,15 +56,14 @@ export default function NotePlayback({ catalogId, note, close, discContext, grid
     {disc && <span>{note.versionLabel && ' · '}{disc}</span>}
   </span>
   const caption = <span className={styles.time} data-player={discContext || undefined}>
-    {!grid && version}
+    {version}
     <span>{noteTimes(note)}</span>
   </span>
-  if (note.status !== 'available' || note.deletedAt) return <>{grid && version}{caption}</>
+  if (note.status !== 'available') return caption
   async function start(mode: 'jump' | 'once' | 'loop') {
     if (await play({ catalogId, mode, ...(mode === 'jump' && markerSessionId && { markerSessionId }), notes: [noteVersion(note)] })) close?.()
   }
   return <>
-    {grid && version}
     <div className={styles.play}>
       <Button {...motion.hover} className={styles.link} size="sm" variant="ghost" aria-label="从起点播放" title={'从起点播放 · ' + label} onClick={() => start('jump')}>
         <Play className={styles.playIcon} size={13} aria-hidden />{caption}

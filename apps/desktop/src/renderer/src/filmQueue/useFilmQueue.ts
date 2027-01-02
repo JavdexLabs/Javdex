@@ -4,8 +4,6 @@ import { api } from '../api'
 import { observeFilmSources } from '../query/filmSourceChanges'
 import { useDesktopSession } from '../desktop/DesktopSessionContext'
 
-export const NOW_PLAYING_ID = -1
-
 let current: FilmQueueState | null = null
 let unsubscribe: (() => void) | undefined
 let generation = 0
@@ -47,5 +45,7 @@ function subscribe(listener: () => void) {
 export function useFilmQueue() {
   const { session } = useDesktopSession()
   const state = useSyncExternalStore(subscribe, snapshot)
-  return !session.catalogId || session.catalogId === state?.catalogId ? state : null
+  if (session.state === 'authInvalid' || session.catalogId && state?.catalogId !== session.catalogId) return null
+  if (session.serverId && session.serverId !== state?.serverId) return null
+  return state
 }

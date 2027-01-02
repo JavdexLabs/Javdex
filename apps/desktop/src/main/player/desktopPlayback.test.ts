@@ -99,8 +99,9 @@ function fixture(t: TestContext, renderPolling = true, platform: NodeJS.Platform
     } }
   }
   const exports = {} as typeof import('./desktopPlayback')
-  runInNewContext(code, { exports, Buffer, process: { ...process, platform, argv: [process.execPath, ...(startup.args ?? [])] }, console,
-    setInterval: (callback: () => void, ms: number) => { timers.set(ms, callback); return { unref() {} } }, clearInterval() {},
+  runInNewContext(code, { exports, Buffer, process: { ...process, platform, argv: [process.execPath, ...(startup.args ?? [])] }, console, performance,
+    setInterval: (callback: () => void, ms: number) => { timers.set(ms, callback); return { ms, unref() {} } },
+    clearInterval: (timer: { ms: number }) => timers.delete(timer.ms),
     require: (name: string) => Object.hasOwn(mocks, name) ? mocks[name] : requireDependency(name)
   }, { filename: 'desktopPlayback.ts' })
   const { open, forgetQueue, beginOpen } = exports.registerBuiltinPlayback(backend, () => startup.window ?? null, { read: async () => ({ resumePlayback: false, playbackVolume: 50 }) } as never,
@@ -353,11 +354,28 @@ test('more than 128 subtitle chunks share the decoder grant and switching ends o
   assert.equal(f.released[0].target.resourceId, 9)
 })
 
+test('clip boundary observation is short-lived and never substitutes a timer for the playback position', async t => {
+  const f = fixture(t)
+  const ref = { id: 'f612f873-c23b-47d8-8611-bcd8476bb641', revision: 3, generation: 4 }
+  f.setNote({ ...ref, libraryId: 2, videoId: 8, resourceId: 12, startMs: 1000, endMs: 2000,
+    status: 'available' } as VideoNote)
+  const play = f.invoke.get(IPC.PLAYBACK_NOTES)!
+  assert.equal((await play({ mode: 'queue', notes: [ref], catalogId: 'catalog-A' })).ok, true)
+  f.advance(1)
+  assert.equal(f.timers.has(40), false)
+  f.advance(1.9)
+  f.timers.get(40)!()
+  assert.equal(f.snapshot()?.clip?.ended, false)
+  f.advance(2)
+  assert.equal(f.timers.has(40), false)
+  assert.equal(f.snapshot()?.clip?.ended, true)
+})
+
 test('playback note IPC reads the original target from this catalog and never records a temporary view or edits shared lists', async t => {
   const f = fixture(t)
   const ref = { id: 'f612f873-c23b-47d8-8611-bcd8476bb641', revision: 3, generation: 4 }
   f.setNote({ ...ref, libraryId: 2, videoId: 8, resourceId: 12, startMs: 1000, endMs: 10000,
-    status: 'available', deletedAt: null } as VideoNote)
+    status: 'available' } as VideoNote)
   const play = f.invoke.get(IPC.PLAYBACK_NOTES)!
   assert.ok(play)
   const command = { mode: 'once', notes: [ref], catalogId: 'catalog-A' }
@@ -385,7 +403,7 @@ test('stopping the player while a note request loads preferences cannot start an
   const f = fixture(t)
   const ref = { id: 'f612f873-c23b-47d8-8611-bcd8476bb641', revision: 3, generation: 4 }
   f.setNote({ ...ref, libraryId: 2, videoId: 8, resourceId: 12, startMs: 1000, endMs: 10000,
-    status: 'available', deletedAt: null } as VideoNote)
+    status: 'available' } as VideoNote)
   assert.equal((await f.open(f.source.target)).ok, true)
   const opening = f.invoke.get(IPC.PLAYBACK_NOTES)!({ mode: 'once', notes: [ref], catalogId: 'catalog-A' })
   f.control({ kind: 'stop' })
@@ -533,4 +551,17 @@ test('Play Selected reports success only after real playback and cancellation le
     else { f.advance(1); f.advance(1.25) }
     assert.equal((await pending).ok, outcome === 'start')
   }
+})
+
+test('waiting volume and mute apply to the next decoder without opening a player to adjust them', async t => {
+  const f = fixture(t)
+  const invoke = f.invoke.get(IPC.FILM_QUEUE_COMMAND)!
+  const run = (command: object) => invoke({ catalogId: 'catalog-A', ...command })
+  await run({ action: 'schedule', selection: { source: { kind: 'snapshot', entries: [{ videoId: 9, libraryId: 1 }] } } })
+  await run({ action: 'audio', volume: 37, muted: true })
+  assert.equal(f.snapshot(), null)
+  await run({ action: 'pick', videoId: 9 })
+  assert.equal(f.snapshot()?.volume, 37)
+  assert.equal(f.snapshot()?.muted, true)
+  assert.equal(f.snapshot()?.presentation, 'docked')
 })

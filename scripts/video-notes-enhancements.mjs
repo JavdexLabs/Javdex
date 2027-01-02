@@ -110,7 +110,66 @@ async function expectStill(context, target, expected) {
   await control({ kind: 'stop' })
 }
 
+async function noteMenu(page, name, row = page) {
+  if (row !== page) await row.hover()
+  const more = row === page ? '笔记 更多操作' : / 更多操作$/
+  await row.getByRole('button', { name: more, exact: true }).click()
+  await page.getByRole('menuitem', { name, exact: !['需要处理', '未完成草稿'].includes(name) }).click()
+}
+
 const cases = {
+  async center(context) {
+    const { page, app, catalogId, button, field, second, list, shot, control } = context
+    await seedList(context, '转场')
+    await page.evaluate(async ({ catalogId, target }) => {
+      const { videoId, resourceId } = target
+      await window.api.notes.create(catalogId, { videoId, resourceId, startMs: 10500 })
+      await window.api.notes.create(catalogId, { videoId, title: '那些没有对白的路段',
+        body: '最喜欢沿海公路这一段。前半段的对话一直没停，到了这里，风声慢慢盖过了车里的音乐。' })
+      await window.api.notes.create(catalogId, { videoId, resourceId, startMs: 12500, body: '第一次听见汽笛声' })
+    }, { catalogId, target: second })
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    assert.equal(await page.getByRole('group', { name: '笔记分类' }).count(), 0)
+    const win = await app.browserWindow(page)
+    await win.evaluate(w => w.setSize(1440, 900))
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'graphite' })
+    await waitForClipFrames(page)
+    await shot('center-list')
+    await field('搜索笔记').fill('站台')
+    await waitForValue(() => button('缩略图网格').getAttribute('aria-pressed'), value => value === 'true', 'clips default to grid')
+    await waitForValue(() => page.getByRole('article').filter({ hasText: '站台' }).count(), n => n === 2, 'search survives tab switch')
+    await field('搜索笔记').clear()
+    await waitForClipFrames(page)
+    await shot('center-clips')
+    await win.evaluate(w => w.setSize(1000, 640))
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'light' })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const row = page.getByRole('article').filter({ hasText: '站台 · 进站' })
+    await page.getByText('已更新书签备注', { exact: true }).waitFor({ state: 'hidden' })
+    await shot('center-clips-narrow')
+    await row.hover()
+    await row.getByRole('checkbox').check()
+    await page.getByRole('article').filter({ hasText: '灯影' }).getByRole('checkbox').check()
+    await button('播放所选').waitFor()
+    await shot('center-select')
+    await button('取消选择').click()
+    await row.getByRole('button', { name: '仅播放此段' }).click()
+    await waitForState(page, s => s?.clip?.mode === 'once' && s.target.resourceId === second.resourceId, 'cover plays only the clip')
+    await control({ kind: 'stop' })
+    await row.getByRole('button', { name: '从起点播放' }).click()
+    await waitForState(page, s => !s?.clip && s?.target.resourceId === second.resourceId && s.phase === 'playing', 'ordinary playback')
+    await control({ kind: 'stop' })
+    await noteMenu(page, '查找全部笔记')
+    await button('书签').click()
+    await button('添加备注').click()
+    await field('书签备注').fill('车厢里的灯亮了')
+    await field('书签备注').press('Enter')
+    await page.getByText('车厢里的灯亮了', { exact: true }).waitFor()
+    assert.equal((await list({ kind: 'point', hasText: false })).total, 0)
+    await button('全部').click()
+    await page.getByText('那些没有对白的路段', { exact: true }).waitFor()
+    await shot('center-narrow')
+  },
   async panel(context) {
     const { app, page, button, field, list, city, shot, control } = context
     const win = await app.browserWindow(page)
@@ -278,11 +337,13 @@ const cases = {
     }, { catalogId, sessionId, target: second })
     console.log('100 screenshots', { captureMs, publishMs })
     await control({ kind: 'stop' })
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '查找全部笔记')
     await button('展开全部').click()
     const links = page.getByRole('article').getByRole('button', { name: /^回看 / })
     assert.equal(await links.count(), 100)
-    await button('查看截图 100').click()
+    await button('查看 100 张截图').click()
+    await page.getByRole('tab', { name: '第 100 张截图' }).click()
     const viewer = page.getByRole('dialog', { name: '查看笔记截图' })
     await viewer.waitFor()
     await page.keyboard.press('Escape')
@@ -394,7 +455,8 @@ const cases = {
   async markdownRemoval(context) {
     const { page, field, button } = context
     const note = await screenshotNote(context, '旅途', [3])
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '查找全部笔记')
     await button('编辑笔记').click()
     const path = 'attachments/' + note.screenshots[0].id + '.jpg'
     const code = '`![示例](' + path + ')`'
@@ -433,10 +495,10 @@ const cases = {
     await app.evaluate(({ dialog }, filePath) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath })
     }, filePath)
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
     await field('搜索笔记').fill('站台')
     await waitForValue(() => page.getByRole('article').count(), n => n === 2, 'filter down to two notes')
-    await button('导出当前结果').click({ timeout: 1800 })
+    await noteMenu(page, '导出当前结果')
     const dialog = page.getByRole('dialog', { name: '导出笔记' })
     await dialog.getByText(/2 条笔记.*0 张截图/).waitFor()
     await page.keyboard.press('Escape')
@@ -477,8 +539,8 @@ const cases = {
     await page.evaluate(async ({ catalogId, lists }) => {
       for (const playlist of lists) await window.api.notes.changePlaylist(catalogId, { action: 'delete', playlist })
     }, { catalogId, lists: [list, smart] })
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
-    await button('导入笔记').click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '导入笔记')
     await page.getByText(/清单.*新增 2.*重复 0.*冲突 0/).waitFor()
     await button('确认导入').click()
     await page.getByText(/已导入.*2 份清单/).waitFor()
@@ -499,7 +561,8 @@ const cases = {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath })
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] })
     }, zip)
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '查找全部笔记')
     await page.getByRole('checkbox', { name: '选择 出站帧' }).check()
     await button('导出').click()
     const dialog = page.getByRole('dialog', { name: '导出笔记' })
@@ -510,15 +573,18 @@ const cases = {
     await dialog.waitFor({ state: 'hidden' })
     assert.ok(fs.statSync(zip).size > 10000)
     await page.evaluate(async ({ catalogId, ref }) => {
-      await window.api.notes.purge(catalogId, await window.api.notes.trash(catalogId, ref))
+      await window.api.notes.purge(catalogId, ref)
     }, { catalogId, ref: { id: note.id, revision: note.revision, generation: note.generation } })
     await page.reload()
-    await button('导入笔记').click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '导入笔记')
     await button('确认导入').click()
+    await noteMenu(page, '查找全部笔记')
     await page.getByText('出站帧', { exact: true }).waitFor()
     const [restored] = (await list()).items
     assert.deepEqual(restored.screenshots.map(item => item.origin), note.screenshots.map(item => item.origin))
-    await button('查看截图 2').click()
+    await button('查看 2 张截图').click()
+    await page.keyboard.press('ArrowRight')
     await page.getByRole('dialog', { name: '查看笔记截图' }).getByText(/CD2.*00:06/).waitFor()
   },
   async privateMotion(context) {
@@ -541,12 +607,13 @@ const cases = {
     }, { catalogId, id: ids[0], still })
     assert.deepEqual(guard, [true, null, null, null, true])
     await page.reload()
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
-    await button('缩略图网格').click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '查找全部笔记')
     const row = page.getByRole('article').filter({ hasText: '画面收藏' })
     await row.waitFor()
     assert.equal(await page.getByRole('article').locator('img').count(), 0)
     assert.equal(await button('动态预览').count(), 0)
+    assert.equal(await button('查看 2 张截图').count(), 0)
     await row.getByRole('button', { name: '编辑笔记' }).click()
     await field('笔记标题').fill('仍可编辑')
     assert.equal(await button('查看截图 1').count(), 0)
@@ -570,7 +637,9 @@ const cases = {
           videoId: target.videoId, resourceId: target.resourceId })
       }
     }, { catalogId, second, city })
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    // Both static network covers are read serially. Measure hover traffic only after they have loaded.
+    await waitForValue(() => page.getByRole('img', { name: '片段封面', exact: true }).count(), n => n === 2, 'network covers', 15000)
     const preview = page.getByRole('img', { name: '静音动态预览' })
     const update = patch => page.evaluate(value => window.api.thisComputer.update(value), patch)
     for (const title of ['STRM 来源', '网络直链']) {
@@ -682,19 +751,19 @@ const cases = {
   async inlineMotion(context) {
     const { page, button, shot } = context
     await seedList(context, '短预览')
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
     await button('缩略图网格').click()
     const row = page.getByRole('article').filter({ hasText: '灯影' })
     const thumbnail = row.locator('img').first()
     const preview = row.getByRole('img', { name: '静音动态预览' })
     await thumbnail.waitFor({ timeout: 16000 })
-    await thumbnail.hover({ position: { x: 12, y: 22 } })
+    await row.getByRole('button', { name: '仅播放此段' }).hover()
     await preview.waitFor({ timeout: 4800 })
     assert.deepEqual(await preview.boundingBox(), await thumbnail.boundingBox())
     const position = () => preview.getAttribute('data-position-ms').then(Number)
     await waitForValue(position, time => time >= 2750, 'advancing frame')
     const b = await thumbnail.boundingBox()
-    await page.mouse.move(b.x + b.width - 10, b.y + 10, { steps: 12 })
+    await page.mouse.move(b.x + b.width - 10, b.y + b.height / 2, { steps: 12 })
     const time = await position()
     assert.ok(time >= 2750 && time < 4800, 'no timeline seek within a thumbnail')
     await shot('inline-motion')
@@ -706,8 +775,8 @@ const cases = {
     await preview.waitFor({ state: 'hidden', timeout: 700 })
     await openLists(context)
     await button('打开片段清单 短预览').click()
-    const first = button('从这里连播 站台 · 进站').locator('..')
-    await first.locator('img').first().hover({ timeout: 16000, position: { x: 10, y: 10 } })
+    const first = page.getByRole('article').filter({ hasText: '站台 · 进站' })
+    await first.getByRole('button', { name: '从此段播放' }).hover({ timeout: 16000 })
     await first.getByRole('img', { name: '静音动态预览' }).waitFor()
     await page.mouse.move(2, 2)
     await first.getByRole('button', { name: '动态预览', exact: true }).press('Enter')
@@ -717,7 +786,7 @@ const cases = {
   async moving(context) {
     const { page, shot, snapshot } = context
     await seedList(context, '运动轨迹')
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
     const row = page.getByRole('article').filter({ hasText: '灯影' })
     const time = row.getByRole('button', { name: '从起点播放' })
     const preview = page.getByRole('img', { name: '静音动态预览' })
@@ -792,22 +861,15 @@ const cases = {
         const { revision, generation } = await window.api.notes.get(id)
         return { id, revision, generation }
       }))
-      await window.api.notes.trash(catalogId, a)
-      await window.api.notes.update(catalogId, b, { endMs: null })
+      await window.api.notes.purge(catalogId, a)
+      const rejected = await window.api.notes.update(catalogId, b, { endMs: null }).then(() => false, () => true)
+      if (!rejected) throw new Error('片段不允许转为书签')
     }, { catalogId, ids })
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
     await page.getByText('站台 · 离站', { exact: true }).waitFor()
-    await button('需要处理').click({ timeout: 1000 })
-    await page.getByText('需要补充终点', { exact: true }).waitFor()
-    await page.getByText('笔记已删除', { exact: true }).waitFor()
-    assert.equal(await page.getByRole('article').count(), 2)
-    await button('恢复笔记').click()
-    await page.getByText('笔记已删除', { exact: true }).waitFor({ state: 'hidden' })
-    await button('编辑笔记').click()
-    await button('片段').click()
-    await page.getByLabel('终点', { exact: true }).fill('00:05')
-    await button('保存笔记').click()
+    await noteMenu(page, '需要处理')
     await page.getByText('没有需要处理的笔记', { exact: true }).waitFor()
+    assert.equal(await button('恢复笔记').count(), 0)
   },
   async listConflict(context) {
     const { page, button, field, catalogId, other } = context
@@ -835,8 +897,8 @@ const cases = {
   async editLatest(context) {
     const { page, button, field, catalogId, other, list } = context
     const { ids } = await seedList(context, '精选')
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
-    await page.getByRole('article').filter({ hasText: '灯影' }).getByRole('button', { name: '编辑笔记' }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '编辑片段', page.getByRole('article').filter({ hasText: '灯影' }))
     await field('备注').fill('尚未保存的想法')
     await (other ?? page).evaluate(async ({ catalogId, id }) => {
       const { generation, revision } = await window.api.notes.get(id)
@@ -875,8 +937,8 @@ const cases = {
       await window.api.notes.shift(catalogId, { ...query, token })
     }, { catalogId, resourceId: second.resourceId })
     await page.reload()
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
-    await button('未完成草稿').click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '未完成草稿')
     await button('继续编辑 00:02–00:06').click()
     assert.equal(await field('起点').inputValue(), '00:02')
     await button('应用偏移 +1.5 秒').waitFor({ timeout: 1200 })
@@ -911,8 +973,8 @@ const cases = {
     await button('取消').click()
     await field('笔记标题').waitFor({ state: 'hidden' })
     await control({ kind: 'stop' })
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
-    await button('未完成草稿').click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '未完成草稿')
     await page.getByRole('button', { name: /^丢弃草稿 / }).click()
     await button('丢弃').click()
     await page.getByText('没有未完成的草稿', { exact: true }).waitFor({ timeout: 1400 })
@@ -925,32 +987,33 @@ const cases = {
     await page.evaluate(({ catalogId, second }) => window.api.notes.create(catalogId, {
       videoId: second.videoId, resourceId: second.resourceId, title: '配乐', startMs: 1500, endMs: 11250
     }), { catalogId, second })
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
     const row = page.getByRole('article').filter({ hasText: '配乐' })
-    await row.getByRole('button', { name: '管理片段清单' }).click()
+    await noteMenu(page, '加入片段清单', row)
     await page.getByText(/相同时间段的不同笔记/).waitFor({ timeout: 1100 })
     await page.getByRole('checkbox', { name: '转场', exact: true }).check()
     await button('应用').click()
     await waitForValue(() => page.evaluate(id => window.api.notes.queue({ playlistId: id }), list.id),
       items => items.length === 4 && items.at(-1).title === '配乐', 'distinct notes')
   },
-  async trashImpact(context) {
+  async deleteImpact(context) {
     const { page, button, catalogId } = context
     const { ids } = await seedList(context, '初选')
     await page.evaluate(async ({ catalogId, ids }) => {
       await window.api.notes.changePlaylist(catalogId, { action: 'create', name: '定稿', ids: ids.slice(1) })
       await window.api.notes.changePlaylist(catalogId, { action: 'create', name: '灯光', rule: { search: '灯影' } })
     }, { catalogId, ids })
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
     const row = page.getByRole('article').filter({ hasText: '灯影' })
-    await row.getByRole('button', { name: '删除笔记', exact: true }).click()
-    const prompt = page.getByRole('dialog', { name: '删除笔记' })
+    await noteMenu(page, '删除片段', row)
+    const prompt = page.getByRole('dialog', { name: '永久删除笔记' })
     await prompt.getByText(/影响 3 份片段清单/).waitFor({ timeout: 1700 })
-    await button('移入回收站').click()
+    await button('永久删除').click()
     await row.waitFor({ state: 'hidden' })
     await openLists(context)
     await button('打开片段清单 初选').click()
-    await page.getByText('笔记已删除', { exact: true }).waitFor()
+    await page.getByText('站台 · 进站', { exact: true }).waitFor()
+    assert.equal(await page.getByText('灯影', { exact: true }).count(), 0)
   },
   async pinFrame(context) {
     const { page, button } = context
@@ -1008,22 +1071,23 @@ const cases = {
   async displayShot(context) {
     const { page, button, list, shot } = context
     await screenshotNote(context, '画面收藏')
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
-    await button('查看截图 2').click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '查找全部笔记')
+    await button('查看 2 张截图').click()
+    await page.keyboard.press('ArrowRight')
+    await page.getByRole('dialog', { name: '查看笔记截图' }).getByText(/CD2.*00:06/).waitFor()
     await button('设为笔记展示图').click()
     await waitForValue(list, result => result.items[0].screenshots[1].display, 'use second for display')
     await page.keyboard.press('Escape')
-    await button('缩略图网格').click()
-    const image = page.getByAltText('笔记展示图', { exact: true })
-    await image.waitFor({ timeout: 1800 })
-    await image.evaluate(img => img.decode())
-    assert.equal(await image.getAttribute('src'), await button('查看截图 2').locator('img').getAttribute('src'))
-    await shot('grid-display')
+    await button('查看 2 张截图').click()
+    await shot('display-shot')
+    await page.getByRole('dialog', { name: '查看笔记截图' }).getByText(/CD2.*00:06/).waitFor()
   },
   async insertAttachment(context) {
     const { page, button, field, list, shot } = context
     const original = await screenshotNote(context, '色彩', [3, 6])
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '查找全部笔记')
     await button('编辑笔记').click()
     await field('笔记正文').fill('前景，背景')
     await field('笔记正文').evaluate(el => el.setSelectionRange(2, 2))
@@ -1049,7 +1113,8 @@ const cases = {
       const sample = '[窗口](javdex-note:' + source.key + '/' + second.videoId + '/' + second.resourceId + '/00:04)'
       await window.api.notes.create(catalogId, { videoId: second.videoId, body: sample + '、' + sample + ' 和 `' + sample + '`' })
     }, { catalogId, second })
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '查找全部笔记')
     await button('编辑笔记').click()
     const summary = page.locator('summary').filter({ hasText: '关联信息' })
     await summary.waitFor({ timeout: 1400 })
@@ -1070,7 +1135,8 @@ const cases = {
       const body = '[运镜](javdex-note:' + source.key + '/' + second.videoId + '/' + second.resourceId + '/00:03-00:06)'
       await window.api.notes.create(catalogId, { videoId: second.videoId, body })
     }, { catalogId, second })
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '查找全部笔记')
     await button('时间引用选项').click({ timeout: 1500 })
     await button('循环回看此段').click()
     await waitForState(page, s => s?.clip?.mode === 'loop' && !s.seeking && s.position >= 3, 'loop linked range')
@@ -1114,8 +1180,8 @@ const cases = {
     await waitForState(page, s => s?.target.resourceId === city.resourceId && s.clip?.point, 'left list')
     assert.equal(await button('返回原位置').count(), 0)
     await control({ kind: 'stop' })
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
-    await button('未完成草稿').click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '未完成草稿')
     await page.getByText('留在本机', { exact: true }).waitFor()
   },
   async fixLink(context) {
@@ -1124,7 +1190,8 @@ const cases = {
     await page.evaluate(async ({ catalogId, second, old }) => {
       await window.api.notes.create(catalogId, { videoId: second.videoId, title: '对照', body: old + ' 与 ' + old })
     }, { catalogId, second, old })
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '查找全部笔记')
     await button('编辑笔记').click()
     await button('预览').click()
     const region = page.getByRole('region', { name: '正文预览' })
@@ -1152,10 +1219,11 @@ const cases = {
       await window.api.notes.create(catalogId, { videoId: second.videoId, title: '画面分析' })
       navigator.clipboard.writeText = async text => { window.copiedTime = text }
     }, { catalogId, second })
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
-    await button('复制时间引用').click({ timeout: 1300 })
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '复制时间引用', page.getByRole('article').filter({ hasText: '构图' }))
     const markdown = await waitForValue(() => page.evaluate(() => window.copiedTime), Boolean, 'copied time link')
     assert.match(markdown, /Synthetic video 1.*双盘版.*CD2.*00:07.001–00:09.01.*javdex-note:/)
+    await noteMenu(page, '查找全部笔记')
     await page.getByRole('article').filter({ hasText: '画面分析' }).getByRole('button', { name: '编辑笔记' }).click()
     await field('笔记正文').fill('02:15 ' + markdown + ' ![网络图片](https://example.invalid/a.png) [链接](https://example.invalid)')
     await button('预览').click()
@@ -1193,7 +1261,8 @@ const cases = {
       return ref
     }, { second, city, catalogId })
     const nav = page.locator('nav')
-    await nav.getByText('笔记', { exact: true }).click()
+    await nav.getByText('片段', { exact: true }).click()
+    await noteMenu(page, '查找全部笔记')
     const article = page.locator('article').filter({ hasText: '看片日记' })
     await article.getByRole('button', { name: '编辑笔记' }).click()
     await button('插入时间引用').click()
@@ -1208,7 +1277,7 @@ const cases = {
     await field('笔记标题').waitFor({ state: 'hidden' })
     await page.evaluate(async ({ catalogId, copied }) => {
       const edited = await window.api.notes.update(catalogId, copied, { title: '已改名', startMs: 4800 })
-      await window.api.notes.trash(catalogId, edited)
+      await window.api.notes.purge(catalogId, edited)
     }, { catalogId, copied })
     await page.reload()
     assert.equal((await list()).total, 1)
@@ -1240,7 +1309,8 @@ const cases = {
     const { items, total } = await list()
     assert.equal(total, 1)
     assert.equal(items[0].body, text)
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '查找全部笔记')
     await button('回看 00:07').click()
     await waitForState(page, s => s?.clip?.point && s.clip.startMs === 7000, 'fixed time from body')
     await control({ kind: 'stop' })
@@ -1248,8 +1318,9 @@ const cases = {
   async locateFrame(context) {
     const { page, button, second, control } = context
     const original = await screenshotNote(context, '回看剧照', [6])
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
-    await button('查看截图 1').click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '查找全部笔记')
+    await button('查看 1 张截图').click()
     await button('定位到原画面').click({ timeout: 1600 })
     await waitForState(page, s => s?.clip?.point && s.clip.startMs === 6000 && s.target.resourceId === second.resourceId &&
       s.position >= 6 && s.position < 7 && !s.seeking, 'locate original frame')
@@ -1333,10 +1404,11 @@ const cases = {
     await app.evaluate(({ dialog }, filePath) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath })
     }, jpeg)
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '查找全部笔记')
     await page.getByText('画面收藏', { exact: true }).waitFor()
-    assert.equal(await button('查看截图 1').count(), 1)
-    await button('查看截图 1').click()
+    assert.equal(await button('查看 2 张截图').count(), 1)
+    await button('查看 2 张截图').click()
     const viewer = page.getByRole('dialog', { name: '查看笔记截图', exact: true })
     await viewer.getByText(/双盘版.*CD2.*00:03/).waitFor()
     await page.keyboard.press('ArrowRight')
@@ -1361,6 +1433,7 @@ const cases = {
     await button('复制图片').click()
     await waitForValue(() => app.evaluate(() => globalThis.notePreviewBytes), bytes => Array.isArray(bytes), 'image clipboard', 2000)
     assert.deepEqual(await app.evaluate(() => globalThis.notePreviewBytes), [137, 80, 78, 71])
+    await page.getByRole('dialog', { name: '查看笔记截图' }).getByText(/CD2.*00:06/).waitFor()
     await button('设为笔记展示图').click()
     await waitForValue(list, result => result.items[0].screenshots[1].display, 'use second for display')
     await shot('note-viewer')
@@ -1415,7 +1488,8 @@ const cases = {
     assert.equal(note.screenshots[1].display, true)
     assert.equal(note.body.split(note.screenshots[1].id).length, 3)
     await control({ kind: 'stop' })
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '查找全部笔记')
     await page.locator('article').getByRole('img', { name: '车站全景', exact: true }).first().waitFor()
     await button('编辑笔记').click()
     await button('移除截图 2').click()
@@ -1436,8 +1510,8 @@ const cases = {
     await button('取消').click()
     await control({ kind: 'stop' })
     await page.reload()
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
-    await button('未完成草稿').click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await noteMenu(page, '未完成草稿')
     const drafts = page.getByRole('dialog', { name: '未完成草稿' })
     await drafts.getByText('回看列车', { exact: true }).waitFor()
     await shot('drafts')
@@ -1570,11 +1644,13 @@ const cases = {
   async saveQueue(context) {
     const { page, button, field, snapshot, control } = context
     await seedList(context, '暂存素材')
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
-    for (const title of ['站台 · 离站', '灯影']) await field('选择 ' + title).check()
-    await button('片段连播').click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    for (const title of ['站台 · 离站', '灯影']) {
+      await page.getByRole('article').filter({ hasText: title }).hover()
+      await field('选择 ' + title).check()
+    }
+    await button('播放所选').click()
     await waitForState(page, s => s?.phase === 'playing' && s.clip?.total === 2, 'temporary queue')
-    await button('笔记面板').click()
     await button('播放队列').click()
     await button('关闭队列').waitFor()
     await button('保存队列为清单').waitFor()
@@ -1594,15 +1670,52 @@ const cases = {
     await button('第 1 段 站台 · 离站').waitFor()
     await control({ kind: 'stop' })
   },
+  async queueEdit(context) {
+    const { button, page, control, shot } = context
+    const { list, ids } = await seedList(context, '本次编排')
+    await openLists(context)
+    await button('打开片段清单 本次编排').click()
+    await button('灯影').click()
+    const start = await waitForState(page, s => s?.phase === 'playing' && s.clip?.index === 1, 'start in middle')
+    await control({ kind: 'pause', paused: true })
+    await button('播放队列').click()
+    const queue = page.getByRole('complementary', { name: '播放队列' })
+    const search = queue.getByRole('searchbox')
+    await search.fill('站台')
+    await queue.getByText('匹配 2 段').waitFor()
+    assert.equal(await queue.locator('[title="拖动调序"]').count(), 0)
+    await queue.getByRole('button', { name: '定位当前片段' }).click()
+    await queue.locator('[data-film-row="1"][aria-current]').waitFor()
+    const first = queue.locator('[data-film-row="0"] [title="拖动调序"]')
+    const last = queue.locator('[data-film-row="2"]')
+    await first.hover()
+    const bounds = await last.boundingBox()
+    await page.mouse.down()
+    await page.mouse.move(bounds.x + 24, bounds.y + bounds.height - 6, { steps: 12 })
+    await queue.locator('[data-drop="after"]').waitFor()
+    await page.mouse.up()
+    await waitForState(page, s => s?.sessionId === start.sessionId && s.paused && s.clip?.index === 0, 'drag preserves current clip')
+    const order = await page.evaluate(id => window.api.playback.noteQueue(id), start.sessionId)
+    assert.deepEqual(order.originalIds, [ids[1], ids[2], ids[0]])
+    await button('移出第 2 段').click()
+    await waitForState(page, s => s?.clip?.total === 2 && s.clip.noteId === ids[1], 'remove next')
+    await button('第 2 段 站台 · 进站').waitFor()
+    await shot('clip-queue-edited')
+    await button('移出第 1 段').click()
+    await waitForState(page, s => s?.clip?.total === 1 && s.clip.noteId === ids[0] && s.paused, 'remove current while paused')
+    await button('移出第 1 段').click()
+    await waitForState(page, s => !s, 'remove last')
+    const source = await page.evaluate(id => window.api.notes.queue({ playlistId: id }), list.id)
+    assert.deepEqual(source.map(row => row.id), ids)
+  },
   async resume(context) {
     const { button, page, shot, control, catalogId } = context
     const { list, ids } = await seedList(context, '续播')
     await openLists(context)
     await button('打开片段清单 续播').click()
     await button('灯影').waitFor()
-    await button('从这里连播 灯影').click()
+    await button('灯影').click()
     await waitForState(page, s => s?.phase === 'playing' && s.clip?.index === 1, 'start in middle')
-    await button('笔记面板').click()
     assert.equal(await button('播放队列').count(), 1)
     await button('播放队列').click()
     await page.getByText('剩余 1 段', { exact: false }).waitFor()
@@ -1628,7 +1741,14 @@ const cases = {
     await button('从头播放').last().click()
     await waitForState(page, s => s?.phase === 'playing' && s.clip?.noteId === ids[0], 'restart')
     await control({ kind: 'stop' })
-    await button('随机播放').click()
+    assert.equal(await button('随机播放').count(), 0)
+    await button('全部播放').click()
+    await waitForState(page, s => s?.phase === 'playing' && s.clip?.mode === 'queue', 'start in previous mode')
+    if (!await queue.isVisible()) {
+      await button('播放队列').click()
+    }
+    await button('片段播放模式').click()
+    await page.getByRole('option', { name: '随机播放' }).click()
     await waitForState(page, s => s?.phase === 'playing' && s.clip?.queueMode === 'shuffle', 'shuffle')
     await control({ kind: 'stop' })
     await button('继续播放').click()
@@ -1638,10 +1758,8 @@ const cases = {
   async smart(context) {
     const { page, field, button, catalogId, list, shot } = context
     const { ids } = await seedList(context, '收集')
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
     await button('筛选').click()
-    await field('笔记类型').click()
-    await page.getByRole('option', { name: '片段', exact: true }).click()
     await field('最短时长（秒）').fill('7')
     for (const tag of ['列车', '转场']) {
       await field('标签 ' + tag).click()
@@ -1651,8 +1769,7 @@ const cases = {
     await button('查看结果').click()
     await field('搜索笔记').fill('站台')
     await page.locator('article').filter({ hasText: '灯影' }).waitFor({ state: 'hidden' })
-    assert.equal(await button('保存为智能清单').count(), 1)
-    await button('保存为智能清单').click()
+    await noteMenu(page, '保存为智能清单')
     await field('清单名称').fill('站台剪影')
     await button('创建').click()
     await field('清单名称').waitFor({ state: 'hidden' })
@@ -1666,7 +1783,7 @@ const cases = {
     await button('打开片段清单 站台剪影').click()
     const menu = async name => {
       await button('更多').click()
-      await page.getByRole('menuitem', { name, exact: true }).click()
+      await page.getByRole('menuitem', { name, exact: !['需要处理', '未完成草稿'].includes(name) }).click()
     }
     await menu('另存为手动清单')
     await field('清单名称').fill('固定的站台')
@@ -1803,7 +1920,7 @@ const cases = {
       const more = page.getByRole('toolbar', { name: '片段清单操作' }).getByRole('button', { name: '更多' })
       assert.equal(await more.count(), 1)
       await more.click()
-      await page.getByRole('menuitem', { name, exact: true }).click()
+      await page.getByRole('menuitem', { name, exact: !['需要处理', '未完成草稿'].includes(name) }).click()
     }
     await menu('编辑清单')
     await field('清单名称').fill('定稿')
@@ -1828,10 +1945,13 @@ const cases = {
     const { list, ids } = await seedList(context, '车站')
     const other = await page.evaluate(id => window.api.notes.changePlaylist(id,
       { action: 'create', name: '路灯' }), catalogId)
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
+    await page.locator('nav').getByText('片段', { exact: true }).click()
     const check = name => page.getByRole('checkbox', { name, exact: true })
     const selected = ['站台 · 进站', '站台 · 离站']
-    for (const item of selected) await check('选择 ' + item).check()
+    for (const item of selected) {
+      await page.getByRole('article').filter({ hasText: item }).hover()
+      await check('选择 ' + item).check()
+    }
     const shown = await page.locator('article').allTextContents()
     await button('加入片段清单').click()
     assert.ok(await check('车站').isChecked())
@@ -1843,7 +1963,7 @@ const cases = {
     assert.deepEqual(await getIds(list.id), ids)
     const order = shown.find(text => selected.some(name => text.includes(name)))?.includes(selected[0])
     assert.deepEqual(await getIds(other.id), order ? [ids[0], ids[2]] : [ids[2], ids[0]])
-    await page.locator('article').filter({ hasText: '站台 · 进站' }).getByRole('button', { name: '管理片段清单' }).click()
+    await noteMenu(page, '加入片段清单', page.getByRole('article').filter({ hasText: '站台 · 进站' }))
     await check('车站').uncheck()
     await button('应用').click()
     await check('路灯').waitFor({ state: 'hidden' })
@@ -1892,35 +2012,74 @@ const cases = {
     await button('打开片段清单 夜车剪影').waitFor()
   },
   async clipStart({ app, page, catalogId, second, city }) {
-    const result = await page.evaluate(async ({ catalogId, second, city }) => {
+    const editPreload = process.argv.includes('--edit-preload')
+    const result = await page.evaluate(async ({ catalogId, second, city, editPreload }) => {
       const notes = []
-      for (const { videoId, resourceId } of [second, city]) {
-        const startMs = notes.length ? 7140 : 4260
+      for (const { videoId, resourceId } of (editPreload ? [second, city, city] : [second, city])) {
+        // The removable segment is entirely red. It must never reach the compositor.
+        const startMs = !notes.length ? 4260 : editPreload && notes.length === 1 ? 1000 : 7140
         notes.push(await window.api.notes.create(catalogId, {
           videoId, resourceId, startMs, endMs: startMs + 1800, title: '片段 ' + videoId
         }))
       }
       return window.api.playback.playNotes({ catalogId, mode: 'queue', notes })
-    }, { catalogId, second, city })
+    }, { catalogId, second, city, editPreload })
     assert.ok(result.ok, result.error)
     // Sample the composited window, since the session clock can miss a visible paused frame.
     const win = await app.browserWindow(page)
-    const samples = await win.evaluate(async window => {
+    const samples = await win.evaluate(async (window, edit) => {
       const [width, height] = window.getContentSize()
       const rect = { x: Math.floor(width / 2), y: Math.floor(height / 2), width: 8, height: 8 }
-      const counts = { opening: 0, transition: 0, green: 0, blue: 0 }
+      const counts = { opening: 0, transition: 0, blank: 0, green: 0, blue: 0 }
+      const statistics = process.getBuiltinModule('diagnostics_channel').channel('javdex.playback.host.statistics')
+      let standbyPid, removedPid, reused = false
+      let firstGreen, lastGreen, firstBlue, handoff
       const deadline = Date.now() + 20000
       while (Date.now() < deadline && counts.blue < 3) {
         const [b, g, r] = (await window.webContents.capturePage(rect)).toBitmap()
         if (r > 180 && g < 80 && b < 80) counts[counts.green ? 'transition' : 'opening']++
-        if (g > 180 && r < 80 && b < 80) counts.green++
-        if (b > 180 && r < 80 && g < 80) counts.blue++
+        if (counts.green && !counts.blue && Math.max(r, g, b) < 80) counts.blank++
+        if (g > 180 && r < 80 && b < 80) {
+          counts.green++
+          lastGreen = Date.now()
+          firstGreen ??= lastGreen
+        }
+        if (b > 180 && r < 80 && g < 80) {
+          counts.blue++
+          firstBlue ??= Date.now()
+        }
+        if (counts.green && !reused) {
+          const hosts = []
+          statistics.publish({ set cpu(host) { hosts.push(host) }, set gpu(host) { hosts.push(host) } })
+          const active = hosts.filter(host => host.alive && host.loadedFiles)
+          if (!counts.blue && active.length === 2 && active.some(host => host.pause === false)) {
+            if (edit && !removedPid) {
+              removedPid = active.find(host => host.pause && Math.abs(host['time-pos'] - 1) < 0.05)?.pid
+              if (removedPid) await window.webContents.executeJavaScript(`(async () => {
+                const { sessionId, clip } = await window.api.playback.snapshot()
+                const { notes } = await window.api.playback.noteQueue(sessionId)
+                await window.api.playback.control(sessionId, {
+                  kind: 'clip', action: 'remove', queueId: clip.queueId, noteId: notes[1].id
+                })
+              })()`)
+            }
+            standbyPid = active.find(host => host.pause && Math.abs(host['time-pos'] - 7.14) < 0.05)?.pid
+          }
+          if (standbyPid && active.length === 1 && active[0].pid === standbyPid) {
+            handoff = Date.now()
+            reused = true
+          }
+        }
         await new Promise(resolve => setTimeout(resolve, 10))
       }
-      return counts
-    })
+      return { ...counts, reused, replaced: !!removedPid && removedPid !== standbyPid, sampleGapMs: firstBlue - lastGreen, handoffToBlueMs: firstBlue - handoff,
+        elapsedMs: firstBlue - firstGreen }
+    }, editPreload)
+    if (editPreload) assert.ok(samples.replaced, 'the original next decoder must be replaced')
     console.log('Clip compositor samples', samples)
     assert.ok(samples.green && samples.blue, 'both requested clips should be visible')
+    assert.ok(samples.reused, 'the paused decoder at the next clip start should take over')
+    assert.equal(samples.blank, 0, 'the window should hold the old frame until the new film is visible')
     assert.equal(samples.transition, 0, 'the next file head must not appear between clips')
     assert.equal(samples.opening, 0, 'the first clip should also open at its marked position')
     const end = await waitForState(page, s => s?.clip?.index === 1 && s.clip.ended && !s.seeking, 'second clip end')
@@ -1948,7 +2107,7 @@ const cases = {
     assert.equal(live.clip.noteId, result.id)
     const order = await page.evaluate(id => window.api.playback.noteQueue(id), live.sessionId)
     assert.equal(order.notes.length, 201)
-    await control({ kind: 'clip', action: 'pick', index: 1 })
+    await control({ kind: 'clip', action: 'pick', queueId: live.clip.queueId, noteId: order.notes[1].id })
     await waitForState(page, s => s?.clip?.index === 1 && s.position < 2, 'jump in frozen queue')
     await control({ kind: 'stop' })
   }

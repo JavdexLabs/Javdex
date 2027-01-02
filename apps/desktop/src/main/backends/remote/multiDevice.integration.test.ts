@@ -137,17 +137,13 @@ test('three real HTTP clients edit with conflict detection; revoking one preserv
       assert.equal(await clients[1].videos.edit({ videoId, fields: { title: '编辑影片' } },
         { operationId: randomUUID(), expectedVersions: { V: before } }), true)
     })
-    await t.test('another trusted device can recover a note or permanently remove it from shared trash', async () => {
+    await t.test('another trusted device can permanently remove a note once', async () => {
       const saved = await clients[0].notes.create({ videoId, body: '回收测试' }, { operationId: randomUUID(), expectedVersions: {} })
       const context = ({ generation, revision }: typeof saved) =>
         ({ operationId: randomUUID(), expectedVersions: { N: { generation, revision } } })
       const target = { id: saved.id }
-      const deleted = await clients[1].notes.trash(target, context(saved))
-      assert.equal((await clients[0].notes.list({ section: 'trash' })).items[0].body, '回收测试')
-      const restored = await clients[0].notes.restore(target, context(deleted))
-      assert.equal((await clients[1].notes.get(target))?.deletedAt, null)
-      const again = await clients[1].notes.trash(target, context(restored))
-      assert.equal(await clients[0].notes.purge(target, context(again)), true)
+      assert.equal(await clients[1].notes.purge(target, context(saved)), true)
+      await assert.rejects(clients[0].notes.purge(target, context(saved)), { code: 'VERSION_CONFLICT' })
       assert.equal(await clients[1].notes.get(target), null)
     })
     await t.test('a paired device can find note labels without adding them to the film', async () => {
@@ -198,22 +194,17 @@ test('three real HTTP clients edit with conflict detection; revoking one preserv
       await clients[1].notes.bulk({ notes: [first, edited], ...favorite }, ctx())
       const list = await clients[0].notes.list({ videoId: film.videoId })
       assert.deepEqual(list.items.map(note => note.favorite), [true, true])
-      await clients[0].notes.bulk({ notes: list.items.map(({ id, generation, revision }) => ({ id, generation, revision })), action: 'trash' }, ctx())
-      assert.equal((await clients[1].notes.list({ section: 'trash', videoId: film.videoId })).total, 2)
+      await clients[0].notes.bulk({ notes: list.items.map(({ id, generation, revision }) => ({ id, generation, revision })), action: 'purge' }, ctx())
+      assert.equal((await clients[1].notes.list({ videoId: film.videoId })).total, 0)
     })
-    await t.test('a global delete can send the affected notes to shared trash and restore them detached', async () => {
+    await t.test('a global delete permanently deletes the affected notes when requested', async () => {
       const ctx = () => ({ operationId: randomUUID(), expectedVersions: {} })
       const id = Number(getDb().prepare("INSERT INTO videos(code,title) VALUES ('DEL-001','原片')").run().lastInsertRowid)
       const saved = await clients[0].notes.create({ videoId: id, body: '一并删除' }, ctx())
       const plan = await clients[1].videos.previewDeleteGlobal({ videoId: id })
       assert.equal(plan.noteCount, 1)
-      await clients[1].videos.deleteGlobal({ videoId: id, operationId: randomUUID(), expectedRevision: plan.revision, noteAction: 'trash' }, ctx())
-      const removed = (await clients[0].notes.get({ id: saved.id }))!
-      assert.ok(removed.deletedAt)
-      await clients[0].notes.restore({ id: saved.id },
-        { ...ctx(), expectedVersions: { N: { generation: removed.generation, revision: removed.revision } } })
-      const recovered = (await clients[1].notes.get({ id: saved.id }))!
-      assert.deepEqual([recovered.videoTitle, recovered.status, recovered.deletedAt], ['原片', 'detached', null])
+      await clients[1].videos.deleteGlobal({ videoId: id, operationId: randomUUID(), expectedRevision: plan.revision, noteAction: 'purge' }, ctx())
+      assert.equal(await clients[0].notes.get({ id: saved.id }), null)
     })
     await t.test('removing one disc rechecks its note count and never trashes the film or other discs', async () => {
       const db = getDb()
@@ -228,15 +219,15 @@ test('three real HTTP clients edit with conflict detection; revoking one preserv
       const before = await clients[1].notes.previewRemoval(target)
       await clients[0].notes.create({ ...target, startMs: 123 }, ctx())
       const remove = (token: string) => clients[1].videos.removeResource(
-        { libraryId: 1, ...target, notePlan: { token, action: 'trash' } },
+        { libraryId: 1, ...target, notePlan: { token, action: 'purge' } },
         { ...ctx(), expectedVersions: { V: readVideoAggregateVersion(videoId)! } })
       await assert.rejects(remove(before.token), { code: 'VERSION_CONFLICT' })
       const preview = await clients[1].notes.previewRemoval(target)
       assert.equal(preview.count, 1)
       await remove(preview.token)
       assert.equal((await clients[0].notes.list({ videoId })).total, 2)
-      assert.equal((await clients[0].notes.list({ section: 'trash' })).items.some(n =>
-        n.code === 'REMOVE-001' && n.status === 'detached' && n.partNumber === 2), true)
+      assert.equal((await clients[0].notes.list({ section: 'detached' })).items.some(n =>
+        n.code === 'REMOVE-001' && n.status === 'detached' && n.partNumber === 2), false)
     })
     await t.test('imports a ZIP with a manifest larger than one HTTP request and re-previews it as duplicates', async () => {
       const film = insertTestVideoWithFile(getDb(), { code: 'BIG-001', filePath: path.join(root, 'big.mp4') })

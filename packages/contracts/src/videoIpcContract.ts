@@ -35,7 +35,7 @@ import type {
   IpcContractResult
 } from './typedIpcContract'
 
-export type DesktopNoteRemoval = { token: string; action: 'keep' | 'trash' | 'export' }
+export type DesktopNoteRemoval = { token: string; action: 'keep' | 'purge' | 'export' }
 
 export type DesktopDeleteVideo = Omit<DeleteVideoGloballyInput, 'noteAction'> & { noteAction?: DesktopNoteRemoval['action'] }
 

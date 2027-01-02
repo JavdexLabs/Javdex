@@ -73,7 +73,7 @@ function seed() {
           range ? start + 900 : null, film || range ? '场景 ' + i : '', i === 911 ? '寒夜站台' : '夜景片段，记录这次拍摄中的机位和色调。',
           Number((film || range) && i % 8 === 0), created, created)
         if (!range) continue
-        if (ranges.length < 10000) ranges.push(id)
+        ranges.push(id)
         // Keep 100,000 tag links evenly spread over the same four labels.
         for (let n = 0; n < 2 && links < result.rows; n++) link.run(id, tags[links++ % tags.length])
       }
@@ -147,13 +147,19 @@ try {
   }, { count, scroll })
   result.startMiB = await memory()
   result.firstVisibleMs = await measure(async () => {
-    await page.locator('nav').getByText('笔记', { exact: true }).click()
-    await page.waitForFunction(() => document.querySelectorAll('article').length === 50)
+    await page.locator('nav').getByText('片段', { exact: true }).click()
+    await page.waitForFunction(() => document.querySelectorAll('article').length >= 50)
   })
-  const top = await page.locator('article').first().textContent()
+  const surface = page.locator('div[data-size]').filter({ has: page.locator('article') })
   result.nextVisibleMs = await measure(async () => {
-    await button('下一页').click()
-    await page.waitForFunction(previous => document.querySelectorAll('article').length === 50 &&
+    await button('紧凑列表').click()
+    await page.waitForFunction(() => {
+      const list = document.querySelector('article')?.closest('div[data-size]')
+      return list && list.scrollHeight > 20000
+    })
+    const top = await surface.locator('article').first().textContent()
+    await surface.evaluate(element => { element.scrollTop = 20000 })
+    await page.waitForFunction(previous => document.querySelectorAll('article').length >= 50 &&
       document.querySelector('article').textContent !== previous, top)
   })
   result.scroll = await frames(60, true)
@@ -343,8 +349,30 @@ try {
   const { sessionId } = await page.evaluate(() => window.api.playback.snapshot())
   await page.evaluate(id => window.api.playback.control(id, { kind: 'stop' }), sessionId)
   console.log('drag and pick', result.dragMs, result.chooseMs)
-  const queue = { count: ranges.length, beforeMiB: await memory() }
-  assert.equal(queue.count, 10000)
+  const queue = { count: 10000, beforeMiB: await memory() }
+  queue.resultMs = await measure(async () => {
+    const ids = await page.evaluate(async () =>
+      (await window.api.notes.queue({ sort: 'created', direction: 'desc' })).map(row => row.id))
+    assert.equal(ids.length, ranges.length)
+    assert.deepEqual(new Set(ids), new Set(ranges))
+    for (const offset of [0, ids.length - 50]) {
+      const rows = await page.evaluate(offset =>
+        window.api.notes.list({ global: true, kind: 'range', sort: 'created', direction: 'desc', offset, limit: 50 }), offset)
+      assert.deepEqual(ids.slice(offset, offset + 50), rows.items.map(row => row.id))
+    }
+  })
+  queue.results = ranges.length
+  queue.selectedMs = await measure(async () => {
+    const played = await page.evaluate(async catalogId => {
+      const notes = (await window.api.notes.queue({ sort: 'created', direction: 'desc' })).slice(0, 201)
+      return window.api.playback.playNotes({ catalogId, mode: 'queue', queueMode: 'sequential', notes })
+    }, session.catalogId)
+    assert.ok(played.ok, played.error)
+    const live = await waitForState(page, s => s?.phase === 'playing' && s.clip?.total === 201, '201 selected')
+    await page.evaluate(id => window.api.playback.control(id, { kind: 'stop' }), live.sessionId)
+  })
+  ranges.length = queue.count
+  assert.equal(queue.results, 60066)
   let list
   const change = input => page.evaluate(({ catalogId, input }) => window.api.notes.changePlaylist(catalogId, input),
     { catalogId: session.catalogId, input })
@@ -371,7 +399,39 @@ try {
     assert.equal(ids.length, 10000)
     if (queueMode === 'sequential') assert.deepEqual(ids, reversed)
     else assert.deepEqual(new Set(ids), new Set(reversed))
-    queue[queueMode] = { readMs: ms(launch.readMs), launchMs, workingMiB: await memory() }
+    const timings = queue[queueMode] = { readMs: ms(launch.readMs), launchMs, workingMiB: await memory() }
+    const send = command => page.evaluate(({ id, command }) => window.api.playback.control(id, command),
+      { id: live.sessionId, command })
+    await send({ kind: 'pause', paused: true })
+    const panel = page.getByRole('complementary', { name: '播放队列' })
+    const current = panel.locator('[data-film-row][aria-current]')
+    timings.openMs = await measure(async () => {
+      await page.getByRole('button', { name: '播放队列', exact: true }).click()
+      await current.waitFor()
+    })
+    timings.visibleRows = await panel.locator('[data-film-row]').count()
+    assert.ok(timings.visibleRows > 0 && timings.visibleRows < 30)
+    timings.searchMs = await measure(async () => {
+      await panel.getByRole('searchbox').fill('寒夜站台')
+      await panel.getByText(/^匹配 [1-9]\d* 段/).waitFor()
+      await panel.locator('[data-film-row]').first().waitFor()
+    })
+    timings.locateMs = await measure(async () => {
+      await panel.getByRole('button', { name: '定位当前片段' }).click()
+      await current.waitFor()
+    })
+    const order = () => page.evaluate(async id => (await window.api.playback.noteQueue(id)).notes.map(n => n.id), live.sessionId)
+    let changed
+    timings.moveMs = await measure(async () => {
+      await send({ kind: 'clip', action: 'move', queueId: live.clip.queueId, noteId: ids.at(-1), beforeId: ids[1] })
+      changed = await waitForState(page, s => s?.clip?.queueId !== live.clip.queueId, 'move last before second')
+    })
+    assert.deepEqual(await order(), [ids[0], ids.at(-1), ...ids.slice(1, -1)])
+    timings.removeMs = await measure(async () => {
+      await send({ kind: 'clip', action: 'remove', queueId: changed.clip.queueId, noteId: ids.at(-1) })
+      await waitForState(page, s => s?.clip?.total === 9999 && s.paused, 'remove from 10k clips')
+    })
+    assert.deepEqual(await order(), ids.slice(0, -1))
     await page.evaluate(id => window.api.playback.control(id, { kind: 'stop' }), live.sessionId)
   }
   result.playlist = queue

@@ -8,7 +8,7 @@ status: accepted
 
 截图统一保存为长边不超过 1920 像素的高质量 JPEG，保留视频内的硬字幕，排除独立字幕与播放器界面。这份文件就是附件原图。选错画面可重新截图，避免维护图片编辑历史、字幕合成和另一套可校正的定位。
 
-原图沿用[媒体资源存储边界](0006-media-asset-store-boundary.md)与[可信桌面共享范围](0038-share-video-notes-in-the-catalog.md)。正式保存应让笔记和附件一起可见。原图随笔记进入回收站，永久删除时仅清理不再被使用的文件。可重新生成的起点缩略图和预览缓存可以独立清除。
+原图沿用[媒体资源存储边界](0006-media-asset-store-boundary.md)与[可信桌面共享范围](0038-share-video-notes-in-the-catalog.md)。正式保存应让笔记和附件一起可见。按 [ADR-0044](0044-keep-note-types-stable-and-delete-explicitly.md)，永久删除笔记时只清理没有其他附件或清单封面引用的文件。可重新生成的起点缩略图和预览缓存可以独立清除。
 
 与[固定时间引用](0041-use-fixed-time-references.md)一样，单凭截图来源不阻止扫描清理。失去来源只影响回到原画面的能力。若另有笔记自身依赖该资源，仍遵守[笔记保护规则](0039-protect-video-notes-during-cleanup.md)。
 

@@ -265,3 +265,46 @@
 }
 
 .warning:has(+ .version) { grid-column: 1 / -1; }
+
+.wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+}
+
+.wave > i {
+  width: 2px;
+  height: 85%;
+  background: currentcolor;
+  border-radius: var(--radius-sm);
+  animation: queue-level 740ms ease-in-out infinite alternate;
+}
+
+.wave > i:first-child {
+  animation-delay: -480ms;
+  height: 55%;
+}
+
+.wave > i:last-child {
+  animation-delay: -240ms;
+  height: 70%;
+}
+
+@keyframes queue-level {
+  from { transform: scaleY(0.35); }
+  to { transform: scaleY(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wave > i { animation: none; }
+}
+
+.clipTools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--form-label-gap);
+}
+
+.row:where([data-filtered]):hover > .number { opacity: 1; }

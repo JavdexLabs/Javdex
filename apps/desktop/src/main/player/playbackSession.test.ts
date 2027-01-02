@@ -30,6 +30,7 @@ function fixture(volume?: { read(): Promise<number>; remember(value: number): vo
   let destroys = 0
   let focuses = 0
   let time = 1000000
+  let allowPreload = true
   let raw: NativePlaybackState = { alive: true, loadedFiles: 1, pause: false, seekable: true, duration: 120, 'time-pos': 0, presentedFrames: 0 }
   const native: NativePlayback = {
     create() {}, load: (locator, options) => { loads.push(locator); loadOptions.push(options); raw.pause = options?.paused ?? false }, command: value => { commands.push(value) },
@@ -41,6 +42,7 @@ function fixture(volume?: { read(): Promise<number>; remember(value: number): vo
   let validate = async (_source: PlaybackSource): Promise<void> => {}
   let readNote: (catalogId: string, id: string) => Promise<VideoNote | null> = async () => null
   const session = createPlaybackSession({ native, prepareNative, discs, qualityDetected,
+    canPreloadClip: () => allowPreload,
     readNoteSource: async (_catalog, input) =>
       input.key === 'a'.repeat(32) ? { target: { ...target, resourceId: input.resourceId }, revision: 'revision' } : null,
     readNote: (catalog, id) => readNote(catalog, id),
@@ -53,6 +55,7 @@ function fixture(volume?: { read(): Promise<number>; remember(value: number): vo
   })
   return { session, native, released, notes: (read: typeof readNote) => { readNote = read }, endings: () => endings.length, subtitleHandoffs: endings, loads, loadOptions, commands, events, viewports, presentations, awake, navigations, advance: (ms: number) => { time += ms }, starts: () => starts, resolves: () => resolves, destroys: () => destroys, focuses: () => focuses,
     raw: (patch: Partial<NativePlaybackState>) => { raw = { ...raw, ...patch } },
+    pressure: (busy: boolean) => { allowPreload = !busy },
     resolve: (next: typeof resolve) => { resolve = next }, validate: (next: typeof validate) => { validate = next } }
 }
 test('VR follows the resource label, allows manual choice and forgets the view on replacement', async () => {
@@ -969,7 +972,7 @@ const noteRef = { id: 'a330c369-6a57-4888-ab96-a642b74ea6c3', generation: 1, rev
 const playingNote = (overrides: Partial<VideoNote> = {}): VideoNote => ({
   ...noteRef, ...target, resourceId: 4, versionKey: 'original', versionLabel: '原版', partNumber: 2,
   status: 'available', videoTitle: '原片', code: 'TEST-001', startMs: 1120125, endMs: null,
-  title: '夜景', body: '', tags: [], favorite: false, deletedAt: null,
+  title: '夜景', body: '', tags: [], favorite: false,
   createdAt: '2026-12-30T00:00:00Z', updatedAt: '2026-12-30T00:00:00Z', ...overrides
 })
 const jump = { catalogId: 'catalog', mode: 'jump' as const, notes: [noteRef] }
@@ -1000,7 +1003,6 @@ test('unavailable, changed and detached markers never fall back to the open film
     [playingNote({ status: 'missing' }), /缺失/],
     [playingNote({ videoId: null, resourceId: null, status: 'detached' }), /失去关联/],
     [playingNote({ revision: 2 }), /笔记已变化/],
-    [playingNote({ deletedAt: '2026-12-31T00:00:00Z' }), /已删除/],
     [null, /已删除/]
   ] as const) {
     f.notes(async () => marker)
@@ -1189,6 +1191,146 @@ test('returning from another film restores the original disc, exact position and
 const queueRefs = ['a', 'b', 'c'].map(prefix => ({ ...noteRef, id: prefix + noteRef.id.slice(1) }))
 const queueNote = (index: number, overrides = {}) => playingNote({
   ...queueRefs[index], videoId: 11 + index, resourceId: 21 + index, startMs: 2000, endMs: 10000, ...overrides
+})
+
+async function preloadFixture(mode: 'sequential' | 'all' | 'one' = 'sequential') {
+  const f = fixture()
+  const rows = [queueNote(0), queueNote(1, { startMs: 7140 })]
+  const actions: string[] = []
+  f.notes(async (_catalog, id) => rows.find(row => row.id === id) ?? null)
+  f.native.preloadClip = (_locator, startMs) => {
+    actions.push('prepare ' + startMs)
+    return {
+      activate() {
+        actions.push('activate')
+        const state = { alive: true, loadedFiles: 1, seekable: true, pause: true, duration: 120,
+          'time-pos': startMs / 1000, sharedTextureSurface: 'next' }
+        f.raw(state)
+        return state
+      },
+      dispose() { actions.push('dispose') }
+    }
+  }
+  await f.session.playNotes({ ...jump, mode: 'queue', queueMode: mode, notes: queueRefs.slice(0, 2) })
+  const advance = async (position: number) => {
+    f.raw({ 'time-pos': position, pause: false })
+    f.session.tick()
+    await settleSwitch()
+  }
+  await advance(2)
+  return { ...f, actions, rows, advance }
+}
+
+test('only the next cross-file clip is prepared near the end and starts without a reload or another polling interval', async () => {
+  const f = await preloadFixture()
+  const checked: number[] = []
+  f.validate(async media => { checked.push(media.target.resourceId) })
+  assert.deepEqual(f.actions, [])
+  await f.advance(8)
+  await f.advance(9)
+  assert.deepEqual(f.actions, ['prepare 7140'])
+  assert.equal(f.session.snapshot()?.target.resourceId, 21)
+  assert.equal(f.released.length, 0)
+  await f.advance(10)
+  assert.deepEqual(checked, [22])
+  assert.deepEqual(f.actions, ['prepare 7140', 'activate'])
+  assert.equal(f.loads.length, 1)
+  assert.equal(f.session.snapshot()?.sharedTextureSurface, 'next')
+  assert.deepEqual(f.commands.at(-1), { kind: 'pause', paused: false })
+  assert.equal(f.session.snapshot()?.clip?.index, 1)
+  assert.equal(f.session.snapshot()?.recordingProgress, false)
+  assert.equal(f.starts(), 0)
+  f.session.stop()
+  assert.deepEqual(f.released.map(s => s.target.resourceId), [21, 22])
+})
+
+test('the standby is scoped to the next distinct file in playback order, including wrap-around', async () => {
+  const single = await preloadFixture('one')
+  await single.advance(9)
+  assert.equal(single.resolves(), 1)
+  const same = await preloadFixture()
+  same.rows[1] = queueNote(1, { videoId: 11, resourceId: 21 })
+  await same.advance(9)
+  assert.equal(same.resolves(), 1)
+  const looping = await preloadFixture('all')
+  await looping.advance(9)
+  await looping.advance(10)
+  await looping.advance(9)
+  assert.deepEqual(looping.actions, ['prepare 7140', 'activate', 'prepare 2000'])
+  looping.session.stop()
+})
+
+test('pausing, seeking away, leaving review and stopping release the standby immediately', async () => {
+  for (const command of [{ kind: 'pause', paused: true }, { kind: 'seek', seconds: 3 },
+    { kind: 'clip', action: 'exit' }, { kind: 'stop' }] as const) {
+    const f = await preloadFixture()
+    await f.advance(8)
+    f.session.control(f.session.snapshot()!.sessionId, command)
+    assert.deepEqual(f.actions, ['prepare 7140', 'dispose'])
+    assert.equal(f.released[0]?.target.resourceId, 22)
+    f.session.stop()
+    assert.equal(f.released.length, 2)
+  }
+})
+
+test('preload follows wall time at higher speed, yields to playback pressure and keeps the normal open available', async () => {
+  const f = await preloadFixture()
+  f.raw({ speed: 2 })
+  await f.advance(5)
+  f.pressure(true)
+  await f.advance(6)
+  await f.advance(9)
+  assert.deepEqual(f.actions, ['prepare 7140', 'dispose'])
+  await f.advance(10)
+  assert.equal(f.loads.length, 2)
+  assert.equal(f.session.snapshot()?.speed, 2)
+  assert.deepEqual(f.loadOptions[1], { paused: true, startMs: 7140 })
+})
+
+test('a late standby grant is released after stop without opening another decoder', async () => {
+  const f = await preloadFixture()
+  let finish!: (source: PlaybackSource) => void
+  f.resolve(() => new Promise(done => { finish = done }))
+  await f.advance(9)
+  f.session.stop()
+  finish({ target: { ...target, videoId: 12, resourceId: 22 }, mode: 'remote', identityKey: 'catalog',
+    revision: '1', title: 'standby', resumeKey: '2', locator: 'https://invalid/standby' })
+  await settleSwitch()
+  assert.deepEqual(f.actions, [])
+  assert.deepEqual(f.released.map(s => s.target.resourceId), [21, 22])
+})
+
+test('handoff re-reads the note and drops a removed entry without showing or recording it', async () => {
+  const f = await preloadFixture()
+  await f.advance(9)
+  f.rows[1] = queueNote(1, { status: 'missing' })
+  await f.advance(10)
+  assert.deepEqual(f.actions, ['prepare 7140', 'dispose'])
+  assert.equal(f.session.snapshot()?.clip?.index, 0)
+  assert.equal(f.session.snapshot()?.clip?.failures?.[0].index, 1)
+  assert.deepEqual(f.released.map(s => s.target.resourceId), [22])
+})
+
+test('a changed physical file or failed standby gets a normal foreground open, with no speculative queue failure', async () => {
+  for (const reason of ['file', 'decoder', 'activate']) {
+    const f = await preloadFixture()
+    if (reason === 'file') f.validate(async () => { throw new Error('replaced') })
+    if (reason === 'decoder') f.native.preloadClip = () => { throw new Error('busy') }
+    if (reason === 'activate') f.native.preloadClip = () => ({
+      activate() { throw new Error('lost') }, dispose() { f.actions.push('dispose') }
+    })
+    await f.advance(8)
+    await f.advance(9)
+    assert.equal(f.resolves(), 2)
+    await f.advance(10)
+    assert.equal(f.session.snapshot()?.clip?.index, 1)
+    assert.deepEqual(f.session.snapshot()?.clip?.failures, [])
+    assert.deepEqual(f.loadOptions[1], { paused: true, startMs: 7140 })
+    assert.equal(f.resolves(), reason === 'activate' ? 2 : 3)
+    assert.equal(f.actions.includes('dispose'), reason !== 'decoder')
+    f.session.stop()
+    assert.equal(f.released.length, f.resolves())
+  }
 })
 
 test('cross-video clips load at their own start before the first tick and only seek again to correct a mismatch', async () => {
@@ -1517,7 +1659,7 @@ test('a clip playlist resumes by note identity at its new start and permits a di
   assert.deepEqual([clip.index, clip.noteId, clip.playlistId, clip.startMs, clip.remainingMs],
     [1, rows[1].id, noteRef.id, 3000, 8000])
   assert.equal(current.resumePosition, null)
-  const pick = playbackControlSchema.parse({ kind: 'clip', action: 'pick', index: 0 })
+  const pick = playbackControlSchema.parse({ kind: 'clip', action: 'pick', queueId: clip.queueId, noteId: rows[0].id })
   f.session.control(current.sessionId, pick)
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(f.session.snapshot()!.target.videoId, 13)
@@ -2139,4 +2281,149 @@ test('replaying the current film from the transport clears the finished status w
   assert.equal(f.session.films.state().ended, false)
   assert.equal(f.session.films.state().index, 1)
   assert.deepEqual(f.session.films.queue.saveIds(), [2, 4])
+})
+
+test('switching a live queue mode keeps its position and restores original order independently of shuffle', async () => {
+  const f = progressFixture()
+  const rows = [queueNote(0), queueNote(1), queueNote(2)]
+  f.notes(async (_catalog, id) => rows.find(row => row.id === id) ?? null)
+  await f.session.playNotes({ ...jump, mode: 'queue', notes: rows, startId: rows[1].id })
+  const before = f.session.snapshot()!
+  const mode = (value: string) => f.session.control(before.sessionId,
+    playbackControlSchema.parse({ kind: 'clip', action: 'mode', mode: value }))
+  mode('shuffle')
+  const current = f.session.snapshot()!
+  assert.equal(current.clip?.queueMode, 'shuffle')
+  assert.equal(current.position, before.position)
+  assert.equal(current.clip?.noteId, rows[1].id)
+  const queue = f.session.noteQueue(current.sessionId)!
+  assert.deepEqual(queue.originalIds, rows.map(row => row.id))
+  assert.equal(queue.notes[current.clip!.index!].id, rows[1].id)
+  mode('sequential')
+  assert.equal(f.session.snapshot()?.clip?.index, 1)
+  f.session.control(current.sessionId, { kind: 'clip', action: 'next' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(f.session.snapshot()?.clip?.noteId, rows[2].id)
+  assert.deepEqual(f.saves, [])
+})
+
+test('a waiting film starts in the dock or expands on cover activation, retaining resume choice and selection on stop', async () => {
+  const f = fixture(undefined, {
+    prepare: async () => ({ enabled: true, point: { position: 43, duration: 120 } }), save() {}, clear() {}
+  })
+  const films = f.session.films
+  films.playNext([target, nextFilm])
+  for (const view of ['docked', 'expanded'] as const) {
+    await films.pick(target.videoId, view)
+    assert.equal(f.session.snapshot()?.presentation, view)
+    assert.equal(f.session.snapshot()?.resumePosition, 43)
+    f.session.stop()
+    assert.equal(f.session.snapshot(), null)
+    assert.equal(films.state().current?.videoId, target.videoId)
+  }
+})
+
+test('picking the paused film resumes it in place', async () => {
+  const f = fixture()
+  await f.session.open(target)
+  confirmVideo(f)
+  f.raw({ pause: true })
+  f.session.tick()
+  await f.session.films.pick(target.videoId)
+  assert.deepEqual(f.commands.at(-1), { kind: 'pause', paused: false })
+  assert.equal(f.loads.length, 1)
+})
+
+test('the last frame stays expanded until docked, then only the completed queue remains', async () => {
+  for (const dockFirst of [false, true]) {
+    const f = fixture()
+    await f.session.open(target)
+    confirmVideo(f)
+    const dock = () => f.session.control(f.session.snapshot()!.sessionId, { kind: 'presentation', value: 'docked' })
+    if (dockFirst) dock()
+    naturalEnd(f)
+    await settleSwitch()
+    if (!dockFirst) {
+      assert.equal(f.session.snapshot()?.phase, 'ended')
+      dock()
+    }
+    assert.equal(f.session.snapshot(), null)
+    assert.equal(f.session.films.state().ended, true)
+    assert.equal(f.session.films.state().current?.videoId, target.videoId)
+  }
+})
+
+test('editing a clip queue preserves the playing interval and changes only its remaining arrangement', async () => {
+  const f = progressFixture()
+  const rows = [queueNote(0), queueNote(1), queueNote(2), queueNote(2, { id: 'd' + noteRef.id.slice(1), title: '雪山' })]
+  const [a, b, c, d] = rows
+  f.notes(async (_catalog, id) => rows.find(row => row.id === id) ?? null)
+  await f.session.playNotes({ ...jump, mode: 'queue', notes: rows, startId: b.id })
+  f.session.tick()
+  f.start(4)
+  const { sessionId, position, clip } = f.session.snapshot()!
+  const queueId = clip!.queueId!
+  f.session.control(sessionId, { kind: 'clip', action: 'move', queueId, noteId: d.id, beforeId: c.id })
+  assert.deepEqual(f.session.noteQueue(sessionId)?.originalIds, [a.id, b.id, d.id, c.id])
+  assert.equal(f.session.snapshot()?.clip?.nextTitle, '雪山')
+  const remove = (id: string) => f.session.control(sessionId, { kind: 'clip', action: 'remove', queueId: id, noteId: a.id })
+  remove(queueId)
+  assert.equal(f.session.snapshot()?.clip?.total, 4, 'an obsolete panel cannot remove a clip')
+  remove(f.session.snapshot()!.clip!.queueId!)
+  assert.deepEqual(f.session.noteQueue(sessionId)?.notes.map(n => n.id), [b.id, d.id, c.id])
+  assert.equal(f.session.snapshot()?.position, position)
+  assert.equal(f.session.snapshot()?.clip?.index, 0)
+  assert.equal(f.session.snapshot()?.clip?.remainingMs, 16000)
+  assert.deepEqual(rows.map(n => n.id), [a.id, b.id, c.id, d.id])
+  f.session.control(sessionId, { kind: 'clip', action: 'next' })
+  await settleSwitch()
+  assert.equal(f.session.snapshot()?.clip?.noteId, d.id)
+  assert.deepEqual(f.saves, [])
+})
+
+test('removing the current clip preserves pause, falls back to a paused previous start and stops on empty', async () => {
+  for (const paused of [false, true]) {
+    const f = progressFixture()
+    const rows = [queueNote(0), queueNote(1), queueNote(2)]
+    f.notes(async (_catalog, id) => rows.find(row => row.id === id) ?? null)
+    f.session.films.playNext([target])
+    await f.session.playNotes({ ...jump, mode: 'queue', notes: rows, startId: rows[1].id, queueMode: 'all' })
+    f.session.tick()
+    f.raw({ 'time-pos': 4, pause: paused })
+    f.session.tick()
+    const remove = async () => {
+      const { sessionId, clip } = f.session.snapshot()!
+      f.session.control(sessionId, playbackControlSchema.parse({
+        kind: 'clip', action: 'remove', queueId: clip!.queueId, noteId: clip!.noteId
+      }))
+      await settleSwitch()
+    }
+    await remove()
+    assert.equal(f.session.snapshot()?.clip?.noteId, rows[2].id)
+    f.session.tick()
+    assert.deepEqual(f.commands.at(-1), paused ? { kind: 'seek', seconds: 2 } : { kind: 'pause', paused: false })
+    await remove()
+    assert.equal(f.session.snapshot()?.clip?.noteId, rows[0].id)
+    f.session.tick()
+    assert.deepEqual(f.commands.at(-1), { kind: 'seek', seconds: 2 })
+    await remove()
+    assert.equal(f.session.snapshot(), null)
+    assert.equal(f.session.films.state().current?.videoId, target.videoId)
+    assert.deepEqual(f.saves, [])
+  }
+})
+
+test('editing an already preloaded next clip releases its decoder and prevents a stale activation on replay', async () => {
+  const f = await preloadFixture()
+  await f.advance(8)
+  const { sessionId, clip } = f.session.snapshot()!
+  f.session.control(sessionId, { kind: 'clip', action: 'remove', queueId: clip!.queueId!, noteId: queueRefs[1].id })
+  assert.deepEqual(f.actions, ['prepare 7140', 'dispose'])
+  await f.advance(10)
+  assert.ok(f.session.snapshot()?.clip?.ended)
+  f.session.control(sessionId, { kind: 'restart' })
+  await settleSwitch()
+  assert.equal(f.session.snapshot()?.clip?.total, 1)
+  assert.equal(f.session.snapshot()?.target.resourceId, 21)
+  assert.equal(f.loads.length, 1)
 })

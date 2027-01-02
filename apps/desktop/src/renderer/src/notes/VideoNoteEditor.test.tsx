@@ -87,11 +87,9 @@ test('a film reflection has Markdown but no tags, cover control or timeline', as
 test('selects a specific disc and nudges an interval by a tenth of a second without rounding away milliseconds', async () => {
   let sent: unknown
   api.notes = { async create(_catalog: string, input: unknown) { sent = input; return saved } }
-  await mount({ resourceId: 7, resources: [{ id: 7, version_label: '单盘' }, { id: 8, version_label: '原版', part_number: 2 }] })
+  await mount({ resourceId: 7, range: true, resources: [{ id: 7, version_label: '单盘' }, { id: 8, version_label: '原版', part_number: 2 }] })
   change('版本与分盘', '8')
-  assert.equal(button('书签').props['aria-pressed'], true)
-  assert.equal(view.root.findAllByProps({ 'aria-label': '终点' }).length, 0)
-  await click('片段')
+  assert.ok(!button('书签') && !button('片段'))
   change('起点', '18:40.125')
   assert.equal(button('保存笔记').props.disabled, true)
   change('终点', '18:39')
@@ -103,19 +101,19 @@ test('selects a specific disc and nudges an interval by a tenth of a second with
 })
 
 test('reopening a clip draft before the end is set keeps the choice and cannot silently save a bookmark', async () => {
-  const props = { resourceId: 7, initialRange: { startMs: 1000 } }
+  const props = { resourceId: 7, range: true, initialRange: { startMs: 1000 } }
   await mount(props)
-  await click('片段')
   change('备注', '等下一幕')
   await act(async () => view.unmount())
   await mount(props)
-  assert.equal(button('片段').props['aria-pressed'], true)
+  assert.ok(!button('书签'))
   assert.equal(view.root.findByProps({ 'aria-label': '终点' }).props.value, '')
   assert.ok(button('保存笔记').props.disabled)
   change('终点', '00:03')
   assert.ok(!button('保存笔记').props.disabled)
-  await click('书签')
-  assert.equal(view.root.findByType('textarea').props.value, '等下一幕')
+  await act(async () => view.unmount())
+  await mount({ ...props, range: false })
+  assert.equal(view.root.findByType('textarea').props.value, '')
   assert.equal(view.root.findAllByProps({ 'aria-label': '终点' }).length, 0)
 })
 
@@ -139,7 +137,7 @@ test('recovers an unfinished draft only in the same catalog and clears it after 
 
 const original = {
   ...saved, title: '原始', body: '旧记录', videoId: 1, resourceId: null, startMs: null, endMs: null,
-  tags: [], status: 'available', favorite: false, deletedAt: null, videoTitle: null, code: '',
+  tags: [], status: 'available', favorite: false, videoTitle: null, code: '',
   libraryId: null, versionKey: null, versionLabel: null, partNumber: null, createdAt: '', updatedAt: ''
 } satisfies VideoNote
 const taggedClip = { ...original, resourceId: 7, startMs: 12000, endMs: 20000, tags: ['光线'] }
@@ -199,19 +197,10 @@ test('a clip can choose and reset a cover but cannot attach a screenshot or inse
   assert.deepEqual(patch, { title: '原始', body: '列车进站', tags: ['光线'], coverMs: 15500 })
 })
 
-test('switching back restores the range, saving a bookmark keeps only the position and memo', async () => {
-  const note = taggedClip
-  let written: unknown
-  api.notes = { async update(_id: string, ref: unknown, patch: unknown) { written = { ref, patch }; return saved } }
-  await mount({ note })
+test('editing a saved clip keeps both boundaries and never offers conversion', async () => {
+  await mount({ note: taggedClip })
   assert.equal(view.root.findByProps({ 'aria-label': '终点' }).props.value, '00:20')
-  await click('书签')
-  assert.equal(view.root.findByProps({ 'aria-label': '位置' }).props.value, '00:12')
-  await click('片段')
-  assert.equal(view.root.findByProps({ 'aria-label': '终点' }).props.value, '00:20')
-  await click('书签')
-  await click('保存笔记')
-  assert.deepEqual(written, { ref: saved, patch: { title: '', body: '旧记录', tags: [], endMs: null } })
+  assert.ok(!button('书签') && !button('片段'))
 })
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
@@ -246,7 +235,7 @@ test('detail shows counts for each tab and uses the active library and disc orde
   assert.ok(queries.some(query => query.kind === 'clip' && query.sort === 'position'))
 })
 
-test('writes from film detail, refreshes the count, expands the result and confirms moving it to trash', async () => {
+test('writes from film detail, refreshes the count, expands the result and confirms deleting it permanently', async () => {
   const { default: VideoNotes } = await import('./VideoNotes')
   let visible = false
   const body = '长段落'.repeat(72)
@@ -257,7 +246,7 @@ test('writes from film detail, refreshes the count, expands the result and confi
       return { items, total: items.length }
     },
     async create(_id: string, input: { body: string }) { visible = input.body === body; return saved },
-    async trash(_id: string, ref: unknown) { assert.deepEqual(ref, saved); visible = false; return { ...saved, revision: 2 } }
+    async purge(_id: string, ref: unknown) { assert.deepEqual(ref, saved); visible = false; return { ...saved, revision: 2 } }
   }
   await act(async () => {
     view = TestRenderer.create(<QueryClientProvider client={client}>
@@ -273,7 +262,7 @@ test('writes from film detail, refreshes the count, expands the result and confi
   await click('删除笔记')
   assert.equal(visible, true)
   await waitUntil(() => renderedText(view.root).includes('不影响片段清单'))
-  await click('移入回收站')
+  await click('永久删除')
   await waitUntil(() => !visible && renderedText(view.root).includes('还没有全片感想'))
 })
 
@@ -298,6 +287,8 @@ test('favorites a note independently and reopens the editor at its new revision'
 async function center(initial = '/notes') {
   const { ToastProvider } = await import('../components/Toast')
   const { default: NotesPage } = await import('./NotesPage')
+  api.playback.notePreview ??= async () => null
+  api.notes = { draftShots: async () => [], ...api.notes }
   await act(async () => {
     view = TestRenderer.create(<QueryClientProvider client={client}><MemoryRouter initialEntries={[initial]}>
       <ToastProvider><NotesPage catalogId="a" /></ToastProvider>
@@ -305,11 +296,25 @@ async function center(initial = '/notes') {
   })
 }
 
+async function scrollClips(index: number) {
+  await waitUntil(() => view.root.findAllByType('article').length > 0)
+  const surface = view.root.findAllByType('div').find(node => node.props['data-size'] && node.props.onScroll)!
+  await act(async () => surface.props.onScroll({ currentTarget: { scrollTop: index * 243 } }))
+}
+
+async function menu(identity: string, label: string) {
+  const { RowActionMenu } = await import('../components/RowActionMenu')
+  const row = view.root.findAllByType(RowActionMenu).find(node => node.props.identity === identity)
+  const item = row?.props.items.find((option: { label: string }) => option.label === label || option.label.startsWith(label + ' · '))
+  assert.ok(item, identity + ' · ' + label)
+  await act(async () => { await item.run() })
+}
+
 test('the empty notes center explains where to write the first note', async () => {
   api.notes = { async list() { return { total: 0, items: [] } } }
   await center()
-  await waitUntil(() => renderedText(view.root).includes('还没有笔记'))
-  assert.match(renderedText(view.root), /影片详情或内置播放器/)
+  await waitUntil(() => renderedText(view.root).includes('还没有片段'))
+  assert.match(renderedText(view.root), /按 I 标记起点.*按 O 标记终点/)
 })
 
 test('opens the notes center at a saved page and restarts a search on page one with the film context visible', async () => {
@@ -321,8 +326,9 @@ test('opens the notes center at a saved page and restarts a search on page one w
   await center('/notes?kind=film&noteOffset=50')
   await waitUntil(() => renderedText(view.root).includes('目标笔记'))
   assert.match(renderedText(view.root), /夜车/)
-  assert.equal(calls[0].offset, 50)
-  assert.equal(calls[0].kind, 'film')
+  assert.equal(calls[0].offset, 0)
+  assert.equal(calls[0].kind, 'range')
+  assert.ok(!button('全片感想') && !button('书签') && !button('下一页'))
   change('搜索笔记', '新关键词')
   await waitUntil(() => calls.some(call => call.search === '新关键词' && call.offset === 0))
   await waitUntil(() => renderedText(view.root).includes('新关键词'))
@@ -331,7 +337,7 @@ test('opens the notes center at a saved page and restarts a search on page one w
 test('combines filter chips, grouping and grid preferences, remembers them on reopen and clears them explicitly', async () => {
   const calls: VideoNoteQuery[] = []
   api.notes = { async list(query: VideoNoteQuery) {
-    calls.push(query)
+    if (query.section === 'active') calls.push(query)
     return { total: 1, items: [{ ...original, videoTitle: '夜车' }] }
   } }
   await center('/notes?kind=point&favorite=yes&tags=A,B&libraries=1,2&status=review')
@@ -340,7 +346,7 @@ test('combines filter chips, grouping and grid preferences, remembers them on re
   assert.deepEqual(calls[0].libraryIds, [1, 2])
   assert.equal(calls[0].favorite, true)
   assert.equal(calls[0].status, 'review')
-  assert.match(renderedText(view.root), /书签/)
+  assert.equal(calls[0].kind, 'range')
   change('笔记排序', 'video')
   await click('缩略图网格')
   await waitUntil(() => calls.at(-1)?.sort === 'video')
@@ -364,15 +370,9 @@ test('filters the center by multiple libraries, one film, tags, a local date ran
   await click('筛选')
   await waitUntil(() => renderedText(view.root).includes('甲库') && renderedText(view.root).includes('解说'))
   const visible = (label: string) => !!view.root.findAllByProps({ 'aria-label': label }).length
-  change('笔记类型', 'film')
-  assert.ok(visible('全片感想截图'))
-  assert.ok(!visible('片段标签') && !visible('最短时长（秒）'))
-  change('全片感想截图', 'yes')
-  change('笔记类型', 'point')
-  assert.ok(!visible('全片感想截图') && !visible('收藏') && !visible('片段标签'))
-  change('笔记类型', 'range')
+  assert.ok(!visible('笔记类型'))
   assert.ok(visible('片段标签') && !visible('全片感想截图'))
-  change('文字内容', 'no')
+  change('片段备注', 'no')
   change('创建起日', '2026-10-01')
   change('创建止日', '2026-10-02')
   change('甲库', '1')
@@ -401,11 +401,10 @@ test('retains selection across pages and favorites the same note revisions in li
     async bulk(_id: string, patch: unknown) { applied = patch; return { changed: 2, skipped: 0 } }
   }
   await center()
-  await waitUntil(() => !!button('下一页') && !button('下一页').props.disabled)
-  await click('下一页')
+  await scrollClips(50)
   await waitUntil(() => renderedText(view.root).includes('后一条'))
   change('选择 后一条', '1')
-  await click('上一页')
+  await scrollClips(0)
   await waitUntil(() => renderedText(view.root).includes('前一条'))
   change('选择 前一条', '1')
   assert.match(renderedText(view.root), /已选 2/)
@@ -428,46 +427,22 @@ test('batch labeling, ZIP export and confirmed deletion operate on checked notes
     async export(_id: string, notes: unknown, format: string) { writes.push({ notes, format }); return 1 }
   }
   await center()
-  await waitUntil(() => renderedText(view.root).includes('旧记录'))
+  await waitUntil(() => renderedText(view.root).includes('原始'))
   change('选择 原始', '1')
   await click('标签')
   change('添加标签', '色彩')
   await click('添加到所选笔记')
   assert.deepEqual(writes[0], { notes: [saved], action: 'addTags', tags: ['色彩'] })
   change('选择 原始', '1')
-  await click('导出')
+  await menu('所选片段', '导出')
   await waitUntil(() => !button('导出 ZIP').props.disabled)
   await click('导出 ZIP')
   assert.deepEqual(writes[1], { notes: [saved], format: 'zip' })
-  await click('删除')
+  await menu('所选片段', '删除')
   assert.equal(writes.length, 2)
   await waitUntil(() => renderedText(view.root).includes('不影响片段清单'))
-  await click('移入回收站')
-  assert.deepEqual(writes[2], { notes: [saved], action: 'trash' })
-})
-
-test('shared trash offers restore and requires separate confirmation to delete permanently', async () => {
-  const writes: unknown[] = []
-  api.notes = {
-    async playlists() { return [] },
-    async list(q: VideoNoteQuery) {
-      if (q.section !== 'trash') return { total: 0, items: [] }
-      return { total: 1, items: [{ ...original, deletedAt: '2026-12-20T00:00:00.000Z' }] }
-    },
-    async restore(_id: string, ref: unknown) { writes.push(['restore', ref]); return { ...saved, revision: 2 } },
-    async purge(_id: string, ref: unknown) { writes.push(['purge', ref]); return true }
-  }
-  await center()
-  await click('回收站')
-  await waitUntil(() => renderedText(view.root).includes('旧记录'))
-  assert.ok(!button('编辑笔记') && !button('收藏笔记'))
-  await click('恢复笔记')
-  assert.deepEqual(writes, [['restore', saved]])
-  await click('永久删除笔记')
-  assert.equal(writes.length, 1)
-  await waitUntil(() => renderedText(view.root).includes('不影响片段清单'))
   await click('永久删除')
-  assert.deepEqual(writes[1], ['purge', saved])
+  assert.deepEqual(writes[2], { notes: [saved], action: 'purge' })
 })
 
 test('reattaches a detached clip only after selecting a film and confirming its disc and time', async () => {
@@ -479,7 +454,7 @@ test('reattaches a detached clip only after selecting a film and confirming its 
   }
   await center('/notes?section=detached')
   await waitUntil(() => renderedText(view.root).includes('OLD'))
-  assert.ok(!button('编辑笔记'))
+  assert.ok(button('编辑笔记') && !button('仅播放此段'))
   await click('重新关联')
   change('按影片查找', '夜车')
   await waitUntil(() => !!button('TEST-001 · 夜车'))
@@ -487,6 +462,9 @@ test('reattaches a detached clip only after selecting a film and confirming its 
   await waitUntil(() => !!button('确认关联'))
   assert.ok(button('确认关联').props.disabled)
   change('关联分盘', '29')
+  change('终点', '')
+  assert.ok(button('确认关联').props.disabled)
+  change('终点', '02:22')
   change('起点', '02:16')
   await click('确认关联')
   assert.deepEqual(patch, { relink: { videoId: 7, resourceId: 29, startMs: 136000, endMs: 142000 } })
@@ -504,7 +482,7 @@ test('shows the new times and exceptions before a resource-wide correction', asy
   }
   await center()
   await waitUntil(() => renderedText(view.root).includes('位置待确认'))
-  await click('批量校时')
+  await menu('原始', '批量校时')
   change('偏移秒数', '30')
   await click('预览校时')
   assert.match(renderedText(view.root), /01:00.*01:30.*09:50.*10:20.*越界/)
@@ -529,7 +507,7 @@ test('displays import counts and sends the user’s choice to copy conflicts onl
     async import(id: string, token: string, action: string) { commits.push([id, token, action]); return { changed: 6, skipped: 3 } }
   }
   await center()
-  await click('导入笔记')
+  await menu('笔记', '导入笔记')
   assert.match(renderedText(view.root), /新增 4.*重复 3.*冲突 2.*无法关联 1/)
   assert.deepEqual(commits, [])
   change('冲突处理', 'copy')
@@ -562,17 +540,18 @@ test('removing the final result of a page returns the notes center to a nonempty
     async list({ offset = 0 }: VideoNoteQuery) {
       return { total, items: offset >= total ? [] : [{ ...original, title: offset ? '末页仅有的一条' : '第一页' }] }
     },
-    async trash() { total = 50; return { ...saved, revision: 2 } }
+    async purge() { total = 50; return { ...saved, revision: 2 } }
   }
-  await center('/notes?noteOffset=50')
+  await center()
+  await scrollClips(50)
   await waitUntil(() => renderedText(view.root).includes('末页仅有的一条'))
-  await click('删除笔记')
+  await menu('末页仅有的一条', '删除笔记')
   await waitUntil(() => renderedText(view.root).includes('不影响片段清单'))
-  await click('移入回收站')
+  await click('永久删除')
   await waitUntil(() => renderedText(view.root).includes('第一页'))
 })
 
-test('selection in detached notes offers safe export and trash actions only', async () => {
+test('selection in detached notes offers safe export and delete actions only', async () => {
   api.notes = { async list() { return { total: 1, items: [{ ...original, videoId: null, status: 'detached' }] } } }
   await center('/notes?section=detached')
   await waitUntil(() => !!button('重新关联'))
@@ -606,7 +585,15 @@ test('global search keeps each note as a separate result with film and playback 
   assert.deepEqual(queries[0].libraryIds, [1, 2])
   assert.equal(queries[0].global, true)
   assert.equal(queries[0].search, '光线')
-  assert.match(renderedText(view.root), /夜车.*修复版.*CD2.*00:12.*变焦.*夜车.*00:13.*逆光/)
+  assert.match(renderedText(view.root), /00:12.*变焦.*夜车.*修复版.*CD2.*00:13.*逆光.*夜车/)
+  await act(async () => view.unmount())
+  await act(async () => { view = TestRenderer.create(<QueryClientProvider client={client}>
+    <MemoryRouter initialEntries={['/search?category=notes']}><Search /></MemoryRouter>
+  </QueryClientProvider>) })
+  await click('书签')
+  await waitUntil(() => queries.at(-1)?.kind === 'point')
+  assert.equal(queries.at(-1)?.search, '')
+  assert.ok(!button('全部播放'))
 })
 
 test('the note grid loads only available clips, can refresh the thumbnail and leaves the text readable after a failed frame', async () => {
@@ -620,8 +607,7 @@ test('the note grid loads only available clips, can refresh the thumbnail and le
     { ...clip, id: crypto.randomUUID(), status: 'missing', title: '缺失' }] } } }
   await center()
   await waitUntil(() => renderedText(view.root).includes('转场'))
-  assert.deepEqual(frames.length, 0)
-  await click('缩略图网格')
+  assert.equal(button('缩略图网格').props['aria-pressed'], true)
   await waitUntil(() => view.root.findAllByType('img').length === 1)
   assert.equal(view.root.findByType('img').props.src, 'data:image/jpeg;base64,anBn')
   assert.equal(frames.length, 1)
@@ -663,15 +649,14 @@ test('starts a queue in visible list order across pages, with only the selected 
       : [{ ...interval, title: '第一部' }, { ...original, id: crypto.randomUUID(), title: '全片' }] }
   } }
   await center()
-  await waitUntil(() => !!button('下一页'))
-  await click('下一页')
+  await scrollClips(50)
   await waitUntil(() => renderedText(view.root).includes('第二部'))
   change('选择 第二部', '1')
-  await click('上一页')
+  await scrollClips(0)
   await waitUntil(() => renderedText(view.root).includes('第一部'))
   change('选择 全片', '1')
   change('选择 第一部', '1')
-  await click('片段连播')
+  await click('播放所选')
   assert.deepEqual(commands.map(({ mode, catalogId, notes }) => ({ mode, catalogId,
     notes: notes.map(({ id, revision, generation }) => ({ id, revision, generation })) })),
   [{ mode: 'queue', catalogId: 'a', notes: [saved, other] }])
@@ -753,10 +738,13 @@ test('an open notes center follows source changes after a scan and a manual libr
   source = 'missing'
   await act(async () => invalidateAllLibraryQueries(client))
   await waitUntil(() => renderedText(view.root).includes('来源缺失'))
+  assert.ok(button('查看来源'))
   assert.equal(button('从起点播放'), undefined)
   source = 'review'
   await act(async () => invalidateVideoLibraryQueries(client))
   await waitUntil(() => renderedText(view.root).includes('位置待确认'))
+  assert.ok(button('核对位置'))
+  assert.equal(button('查看来源'), undefined)
 })
 
 test('detached notes remain reachable while the regular list remembers the selected film, library and resource state', async () => {
@@ -767,19 +755,21 @@ test('detached notes remain reachable while the regular list remembers the selec
   }, async tags() { return { items: [], hasMore: false } } }
   await center('/notes?libraries=1&film=7&status=available&favorite=yes')
   await waitUntil(() => requests.length > 0)
+  await menu('笔记', '需要处理')
   await click('失去关联')
   await waitUntil(() => requests.at(-1)?.section === 'detached')
   const detached = requests.at(-1)!
   assert.deepEqual([detached.libraryIds, detached.videoId, detached.status, detached.favorite],
-    [undefined, undefined, undefined, true])
+    [undefined, undefined, undefined, undefined])
   await click('筛选')
   assert.doesNotMatch(renderedText(view.root), /资源状态|媒体库/)
   await click('查看结果')
-  await click('全部笔记')
+  await click('返回片段')
   await waitUntil(() => requests.at(-1)?.section === 'active')
   assert.deepEqual(requests.at(-1)?.libraryIds, [1])
   assert.equal(requests.at(-1)?.videoId, 7)
   assert.equal(requests.at(-1)?.status, 'available')
+  assert.equal(requests.at(-1)?.favorite, true)
 })
 
 test('a selection beyond the direct batch limit still exports in full and explains how to edit or play it safely', async () => {
@@ -797,20 +787,22 @@ test('a selection beyond the direct batch limit still exports in full and explai
   }
   await center()
   for (let offset = 0; offset < items.length; offset += 50) {
-    if (offset) await click('下一页')
+    if (offset) await scrollClips(offset)
     await waitUntil(() => renderedText(view.root).includes(items[offset].title))
     const checks = view.root.findAllByType('input').filter(el => el.props.type === 'checkbox')
-    act(() => { for (const node of checks) node.props.onChange({}) })
+    act(() => { for (const node of checks) if (!node.props.checked) node.props.onChange({}) })
   }
   assert.match(renderedText(view.root), /已选 201 条/)
-  assert.ok(button('删除').props.disabled && button('收藏').props.disabled && button('片段连播').props.disabled)
+  const { RowActionMenu } = await import('../components/RowActionMenu')
+  const deleteDisabled = () => view.root.findAllByType(RowActionMenu).find(node => node.props.identity === '所选片段')?.props.items.find((item: { label: string }) => item.label === '删除')?.disabled
+  assert.ok(deleteDisabled() && button('收藏').props.disabled && !button('播放所选').props.disabled)
   assert.match(renderedText(view.root), /200/)
-  await click('导出')
+  await menu('所选片段', '导出')
   await waitUntil(() => !button('导出 ZIP').props.disabled)
   await click('导出 ZIP')
   assert.equal(exported, 201)
   change('选择 第201段', '')
-  assert.ok(!button('删除').props.disabled && !button('片段连播').props.disabled)
+  assert.ok(!deleteDisabled() && !button('播放所选').props.disabled)
 })
 
 test('shows the structured catalog conflict message when someone else reattaches a note first', async () => {
@@ -876,7 +868,7 @@ test('explains the tag name limit while editing and keeps the entire draft for c
 test('batch tag editing flags an oversized label before applying it to the selection', async () => {
   api.notes = { async list() { return { items: [taggedClip], total: 1 } } }
   await center()
-  await waitUntil(() => !!button('编辑笔记'))
+  await waitUntil(() => renderedText(view.root).includes('原始'))
   change('选择 原始', '1')
   await click('标签')
   change('添加标签', '夜景，' + '记'.repeat(201))
@@ -954,16 +946,16 @@ test('note file operations show only the latest result and clear it when the use
     async import() { return { changed: 2, skipped: 1 } }
   }
   await center()
-  await waitUntil(() => renderedText(view.root).includes('旧记录'))
+  await waitUntil(() => renderedText(view.root).includes('原始'))
   change('选择 原始', '1')
   for (const format of ['Markdown', 'ZIP']) {
-    await click('导出')
+    await menu('所选片段', '导出')
     await waitUntil(() => !button('导出 ' + format).props.disabled)
     await click('导出 ' + format)
     assert.equal(renderedText(view.root).match(/已导出 1 条笔记/g)?.length, 1)
   }
   change('选择 原始', '')
-  await click('导入笔记')
+  await menu('笔记', '导入笔记')
   await click('确认导入')
   assert.match(renderedText(view.root), /已导入 2 条，跳过 1 条/)
   assert.doesNotMatch(renderedText(view.root), /已导出/)
@@ -990,19 +982,6 @@ test('a full draft store still lets the user explicitly save text and retry the 
     assert.equal(attempts.length, 2)
     assert.ok(attempts[0] && attempts[1] === attempts[0])
   } finally { storage.setItem = previous }
-})
-
-test('applies the suggested shift once to a restored note without rewriting its Markdown', async () => {
-  const note = { ...original, status: 'review', resourceId: 7, startMs: 135000, endMs: 147000,
-    reviewOffsetMs: 30000, body: '列车进站 02:19' }
-  let written: unknown
-  api.notes = { async update(_catalog: string, _ref: unknown, patch: unknown) { written = patch; return saved } }
-  await mount({ note })
-  assert.equal(view.root.findByProps({ 'aria-label': '起点' }).props.value, '02:15')
-  await click('应用偏移 +30 秒')
-  assert.ok(!button('应用偏移 +30 秒') || button('应用偏移 +30 秒').props.disabled)
-  await click('保存笔记')
-  assert.deepEqual(written, { title: '原始', body: note.body, tags: note.tags, startMs: 165000, endMs: 177000 })
 })
 
 test('previews the selected detached clips together before confirming one new disc', async () => {
@@ -1288,4 +1267,215 @@ test('opening an incomplete draft does not mix its text into the saved note or e
   assert.equal(view.root.findByType('textarea').props.value, original.body)
   assert.doesNotMatch(renderedText(view.root), /已恢复本机草稿/)
   assert.equal(storage.getItem(storageKey), incomplete)
+})
+
+test('the clip page remembers view and size but never the temporary search or the mixed tabs', async () => {
+  const calls: VideoNoteQuery[] = []
+  api.notes = { async list(q: VideoNoteQuery) { calls.push(q); return { total: 0, items: [] } } }
+  await center()
+  assert.ok(!button('书签') && !button('全片感想'))
+  assert.equal(button('缩略图网格').props['aria-pressed'], true)
+  change('搜索笔记', '夜车')
+  change('片段尺寸', 'large')
+  await waitUntil(() => calls.some(q => q.kind === 'range' && q.search === '夜车'))
+  await act(async () => view.unmount())
+  await center()
+  assert.equal(view.root.findByProps({ 'aria-label': '片段尺寸' }).props.value, 'large')
+  assert.equal(view.root.findByProps({ 'aria-label': '搜索笔记' }).props.value, '')
+})
+
+test('an inline memo writes only the original bookmark revision and retains the input on failure', async () => {
+  const point = { ...original, resourceId: 3, startMs: 900, title: '', body: '' }
+  const writes: unknown[] = []
+  api.notes = {
+    async list() { return { total: 1, items: [point] } },
+    async update(...args: unknown[]) {
+      writes.push(args)
+      if (writes.length === 1) throw new Error('连接失败')
+      point.body = '灯光'
+      return saved
+    }
+  }
+  await center('/notes?kind=point')
+  await waitUntil(() => !!button('添加备注'))
+  await click('添加备注')
+  change('书签备注', '灯光')
+  await click('保存备注')
+  assert.equal(view.root.findByType('article').findAllByType('input').find(node => node.props['aria-label'] === '书签备注')?.props.value, '灯光')
+  await click('保存备注')
+  await waitUntil(() => renderedText(view.root.findByType('article')).includes('灯光'))
+  assert.deepEqual(writes, Array(2).fill(['a', saved, { body: '灯光' }]))
+})
+
+test('a center clip uses the cover for one segment and its timestamp for normal playback', async () => {
+  const commands: NotePlaybackCommand[] = []
+  api.playback = { async playNotes(command) { commands.push(command); return { ok: true } } }
+  api.notes = { async list() { return { items: [taggedClip], total: 1 } } }
+  await center('/notes?kind=range')
+  await waitUntil(() => !!button('仅播放此段'))
+  assert.match(renderedText(view.root.findByType('article')), /00:08/)
+  await click('仅播放此段')
+  await click('从起点播放')
+  await menu('原始', '循环播放此段')
+  assert.deepEqual(commands, ['once', 'jump', 'loop'].map(mode => ({ mode, catalogId: 'a', notes: [saved] })))
+  await click('紧凑列表')
+  assert.ok(button('仅播放此段'))
+})
+
+test('center tags select matching clips and the issue tabs restore the prior view and filters', async () => {
+  const calls: VideoNoteQuery[] = []
+  api.notes = { async list(query: VideoNoteQuery) {
+    if (query.limit !== 1) calls.push(query)
+    return { total: 1, items: [taggedClip] }
+  } }
+  await center('/notes?q=车站')
+  await waitUntil(() => !!button('#光线'))
+  await click('#光线')
+  await waitUntil(() => calls.at(-1)?.kind === 'range')
+  assert.deepEqual(calls.at(-1)?.tags, ['光线'])
+  assert.equal(button('缩略图网格').props['aria-pressed'], true)
+  await menu('笔记', '需要处理')
+  await click('来源缺失')
+  await waitUntil(() => calls.at(-1)?.status === 'missing')
+  assert.equal(calls.at(-1)?.search, '')
+  assert.equal(calls.at(-1)?.kind, undefined)
+  await click('位置待确认')
+  await waitUntil(() => calls.at(-1)?.status === 'review')
+  await click('返回片段')
+  await waitUntil(() => calls.at(-1)?.search === '车站')
+  assert.equal(button('缩略图网格').props['aria-pressed'], true)
+  assert.deepEqual(calls.at(-1)?.tags, ['光线'])
+})
+
+test('the draft count shows only local notes from the open catalog', async () => {
+  const { draftPrefix, writeDraft } = await import('./screenshotDrafts')
+  for (const catalog of ['a', 'b']) {
+    writeDraft(draftPrefix + JSON.stringify([catalog, 1]), { start: '', end: '', body: '随手记', title: '灯',
+      tags: { input: '', values: [] }, shots: [], removed: [] })
+  }
+  api.notes = { async list() { return { total: 0, items: [] } } }
+  await center()
+  const { RowActionMenu } = await import('../components/RowActionMenu')
+  await waitUntil(() => view.root.findAllByType(RowActionMenu).some(row => row.props.items.some((item: { label: string }) => item.label === '未完成草稿 · 1')))
+  await menu('笔记', '未完成草稿 · 1')
+  assert.match(renderedText(view.root), /1 条草稿/)
+})
+
+test('a draft of a permanently removed note can only be saved as a new note', async () => {
+  let created = 0
+  api.notes = { async create() { created++; return saved } }
+  await mount({ note: original })
+  change('笔记正文', '仅保留在本机')
+  await act(async () => view.unmount())
+  const storageKey = [...Array(localStorage.length)].map((_, i) => localStorage.key(i)!).find(key => key.includes(original.id))
+  await mount({ orphan: true, storageKey })
+  assert.match(renderedText(view.root), /原笔记已删除/)
+  assert.equal(view.root.findByProps({ 'aria-label': '笔记正文' }).props.value, '仅保留在本机')
+  assert.ok(button('保存笔记').props.disabled)
+  assert.equal(created, 0)
+  await click('另存为新笔记')
+  assert.equal(created, 1)
+})
+
+test('a cancelled clip read cannot replace a retry or offer cancellation after playback starts', async () => {
+  const row = { ...taggedClip, title: '取景' }
+  const reads: Array<(notes: typeof row[]) => void> = []
+  let started = 0
+  let finish!: () => void
+  api.playback = { async playNotes() {
+    started++
+    await new Promise<void>(resolve => { finish = resolve })
+    return { ok: true }
+  } }
+  api.notes = {
+    async list() { return { items: [row], total: 1 } },
+    queue() { return new Promise(resolve => reads.push(resolve)) }
+  }
+  await center('/notes?q=取景')
+  await waitUntil(() => !!button('播放结果') && !button('播放结果').props.disabled)
+  await click('播放结果')
+  await click('取消读取')
+  await click('播放结果')
+  await act(async () => reads[0]([row]))
+  assert.equal(started, 0)
+  assert.ok(button('取消读取'))
+  await act(async () => reads[1]([row]))
+  assert.equal(started, 1)
+  assert.ok(!button('取消读取'))
+  assert.ok(button('播放结果').props.disabled)
+  await act(async () => finish())
+  assert.ok(!button('播放结果').props.disabled)
+})
+
+test('a slow middle page cannot shift later clips into its selection positions', async () => {
+  const rows = Array.from({ length: 350 }, (_, i) => ({ ...taggedClip, title: '远端' + i, id: crypto.randomUUID() }))
+  let release!: () => void
+  api.notes = {
+    async list({ offset = 0, limit = 50 }: VideoNoteQuery) {
+      if (offset === 200) await new Promise<void>(resolve => { release = resolve })
+      return { items: rows.slice(offset, offset + limit), total: rows.length }
+    }
+  }
+  const has = (i: number) => view.root.findAllByProps({ 'aria-label': '选择 远端' + i }).length > 0
+  await center('/notes?q=远端')
+  await scrollClips(200)
+  await waitUntil(() => has(150) && !!release)
+  assert.ok(!has(250))
+  await act(async () => release())
+  await waitUntil(() => has(200) && has(250))
+})
+
+test('fast scrolling coalesces intermediate clip windows and loads the final target', async () => {
+  const rows = Array.from({ length: 1000 }, (_, i) => ({ ...taggedClip, title: '滑动' + i, id: crypto.randomUUID() }))
+  const reads: number[] = []
+  api.notes = {
+    async list({ offset = 0, limit = 50 }: VideoNoteQuery) {
+      reads.push(offset)
+      return { items: rows.slice(offset, offset + limit), total: rows.length }
+    }
+  }
+  await center('/notes?q=滑动')
+  await waitUntil(() => view.root.findAllByType('article').length > 0)
+  const surface = view.root.findAllByType('div').find(node => node.props['data-size'] && node.props.onScroll)!
+  for (const index of [150, 300, 450, 600]) {
+    await act(async () => surface.props.onScroll({ currentTarget: { scrollTop: index * 243 } }))
+  }
+  await waitUntil(() => view.root.findAllByProps({ 'aria-label': '选择 滑动600' }).length > 0)
+  assert.ok(reads.length <= 6, 'intermediate reads: ' + reads.join(','))
+})
+
+test('shift selects across unloaded rows and play all uses the entire matching clip snapshot', async () => {
+  const rows = Array.from({ length: 350 }, (_, i) => ({ ...taggedClip, title: '条目' + i, id: crypto.randomUUID() }))
+  const commands: NotePlaybackCommand[] = []
+  api.playback = { async playNotes(command) { commands.push(command); return { ok: true } } }
+  api.notes = {
+    async list({ offset = 0, limit = 50 }: VideoNoteQuery) { return { items: rows.slice(offset, offset + limit), total: rows.length } },
+    async queue() { return rows }
+  }
+  await center('/notes?q=夜')
+  await waitUntil(() => !!button('播放结果') && !button('播放结果').props.disabled)
+  await click('播放结果')
+  assert.deepEqual(commands[0].notes.map(row => row.id), rows.map(row => row.id))
+  change('选择 条目0', '1')
+  await scrollClips(200)
+  await waitUntil(() => view.root.findAllByProps({ 'aria-label': '选择 条目200' }).length > 0)
+  await act(async () => view.root.findByProps({ 'aria-label': '选择 条目200' }).props.onChange({ nativeEvent: { shiftKey: true } }))
+  await waitUntil(() => renderedText(view.root).includes('已选 201'))
+  await click('播放所选')
+  assert.deepEqual(commands[1].notes.map(row => row.id), rows.slice(0, 201).map(row => row.id))
+})
+
+test('a playlist cover and title start from that member without editing it', async () => {
+  const { default: NoteList } = await import('./NoteList')
+  const calls: string[] = []
+  api.playback.notePreview = async () => null
+  await act(async () => { view = TestRenderer.create(<QueryClientProvider client={client}>
+    <NoteList items={[taggedClip as VideoNote]} catalogId="a"
+      center={{ mixed: false, updated: false, start: note => calls.push(note.id) }} />
+  </QueryClientProvider>) })
+  await click('从此段播放')
+  await click('原始')
+  assert.deepEqual(calls, [saved.id, saved.id])
+  await menu('原始', '编辑片段')
+  assert.ok(button('保存笔记'))
 })

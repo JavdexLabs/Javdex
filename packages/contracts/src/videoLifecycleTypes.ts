@@ -34,6 +34,6 @@ export interface MoveVideoResourceInput extends VideoLifecycleCommitInput {
 }
 
 export interface DeleteVideoGloballyInput extends VideoLifecycleCommitInput {
-  noteAction?: 'keep' | 'trash'
+  noteAction?: 'keep' | 'purge'
   videoId: number
 }

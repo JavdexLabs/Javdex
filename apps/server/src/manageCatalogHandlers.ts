@@ -1,6 +1,6 @@
 import { videoNoteTransfer } from '@library/catalog/videoNoteTransfer'
 import { videoNoteService } from '@library/catalog/videoNoteService'
-import { changeCatalogClipPlaylist, shiftCatalogNotes, importCatalogNotes, bulkCatalogNotes, createCatalogNote, moveCatalogNote, purgeCatalogNote, updateCatalogNote } from '@library/catalog/catalogVideoNotes'
+import { changeCatalogClipPlaylist, shiftCatalogNotes, importCatalogNotes, bulkCatalogNotes, createCatalogNote, purgeCatalogNote, updateCatalogNote } from '@library/catalog/catalogVideoNotes'
 import { networkStatus } from '@library/scan/networkMount'
 import { coverTargets, fillRemoteCover } from '@library/catalog/remotePersonalCovers'
 import { remoteCoverDetail } from '@library/db/personalCoverSettings'
@@ -748,12 +748,6 @@ const handlers: Partial<Record<ManageOperationId, CatalogHandler>> = {
   },
   'notes.list'({ envelope }) {
     return videoNoteService.list(envelope.input as Parameters<typeof videoNoteService.list>[0])
-  },
-  'notes.trash'({ envelope, auth, database }) {
-    return moveCatalogNote('trash', envelope.input as { id: string }, { ...requireMutation(envelope), writerEpoch: auth.epoch, database })
-  },
-  'notes.restore'({ envelope, auth, database }) {
-    return moveCatalogNote('restore', envelope.input as { id: string }, { ...requireMutation(envelope), writerEpoch: auth.epoch, database })
   },
   'notes.purge'({ envelope, auth, database }) {
     return purgeCatalogNote(envelope.input as { id: string }, { ...requireMutation(envelope), writerEpoch: auth.epoch, database })

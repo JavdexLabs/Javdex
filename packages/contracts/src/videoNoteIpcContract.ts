@@ -26,8 +26,6 @@ export interface VideoNoteIpcContract {
   [IPC.NOTE_EXPORT]: { args: [catalogId: string, selected: import('./videoNoteTransfer').NoteExportSelection, format: 'zip' | 'md', token?: string]; result: number }
   [IPC.NOTE_TAGS]: { args: [input: import('./manage/inputs').ManageOperationInput<'notes.tags'>]; result: N.VideoNoteTags }
   [IPC.NOTE_UPDATE]: { args: [catalogId: string, ref: N.VideoNoteVersion, patch: N.VideoNoteUpdate['patch'], operationId?: string]; result: N.VideoNoteVersion }
-  [IPC.NOTE_TRASH]: { args: [catalogId: string, ref: N.VideoNoteVersion]; result: N.VideoNoteVersion }
-  [IPC.NOTE_RESTORE]: { args: [catalogId: string, ref: N.VideoNoteVersion]; result: N.VideoNoteVersion }
   [IPC.NOTE_PURGE]: { args: [catalogId: string, ref: N.VideoNoteVersion]; result: boolean }
   [IPC.NOTE_CREATE]: { args: [catalogId: string, input: N.VideoNoteInput, operationId?: string]; result: N.VideoNoteVersion }
   [IPC.NOTE_LIST]: { args: [input: N.VideoNoteQuery]; result: N.VideoNotePage }

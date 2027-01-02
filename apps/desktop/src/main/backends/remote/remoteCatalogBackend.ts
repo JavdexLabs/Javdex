@@ -643,8 +643,6 @@ export function createRemoteCatalogBackend(options: RemoteCatalogBackendOptions)
       list: q('notes.list'),
       create: m('notes.create'),
       update: m('notes.update'),
-      trash: m('notes.trash'),
-      restore: m('notes.restore'),
       purge: m('notes.purge')
     },
     playlists: {

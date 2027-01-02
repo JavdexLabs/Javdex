@@ -175,7 +175,7 @@ export function registerVideoHandlers(
       if (plan?.action === 'export') await exportBeforeDeletion(backend, dialogs, [{ videoId, resourceId }])
       return backend.videos.removeResource(
         { libraryId, videoId, resourceId, lastResourceMode,
-          notePlan: plan && { token: plan.token, action: plan.action === 'export' ? 'trash' : plan.action } },
+          notePlan: plan && { token: plan.token, action: plan.action === 'export' ? 'purge' : plan.action } },
         await ipcVideoMutation(backend, videoId)
       )
     }
@@ -204,7 +204,7 @@ export function registerVideoHandlers(
   adapter.register(IPC.VIDEO_DELETE_GLOBAL, async input => {
     if (input.noteAction === 'export') await exportBeforeDeletion(backend, dialogs, [{ videoId: input.videoId }])
     return backend.videos.deleteGlobal({
-      ...input, noteAction: input.noteAction === 'export' ? 'trash' : input.noteAction
+      ...input, noteAction: input.noteAction === 'export' ? 'purge' : input.noteAction
     }, ipcMutation(input.operationId))
   })
   adapter.register(IPC.VIDEO_MERGE, async (input) =>

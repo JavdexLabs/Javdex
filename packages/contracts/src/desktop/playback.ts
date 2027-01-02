@@ -89,7 +89,10 @@ export type PlaybackControl =
   | { kind: 'presentation'; value: PlaybackPresentation }
   | { kind: 'disc'; resourceId: number }
   | { kind: 'autoAdvance'; enabled: boolean }
-  | { kind: 'clip'; action: 'pick'; index: number }
+  | { kind: 'clip'; action: 'move'; queueId: string; noteId: string; beforeId: string | null }
+  | { kind: 'clip'; action: 'remove'; queueId: string; noteId: string }
+  | { kind: 'clip'; action: 'mode'; mode: ClipQueueMode }
+  | { kind: 'clip'; action: 'pick'; queueId: string; noteId: string }
   | { kind: 'clip'; action: 'continue' | 'return' | 'next' | 'previous' | 'exit' }
   | { kind: 'restart' }
   | { kind: 'resume'; choice: 'continue' | 'start' }
@@ -114,6 +117,7 @@ export interface PlaybackClip {
   playlistId?: string
   noteId?: string
   remainingMs?: number
+  nextTitle?: string
   canReturn: boolean
   index?: number
   total?: number
@@ -197,6 +201,8 @@ export type NotePreviewCommand =
   | { action: 'clear' }
 
 export interface NotePlaybackCommand {
+  /** Populated only on queue readback, in the latest manual arrangement. */
+  originalIds?: string[]
   markerSessionId?: string
   exitQueue?: boolean
   reference?: import('../noteTimeReference').TimeReference

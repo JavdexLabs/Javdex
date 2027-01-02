@@ -75,10 +75,10 @@ function FilmNotes({ catalogId, state, onEdit }: Context) {
 }
 
 export default function PlaybackNotePanel({ catalogId, state, resources, close, onEdit, showTrack, showSummary, setTrack, setSummary,
-  view, setView, part, children, openQueue }: Context & {
+  view, setView, part, children }: Context & {
   showTrack: boolean; showSummary: boolean; setTrack(show: boolean): void; setSummary(show: boolean): void
   view: NoteView; setView(view: NoteView): void
-  part?: number; children: ReactNode; openQueue?(): void
+  part?: number; children: ReactNode
   resources: VideoResourceDetail[]; close(): void
 }) {
   const [settings, setSettings] = useState(false)
@@ -94,7 +94,6 @@ export default function PlaybackNotePanel({ catalogId, state, resources, close, 
       <strong>笔记</strong>
       <span className={styles.position}>{position}</span>
       <div className={styles.tools}>
-        {openQueue && <Button size="sm" variant="ghost" onClick={openQueue}>播放队列</Button>}
         <Button size="sm" variant="ghost" aria-expanded={settings} onClick={() => setSettings(!settings)}>
           显示设置{settings ? <ChevronUp size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
         </Button>

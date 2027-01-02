@@ -12,6 +12,7 @@ import { app, dialog, shell, powerSaveBlocker, powerMonitor, type BrowserWindow,
 import path from 'node:path'
 import type { CatalogBackend } from '../application/catalogBackend'
 import { createPlaybackSession } from './playbackSession'
+import { filmPlaybackTarget } from './filmQueueSources'
 import { FilmQueueStore } from './filmQueueStore'
 import { createPlaybackSourceResolver, playbackCatalogKey, type PlaybackSource } from './playbackSource'
 import { builtinPlaybackAvailability, createLibmpvPlayback } from './libmpvPlayback'
@@ -80,7 +81,9 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     || process.argv.slice(1, process.argv.indexOf('--') < 0 ? undefined : process.argv.indexOf('--')).includes('--javdex-cpu')
   const runtimePreload = schedulePlaybackRuntimePreload(getWindow, settings, forceCpu, preloadBuiltinPlaybackRuntime)
   let renderMode: PlaybackRenderMode = forceCpu ? 'cpu' : 'auto'
-  const native = createPlaybackEngine(createLibmpvPlayback(getWindow), createLibmpvPlayback(getWindow, 'software'), {
+  const createPlayer = (mode: 'gpu' | 'cpu') => createLibmpvPlayback(getWindow, mode === 'cpu' ? 'software' : undefined)
+  const native = createPlaybackEngine(createPlayer('gpu'), createPlayer('cpu'), {
+    standby: createPlayer,
     mode: () => renderMode,
     gpuAvailable: () => app.isHardwareAccelerationEnabled() && builtinPlaybackAvailability().available,
     gpuUnavailableReason: () => app.isHardwareAccelerationEnabled() ? 'GPU_INITIALIZATION_FAILED' : 'GPU_DISABLED'
@@ -116,10 +119,14 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     window.on('closed', onClosed); window.on('hide', onHidden); window.on('leave-full-screen', onFullscreenExit)
     window.on('minimize', onMinimized)
     window.webContents.once('render-process-gone', onClosed)
-    window.webContents.on('did-start-loading', disposeReaders)
+    // Same-document list and view changes keep their visible thumbnails mounted.
+    window.webContents.on('did-start-navigation', event => {
+      if (event.isMainFrame && !event.isSameDocument) disposeReaders()
+    })
   }
   let previousDropped = 0
   let easeUntil = 0
+  let boundaryTimer: ReturnType<typeof setInterval> | undefined
   let observationRevision = 0
   const session = createPlaybackSession({
     films: { backend, recent, changed(state) {
@@ -127,6 +134,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
       if (window && !window.isDestroyed()) appEventAdapter.send(window.webContents, IPC.FILM_QUEUE_CHANGED, state)
     } },
     native, ...resolver,
+    canPreloadClip: () => performance.now() >= easeUntil,
     readNoteSource: async (catalogId, { videoId, resourceId, key }) => {
       if (catalogId !== backend.identity.catalogId) throw new PlaybackFailure('identity')
       const source = await backend.notes.source({ videoId, resourceId, key })
@@ -157,6 +165,17 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
       clear: source => progress.clearConfirmed(source.resumeKey)
     },
     changed: state => {
+      // A whole observation interval is noticeable on short cuts. Keep subtitle
+      // work at its normal cadence and use the actual decoder clock at the cut.
+      const nearCut = state?.clip?.mode === 'queue' && !state.clip.ended && !state.seeking &&
+        state.phase === 'playing' && state.position != null && state.clip.endMs - state.position * 1000 <= 300 * state.speed
+      if (nearCut && !boundaryTimer) {
+        boundaryTimer = setInterval(observePlayback, 40)
+        boundaryTimer.unref()
+      } else if (!nearCut && boundaryTimer) {
+        clearInterval(boundaryTimer)
+        boundaryTimer = undefined
+      }
       preview.update(state)
       const dropped = state?.info.droppedFrames ?? 0
       if (dropped - previousDropped >= 2) easeUntil = performance.now() + 2000
@@ -270,8 +289,11 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   const renderTimer = native.renderPolling === false ? null : setInterval(() => {
     try { native.render() } catch (error) { session.fail(playbackFailure(error, 'video').message) }
   }, 16)
-  const stateTimer = setInterval(() => {
+  function observePlayback() {
     try { session.tick() } catch (error) { session.fail(playbackFailure(error, 'native').message) }
+  }
+  const stateTimer = setInterval(() => {
+    observePlayback()
     try { aiSubtitles.tick(session.snapshot()) } catch { /* Optional subtitles cannot fail the video decoder. */ }
     try { subtitleDiscovery.tick(session.snapshot()); session.subtitleNotice(subtitleDiscovery.notice()) } catch { /* Discovery cannot interrupt media playback. */ }
   }, 200)
@@ -360,11 +382,17 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
     session.films.configure({ autoQueue: value.filmAutoQueue, countdown: value.filmCountdown, automaticStart: value.filmAutomaticStart })
   }
   let pairingForgotten = false
-  const connectFilms = () => {
+  const connectFilms = (reconnect = false) => {
     session.films.connect(queues, backend.identity, pairingForgotten ? 'authInvalid' : backend.session().state)
-    if (session.films.queue.entries.length || session.films.queue.source) void session.films.refresh()
+    if (!pairingForgotten && backend.session().state === 'available' &&
+      (session.films.queue.source || reconnect && session.films.queue.entries.length)) void session.films.refresh()
   }
-  const queueReady = settings.read().then(value => { configureFilms(value); connectFilms() })
+  const queueReady = settings.read().then(value => {
+    configureFilms(value)
+    recordingEnabled = value.resumePlayback === true
+    session.films.audio = { volume: value.playbackVolume ?? 50, muted: false }
+    connectFilms()
+  })
   appCommandAdapter.register(IPC.FILM_QUEUE_STATE, async () => { await queueReady; return session.films.state() })
   const checkQueue = async (id: string) => {
     await queueReady
@@ -382,18 +410,48 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
   })
   appCommandAdapter.register(IPC.FILM_QUEUE_PAGE, async query => {
     await checkQueue(query.catalogId)
-    return session.films.page(query)
+    const page = await session.films.page(query)
+    const row = page.items[0]
+    if (query.waiting && row && row.videoId === session.films.queue.current?.videoId) {
+      if (!row.cover_path && row.libraryId) {
+        const detail = await backend.queries.getVideo({ scope: { kind: 'library', libraryId: row.libraryId }, videoId: row.videoId })
+        row.posterPath = detail?.poster_path
+      }
+      if (!row.unavailable && recordingEnabled) {
+        try {
+          const target = await filmPlaybackTarget(backend, row)
+          const point = progress.get(await resolver.resumeKey(target))
+          if (point) {
+            row.resumeSeconds = point.position
+            row.durationSeconds ??= point.duration
+          }
+        } catch { /* A missing progress point never blocks the waiting bar. */ }
+      }
+      await checkQueue(query.catalogId)
+    }
+    return page
   })
   appCommandAdapter.register(IPC.FILM_QUEUE_COMMAND, async command => {
     try {
       await checkQueue(command.catalogId)
       const { films } = session
       switch (command.action) {
-        case 'start': return open(() => films.start(command.selection, command.shuffle, !!command.selection.selection))
-        case 'pick': return open(() => films.pick(command.videoId))
-        case 'next': return open(() => films.step(1))
-        case 'previous': return open(() => films.step(-1))
-        case 'restart': case 'random': return open(() => films.restart(command.action === 'random'))
+        case 'audio':
+          if (!session.snapshot()) {
+            volume.remember(command.volume)
+            films.setAudio(command.volume, command.muted)
+          }
+          break
+        case 'start': return open(() => films.start(command.selection, undefined, !!command.selection.selection))
+        case 'pick': return open(() => films.pick(command.videoId, command.presentation))
+        case 'next':
+        case 'previous': {
+          const direction = command.action === 'next' ? 1 : -1
+          if (session.snapshot()) return open(() => films.step(direction))
+          return { ok: await films.step(direction) }
+        }
+        case 'restart': return open(() => films.restart(command.presentation))
+        case 'recheck': await films.recheck(); break
         case 'refresh': await films.refresh(); break
         case 'playNow': await films.playNow(); break
         case 'cancelCountdown': films.cancelCountdown(); break
@@ -411,7 +469,7 @@ export function registerBuiltinPlayback(backend: CatalogBackend, getWindow: () =
       return { ok: true }
     } catch (error) { return playbackOpenError(playbackFailure(error)) }
   })
-  const unsubscribe = backend.onSessionChanged?.(() => { disposeReaders(); session.stop(); connectFilms() })
+  const unsubscribe = backend.onSessionChanged?.(() => { disposeReaders(); session.stop(); connectFilms(true) })
   const unsubscribeSettings = settings.onChanged?.(value => {
     configureFilms(value)
     previewSettings = value

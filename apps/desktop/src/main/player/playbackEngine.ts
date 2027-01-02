@@ -8,7 +8,8 @@ import { isGraphicsPlaybackFailure, graphicsPlaybackFailure, playbackFallbackRea
  * a graphics failure, stay on CPU until explicit GPU retry; never reuse uncertain GL or
  * consumer-held shared textures. Media/auth/audio failures are not GPU failures. */
 export function createPlaybackEngine(gpu: NativePlayback, cpu: NativePlayback,
-  options: { mode(): PlaybackRenderMode; gpuAvailable(): boolean; gpuUnavailableReason?(): string }, platform: 'darwin' | 'win32' | 'linux'):
+  options: { mode(): PlaybackRenderMode; gpuAvailable(): boolean; gpuUnavailableReason?(): string
+    standby?(mode: 'gpu' | 'cpu'): NativePlayback }, platform: 'darwin' | 'win32' | 'linux'):
   NativePlayback & { currentCpuSurface(): string | undefined } {
   let current = gpu, active = false, gpuFailed = false, reason: string | undefined
   let mode: PlaybackRenderMode = 'auto', hadHardwareDecoder = false, decoderFallback = false
@@ -92,15 +93,24 @@ export function createPlaybackEngine(gpu: NativePlayback, cpu: NativePlayback,
       if (viewport) cpu.viewport(...viewport)
     })().catch(error => { if (valid()) restoreFailure = error })
   }
+  const reset = (): void => {
+    epoch++; active = true; source = null; last = { alive: false }; recovery = null
+    pauseIntent = undefined; seekIntent = undefined
+    viewport = null; generated = null; restoring = false; restoreFailure = undefined
+    controls.clear(); subtitles.length = 0
+    hadHardwareDecoder = decoderFallback = false
+  }
+  const rememberSource = (locator: string, paused: boolean, startMs?: number): void => {
+    source = { locator, paused }; last = { alive: true, pause: paused }
+    pauseIntent = paused
+    seekIntent = startMs == null ? undefined : startMs / 1000
+  }
   return {
     currentCpuSurface(): string | undefined { return active && current === cpu ? cpu.read().sharedTextureSurface : undefined },
     renderPolling: gpu.renderPolling === false && cpu.renderPolling === false ? false : undefined,
     create(): void {
-      epoch++; active = true; source = null; last = { alive: false }; recovery = null
-      pauseIntent = undefined; seekIntent = undefined
-      viewport = null; generated = null; restoring = false; restoreFailure = undefined
-      controls.clear(); subtitles.length = 0
-      mode = options.mode(); hadHardwareDecoder = decoderFallback = false
+      reset()
+      mode = options.mode()
       if (mode === 'gpu') { gpuFailed = false; reason = undefined }
       if (mode !== 'cpu' && !options.gpuAvailable()) {
         const unavailable = options.gpuUnavailableReason?.() ?? 'GPU_DISABLED'
@@ -111,6 +121,37 @@ export function createPlaybackEngine(gpu: NativePlayback, cpu: NativePlayback,
       try { current.create() }
       catch (error) { if (current !== gpu || !isGraphicsPlaybackFailure(error)) throw error; fallback(error, 'initialization') }
     },
+    preloadClip(locator, startMs) {
+      if (!active || recovery || !options.standby || mode !== options.mode()) return
+      const owner = current, wasGpu = current === gpu
+      const next = options.standby(wasGpu ? 'gpu' : 'cpu')
+      let pending = true
+      const dispose = (): void => {
+        if (!pending) return
+        pending = false
+        try { next.destroy() } catch { console.warn('[playback] standby cleanup failed') }
+      }
+      try {
+        next.create()
+        next.load(locator, { paused: true, startMs })
+      } catch { dispose(); return }
+      return {
+        dispose,
+        activate() {
+          // Never promote a GPU that failed or was disabled while this file was opening.
+          if (!pending || active || current !== owner || mode !== options.mode() || (wasGpu && !options.gpuAvailable())) return
+          const state = next.read()
+          if (!state.alive || state.error || state.pause === false) return
+          pending = false
+          if (wasGpu) gpu = next
+          else cpu = next
+          current = next
+          reset()
+          rememberSource(locator, true, startMs)
+          return state
+        }
+      }
+    },
     load(locator, options): void {
       hadHardwareDecoder = decoderFallback = false
       epoch++; recovery = null; restoring = false; restoreFailure = undefined; generated = null
@@ -119,9 +160,7 @@ export function createPlaybackEngine(gpu: NativePlayback, cpu: NativePlayback,
       const volume = controls.get('volume')
       controls.clear(); if (volume) controls.set('volume', volume)
       subtitles.length = 0
-      source = { locator, paused: options?.paused ?? false }; last = { alive: true, pause: source.paused }
-      pauseIntent = source.paused
-      seekIntent = options?.startMs == null ? undefined : options.startMs / 1000
+      rememberSource(locator, options?.paused ?? false, options?.startMs)
       perform(() => current.load(locator, options))
     },
     async captureCover(note) {
